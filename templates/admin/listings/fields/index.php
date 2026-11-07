@@ -60,7 +60,26 @@ $id = (int) $listing->id;
                   <p class="form-hint">Delete this field and add it again under another name.</p>
                 <?php endif; ?>
               </td>
-              <td><code><?= $safeName ?></code></td>
+              <td>
+                <code><?= $safeName ?></code>
+                <?php if ($field->sharesABuiltInToken()): ?>
+                  <?php
+                    // An import can make a field with one of these names. Its member-list
+                    // token is {fan_field:...}, because {fan_name} and friends are the member's own.
+                    $builtInMeaning = [
+                        'name'    => "the member's own name",
+                        'url'     => "the member's own website",
+                        'country' => "the member's own country",
+                        'added'   => 'the date the member joined',
+                    ][$field->name];
+                  ?>
+                  <p class="form-hint">
+                    In your member list template, this field's answer is
+                    <code><?= View::e($field->memberToken()) ?></code>.
+                    <code><?= View::e('{fan_' . $field->name . '}') ?></code> is always <?= View::e($builtInMeaning) ?>.
+                  </p>
+                <?php endif; ?>
+              </td>
               <td class="text-muted"><?= View::e($field->typeLabel()) ?></td>
               <td>
                 <?php if ($field->required): ?>

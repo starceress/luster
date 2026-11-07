@@ -1242,7 +1242,10 @@ final class EnthusiastImportSource implements ImportSourceInterface
             // `country` column: 1 = show country field, 0 = hide. Present in unprefixed `owned`;
             // may be absent in enth_ schema — default to enabled (1) when missing.
             $countryEnabled = isset($row['country']) ? ((int) $row['country'] !== 0 ? 1 : 0) : 1;
-            $membersTpl    = self::translateDisplayTokens(trim((string) ($row['listtemplate'] ?? '')));
+            $listTemplate  = trim((string) ($row['listtemplate'] ?? ''));
+            $membersTpl    = $listTemplate === ''
+                ? ''
+                : self::membersTemplateFor($listTemplate, $schema, $this->listingFieldNames($target, $planned));
             $affiliatesTpl = self::translateDisplayTokens(trim((string) ($row['affiliatestemplate'] ?? '')));
             $statsTpl      = self::translateDisplayTokens(trim((string) ($row['statstemplate'] ?? '')));
 
@@ -1263,30 +1266,6 @@ final class EnthusiastImportSource implements ImportSourceInterface
 
             // owned.desc -> lstr_fanlisting_settings.description
             $description = self::decodeEnth((string) ($row['desc'] ?? ''));
-
-            // Only preserve the translated members_template when it explicitly includes tokens
-            // for this listing's custom additional fields. Enthusiast's standard listtemplate
-            // only shows name/email/url — Luster's PHP loop renders Name → URL, Country, and
-            // additional fields natively and is always better for that case.
-            if ($membersTpl !== '') {
-                $fieldNames = $planned->fields->names();
-                if ($fieldNames === []) {
-                    // No additional fields — Enthusiast's standard template (name/email/url) is
-                    // inferior to Luster's native loop. Always clear so the loop takes over.
-                    $membersTpl = '';
-                } else {
-                    $hasToken = false;
-                    foreach ($fieldNames as $f) {
-                        if (str_contains($membersTpl, '{fan_' . $f . '}')) {
-                            $hasToken = true;
-                            break;
-                        }
-                    }
-                    if (!$hasToken) {
-                        $membersTpl = '';
-                    }
-                }
-            }
 
             // Derive last_updated: try explicit source columns first, fall back to MAX(member.added).
             // Never invent today's date when no real source date exists. A member table
@@ -2413,10 +2392,72 @@ final class EnthusiastImportSource implements ImportSourceInterface
     }
 
     /**
-     * Translates Enthusiast $$token$$ placeholders in display templates
-     * (stats, members, affiliates) to Luster's {token} format.
+     * Translates Enthusiast $$token$$ placeholders in the stats and affiliates templates
+     * to Luster's {token} format. The members template goes through
+     * membersTemplateFor() instead, because its field tokens depend on the listing.
      */
     private static function translateDisplayTokens(string $tpl): string
+    {
+        $tpl = self::translateBuiltInTokens($tpl);
+
+        // Additional field tokens not covered by the table above.
+        // enth_ schema uses $$fan_additional_FIELDNAME$$ (strip the prefix).
+        // Unprefixed schema uses $$fan_FIELDNAME$$ (keep as-is).
+        $tpl = (string) preg_replace('/\$\$fan_additional_([a-zA-Z0-9_]+)\$\$/', '{fan_$1}', $tpl);
+        $tpl = (string) preg_replace('/\$\$fan_([a-zA-Z0-9_]+)\$\$/', '{fan_$1}', $tpl);
+        return $tpl;
+    }
+
+    /**
+     * A listing's members template in Luster's tokens, or '' when Luster's own member
+     * list should be used instead.
+     *
+     * Field tokens are worked out from the fields the listing really has, spelled the
+     * way Luster kept them (EnthusiastMembersTemplate). The template is only kept when
+     * at least one token is one of those fields: Enthusiast's standard template only
+     * shows a name, an email and a website, and Luster's own list does that better. So
+     * $$fan_name$$ alone doesn't count, even on a listing with a field called "name".
+     *
+     * @param list<string> $fieldNames
+     */
+    private static function membersTemplateFor(string $tpl, string $schema, array $fieldNames): string
+    {
+        if ($tpl === '' || $fieldNames === []) {
+            return '';
+        }
+
+        $translated = EnthusiastMembersTemplate::translateFieldTokens(self::translateBuiltInTokens($tpl), $schema, $fieldNames);
+
+        return $translated['usesFields'] ? $translated['template'] : '';
+    }
+
+    /**
+     * The field names a listing has right now, as Luster spells them. A listing's
+     * fields are settled before its settings are imported, so these are what its
+     * members template will be shown with. If they can't be read, the source's own
+     * fields stand in, which is what this used before.
+     *
+     * @return list<string>
+     */
+    private function listingFieldNames(PDO $target, EnthusiastPlannedListing $planned): array
+    {
+        try {
+            $definitions = EnthusiastFieldMerge::parseStored($this->storedDefinitions($target, (int) $planned->targetId));
+        } catch (\Throwable) {
+            return $planned->fields->names();
+        }
+
+        return array_values(array_filter(
+            array_map(static fn(array $definition): string => trim((string) ($definition['name'] ?? '')), $definitions),
+            static fn(string $name): bool => $name !== '',
+        ));
+    }
+
+    /**
+     * Translates every Enthusiast token that isn't a field: stats, the member's own
+     * details, affiliates and the listing.
+     */
+    private static function translateBuiltInTokens(string $tpl): string
     {
         if ($tpl === '') {
             return $tpl;
@@ -2431,7 +2472,7 @@ final class EnthusiastImportSource implements ImportSourceInterface
             $tpl,
         );
 
-        $tpl = str_replace(
+        return str_replace(
             [
                 // Stats tokens
                 '$$stat_opened$$',
@@ -2489,12 +2530,6 @@ final class EnthusiastImportSource implements ImportSourceInterface
             ],
             $tpl,
         );
-        // Additional field tokens not covered by the table above.
-        // enth_ schema uses $$fan_additional_FIELDNAME$$ (strip the prefix).
-        // Unprefixed schema uses $$fan_FIELDNAME$$ (keep as-is).
-        $tpl = (string) preg_replace('/\$\$fan_additional_([a-zA-Z0-9_]+)\$\$/', '{fan_$1}', $tpl);
-        $tpl = (string) preg_replace('/\$\$fan_([a-zA-Z0-9_]+)\$\$/', '{fan_$1}', $tpl);
-        return $tpl;
     }
 
     private function tableHasColumn(PDO $pdo, string $table, string $column): bool

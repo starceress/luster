@@ -268,6 +268,8 @@ if ($_lusterCountry !== '') {
                 . '</a> <span class="fl-member-country">(' . (int) $_lusterCRow['fan_count'] . ')</span></li>' . "\n";
         }
         $_lusterCountryBody = '<ul class="fl-member-list">' . "\n" . $_lusterCountryRows . '</ul>';
+        // A one-row template (no {each_member}) gives '' here, and members.php then
+        // shows its own country view, with sort links and the empty message.
         $_lusterMembersHtml = MembersTemplateRenderer::renderWithBody(
             $_lusterMemberTemplate, $_lusterCountryBody,
             $_lusterJoinUrl, $_lusterTotal,

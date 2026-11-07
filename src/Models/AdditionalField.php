@@ -27,10 +27,23 @@ namespace Luster\Models;
  * In the standard Enthusiast schema the member-table column is named
  * "additional_{$name}" (e.g. "additional_fave_song"). In the unprefixed
  * schema the column is the bare $name. The corresponding embed template
- * token is "{fan_{$name}}" in both cases.
+ * token is "{fan_{$name}}" in both cases, except for the names in
+ * BUILT_IN_TOKEN_NAMES (see memberToken()).
  */
 final class AdditionalField
 {
+    /**
+     * Names whose {fan_...} token is always the member's own: {fan_name}, {fan_url},
+     * {fan_country} and {fan_added}. A field can only have one of these names if an
+     * import made it, and its token is {fan_field:name} instead. A field name can never
+     * contain a colon, so that token can't belong to any other field. Exact match: a
+     * field called "Name" already has its own token, {fan_Name}.
+     *
+     * "email" isn't here on purpose. {fan_email} never shows the member's address on a
+     * public page, so a field called "email" can keep it.
+     */
+    public const BUILT_IN_TOKEN_NAMES = ['name', 'url', 'country', 'added'];
+
     /**
      * Names a new field can't have: the standard member columns (so it can't clash
      * with one) and the member-template tokens built from them ({fan_email},
@@ -87,6 +100,28 @@ final class AdditionalField
             array_map('trim', explode(',', $this->options)),
             static fn(string $o): bool => $o !== '',
         ));
+    }
+
+    /**
+     * What goes after "fan_" in this name's member-template tokens: "field:name" for
+     * a name in BUILT_IN_TOKEN_NAMES, otherwise the name itself. So the answer is
+     * {fan_<key>}, and the conditionals are {if_fan_<key>} and {if_no_fan_<key>}.
+     */
+    public static function tokenKey(string $name): string
+    {
+        return in_array($name, self::BUILT_IN_TOKEN_NAMES, true) ? 'field:' . $name : $name;
+    }
+
+    /** The member-template token for this field's answer, like {fan_fave} or {fan_field:name}. */
+    public function memberToken(): string
+    {
+        return '{fan_' . self::tokenKey($this->name) . '}';
+    }
+
+    /** True when {fan_<this name>} is the member's own, so this field has {fan_field:<name>}. */
+    public function sharesABuiltInToken(): bool
+    {
+        return in_array($this->name, self::BUILT_IN_TOKEN_NAMES, true);
     }
 
     /** What to call this field in a message: its label, or its name if it has none. */

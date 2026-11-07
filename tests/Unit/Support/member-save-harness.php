@@ -448,7 +448,8 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
                 $member = Member::fromRow($rowBefore);
                 $tokens = '';
                 foreach ($fields as $field) {
-                    $tokens .= '[' . $field->name . '={fan_' . $field->name . '}]';
+                    // The field's own token: {fan_field:name} for a field called name.
+                    $tokens .= '[' . $field->name . '=' . $field->memberToken() . ']';
                 }
                 $display['token_row'] = MembersTemplateRenderer::render('{each_member}' . $tokens . '{/each_member}', [$member], $fields, '', 1);
                 $display['block']     = MembersTemplateRenderer::render('{each_member}{fan_additional_fields}{/each_member}', [$member], $fields, '', 1);

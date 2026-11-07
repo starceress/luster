@@ -19,6 +19,35 @@ panel will let you know that a manual update is needed and link you to the
 release page.
 
 
+### [Unreleased]
+
+**Fixed:**
+- **A member list template from Enthusiast doesn't show up as code on your country list
+  anymore.** If your template has no `{each_member}` in it, which is how templates imported
+  from Enthusiast look, the default view of your member list (sorted by country) printed the
+  template itself, `{fan_name}` and all, instead of your countries. Now it shows Luster's
+  own country list there, with the sort links, so fans with no country can still be found
+  under Name. Clicking a country, or sorting by name or date, works like before.
+- **`{fan_name}` always shows the fan's name.** An import can give a listing an extra field
+  called `name`, `url`, `country` or `added`, and on those listings `{fan_name}` showed the
+  field's answer instead of the fan's name. Same for the other three. Now `{fan_name}`,
+  `{fan_url}`, `{fan_country}` and `{fan_added}` always show the fan's own details, and the
+  field's answer is `{fan_field:name}` (or `{fan_field:url}`, and so on). The Fields page
+  tells you when a field has one of these names. If your template really meant the field,
+  switch it to the new token. Luster doesn't change your templates for you.
+- **Importing a member list template from Enthusiast keeps field tokens straight.** A fan's
+  name and a field called `name` both turned into `{fan_name}`, so there was no telling them
+  apart afterwards. And a field token in different capitals from the field Luster kept, like
+  `$$fan_Fave$$` for a field called `fave`, showed up on your page as text. Now each token
+  goes where it belongs, spelled the way your field is. A template that only shows a name,
+  email and website still gets swapped for Luster's own member list, same as before.
+
+**Changed:**
+- **The Enthusiast migration guide doesn't list `enth_fanlistings` anymore.** It said some
+  Enthusiast installs use those tables, and we couldn't find a real one that does. Luster
+  still reads them, just in case.
+
+
 ### [1.0.0-5] — 2026-11-06
 
 A big one. Importing from Enthusiast is a lot safer, custom categories work, and Luster

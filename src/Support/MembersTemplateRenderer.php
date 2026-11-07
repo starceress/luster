@@ -68,9 +68,12 @@ final class MembersTemplateRenderer
                     ? DateFormatter::format($member->added ?? '')
                     : DateFormatter::formatWith($member->added ?? '', $dateFormat)),
             ];
+            // A field called name, url, country or added gets {fan_field:name} and
+            // friends, so the tokens above always stay the member's own. A field called
+            // email does take {fan_email}, which has no address of its own to lose.
             $answers = $member->answers($fields);
             foreach ($fields as $field) {
-                $tokens['{fan_' . $field->name . '}'] = $e($answers[$field->name] ?? '');
+                $tokens[$field->memberToken()] = $e($answers[$field->name] ?? '');
             }
             // These aggregate tokens always take the key, even for the rare
             // pre-existing/imported field literally named "additional_fields" or
@@ -132,6 +135,13 @@ final class MembersTemplateRenderer
      *
      * Used for the country summary view where there are no individual members
      * but the custom template's sort bar and layout should still apply.
+     *
+     * A template with no {each_member} block is all one member row (Enthusiast's
+     * templates import like this), so there's no page around the rows to put the
+     * country list in. That gives '', and templates/default/members.php shows its own
+     * country view for an empty string: the sort links, the stats line, the list, and
+     * the empty message when there are no countries. Otherwise the row template was
+     * printed as text with its tokens showing.
      */
     public static function renderWithBody(
         string $template,
@@ -145,6 +155,10 @@ final class MembersTemplateRenderer
         array  $fields = [],
         bool   $showSearch = true,
     ): string {
+        if (!preg_match('/\{each_member\}.*?\{\/each_member\}/s', $template)) {
+            return '';
+        }
+
         $e = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 
         $template = self::applyShowSearchConditional($template, $showSearch);
@@ -348,18 +362,35 @@ final class MembersTemplateRenderer
             $row = str_replace(['{if_no_fan_additional_fields}', '{/if_no_fan_additional_fields}'], '', $row);
         }
 
+        // Every field answers to {if_fan_<name>}. By the time this runs, the member's own
+        // {if_fan_url} and {if_fan_country} have been resolved above, so a field called
+        // url or country never sees those. {if_fan_name} and {if_fan_added} have no
+        // member meaning, so a field with that name keeps them, as it always has. A field
+        // called name, url, country or added also answers to {if_fan_field:<name>}.
         foreach ($fields as $field) {
-            $val = $answers[$field->name] ?? '';
-            $tag = preg_quote($field->name, '/');
-            if ($val !== '') {
-                $row = preg_replace('/\{if_no_fan_' . $tag . '\}.*?\{\/if_no_fan_' . $tag . '\}/s', '', $row) ?? $row;
-                $row = str_replace(['{if_fan_' . $field->name . '}', '{/if_fan_' . $field->name . '}'], '', $row);
-            } else {
-                $row = preg_replace('/\{if_fan_' . $tag . '\}.*?\{\/if_fan_' . $tag . '\}/s', '', $row) ?? $row;
-                $row = str_replace(['{if_no_fan_' . $field->name . '}', '{/if_no_fan_' . $field->name . '}'], '', $row);
+            $hasValue = ($answers[$field->name] ?? '') !== '';
+            $row      = self::applyFieldConditional($row, $field->name, $hasValue);
+            if ($field->sharesABuiltInToken()) {
+                $row = self::applyFieldConditional($row, AdditionalField::tokenKey($field->name), $hasValue);
             }
         }
 
         return $row;
+    }
+
+    /**
+     * Resolves {if_fan_<key>}...{/if_fan_<key>} and {if_no_fan_<key>}...{/if_no_fan_<key>}
+     * for one field.
+     */
+    private static function applyFieldConditional(string $row, string $key, bool $hasValue): string
+    {
+        $tag = preg_quote($key, '/');
+        if ($hasValue) {
+            $row = preg_replace('/\{if_no_fan_' . $tag . '\}.*?\{\/if_no_fan_' . $tag . '\}/s', '', $row) ?? $row;
+            return str_replace(['{if_fan_' . $key . '}', '{/if_fan_' . $key . '}'], '', $row);
+        }
+
+        $row = preg_replace('/\{if_fan_' . $tag . '\}.*?\{\/if_fan_' . $tag . '\}/s', '', $row) ?? $row;
+        return str_replace(['{if_no_fan_' . $key . '}', '{/if_no_fan_' . $key . '}'], '', $row);
     }
 }
