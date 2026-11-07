@@ -762,12 +762,14 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
                 <input id="notif-overdue-days" type="number" name="overdue_days" class="form form--compact"
                        min="1" max="365"
                        value="<?= View::e($site_settings['overdue_days'] ?? '55') ?>">
-                <p class="form-hint">Sends the email reminder when this many days pass have passed without an update. Default: 55.</p>
+                <p class="form-hint">Sends the email reminder when this many days have passed without an update. Default: 55.</p>
               </div>
             </div>
 
           <?php
-            $lastSentTs = (int) ($site_settings['overdue_notify_last_sent'] ?? '0');
+            // Only set once an email actually goes out, unlike overdue_notify_last_sent,
+            // the 24-hour timer (see Application::runOverdueCheck()).
+            $lastSentTs = (int) ($site_settings['overdue_notify_last_emailed'] ?? '0');
             if ($lastSentTs > 0) {
                 $nfDatePart = date($admin_date_format ?? 'j M Y', $lastSentTs);
                 $nfTimePart = date($admin_time_format ?? 'H:i', $lastSentTs);
@@ -785,6 +787,7 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
                         data-submit-form="overdue-now-form">
                   <?= View::icon('email') ?> Send Overdue Email Now
                 </button>
+                <p class="form-hint">Only sends if at least one listing is overdue. This isn't a test email: to check that your email works, use Send Test Email under <a href="#panel-smtp" class="link">SMTP &amp; Email</a>.</p>
               </div>
             </div>
           </div>

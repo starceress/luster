@@ -4234,8 +4234,14 @@ final class ListingController extends AdminController
 
     /**
      * Sends the overdue-listings notification email immediately (on demand),
-     * using the configured overdue_days threshold. Always resets the 24-hour
-     * rate-limit window. No email is sent when no listings are overdue.
+     * using the configured overdue_days threshold. No email is sent when no
+     * listings are overdue: this is not a test email.
+     *
+     * Two timestamps, see Application::runOverdueCheck(): overdue_notify_last_sent
+     * is the automatic check's 24-hour timer and is reset on every press, so a
+     * reminder sent here isn't repeated by the automatic check within the day.
+     * overdue_notify_last_emailed is what the Settings page shows, and is only
+     * written once an email has actually gone out.
      */
     public function sendOverdueNow(Request $request, array $params): Response
     {
@@ -4246,8 +4252,8 @@ final class ListingController extends AdminController
 
         $ownerEmail = (string) ($config->get('owner_email', '') ?? '');
         if ($ownerEmail === '') {
-            $session->set('lstr_flash_error', 'No owner email is configured. Add one under Settings → General before sending notifications.');
-            return Response::redirect($baseUrl . '/admin/settings#panel-notifications');
+            $session->set('lstr_flash_error', 'There\'s no Contact Email to send to. Add one under Owner Information, then try again.');
+            return Response::redirect($baseUrl . '/admin/settings#panel-general');
         }
 
         $siteRepo = new SiteSettingsRepo($db);
@@ -4255,11 +4261,14 @@ final class ListingController extends AdminController
 
         $stale = (new ListingRepo($db, $config))->getStaleListings($days);
 
-        // Always update the timestamp — resets the 24-hour window.
         $siteRepo->set('overdue_notify_last_sent', (string) time());
 
         if (empty($stale)) {
-            $session->set('lstr_flash_success', 'No overdue listings found — no email was sent. The 24-hour window has been reset.');
+            $session->set(
+                'lstr_flash_success',
+                'Nothing is overdue, so no email was sent. This button only sends when a listing hasn\'t been updated in '
+                . $days . ' days. To check that your email works, use Send Test Email under SMTP & Email.',
+            );
             return Response::redirect($baseUrl . '/admin/settings#panel-notifications');
         }
 
@@ -4287,20 +4296,23 @@ final class ListingController extends AdminController
         try {
             $mailer = new Mailer($config);
             $mailer->send($ownerEmail, '', '[' . $siteName . '] Overdue fanlistings', $body);
-
-            (new ActivityRepo($db))->log(
-                (int) $session->get('lstr_admin_id'),
-                'overdue_notification',
-                'Overdue notification sent manually for ' . count($stale) . ' listing(s)',
-                $request->ip(),
-            );
-
-            $session->set('lstr_flash_success', 'Overdue notification sent to ' . $ownerEmail . ' (' . count($stale) . ' listing(s) listed).');
         } catch (\Throwable $e) {
             $session->set('lstr_flash_error', 'Failed to send email: ' . $e->getMessage());
+            return Response::redirect($baseUrl . '/admin/settings#panel-notifications');
         }
 
-        return Response::redirect($baseUrl . '/admin/listings/settings');
+        $siteRepo->set('overdue_notify_last_emailed', (string) time());
+
+        (new ActivityRepo($db))->log(
+            (int) $session->get('lstr_admin_id'),
+            'overdue_notification',
+            'Overdue notification sent manually for ' . count($stale) . ' listing(s)',
+            $request->ip(),
+        );
+
+        $session->set('lstr_flash_success', 'Overdue notification sent to ' . $ownerEmail . ' (' . count($stale) . ' listing(s) listed).');
+
+        return Response::redirect($baseUrl . '/admin/settings#panel-notifications');
     }
 
     // -----------------------------------------------------------------------

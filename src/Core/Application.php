@@ -411,6 +411,13 @@ final class Application
      * Sends the overdue listing notification email if enabled and the 24-hour
      * throttle has elapsed. Fires silently — any exception is swallowed so
      * a mail failure never breaks admin page loads.
+     *
+     * Two timestamps. overdue_notify_last_sent is the 24-hour timer: despite its
+     * name it records the last check, and it's saved before sending, so a check
+     * that finds nothing overdue or fails to send still waits a day. That keeps a
+     * broken mail server from slowing every admin page. overdue_notify_last_emailed
+     * is only saved once an email has gone out, and it's what Settings shows as
+     * "Last notification sent".
      */
     private function runOverdueCheck(): void
     {
@@ -466,6 +473,8 @@ final class Application
             $mailer = new Mailer($this->config);
             $mailer->send($ownerEmail, '', '[' . $siteName . '] Overdue fanlistings', $body);
 
+            $siteRepo->set('overdue_notify_last_emailed', (string) time());
+
             $adminId = (int) $this->session->get('lstr_admin_id', 0);
             (new ActivityRepo($this->database))->log(
                 $adminId > 0 ? $adminId : null,
@@ -498,6 +507,11 @@ final class Application
      */
     public function runScheduledNotifications(bool $forceUpdateCheck = false): void
     {
+        // Admin pages run these checks before boot() sets the time zone, and cron
+        // never boots at all, so without this the overdue cutoff and the emails'
+        // Date header used the server's zone instead of the one in Settings.
+        $this->applyTimezone();
+
         $this->runOverdueCheck();
         $this->runPendingDigestCheck();
         $this->runUpdateNotificationCheck($forceUpdateCheck);

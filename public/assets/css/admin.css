@@ -904,6 +904,7 @@ input[type="checkbox"], input[type="radio"] { width: 15px; height: 15px; accent-
 .input-icon-btn:hover { color: var(--accent); }
 
 .form-hint { font-size: var(--fs-xs); color: var(--text-hint); margin: 0; padding-top: .5rem; }
+.form-hint .link:not(.btn) { font-size: inherit; }
 .form-hint--spaced { margin-bottom: .75rem; }
 
 .field-group.has-error input.form, .field-group.has-error select, .field-group.has-error textarea, .field-row.has-error input.form { border-color: var(--danger); box-shadow: 0 0 0 3px rgb(from var(--danger) r g b / .15); }

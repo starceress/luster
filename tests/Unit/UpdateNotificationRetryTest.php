@@ -22,9 +22,13 @@ final class UpdateNotificationRetryTest extends TestCase
 {
     private Application $app;
     private PDO $pdo;
+    private string $zoneBefore;
 
     protected function setUp(): void
     {
+        // The scheduled checks set PHP's time zone from config, so put it back afterwards.
+        $this->zoneBefore = date_default_timezone_get();
+
         // A blank SMTP host fails straight away, with no network involved.
         $cfgPath = tempnam(sys_get_temp_dir(), 'lstr_update_retry_');
         file_put_contents($cfgPath, '<?php return ' . var_export([
@@ -69,6 +73,11 @@ final class UpdateNotificationRetryTest extends TestCase
         $this->setSetting('pending_digest_enabled', '0');
         $this->setSetting('update_latest_version', '99.0.0');
         $this->setSetting('update_checked_at', (string) time());
+    }
+
+    protected function tearDown(): void
+    {
+        date_default_timezone_set($this->zoneBefore);
     }
 
     public function testFailedEmailIsOnlyTriedOnceAcrossPageLoads(): void

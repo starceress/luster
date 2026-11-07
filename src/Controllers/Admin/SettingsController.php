@@ -1794,7 +1794,7 @@ final class SettingsController extends AdminController
             'selected_skin_hash',
             'overdue_notify_enabled',
             'overdue_days',
-            'overdue_notify_last_sent',
+            'overdue_notify_last_emailed',
             'stale_days',
             'update_email_notify',
             'pending_digest_enabled',

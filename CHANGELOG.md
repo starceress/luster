@@ -41,11 +41,29 @@ release page.
   `$$fan_Fave$$` for a field called `fave`, showed up on your page as text. Now each token
   goes where it belongs, spelled the way your field is. A template that only shows a name,
   email and website still gets swapped for Luster's own member list, same as before.
+- **"Send Overdue Email Now" tells you when there's nothing to send.** It only emails you
+  when at least one listing hasn't been updated in your **Days Until Overdue Email**, so with
+  nothing overdue, nothing goes out. It isn't a test email. Now it says so right under the
+  button, and if you press it with nothing overdue, Luster tells you and points you to
+  **Send Test Email** under **SMTP & Email** instead. It also brings you back to
+  **Settings → Notifications** afterwards, not to the Owned Listings settings.
+- **"Last notification sent" means an email really went out.** It used to change every
+  time Luster checked for overdue listings, even when nothing was overdue or the email
+  failed, so it looked like an email had gone missing. Now it only changes when one is
+  sent. After updating, it says "Never" until your next overdue email, because Luster can't
+  tell which of the old times were real.
+- **The overdue, pending digest and update emails use your time zone.** Luster checked for
+  these before switching to the time zone in Settings, and cron never switched at all, so
+  the overdue cutoff could be a day off.
+- **The overdue email points to the right place.** Its last line said Settings > General >
+  Notifications. It's Settings > Notifications.
 
 **Changed:**
 - **The Enthusiast migration guide doesn't list `enth_fanlistings` anymore.** It said some
   Enthusiast installs use those tables, and we couldn't find a real one that does. Luster
   still reads them, just in case.
+- **Links in the small hint text under a setting are the same size as the hint.** They
+  were showing up bigger than the words around them.
 
 
 ### [1.0.0-5] — 2026-11-06
