@@ -174,6 +174,7 @@ $dataExisting = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON_H
 <?php if ($error !== ''): ?>
   <div class="alert alert-error"><?= View::e($error) ?></div>
 <?php endif; ?>
+<?php include LUSTER_BASE . '/templates/admin/listings/_setup-report.php'; ?>
 <?php if (($member_storage_problem ?? '') !== ''): ?>
   <?php include LUSTER_BASE . '/templates/admin/_member-storage-alert.php'; ?>
 <?php endif; ?>
@@ -1485,7 +1486,10 @@ unset($listing_id, $_rules_embedded, $defaultBody, $bodyVal, $currentGateType, $
 
   <?php if ($listing->dbprefix === ''): ?>
   <div class="card">
-    <div class="card-body"><p>Additional fields can be added after Luster creates the member storage for this listing.</p></div>
+    <div class="card-body">
+      <p>Additional fields can be added once this listing has a member table.</p>
+      <?php include LUSTER_BASE . '/templates/admin/listings/_finish-setup-form.php'; ?>
+    </div>
   </div>
   <?php else: ?>
 

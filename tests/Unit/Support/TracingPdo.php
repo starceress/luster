@@ -74,6 +74,12 @@ final class TracingPdo extends PDO
     public array $locksHeld = [];
 
     /**
+     * The unique column to use for MySQL's ON DUPLICATE KEY UPDATE, so SQLite can run
+     * it as an upsert. Null leaves those statements as they are.
+     */
+    public ?string $upsertKey = null;
+
+    /**
      * Called with each statement just before it runs, to make something happen at an
      * exact point in the code being tested. Use quiet() for its own SQL.
      */
@@ -117,6 +123,13 @@ final class TracingPdo extends PDO
     public function prepare(string $query, array $options = []): PDOStatement|false
     {
         $this->trace($query);
+        if ($this->upsertKey !== null && str_contains($query, 'ON DUPLICATE KEY UPDATE')) {
+            $query = (string) preg_replace(
+                '/VALUES\((\w+)\)/',
+                'excluded.$1',
+                str_replace('ON DUPLICATE KEY UPDATE', "ON CONFLICT ({$this->upsertKey}) DO UPDATE SET", $query),
+            );
+        }
         return parent::prepare($query, $options);
     }
 

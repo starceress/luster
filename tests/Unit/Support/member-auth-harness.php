@@ -39,6 +39,7 @@ use Luster\Addons\Kim\KimMemberRepo;
 use Luster\Addons\Kim\KimPasswordResetRepo;
 use Luster\Addons\Kim\KimSignIn;
 use Luster\Controllers\Admin\AuthController;
+use Luster\Controllers\Admin\ListingController;
 use Luster\Controllers\Admin\MemberController;
 use Luster\Controllers\Admin\BulkEmailController;
 use Luster\Controllers\Admin\PendingUpdateController;
@@ -380,6 +381,7 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
     $ids    = [];
     $embeds = [];
     $redirect = null;
+    $reads    = [];
     $mailAtRelease = [];
     $pdo->beforeStatement = static function (string $sql) use (&$mailAtRelease, $mailFile): void {
         if (str_contains($sql, 'RELEASE_LOCK')) {
@@ -449,6 +451,12 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
                     break;
                 case 'sql':
                     $pdo->quiet((string) $step['sql']);
+                    break;
+                case 'read':
+                    $reads[] = $pdo->query((string) $step['sql'])->fetchAll(PDO::FETCH_ASSOC);
+                    break;
+                case 'finish_setup':
+                    (new ListingController($app))->finishSetup($post([]), ['id' => (string) $listing]);
                     break;
                 case 'drop_member_table':
                     $pdo->quiet('DROP TABLE ' . memberTable($layout, $listing));
@@ -875,6 +883,7 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
         ]),
         'flashes'        => $stepFlashes,
         'embeds'         => $embeds,
+        'reads'          => $reads,
         'error_log'      => $read('SELECT level, message, source FROM lstr_error_log ORDER BY id'),
         'codes'          => $read('SELECT fanlisting_id, status FROM lstr_codes ORDER BY id'),
         'affiliates'     => $read('SELECT fanlisting_id, name FROM lstr_affiliates ORDER BY id'),

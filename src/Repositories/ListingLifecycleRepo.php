@@ -143,6 +143,21 @@ final class ListingLifecycleRepo
     }
 
     /**
+     * The stored status, for checking that a save landed, or null when there's no
+     * row. Unlike getByListingId(), a failed read throws instead of reading as no row.
+     *
+     * @throws \RuntimeException if the read fails.
+     */
+    public function readStatus(int $listingId): ?string
+    {
+        $stmt = $this->db->prepare('SELECT lifecycle_status FROM lstr_listing_lifecycle WHERE fanlisting_id = :id');
+        $stmt->execute(['id' => $listingId]);
+        $status = $stmt->fetchColumn();
+
+        return $status === false ? null : (string) $status;
+    }
+
+    /**
      * Removes the lifecycle row for $listingId. No-op when none exists —
      * including when the table itself doesn't exist yet (pre-Migration-93),
      * since reopening a listing on such an install has nothing to clean up.

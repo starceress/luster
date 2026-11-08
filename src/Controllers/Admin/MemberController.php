@@ -332,6 +332,7 @@ final class MemberController extends AdminController
             'member_listings'         => $memberListings,
             'filter_listings'         => $memberStorageProblem !== '' ? array_merge($memberListings, [$listing]) : $memberListings,
             'member_storage_problem'  => $memberStorageProblem,
+            'finish_setup_action'     => $listing !== null && $memberStorageProblem !== '' ? $this->finishSetupAction($listing, $listingRepo) : '',
             'fl_by_id'                => $flById,
             'status'                  => $status,
             'tab_counts'              => $tabCounts,

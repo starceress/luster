@@ -8,7 +8,8 @@
  isn't in the database. Shows nothing when the table is there.
 
  Expects $member_storage_problem: '' when the table is there, otherwise the sentence
- to show (MemberStorageUnavailable::describe()).
+ to show (MemberStorageUnavailable::describe()). A listing with no table named at all
+ gets the Finish setting up button when $finish_setup_action is set.
 
  A callout, not an .alert: admin.js turns every .alert into a toast that fades away,
  and this has to stay on the page for as long as the problem does.
@@ -18,6 +19,9 @@ use Luster\Core\View;
 <?php if (($member_storage_problem ?? '') !== ''): ?>
 <div class="callout callout-warn" role="status">
   <?= View::icon('alert') ?>
-  <div><?= View::e($member_storage_problem) ?></div>
+  <div>
+    <?= View::e($member_storage_problem) ?>
+    <?php include LUSTER_BASE . '/templates/admin/listings/_finish-setup-form.php'; ?>
+  </div>
 </div>
 <?php endif; ?>

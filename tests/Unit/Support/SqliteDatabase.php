@@ -30,6 +30,10 @@ final class SqliteDatabase
         // MySQL's NOW() has no SQLite equivalent — shim it for repos that use it.
         $pdo->sqliteCreateFunction('NOW', static fn(): string => date('Y-m-d H:i:s'));
 
+        // MySQL's named locks. One connection, so they're always free.
+        $pdo->sqliteCreateFunction('GET_LOCK', static fn(string $name, $timeout): int => 1);
+        $pdo->sqliteCreateFunction('RELEASE_LOCK', static fn(string $name): int => 1);
+
         foreach (array_filter(array_map('trim', explode(';', $ddl))) as $stmt) {
             $pdo->exec($stmt);
         }

@@ -137,6 +137,21 @@ final class Database
      * MySQL and MariaDB say "no such table" with SQLSTATE 42S02 (error 1146). SQLite,
      * which the tests use, has no SQLSTATE for it, only the message.
      */
+    /** True when a CREATE TABLE failed only because that name is already a table. */
+    public function isTableAlreadyExists(\PDOException $e): bool
+    {
+        if ($this->isSqlite()) {
+            return str_contains($e->getMessage(), 'already exists');
+        }
+
+        $info = $e->errorInfo;
+        if (is_array($info) && (($info[0] ?? null) === '42S01' || (int) ($info[1] ?? 0) === 1050)) {
+            return true;
+        }
+
+        return $e->getCode() === '42S01';
+    }
+
     private function isNoSuchTable(\PDOException $e): bool
     {
         if ($this->isSqlite()) {

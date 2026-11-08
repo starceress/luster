@@ -65,6 +65,17 @@ release page.
   Nothing gets lost while the table's gone: pending updates, reset links and Collective
   Update links all stay put, and if a fan picks that listing on Collective Update, they're
   told it wasn't changed.
+- **If adding a listing goes wrong partway, you keep the listing.** Luster used to stop at the
+  first problem and show an error page, and the only way out was to delete the listing and
+  start over. Now it saves everything it can and takes you to the listing's Edit page, with a
+  line for each thing that didn't save. If it couldn't make the member table, there's a
+  **Finish setting up** button to try again, and if that keeps failing, it tells you what to
+  ask your host.
+- **A new listing's member table is always its own.** It could end up sharing a table with
+  another listing, or taking over a table that was already there with fans in it. Now it
+  always gets a name nothing else is using. Imports and listing setup also take turns now,
+  so if you click **Finish setting up** during an import, Luster asks you to try again in a
+  moment.
 
 **Changed:**
 - **The Enthusiast migration guide doesn't list `enth_fanlistings` anymore.** It said some

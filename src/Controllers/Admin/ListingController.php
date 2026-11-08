@@ -34,6 +34,9 @@ use Luster\Repositories\EmailTemplateRepo;
 use Luster\Repositories\ListingLifecycleRepo;
 use Luster\Repositories\ListingRepo;
 use Luster\Support\MemberTableRemoval;
+use Luster\Support\MemberTablesBusy;
+use Luster\Support\MemberTableSetup;
+use Luster\Support\NewListingSetup;
 use Luster\Repositories\ListingSettingsRepo;
 use Luster\Repositories\MemberRepo;
 use Luster\Support\MemberStorageUnavailable;
@@ -587,12 +590,14 @@ final class ListingController extends AdminController
                         $formError = 'The uploaded file is not a valid image.';
                     } else {
                         $extMap   = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/gif' => 'gif', 'image/webp' => 'webp'];
-                        $dir      = dirname(__DIR__, 3) . '/public/uploads/listings/';
-                        if (!is_dir($dir)) {
-                            mkdir($dir, 0755, true);
-                        }
                         $filename = 'fl_' . bin2hex(random_bytes(8)) . '.' . $extMap[$mime];
-                        if (!move_uploaded_file($tmp, $dir . $filename)) {
+                        try {
+                            $moved = move_uploaded_file($tmp, $this->ensureUploadDirectory() . '/' . $filename);
+                        } catch (\RuntimeException $e) {
+                            error_log('[Luster] Add Listing: ' . $e->getMessage());
+                            $moved = false;
+                        }
+                        if (!$moved) {
                             $formError = 'Could not save uploaded image. Please try again.';
                         } else {
                             $image = $filename;
@@ -658,48 +663,114 @@ final class ListingController extends AdminController
             ]);
         }
 
-        // Unprefixed schema only: a fresh listing has nowhere to store members
-        // until it has its own physical member table (dbtable was left blank
-        // by insert() above) — provision one now, no-op on the enth_ schema.
-        $listingRepo->provisionMemberTable($newId, $subject);
+        // The listing exists now. Whatever else goes wrong, it stays, and the owner
+        // lands on its Edit page with one line for each thing that's missing.
+        $session  = $this->app->getSession();
+        $problems = (new NewListingSetup(
+            $listingRepo,
+            new ListingSettingsRepo($db),
+            new ListingLifecycleRepo($db),
+            new MemberRepo($db, $config),
+            new ActivityRepo($db),
+        ))->run($newId, [
+            'title'           => $title,
+            'subject'         => $subject,
+            'type'            => $listingType,
+            'description'     => $description,
+            'image'           => $image,
+            'status'          => $status,
+            'adopted_to_name' => $adoptedToName,
+            'adopted_to_url'  => $adoptedToUrl,
+            'archive_note'    => $archiveNote,
+            'archived_at'     => $archivedAtValue,
+            'admin_id'        => (int) $session->get('lstr_admin_id'),
+            'ip'              => $request->ip(),
+        ]);
 
-        // Create embed settings row — leave form URLs blank so they inherit
-        // from the global defaults in Owned Listings Settings.
-        $settingsRepo = new ListingSettingsRepo($db);
-        $settingsRepo->saveEmbedSettings(
-            $newId,
-            '',                  // form_url_join (inherits global)
-            '',                  // form_url_update (inherits global)
-            '',                  // form_url_reset (inherits global)
-            '',                  // form_url_codes_submit (inherits global)
-            true,                // codes_submit_enabled
-            '',                  // db_host
-            '',                  // db_name
-            '',                  // db_user
-            '',                  // db_pass
-        );
-        $settingsRepo->saveListingType($newId, $listingType);
-        $settingsRepo->saveDescription($newId, $description);
-        if ($image !== null) {
-            // The registry insert stores imagefile for Enthusiast compat, but the admin
-            // UI and public renderers read from lstr_fanlisting_settings.image — sync both.
-            $settingsRepo->saveImage($newId, $image);
+        if ($problems === []) {
+            return Response::redirect($this->app->getBaseUrl() . '/admin/listings');
         }
 
-        if ($isArchiving) {
-            $lifecycleRepo = new ListingLifecycleRepo($db);
-            $lifecycleRepo->upsert($newId, $status, false, false, $adoptedToName, $adoptedToUrl, $archiveNote, $archivedAtValue);
-            $session      = $this->app->getSession();
-            $activityRepo = new ActivityRepo($db);
-            $activityRepo->log(
-                (int) $session->get('lstr_admin_id'),
-                'listing.archive',
-                "Archived new listing #{$newId} ({$title}) as " . ($status === 'adopted_out' ? 'Adopted Out' : 'Closed'),
-                $request->ip(),
-            );
+        $session->set(self::setupReportKey($newId), [
+            'summary' => "This listing was added, but Luster couldn't finish everything:",
+            'lines'   => $problems,
+        ]);
+        return Response::redirect($this->app->getBaseUrl() . '/admin/listings/' . $newId . '/edit');
+    }
+
+    /** One per listing, so another listing's Edit page can't use up this one's report. */
+    private static function setupReportKey(int $listingId): string
+    {
+        return 'lstr_flash_listing_setup:' . $listingId;
+    }
+
+    // -----------------------------------------------------------------------
+    // POST /admin/listings/{id}/finish-setup
+    // -----------------------------------------------------------------------
+
+    /**
+     * Makes the member table for a listing that has none, with columns for the fields
+     * it already has. Only when no table is named at all, on the layout Luster can make
+     * one on: a listing naming a table, even a missing one, is refused and left alone.
+     */
+    public function finishSetup(Request $request, array $params): Response
+    {
+        $id          = (int) ($params['id'] ?? 0);
+        $session     = $this->app->getSession();
+        $baseUrl     = $this->app->getBaseUrl();
+        $listingRepo = new ListingRepo($this->app->getDatabase(), $this->app->getConfig());
+        $editUrl     = $baseUrl . '/admin/listings/' . $id . '/edit';
+
+        if (!$listingRepo->supportsInsert()) {
+            $session->set('lstr_flash_error', "This Luster database uses the older Enthusiast table layout (enth_ tables), and Luster can't make a member table on that layout. Nothing was changed.");
+            return Response::redirect($editUrl);
         }
 
-        return Response::redirect($this->app->getBaseUrl() . '/admin/listings');
+        try {
+            $recorded = $listingRepo->readMemberTableName($id);
+            $listing  = $recorded === '' ? $listingRepo->getById($id) : null;
+        } catch (\RuntimeException $e) {
+            error_log("[Luster] Finish setting up #{$id}: reading the listing failed: " . $e->getMessage());
+            $session->set('lstr_flash_error', MemberStorageUnavailable::CHECK_FAILED);
+            return Response::redirect($editUrl);
+        }
+
+        if ($recorded === null) {
+            return Response::notFound('Listing not found.');
+        }
+        if ($listing === null) {
+            $session->set('lstr_flash_error', 'This listing already has a member table, so nothing was changed.');
+            return Response::redirect($editUrl);
+        }
+
+        try {
+            /** @var MemberTableSetup $setup Never null here: supportsInsert() said this is the unprefixed layout. */
+            $setup = $listingRepo->provisionMemberTable($id, $listing->subject);
+        } catch (MemberTablesBusy $e) {
+            $session->set('lstr_flash_error', $e->getMessage());
+            return Response::redirect($editUrl);
+        } catch (\RuntimeException $e) {
+            error_log("[Luster] Finish setting up #{$id}: " . $e->getMessage());
+            $session->set('lstr_flash_error', "Couldn't make this listing's member table because of a database error. Nothing was changed. " . MemberTableSetup::HOST_HINT);
+            return Response::redirect($editUrl);
+        }
+
+        foreach ($setup->logLines as $line) {
+            error_log("[Luster] Finish setting up #{$id}: " . $line);
+        }
+
+        if ($setup->outcome === MemberTableSetup::LISTING_GONE) {
+            $session->set('lstr_flash_error', $setup->summary() . ' ' . implode(' ', $setup->lines()));
+            return Response::redirect($baseUrl . '/admin/listings');
+        }
+
+        if ($setup->isComplete()) {
+            $session->set('lstr_flash_success', $setup->summary());
+        } else {
+            $session->set(self::setupReportKey($id), ['summary' => $setup->summary(), 'lines' => $setup->lines()]);
+        }
+
+        return Response::redirect($editUrl);
     }
 
     /**
@@ -1361,6 +1432,8 @@ final class ListingController extends AdminController
         $error              = (string) $session->get('lstr_flash_error', '');
         $session->remove('lstr_flash_success');
         $session->remove('lstr_flash_error');
+        $setupReport = (array) $session->get(self::setupReportKey($id), []);
+        $session->remove(self::setupReportKey($id));
 
         return $this->adminLayout('admin/listings/edit.php', 'Edit Listing', 'listings', array_merge(
             $this->buildEditFormViewData($id, $listing, $request),
@@ -1368,6 +1441,7 @@ final class ListingController extends AdminController
                 'listing'          => $listing,
                 'success'             => $success,
                 'error'               => $error,
+                'listing_setup_report' => $setupReport,
                 'old'                 => [],
                 'previous_owners'     => $previousOwners,
                 'stats_template_has_previous_owners_token' => $statsTemplateHasPreviousOwnersToken,
@@ -2545,6 +2619,7 @@ final class ListingController extends AdminController
             'fields'              => $fields,
             'unsavable_fields'    => $fieldRepo->fieldsWithoutColumn($listing->dbprefix, $fields),
             'member_storage_problem' => $hasMemberTable ? '' : MemberStorageUnavailable::describe($memberRepo->tableNameFor($listing->dbprefix)),
+            'finish_setup_action' => $this->finishSetupAction($listing, $listingRepo),
             'templates'           => $templates,
             'global_templates'    => $globalTemplates,
             'global_form_urls'    => $globalFormUrls,

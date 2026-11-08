@@ -1639,6 +1639,25 @@ final class ListingSettingsRepo
     }
 
     /**
+     * The type, description and image as they're really stored, for checking that a
+     * save landed. The getters turn a failed read into a default, which could pass
+     * for what was asked. This throws instead.
+     *
+     * @return array{listing_type: ?string, description: ?string, image: ?string}|null Null when there's no row.
+     * @throws \RuntimeException if the read fails.
+     */
+    public function readSavedBasics(int $listingId): ?array
+    {
+        $stmt = $this->db->prepare(
+            'SELECT listing_type, description, image FROM lstr_fanlisting_settings WHERE fanlisting_id = :id'
+        );
+        $stmt->execute(['id' => $listingId]);
+        $row = $stmt->fetch();
+
+        return $row === false ? null : $row;
+    }
+
+    /**
      * Returns the free-text description for a listing.
      * Returns '' if the row doesn't exist, the value is null, or Migration 74 hasn't run.
      *

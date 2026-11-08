@@ -17,7 +17,12 @@ namespace Luster\Repositories;
 
 use Luster\Core\Config;
 use Luster\Core\Database;
+use Luster\Models\AdditionalField;
 use Luster\Models\Listing;
+use Luster\Support\FieldColumnMap;
+use Luster\Support\MemberTableClaims;
+use Luster\Support\MemberTableSetup;
+use Luster\Support\ProtectedTables;
 use Luster\Support\RequiredColumns;
 use RuntimeException;
 
@@ -40,6 +45,9 @@ use RuntimeException;
 final class ListingRepo
 {
     /** What insert() gives a new row itself. See RequiredColumns. */
+    /** How many names a new member table gets to try when others keep taking them first. */
+    private const CREATE_TABLE_TRIES = 5;
+
     private const INSERT_COLUMNS = [
         'title', 'subject', 'url', 'email', 'status', 'imagefile', 'category_id', 'opened', 'catid',
         'additional', 'dbtable', 'dbserver', 'dbuser', 'dbpassword', 'dbdatabase',
@@ -626,17 +634,17 @@ final class ListingRepo
     }
 
     /**
-     * Generates a unique per-listing member table name from the subject,
-     * creates it (Enthusiast-compatible schema, same shape as
-     * ListingAdminImportSource::createMemberTable()), and points
-     * owned.dbtable at it.
+     * Gives a listing its own member table, and points owned.dbtable at it.
      *
-     * Unprefixed schema only. Without this, a listing created via the admin
-     * "Add Listing" form has nowhere to store members and the join form
-     * fails. It's a no-op on the standard enth_ schema, whose members live
-     * in a {dbprefix}members table (MemberRepo) that this doesn't create:
-     * adding a listing from the admin panel only supports the unprefixed
-     * schema (insert() writes `owned`'s columns).
+     * Unprefixed schema only, where it returns what happened. It's a no-op returning
+     * null on the standard enth_ schema, whose members live in a {dbprefix}members
+     * table (MemberRepo) that this doesn't create.
+     *
+     * The table is always new: its name is one nothing has claimed, it's made with a
+     * plain CREATE TABLE, and it's only recorded on a listing that still has no table.
+     * All of that happens under MemberTableClaims, so an import can't adopt the table
+     * while it exists with no listing claiming it. A table this makes is never dropped
+     * (MemberTableSetup says why).
      *
      * email/url column widths (255/500) must match JoinController's own
      * Validator maxLength() calls exactly — narrower columns here would
@@ -644,19 +652,132 @@ final class ListingRepo
      * INSERT under strict MySQL. SQLite doesn't enforce VARCHAR(n) width
      * at all, so this can't be caught by the SQLite-backed test suite;
      * it has to be kept in sync by hand.
+     *
+     * @throws RuntimeException if no table could be made. Nothing was made or changed.
+     * @throws \Luster\Support\MemberTablesBusy if an import or another setup is running.
      */
-    public function provisionMemberTable(int $listingId, string $subject): void
+    public function provisionMemberTable(int $listingId, string $subject): ?MemberTableSetup
     {
         if (!$this->isOwnedSchema) {
-            return;
+            return null;
         }
 
-        $pdo  = $this->db->pdo();
-        $slug = $this->generateTableSlug($pdo, $subject, $listingId);
+        // Read first, so a failed read stops this with nothing left behind.
+        $fields = (new FieldRepo($this->db, $this->config))->getFieldsForListing($listingId);
 
-        if ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME) === 'sqlite') {
+        return MemberTableClaims::for($this->db, $this->config)->run(function () use ($listingId, $subject, $fields): MemberTableSetup {
+            $table = $this->createFreeMemberTable($subject);
+            $this->db->forgetTables();
+
+            [$withoutColumn, $logLines] = $this->addFieldColumns($table, $fields);
+
+            return $this->attachMemberTable($listingId, $table, $withoutColumn, $logLines);
+        });
+    }
+
+    /**
+     * The name of the listing's member table as it's really stored: '' when it has
+     * none (a NULL reads as blank, as in Listing::fromRow()), and null when there's
+     * no such listing. Unlike getById() this is for deciding what to do next, so
+     * the caller has to expect it to throw.
+     *
+     * @throws RuntimeException if the read fails.
+     */
+    public function readMemberTableName(int $listingId): ?string
+    {
+        $column = $this->isOwnedSchema ? 'dbtable' : 'dbprefix';
+        $stmt   = $this->db->prepare("SELECT {$column} FROM {$this->table} WHERE {$this->pkCol} = :id");
+        $stmt->execute(['id' => $listingId]);
+        $name = $stmt->fetchColumn();
+
+        return $name === false ? null : (string) $name;
+    }
+
+    /**
+     * Makes a new table under a name nothing has claimed. A name another request took
+     * first shows up as "already exists", and the next try picks again.
+     */
+    private function createFreeMemberTable(string $subject): string
+    {
+        $taken = [];
+        for ($try = 0; $try < self::CREATE_TABLE_TRIES; $try++) {
+            $table = $this->pickFreeTableName($subject, $taken);
+            try {
+                $this->createMemberTable($table);
+                return $table;
+            } catch (\PDOException $e) {
+                if (!$this->db->isTableAlreadyExists($e)) {
+                    throw $e;
+                }
+                $taken[strtolower($table)] = true;
+            }
+        }
+
+        throw new RuntimeException("Couldn't find a free name for a new member table.");
+    }
+
+    /**
+     * Builds a safe table name from a listing subject: lowercased, non [a-zA-Z0-9_]
+     * characters collapsed to underscores, capped at 40 characters, with a number
+     * added until nothing has claimed it. 'listing' when the subject has nothing
+     * usable in it (e.g. no Latin letters or digits at all).
+     *
+     * @param array<string, true> $taken Lowercase names already tried.
+     */
+    private function pickFreeTableName(string $subject, array $taken): string
+    {
+        $base = strtolower((string) preg_replace('/[^a-zA-Z0-9_]+/', '_', $subject));
+        $base = substr(trim($base, '_'), 0, 40);
+        if ($base === '') {
+            $base = 'listing';
+        }
+        // lstr_ names stay protected whatever number comes after them.
+        if (ProtectedTables::contains($base . '_2')) {
+            $base = 'listing_' . $base;
+        }
+
+        $claimed = $taken + $this->claimedTableNames();
+        $name    = $base;
+        for ($i = 2; isset($claimed[$name]) || ProtectedTables::contains($name); $i++) {
+            $name = $base . '_' . $i;
+        }
+
+        return $this->db->validatePrefix($name);
+    }
+
+    /**
+     * Every table that exists and every name a listing records, whether or not that
+     * table exists, all lowercase because a server can ignore case in table names.
+     *
+     * @return array<string, true>
+     * @throws RuntimeException if either list can't be read.
+     */
+    private function claimedTableNames(): array
+    {
+        $tables = $this->db->prepare($this->db->isSqlite()
+            ? "SELECT name FROM sqlite_master WHERE type = 'table'"
+            : 'SHOW TABLES');
+        $tables->execute();
+
+        $recorded = $this->db->prepare("SELECT dbtable FROM {$this->table} WHERE dbtable IS NOT NULL AND dbtable <> ''");
+        $recorded->execute();
+
+        $claimed = [];
+        foreach ([...$tables->fetchAll(\PDO::FETCH_COLUMN), ...$recorded->fetchAll(\PDO::FETCH_COLUMN)] as $name) {
+            $claimed[strtolower((string) $name)] = true;
+        }
+
+        return $claimed;
+    }
+
+    /** @param string $table Already validated by pickFreeTableName(). */
+    private function createMemberTable(string $table): void
+    {
+        $pdo = $this->db->pdo();
+
+        if ($this->db->isSqlite()) {
             $pdo->exec(
-                "CREATE TABLE IF NOT EXISTS `{$slug}` (
+                "CREATE TABLE `{$table}` (
                   `email`     TEXT NOT NULL,
                   `name`      TEXT NOT NULL DEFAULT '',
                   `country`   TEXT NOT NULL DEFAULT '',
@@ -669,69 +790,98 @@ final class ListingRepo
                   PRIMARY KEY (`email`)
                 )"
             );
-        } else {
-            $pdo->exec(
-                "CREATE TABLE IF NOT EXISTS `{$slug}` (
-                  `email`     VARCHAR(255) NOT NULL,
-                  `name`      VARCHAR(128) NOT NULL DEFAULT '',
-                  `country`   VARCHAR(128) NOT NULL DEFAULT '',
-                  `url`       VARCHAR(500) NOT NULL DEFAULT '',
-                  `pending`   TINYINT(1)   NOT NULL DEFAULT 0,
-                  `password`  VARCHAR(255) NOT NULL DEFAULT '',
-                  `showemail` TINYINT(1)   NOT NULL DEFAULT 1,
-                  `showurl`   TINYINT(1)   NOT NULL DEFAULT 1,
-                  `added`     DATE         NULL,
-                  PRIMARY KEY (`email`)
-                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
-            );
+            return;
         }
 
-        $this->db->forgetTables();
-
-        $stmt = $this->db->prepare("UPDATE {$this->table} SET dbtable = :slug WHERE {$this->pkCol} = :id");
-        $stmt->execute(['slug' => $slug, 'id' => $listingId]);
+        $pdo->exec(
+            "CREATE TABLE `{$table}` (
+              `email`     VARCHAR(255) NOT NULL,
+              `name`      VARCHAR(128) NOT NULL DEFAULT '',
+              `country`   VARCHAR(128) NOT NULL DEFAULT '',
+              `url`       VARCHAR(500) NOT NULL DEFAULT '',
+              `pending`   TINYINT(1)   NOT NULL DEFAULT 0,
+              `password`  VARCHAR(255) NOT NULL DEFAULT '',
+              `showemail` TINYINT(1)   NOT NULL DEFAULT 1,
+              `showurl`   TINYINT(1)   NOT NULL DEFAULT 1,
+              `added`     DATE         NULL,
+              PRIMARY KEY (`email`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+        );
     }
 
     /**
-     * Builds a safe, unique table name from a listing subject: lowercased,
-     * non [a-zA-Z0-9_] characters collapsed to underscores, capped at 40
-     * characters, with a numeric suffix appended on collision against any
-     * existing table. Falls back to 'listing' when the subject sanitizes
-     * to nothing (e.g. a subject with no Latin/digit characters at all).
+     * Gives the listing's existing fields their columns, so a Join with answers works
+     * on the new table. The whole set is worked out first, as if those columns already
+     * existed, and FieldColumnMap decides who gets what, so this can't disagree with
+     * what Join and the Members page read later. Two fields can want one column, and
+     * the map may give it to one of them or to neither.
+     *
+     * @param AdditionalField[] $fields
+     * @return array{0: list<string>, 1: list<string>} Fields left without a column, and what to log.
      */
-    private function generateTableSlug(\PDO $pdo, string $subject, int $listingId): string
+    private function addFieldColumns(string $table, array $fields): array
     {
-        $base = strtolower((string) preg_replace('/[^a-zA-Z0-9_]+/', '_', $subject));
-        $base = trim($base, '_');
-        $base = substr($base, 0, 40);
-        if ($base === '') {
-            $base = 'listing';
+        $columns = FieldColumnMap::CORE_COLUMNS;
+        foreach ($fields as $field) {
+            $name = (string) $field->name;
+            if (preg_match('/^[a-zA-Z0-9_]+$/', $name) === 1) {
+                $columns[] = in_array(strtolower($name), FieldColumnMap::CORE_COLUMNS, true) ? 'additional_' . $name : $name;
+            }
         }
 
-        $driver = $pdo->getAttribute(\PDO::ATTR_DRIVER_NAME);
-        $existing = [];
-        $rows = $driver === 'sqlite'
-            ? $pdo->query("SELECT name FROM sqlite_master WHERE type = 'table'")->fetchAll(\PDO::FETCH_COLUMN)
-            : $pdo->query('SHOW TABLES')->fetchAll(\PDO::FETCH_COLUMN);
-        foreach ($rows as $t) {
-            $existing[$t] = true;
+        $withoutColumn = [];
+        $logLines      = [];
+        foreach (FieldColumnMap::resolve($fields, $columns, true) as $name => $column) {
+            if ($column === null) {
+                $withoutColumn[] = (string) $name;
+                continue;
+            }
+            try {
+                // Backticked: MySQL only accepts a digits-only name as a quoted identifier.
+                $this->db->pdo()->exec("ALTER TABLE `{$table}` ADD COLUMN `{$column}` TEXT NULL");
+            } catch (\PDOException $e) {
+                $withoutColumn[] = (string) $name;
+                $logLines[]      = "adding a column for the field '{$name}' failed: " . $e->getMessage();
+            }
         }
 
-        $slug = $base;
-        $i = 2;
-        while (isset($existing[$slug])) {
-            $slug = $base . '_' . $i;
-            $i++;
+        return [$withoutColumn, $logLines];
+    }
+
+    /**
+     * Records the table, only on a listing that still has none, then reads back what
+     * the listing really says. A failed UPDATE doesn't prove it didn't save and a
+     * failed read proves nothing at all, so neither is ever called losing.
+     *
+     * @param list<string> $withoutColumn
+     * @param list<string> $logLines
+     */
+    private function attachMemberTable(int $listingId, string $table, array $withoutColumn, array $logLines): MemberTableSetup
+    {
+        try {
+            $this->db->prepare(
+                "UPDATE {$this->table} SET dbtable = :table
+                 WHERE {$this->pkCol} = :id AND (dbtable = '' OR dbtable IS NULL)"
+            )->execute(['table' => $table, 'id' => $listingId]);
+        } catch (\PDOException $e) {
+            $logLines[] = "recording the member table {$table} failed: " . $e->getMessage();
         }
 
-        // Final safety net — must match Database::validatePrefix()'s pattern
-        // exactly, since that's what every read/write against this table
-        // will be checked against later.
-        if (!preg_match('/^[a-zA-Z0-9_]+$/', $slug)) {
-            $slug = 'listing_' . $listingId;
+        try {
+            $recorded = $this->readMemberTableName($listingId);
+        } catch (RuntimeException $e) {
+            $logLines[] = "reading back the member table failed: " . $e->getMessage();
+            return new MemberTableSetup(MemberTableSetup::UNVERIFIED, $table, '', $withoutColumn, $logLines);
         }
 
-        return $slug;
+        $outcome = match ($recorded) {
+            null    => MemberTableSetup::LISTING_GONE,
+            $table  => MemberTableSetup::MADE,
+            ''      => MemberTableSetup::NOT_RECORDED,
+            default => MemberTableSetup::LOST,
+        };
+
+        return new MemberTableSetup($outcome, $table, (string) $recorded, $withoutColumn, $logLines);
     }
 
     /**

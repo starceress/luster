@@ -179,6 +179,8 @@ return [
             ListingController::class, 'edit');
         $router->post('/admin/listings/{id}/edit',
             ListingController::class, 'edit');
+        $router->post('/admin/listings/{id}/finish-setup',
+            ListingController::class, 'finishSetup');
         $router->post('/admin/listings/{id}/templates',
             ListingController::class, 'saveTemplates');
         $router->post('/admin/listings/{id}/templates/preview',

@@ -129,6 +129,17 @@ abstract class AdminController
     }
 
     /**
+     * Where the Finish setting up button posts, or '' when it shouldn't show: a listing
+     * that names a table already, even a missing one, or a layout Luster can't make one on.
+     */
+    protected function finishSetupAction(\Luster\Models\Listing $listing, \Luster\Repositories\ListingRepo $listings): string
+    {
+        return $listing->dbprefix === '' && $listings->supportsInsert()
+            ? $this->app->getBaseUrl() . '/admin/listings/' . $listing->id . '/finish-setup'
+            : '';
+    }
+
+    /**
      * Validates and normalises a raw breadcrumb array, dropping entries with
      * empty labels and trimming whitespace from all strings.
      *

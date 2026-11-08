@@ -254,6 +254,26 @@ final class ListingControllerArchiveSaveTest extends TestCase
     // -----------------------------------------------------------------------
 
     /** @param array<string,string> $params */
+    public function testAnotherListingsEditPageLeavesASetupReportAlone(): void
+    {
+        $this->boot(migrated: true);
+        $moon = $this->existingListing();
+        $this->pdo->exec("INSERT INTO owned (listingid, title, subject, url, email, status, dbtable, catid, category_id)
+            VALUES (2, 'Sun FL', 'Sun', 'https://fans.test/sun', 'owner@example.com', 2, 'moon', '|1|', 1)");
+        $this->pdo->exec('INSERT INTO lstr_fanlisting_settings (fanlisting_id) VALUES (2)');
+        $key = 'lstr_flash_listing_setup:' . $moon;
+        $_SESSION[$key] = ['summary' => "Moon's report", 'lines' => ['Set the image again.']];
+
+        $sun = $this->showPage('edit', ['id' => '2']);
+        self::assertStringNotContainsString('Set the image again.', $sun);
+        self::assertArrayHasKey($key, $_SESSION, 'still waiting for Moon');
+
+        $first = $this->showPage('edit', ['id' => (string) $moon]);
+        self::assertStringContainsString('Set the image again.', $first);
+        self::assertArrayNotHasKey($key, $_SESSION, 'shown once');
+        self::assertStringNotContainsString('Set the image again.', $this->showPage('edit', ['id' => (string) $moon]));
+    }
+
     private function showPage(string $action, array $params): string
     {
         $request = new Request([], [], ['REQUEST_METHOD' => 'GET', 'REMOTE_ADDR' => '127.0.0.1', 'HTTP_HOST' => 'luster.test'], [], []);

@@ -5,12 +5,15 @@ declare(strict_types=1);
 namespace Luster\Tests\Unit;
 
 use Luster\Controllers\Admin\ImportController;
+use Luster\Controllers\Admin\ListingController;
 use Luster\Core\Application;
 use Luster\Core\Database;
 use Luster\Core\Request;
 use Luster\Import\EnthusiastImportSource;
 use Luster\Import\ImportOptions;
 use Luster\Repositories\MemberRepo;
+use Luster\Support\MemberTableClaims;
+use Luster\Support\MemberTablesBusy;
 use Luster\Tests\Unit\Support\EnthusiastImportFixture;
 use Luster\Tests\Unit\Support\TracingPdo;
 use PHPUnit\Framework\TestCase;
@@ -171,6 +174,79 @@ final class ImportControllerMemberConfirmationTest extends TestCase
 
         self::assertTrue($this->tableExists($pdo, 'moon'));
         self::assertTrue($memberRepo->hasTable('moon'), 'the kept answer was dropped after the import');
+    }
+
+    private function claimsLock(Application $app): string
+    {
+        return MemberTableClaims::for($app->getDatabase(), $app->getConfig())->lockName();
+    }
+
+    public function testAnImportHoldsTheTableClaimsWhileItMakesAndRecordsTables(): void
+    {
+        [$app, $pdo] = $this->app();
+        $_SESSION['lstr_import_scope'] = $this->scope();
+        $fingerprint = $this->fingerprint($pdo);
+        $lock = $this->claimsLock($app);
+        $held = [];
+        $pdo->beforeStatement = static function (string $sql) use ($pdo, $lock, &$held): void {
+            if (preg_match('/INSERT INTO owned|CREATE TABLE IF NOT EXISTS `moon`/', $sql) === 1) {
+                $held[] = in_array($lock, $pdo->locksHeld, true);
+            }
+        };
+
+        (new ImportController($app))->run($this->post(['confirm_member_location' => '1', 'member_location_fingerprint' => $fingerprint]), ['source' => 'enthusiast']);
+
+        self::assertNotSame([], $held);
+        self::assertNotContains(false, $held);
+        self::assertSame([], $pdo->locksHeld, 'let go afterwards');
+    }
+
+    public function testAnImportThatCantGetTheClaimsGoesBackToThePreviewWithNothingWritten(): void
+    {
+        [$app, $pdo] = $this->app();
+        $_SESSION['lstr_import_scope'] = $this->scope();
+        $pdo->lockAnswers[$this->claimsLock($app)] = 0;
+
+        $response = (new ImportController($app))->run($this->post([]), ['source' => 'enthusiast']);
+
+        self::assertStringEndsWith('/admin/import/enthusiast/preview', $this->location($response));
+        self::assertSame(MemberTablesBusy::MESSAGE, $_SESSION['lstr_flash_error']);
+        self::assertSame(0, $this->rowCount($pdo, 'owned'));
+        self::assertFalse($this->tableExists($pdo, 'moon'));
+    }
+
+    /**
+     * The gap: Finish has made `moon` and hasn't recorded it, so it looks like a table no
+     * listing claims, which is what an import adopts. The import arriving then has to wait.
+     */
+    public function testAnImportArrivingMidFinishCantAdoptTheNewTable(): void
+    {
+        [$app, $pdo] = $this->app();
+        $_SESSION['lstr_import_scope'] = $this->scope();
+        $fingerprint = $this->fingerprint($pdo);
+        $pdo->exec("INSERT INTO owned (title, subject, url) VALUES ('Mine', 'Moon', 'https://fans.test/mine/')");
+        $id   = (int) $pdo->lastInsertId();
+        $lock = $this->claimsLock($app);
+
+        $import = null;
+        $pdo->beforeStatement = function (string $sql) use (&$import, $pdo, $app, $lock, $fingerprint): void {
+            if ($import === null && str_contains($sql, 'UPDATE owned SET dbtable')) {
+                $import = false;
+                // From the import's connection, Finish has it.
+                $pdo->lockAnswers[$lock] = 0;
+                $import = (new ImportController($app))->run(
+                    $this->post(['confirm_member_location' => '1', 'member_location_fingerprint' => $fingerprint]),
+                    ['source' => 'enthusiast'],
+                );
+                unset($pdo->lockAnswers[$lock]);
+            }
+        };
+
+        (new ListingController($app))->finishSetup(new Request([], [], ['REQUEST_METHOD' => 'POST'], [], []), ['id' => (string) $id]);
+
+        self::assertStringEndsWith('/admin/import/enthusiast/preview', $this->location($import));
+        self::assertSame([['listingid' => $id]], $pdo->query("SELECT listingid FROM owned WHERE dbtable = 'moon'")->fetchAll());
+        self::assertSame(0, $this->rowCount($pdo, 'moon'), "the import's fans didn't land in it");
     }
 
     /**

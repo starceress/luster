@@ -42,6 +42,8 @@ use Luster\Repositories\ListingRepo;
 use Luster\Repositories\ListingSettingsRepo;
 use Luster\Repositories\SiteSettingsRepo;
 use Luster\Repositories\TemplateRevisionRepo;
+use Luster\Support\MemberTableClaims;
+use Luster\Support\MemberTablesBusy;
 use ZipArchive;
 
 /**
@@ -876,12 +878,16 @@ final class ImportController extends AdminController
         $backToPreview = false;
 
         try {
+            // An import decides which member tables are free and claims them later, so
+            // nothing else can make or record one until it's done.
+            $claims = MemberTableClaims::for($this->app->getDatabase(), $this->app->getConfig());
+
             if ($source === 'bellabuffs') {
                 $targetPdo = $this->app->getDatabase()->pdo();
-                $result    = $adapter->run($targetPdo, $targetPdo, $options);
+                $result    = $claims->run(static fn() => $adapter->run($targetPdo, $targetPdo, $options));
             } elseif ($dumpPrefix !== null) {
                 $targetPdo = $this->app->getDatabase()->pdo();
-                $result    = $adapter->run($targetPdo, $targetPdo, $options);
+                $result    = $claims->run(static fn() => $adapter->run($targetPdo, $targetPdo, $options));
             } else {
                 $guardError = $this->validateStoredCredentials($credentials);
                 if ($guardError !== null) {
@@ -889,7 +895,7 @@ final class ImportController extends AdminController
                 }
                 $sourcePdo = $adapter->openConnection($credentials);
                 $targetPdo = $this->app->getDatabase()->pdo();
-                $result    = $adapter->run($sourcePdo, $targetPdo, $options);
+                $result    = $claims->run(static fn() => $adapter->run($sourcePdo, $targetPdo, $options));
             }
 
             $session->set(self::SESSION_RESULT, $result);
@@ -914,7 +920,7 @@ final class ImportController extends AdminController
             $session->remove(self::SESSION_SCOPE);
             $session->remove(self::SESSION_ZIP_PATH);
             $this->cleanupBbTempFiles();
-        } catch (MemberConfirmationChanged $e) {
+        } catch (MemberConfirmationChanged | MemberTablesBusy $e) {
             // Nothing was written. An uploaded file's tables stay, to look at again.
             $backToPreview = true;
             $error = $e->getMessage();
