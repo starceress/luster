@@ -21,6 +21,7 @@ use Luster\Repositories\PreviousOwnersRepo;
 use Luster\Repositories\SiteSettingsRepo;
 use Luster\Support\DateFormatter;
 use Luster\Support\ListingTemplateResolver;
+use Luster\Support\MemberStorageUnavailable;
 use Luster\Support\PreviousOwnersRenderer;
 
 // ---------------------------------------------------------------------------
@@ -100,17 +101,10 @@ $_lusterNewestLimit = (static function (?int $pl, ?string $gl): int {
     $_lusterSiteSettingsRepo->get('stat_newmembers_limit'),
 );
 
-$_lusterMemberRepo = new MemberRepo($_lusterApp->getDatabase(), $_lusterApp->getConfig());
-$_lusterPrefix     = $_lusterListing->dbprefix;
-
-$_lusterApproved   = $_lusterMemberRepo->countApproved($_lusterPrefix);
-$_lusterPending    = $_lusterMemberRepo->countPending($_lusterPrefix);
-$_lusterCountries  = $_lusterMemberRepo->countUniqueCountries($_lusterPrefix);
-$_lusterNewest     = $_lusterMemberRepo->getNewestMembers($_lusterPrefix, $_lusterNewestLimit);
-$_lusterMemberDate = $_lusterMemberRepo->getMostRecentApprovedDate($_lusterPrefix);
-
 // Expose output variables for host pages — all pre-escaped with htmlspecialchars.
 // These are available after the embed runs, for use in the host page's <head> or body.
+// Set before the member counts, from the listing alone, so they're there (and this
+// listing's, not an earlier embed's) even when there are no members to count.
 $luster_description     = htmlspecialchars(
     (string) ($_lusterSettingsRepo->getDescription($_lusterListingId) ?? ''),
     ENT_QUOTES | ENT_SUBSTITUTE,
@@ -124,6 +118,26 @@ $luster_listing_url     = htmlspecialchars($_lusterListing->url,     ENT_QUOTES 
 $luster_meta_description = $luster_description !== ''
     ? $luster_description
     : htmlspecialchars('A fanlisting for ' . $_lusterListing->subject, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+
+$_lusterMemberRepo = new MemberRepo($_lusterApp->getDatabase(), $_lusterApp->getConfig());
+$_lusterPrefix     = $_lusterListing->dbprefix;
+
+// A listing with no member table has nothing to count. Said plainly, with nothing
+// logged, because the owner sees it on their own pages.
+if (!$_lusterMemberRepo->hasTable($_lusterPrefix)) {
+    $_lusterHtml = '<p class="fl-empty">' . htmlspecialchars(MemberStorageUnavailable::MEMBERS_MESSAGE, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</p>';
+    if ($luster_return ?? false) {
+        return $_lusterHtml;
+    }
+    echo $_lusterHtml;
+    return;
+}
+
+$_lusterApproved   = $_lusterMemberRepo->countApproved($_lusterPrefix);
+$_lusterPending    = $_lusterMemberRepo->countPending($_lusterPrefix);
+$_lusterCountries  = $_lusterMemberRepo->countUniqueCountries($_lusterPrefix);
+$_lusterNewest     = $_lusterMemberRepo->getNewestMembers($_lusterPrefix, $_lusterNewestLimit);
+$_lusterMemberDate = $_lusterMemberRepo->getMostRecentApprovedDate($_lusterPrefix);
 
 // ---------------------------------------------------------------------------
 // 5. Load template from DB (falls back to default)

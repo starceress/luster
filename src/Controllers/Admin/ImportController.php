@@ -932,6 +932,11 @@ final class ImportController extends AdminController
                 // Non-fatal: a logging failure must not mask the original import error.
             }
         } finally {
+            // An import can make or adopt member tables on this connection, even one that
+            // failed partway, and something earlier in the request may already have asked
+            // about them. The next check reads what's really there.
+            $this->app->getDatabase()->forgetTables();
+
             if ($dumpPrefix !== null && !$backToPreview && self::noSaveLeftOpen($this->app->getDatabase()->pdo())) {
                 $this->cleanupDumpTables();
                 $session->remove(self::SESSION_DUMP_PREFIX);

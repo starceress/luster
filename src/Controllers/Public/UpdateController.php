@@ -38,6 +38,7 @@ use Luster\Support\ListingFormUrlResolver;
 use Luster\Support\MemberAddressBusy;
 use Luster\Support\MemberChangeList;
 use Luster\Support\MemberEmailRekey;
+use Luster\Support\MemberStorageUnavailable;
 use Luster\Support\MemberRemoval;
 use Luster\Support\MemberSignIn;
 use Luster\Support\MemberWidths;
@@ -97,6 +98,12 @@ final class UpdateController
         // Archived listings (Closed/Adopted Out) no longer accept sign-ins for updates.
         if ((new \Luster\Repositories\ListingLifecycleRepo($this->app->getDatabase()))->getByListingId($listingId) !== null) {
             $session->set('lstr_flash_error:' . $marker, 'This fanlisting is no longer accepting membership updates.');
+            return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $formUrl);
+        }
+
+        // No member table: nobody can be signed in against it.
+        if (!(new MemberRepo($this->app->getDatabase(), $this->app->getConfig()))->hasTable($listing->dbprefix)) {
+            $session->set('lstr_flash_error:' . $marker, MemberStorageUnavailable::UPDATE_MESSAGE);
             return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $formUrl);
         }
 
@@ -233,6 +240,12 @@ final class UpdateController
         $old    = FieldAnswers::oldForm($request->postAll(), ['new_name', 'new_email', 'url', 'country'], $fields);
         $backTo = $embedReturnTo !== '' ? $embedReturnTo : $formUrl;
 
+        // No member table: checked before anything, because a deletion removes the
+        // fan's requests and links before the member.
+        if (!(new MemberRepo($this->app->getDatabase(), $this->app->getConfig()))->hasTable($listing->dbprefix)) {
+            return $this->refuse($marker, MemberStorageUnavailable::UPDATE_MESSAGE, $old, $backTo);
+        }
+
         if ($rateLimit->isBlocked($ip, RateLimit::ACTION_PUBLIC_UPDATE)) {
             return $this->refuse($marker, 'Too many attempts. Please try again later.', $old, $backTo);
         }
@@ -280,6 +293,8 @@ final class UpdateController
             );
         } catch (MemberAddressBusy) {
             return $this->refuse($marker, MemberAddressBusy::MESSAGE, $old, $backTo);
+        } catch (MemberStorageUnavailable) {
+            return $this->refuse($marker, MemberStorageUnavailable::UPDATE_MESSAGE, $old, $backTo);
         }
 
         // Mail waits until the locks are released.

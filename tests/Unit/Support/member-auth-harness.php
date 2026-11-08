@@ -22,7 +22,9 @@ declare(strict_types=1);
  php_zone and db_now set PHP's zone and freeze what the database's NOW() says, to put
  the two clocks far apart. Without them, NOW() follows PHP's clock.
 
- Listings: 1 Moon and 2 Sun. Steps are in the switch below. GET_LOCK and friends are
+ Listings: 1 Moon and 2 Sun. A step can drop a member table ("drop_member_table") or
+ blank a listing's table name ("blank_member_table"); a dropped table reads back as null.
+ Steps are in the switch below. GET_LOCK and friends are
  TracingPdo's scripted versions, so a test can make a chosen lock refuse and see the
  order of every lock, read and write. Waiting for a lock really happening is checked
  on MariaDB instead, because this is only ever one connection.
@@ -169,7 +171,9 @@ function authFixture(string $root, array $s): array
         success_template TEXT NULL, contact_enabled INTEGER NOT NULL DEFAULT 1, contact_recipient TEXT NULL,
         form_url_contact TEXT NOT NULL DEFAULT '', affiliate_apply_enabled INTEGER NOT NULL DEFAULT 1,
         form_url_affiliate_apply TEXT NOT NULL DEFAULT '', redirect_url_affiliate_apply TEXT NOT NULL DEFAULT '',
-        affiliate_apply_sent_template TEXT NULL, for_adoption INTEGER NOT NULL DEFAULT 1)");
+        affiliate_apply_sent_template TEXT NULL, for_adoption INTEGER NOT NULL DEFAULT 1,
+        description TEXT NULL, stat_newmembers_limit INTEGER NULL, members_per_page INTEGER NULL,
+        stats_template TEXT NULL, members_template TEXT NULL, pagination_template TEXT NULL)");
     foreach ([1, 2] as $id) {
         $pdo->prepare("INSERT INTO lstr_fanlisting_settings (fanlisting_id, last_updated, listing_type, queue_updates) VALUES (?, '2020-01-01', 'fanlisting', ?)")
             ->execute([$id, !empty($s['queue_updates']) ? 1 : 0]);
@@ -279,6 +283,72 @@ function insertMember(TracingPdo $pdo, string $layout, array $m): void
     $pdo->quiet($sql);
 }
 
+/**
+ * Runs a real public/embed file for a listing on this fixture's database. An embed boots
+ * from the live config/app.php beside it, so it runs from a copy in a temp folder whose
+ * bootstrap.php hands back this fixture's Application. The session is already running.
+ *
+ * @param array<string, string> $vars The host page's $luster_* values going in.
+ * @param string|null $url The address the browser is on, when its query string matters.
+ * @return array{html: string, vars: array<string, mixed>} The output, and those values after.
+ */
+function drawEmbed(Application $app, string $root, string $embed, int $listing, array $vars, ?string $url = null): array
+{
+    static $tree = null;
+    if ($tree === null) {
+        $tree = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'lstr_auth_embed_' . uniqid('', true);
+        mkdir($tree . '/public/embed', 0777, true);
+        mkdir($tree . '/vendor');
+        mkdir($tree . '/config');
+        file_put_contents($tree . '/vendor/autoload.php', "<?php\n");
+        file_put_contents($tree . '/config/app.php', "<?php\nreturn [];\n");
+        file_put_contents($tree . '/bootstrap.php', "<?php\nreturn \$GLOBALS['lusterHarnessApp'];\n");
+        mkdir($tree . '/sessions');
+        foreach (['members.php', 'stats.php', 'update.php', 'collective-update.php'] as $file) {
+            copy($root . '/public/embed/' . $file, $tree . '/public/embed/' . $file);
+        }
+
+        // An embed starts the session, so it has to really be running, with what the
+        // harness already put in it kept.
+        $keep = $_SESSION ?? [];
+        session_name('luster_session');
+        session_save_path($tree . '/sessions');
+        session_start();
+        $_SESSION = $keep;
+
+        register_shutdown_function(static function () use ($tree): void {
+            session_write_close();
+            foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($tree, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::CHILD_FIRST) as $path) {
+                $path->isDir() ? rmdir((string) $path) : unlink((string) $path);
+            }
+            rmdir($tree);
+        });
+    }
+
+    $GLOBALS['lusterHarnessApp'] = $app;
+    $_SERVER['REQUEST_METHOD']   = 'GET';
+    $_SERVER['REQUEST_URI']      = '/' . $embed;
+    $_GET                        = [];
+    if ($url !== null) {
+        $query = (string) parse_url($url, PHP_URL_QUERY);
+        parse_str($query, $_GET);
+        $_SERVER['REQUEST_URI'] = parse_url($url, PHP_URL_PATH) . '?' . $query;
+    }
+
+    return (static function (string $lusterHarnessFile, int $luster_fanlisting_id, array $lusterHarnessVars): array {
+        extract($lusterHarnessVars);
+        $luster_return = true;
+        $html = (string) require $lusterHarnessFile;
+        $out  = [];
+        foreach (get_defined_vars() as $name => $value) {
+            if (str_starts_with($name, 'luster_') && is_scalar($value)) {
+                $out[$name] = $value;
+            }
+        }
+        return ['html' => $html, 'vars' => $out];
+    })($tree . '/public/embed/' . $embed . '.php', $listing, $vars);
+}
+
 function fileFrom(string $path, int $offset): string
 {
     clearstatcache(true, $path);
@@ -308,6 +378,8 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
 
     $tokens = [];
     $ids    = [];
+    $embeds = [];
+    $redirect = null;
     $mailAtRelease = [];
     $pdo->beforeStatement = static function (string $sql) use (&$mailAtRelease, $mailFile): void {
         if (str_contains($sql, 'RELEASE_LOCK')) {
@@ -330,6 +402,8 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
         $listing = (int) ($step['listing'] ?? 1);
         $email   = (string) ($step['email'] ?? 'a@x.test');
         $body    = $step['post'] ?? [];
+        // Each step stands for its own request, which starts knowing nothing about tables.
+        $app->getDatabase()->forgetTables();
         try {
             switch ($step['do']) {
                 // ---- Scripting ----
@@ -375,6 +449,14 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
                     break;
                 case 'sql':
                     $pdo->quiet((string) $step['sql']);
+                    break;
+                case 'drop_member_table':
+                    $pdo->quiet('DROP TABLE ' . memberTable($layout, $listing));
+                    break;
+                case 'blank_member_table':
+                    $pdo->quiet($layout === 'owned'
+                        ? 'UPDATE owned SET dbtable = \'\' WHERE listingid = ' . $listing
+                        : 'UPDATE enth_fanlistings SET dbprefix = \'\' WHERE id = ' . $listing);
                     break;
                 case 'set_password':
                     $pdo->quiet('UPDATE ' . memberTable($layout, $listing) . ' SET password = ' . $pdo->quote(cheapHash((string) $step['password'])) . ' WHERE email = ' . $pdo->quote($email));
@@ -645,7 +727,22 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
                     break;
                 case 'collective':
                     $session->set('lstr_embed_return_to', 'https://fans.test/update.php');
-                    (new CollectiveUpdateController($app))->submit($post($body + ['_cu_token' => $tokens['collective']]));
+                    $redirect = (new CollectiveUpdateController($app))->submit($post($body + ['_cu_token' => $tokens['collective']]))->getRedirectUrl();
+                    break;
+
+                // ---- Embeds, drawn as a site owner's page would ----
+                case 'embed':
+                    // "vars" are the host page's $luster_* values going in, as an earlier embed
+                    // on the same page would leave them; the result has them coming out.
+                    // "follow" lands where the last step redirected; "collective_link" opens the
+                    // emailed link.
+                    $url = null;
+                    if (!empty($step['follow'])) {
+                        $url = $redirect ?? throw new RuntimeException('No redirect to follow.');
+                    } elseif (!empty($step['collective_link'])) {
+                        $url = 'https://fans.test/update.php?_luster_cu_token=' . urlencode($tokens['collective']);
+                    }
+                    $embeds[] = drawEmbed($app, $root, (string) $step['embed'], $listing, $step['vars'] ?? [], $url);
                     break;
 
                 // ---- KIM ----
@@ -722,7 +819,10 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
                 if (!str_contains((string) $key, 'old')) {
                     $flashes[(string) $key] = $value;
                 }
-                unset($_SESSION[$key]);
+                // Kept when the next step is the page a browser would be redirected to.
+                if (empty($step['keep_flashes'])) {
+                    unset($_SESSION[$key]);
+                }
             }
         }
         $stepFlashes[] = $flashes;
@@ -733,9 +833,17 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
     $traced = $pdo->statements;
     $read = static fn(string $sql): array => $pdo->query($sql)->fetchAll(PDO::FETCH_ASSOC);
 
+    // A scenario can drop a listing's member table, which then reads as null.
     $members = [];
     foreach ([1, 2] as $l) {
-        $members[$l] = $read('SELECT * FROM ' . memberTable($layout, $l) . ' ORDER BY email');
+        try {
+            $members[$l] = $read('SELECT * FROM ' . memberTable($layout, $l) . ' ORDER BY email');
+        } catch (\PDOException $e) {
+            if (!str_contains($e->getMessage(), 'no such table')) {
+                throw $e;
+            }
+            $members[$l] = null;
+        }
     }
     $kim = [];
     foreach ($read('SELECT * FROM lstr_kim_members ORDER BY id') as $row) {
@@ -766,6 +874,7 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
             'remember_tokens' => 'lstr_admin_remember_tokens',
         ]),
         'flashes'        => $stepFlashes,
+        'embeds'         => $embeds,
         'error_log'      => $read('SELECT level, message, source FROM lstr_error_log ORDER BY id'),
         'codes'          => $read('SELECT fanlisting_id, status FROM lstr_codes ORDER BY id'),
         'affiliates'     => $read('SELECT fanlisting_id, name FROM lstr_affiliates ORDER BY id'),

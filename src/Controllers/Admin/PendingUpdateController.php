@@ -20,7 +20,10 @@ use Luster\Core\Request;
 use Luster\Core\Response;
 use Luster\Core\Session;
 use Luster\Repositories\ActivityRepo;
+use Luster\Repositories\ListingRepo;
+use Luster\Repositories\MemberRepo;
 use Luster\Repositories\PendingUpdateRepo;
+use Luster\Support\MemberStorageUnavailable;
 use Luster\Support\QueuedUpdateApplier;
 
 /**
@@ -126,9 +129,10 @@ final class PendingUpdateController
     /**
      * Approves or rejects a specific set of pending updates identified by their IDs.
      *
-     * Rejected rows are deleted without applying anything. Approved rows go oldest
-     * first whatever order they were ticked in, and no email is sent. Emails only go
-     * through single-approve and Approve All.
+     * Rejected rows are deleted without applying anything, except a row whose listing
+     * has no member table, which stays queued and is counted under no_table. Approved
+     * rows go oldest first whatever order they were ticked in, and no email is sent.
+     * Emails only go through single-approve and Approve All.
      */
     public function bulk(Request $request, array $params): Response
     {
@@ -148,8 +152,25 @@ final class PendingUpdateController
 
         $tally = [];
         if ($action === 'reject') {
-            $count = 0;
+            $count    = 0;
+            $problems = []; // Listing id => what's wrong with its member table, '' for nothing.
             foreach ($ids as $id) {
+                $pending = $pendingRepo->getById($id);
+                if ($pending === null) {
+                    continue;
+                }
+                $listingId = (int) $pending->fanlisting_id;
+                try {
+                    $problems[$listingId] ??= $this->memberStorageProblem($listingId);
+                } catch (\Throwable $e) {
+                    error_log('[Luster] Checking the member table for listing #' . $listingId . ' failed: ' . $e->getMessage());
+                    $tally['failed'] = ($tally['failed'] ?? 0) + 1;
+                    continue;
+                }
+                if ($problems[$listingId] !== '') {
+                    $tally['no_table'] = ($tally['no_table'] ?? 0) + 1;
+                    continue;
+                }
                 if ($pendingRepo->delete($id)) {
                     $count++;
                 }
@@ -189,7 +210,8 @@ final class PendingUpdateController
      *
      * The pending row is deleted and the action is logged. The fan receives no
      * notification on rejection. If an approval got there first, this says so
-     * rather than claiming it was rejected.
+     * rather than claiming it was rejected. A request whose listing has no member
+     * table stays queued, the same as approving it would leave it.
      */
     public function reject(Request $request, array $params): Response
     {
@@ -203,7 +225,23 @@ final class PendingUpdateController
 
         $pending = $pendingRepo->getById($id);
 
-        if ($pending === null || !$pendingRepo->delete($id)) {
+        if ($pending === null) {
+            $session->set('lstr_flash_error', 'That update was already handled.');
+            return Response::redirect($baseUrl . '/admin/members');
+        }
+
+        try {
+            $problem = $this->memberStorageProblem((int) $pending->fanlisting_id);
+        } catch (\Throwable $e) {
+            error_log('[Luster] Checking the member table for listing #' . $pending->fanlisting_id . ' failed: ' . $e->getMessage());
+            $problem = "Couldn't check this listing's member table because of a database error.";
+        }
+        if ($problem !== '') {
+            $session->set('lstr_flash_error', $problem . " Nothing was changed, and it's still in the queue.");
+            return Response::redirect($baseUrl . '/admin/members?listing_id=' . $pending->fanlisting_id . '&status=pending');
+        }
+
+        if (!$pendingRepo->delete($id)) {
             $session->set('lstr_flash_error', 'That update was already handled.');
             return Response::redirect($baseUrl . '/admin/members');
         }
@@ -219,6 +257,30 @@ final class PendingUpdateController
         return Response::redirect(
             $baseUrl . '/admin/members?listing_id=' . $pending->fanlisting_id . '&status=pending'
         );
+    }
+
+    /**
+     * What's wrong with a listing's member table, or '' when it's there. While it isn't,
+     * a queued request for that listing stays put whatever the owner clicks, because
+     * nothing about it can be settled. A listing that's gone altogether has nothing to
+     * wait for, so its requests can still be rejected ('' here too).
+     *
+     * @throws \PDOException if the check itself fails.
+     */
+    private function memberStorageProblem(int $listingId): string
+    {
+        $db      = $this->app->getDatabase();
+        $config  = $this->app->getConfig();
+        $listing = (new ListingRepo($db, $config))->getById($listingId);
+        if ($listing === null) {
+            return '';
+        }
+
+        $memberRepo = new MemberRepo($db, $config);
+
+        return $memberRepo->hasTable($listing->dbprefix)
+            ? ''
+            : MemberStorageUnavailable::describe($memberRepo->tableNameFor($listing->dbprefix));
     }
 
     /**

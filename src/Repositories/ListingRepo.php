@@ -368,6 +368,7 @@ final class ListingRepo
 
         // Step 1: rename the member table
         $this->db->pdo()->exec("RENAME TABLE `{$validatedOld}` TO `{$validatedNew}`");
+        $this->db->forgetTables();
 
         // Step 2: update the registry row — roll back the rename on failure
         $dbCol = $this->isOwnedSchema ? 'dbtable' : 'dbprefix';
@@ -383,6 +384,7 @@ final class ListingRepo
             } catch (\PDOException) {
                 // Rollback failed — swallow and fall through to re-throw original
             }
+            $this->db->forgetTables();
             throw $e;
         }
     }
@@ -683,6 +685,8 @@ final class ListingRepo
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
             );
         }
+
+        $this->db->forgetTables();
 
         $stmt = $this->db->prepare("UPDATE {$this->table} SET dbtable = :slug WHERE {$this->pkCol} = :id");
         $stmt->execute(['slug' => $slug, 'id' => $listingId]);

@@ -10,6 +10,7 @@ use Luster\Core\Database;
 use Luster\Core\Request;
 use Luster\Import\EnthusiastImportSource;
 use Luster\Import\ImportOptions;
+use Luster\Repositories\MemberRepo;
 use Luster\Tests\Unit\Support\EnthusiastImportFixture;
 use Luster\Tests\Unit\Support\TracingPdo;
 use PHPUnit\Framework\TestCase;
@@ -150,6 +151,26 @@ final class ImportControllerMemberConfirmationTest extends TestCase
         self::assertTrue($this->tableExists($pdo, self::PREFIX . 'moon'), "the uploaded file's tables stay, to look at again");
         self::assertSame(self::PREFIX, $_SESSION['lstr_import_dump_prefix']);
         self::assertSame($this->scope(), $_SESSION['lstr_import_scope']);
+    }
+
+    /**
+     * Something earlier in the request, like a scheduled notice, can ask about a member
+     * table before the import makes it. The answer kept from then mustn't outlive the import.
+     */
+    public function testAnImportMakesTheNextTableCheckReadWhatsThere(): void
+    {
+        [$app, $pdo] = $this->app();
+        $_SESSION['lstr_import_scope'] = $this->scope();
+        $memberRepo = new MemberRepo($app->getDatabase(), $app->getConfig());
+        self::assertFalse($memberRepo->hasTable('moon'), 'not made yet, and that answer is kept');
+
+        (new ImportController($app))->run(
+            $this->post(['confirm_member_location' => '1', 'member_location_fingerprint' => $this->fingerprint($pdo)]),
+            ['source' => 'enthusiast'],
+        );
+
+        self::assertTrue($this->tableExists($pdo, 'moon'));
+        self::assertTrue($memberRepo->hasTable('moon'), 'the kept answer was dropped after the import');
     }
 
     /**

@@ -48,6 +48,9 @@ use Luster\Support\OwnerNotice;
  */
 final class CollectiveUpdateController
 {
+    /** The result's intro for chosen listings with no member table. */
+    private const UNAVAILABLE_INTRO = "The following listing(s) can't take changes right now, so nothing was changed there:";
+
     public function __construct(private readonly Application $app) {}
 
     /**
@@ -176,21 +179,30 @@ final class CollectiveUpdateController
 
         $memberships = self::findMembershipsForEmail($email, $this->app);
 
-        if ($memberships === []) {
-            $session->set('lstr_flash_error:' . $marker, 'No active memberships were found for your email address.');
-            return Response::redirect($tokenUrl);
-        }
-
         // Build a map of valid listing IDs to their membership entry
         $validMap = [];
         foreach ($memberships as $m) {
             $validMap[$m['listing']->id] = $m;
         }
 
-        // Submitted listing IDs must be a subset of valid memberships
-        $rawIds      = (array) $request->post('listing_ids', []);
-        $selectedIds = array_unique(array_filter(array_map('intval', $rawIds)));
-        $selectedIds = array_values(array_filter($selectedIds, fn(int $id) => isset($validMap[$id])));
+        // Submitted listing IDs must be a subset of valid memberships. A chosen listing
+        // with no member table isn't one, because nobody can be found there, so it's
+        // picked out here to be named rather than dropped without a word.
+        $rawIds       = (array) $request->post('listing_ids', []);
+        $requestedIds = array_values(array_unique(array_filter(array_map('intval', $rawIds))));
+        $selectedIds  = array_values(array_filter($requestedIds, fn(int $id) => isset($validMap[$id])));
+        $unavailable  = $this->unavailableListings(array_values(array_diff($requestedIds, $selectedIds)));
+
+        // Nothing chosen can be done. The link isn't used, so it still works later.
+        if ($selectedIds === [] && $unavailable !== []) {
+            $session->set('lstr_flash_error:' . $marker, self::unavailableMessage($unavailable));
+            return Response::redirect($tokenUrl);
+        }
+
+        if ($memberships === []) {
+            $session->set('lstr_flash_error:' . $marker, 'No active memberships were found for your email address.');
+            return Response::redirect($tokenUrl);
+        }
 
         $newName            = trim((string) $request->post('name', ''));
         $newEmail           = trim((string) $request->post('new_email', ''));
@@ -209,7 +221,7 @@ final class CollectiveUpdateController
         // Permanently delete membership instead of updating it — skips every
         // other field entirely, matching the single-listing update form.
         if ($deleteMembership) {
-            return $this->deleteMemberships($selectedIds, $validMap, $email, $embedReturnTo, $tokenRepo, $rawToken, $tokenUrl);
+            return $this->deleteMemberships($selectedIds, $validMap, $email, $embedReturnTo, $tokenRepo, $rawToken, $tokenUrl, $unavailable);
         }
 
         $v = new Validator(['name' => $newName, 'new_email' => $newEmail, 'url' => $newUrl, 'country' => $newCountry, 'new_password' => $newPassword]);
@@ -250,7 +262,7 @@ final class CollectiveUpdateController
         $memberRepo    = new MemberRepo($this->app->getDatabase(), $this->app->getConfig());
         $settingsRepo  = new ListingSettingsRepo($this->app->getDatabase());
         $lifecycleRepo = new ListingLifecycleRepo($this->app->getDatabase());
-        $results       = ['updated' => [], 'queued' => [], 'skipped' => [], 'email_conflict' => [], 'failed' => [], 'unconfirmed' => []];
+        $results       = ['updated' => [], 'queued' => [], 'skipped' => [], 'email_conflict' => [], 'failed' => [], 'unconfirmed' => [], 'unavailable' => $unavailable];
 
         // What the owner gets told, one entry per listing that really changed.
         $ownerEntries = [];
@@ -485,6 +497,13 @@ final class CollectiveUpdateController
                 'outro' => 'Please check your details there before trying again, or contact the listing owner.' . $unconfirmedPassword,
             ];
         }
+        if ($results['unavailable'] !== []) {
+            $sections[] = [
+                'intro' => self::UNAVAILABLE_INTRO,
+                'items' => $results['unavailable'],
+                'outro' => 'Please request a new link and try again later.',
+            ];
+        }
 
         if ($sections === []) {
             $session->set('lstr_flash_success_html:' . $marker, '<p class="fl-success">No changes were needed — your membership details were already up to date.</p>');
@@ -506,6 +525,7 @@ final class CollectiveUpdateController
      *
      * @param int[] $selectedIds
      * @param array<int, array{listing: Listing, member: Member}> $validMap
+     * @param list<array{title: string, subject: string}> $unavailable Chosen listings with no member table.
      */
     private function deleteMemberships(
         array $selectedIds,
@@ -515,6 +535,7 @@ final class CollectiveUpdateController
         CollectiveUpdateTokenRepo $tokenRepo,
         string $rawToken,
         string $tokenUrl,
+        array $unavailable,
     ): Response {
         $db            = $this->app->getDatabase();
         $config        = $this->app->getConfig();
@@ -611,6 +632,10 @@ final class CollectiveUpdateController
         }
         if ($skipped !== []) {
             $parts[] = 'No longer available: ' . implode(', ', array_map('htmlspecialchars', $skipped));
+        }
+        if ($unavailable !== []) {
+            $parts[] = "Can't be changed right now, so your membership is still there: "
+                . implode(', ', array_map(static fn(array $item): string => htmlspecialchars(self::label($item)), $unavailable));
         }
 
         $session->set('lstr_flash_success_html:collective_update', '<p class="fl-success">Done! ' . implode('. ', $parts) . '.</p>');
@@ -794,6 +819,48 @@ final class CollectiveUpdateController
     }
 
     /**
+     * Which of these chosen listings exist, aren't Closed or Adopted Out, and have no
+     * member table. findMembershipsForEmail() leaves those out, because nobody can be
+     * found there, so this is how the fan still hears about them.
+     *
+     * @param list<int> $ids Chosen listing ids that aren't among the fan's memberships.
+     * @return list<array{title: string, subject: string}>
+     */
+    private function unavailableListings(array $ids): array
+    {
+        if ($ids === []) {
+            return [];
+        }
+
+        $db         = $this->app->getDatabase();
+        $memberRepo = new MemberRepo($db, $this->app->getConfig());
+        $archived   = (new ListingLifecycleRepo($db))->getMapForListings($ids);
+
+        $found = [];
+        foreach ((new ListingRepo($db, $this->app->getConfig()))->getAll() as $listing) {
+            if (!in_array($listing->id, $ids, true) || isset($archived[$listing->id]) || $memberRepo->hasTable($listing->dbprefix)) {
+                continue;
+            }
+            $found[] = ['title' => $listing->title, 'subject' => $listing->subject];
+        }
+
+        return $found;
+    }
+
+    /** @param list<array{title: string, subject: string}> $unavailable */
+    private static function unavailableMessage(array $unavailable): string
+    {
+        return "These listings can't take changes right now, so nothing was changed: "
+            . implode(', ', array_map(self::label(...), $unavailable)) . '. Please try again later.';
+    }
+
+    /** @param array{title: string, subject: string} $item */
+    private static function label(array $item): string
+    {
+        return $item['title'] . ($item['subject'] !== '' ? ' (' . $item['subject'] . ')' : '');
+    }
+
+    /**
      * Finds all active (non-archived) listings where the given email has an
      * approved membership. Returns an array of ['listing' => Listing, 'member' => Member].
      *
@@ -819,6 +886,11 @@ final class CollectiveUpdateController
         foreach ($listings as $listing) {
             // Skip archived listings
             if (isset($lifecycleMap[$listing->id])) {
+                continue;
+            }
+            // And any with no member table: nobody can be found there. One chosen on the
+            // form that's lost its table since is reported as no longer available.
+            if (!$memberRepo->hasTable($listing->dbprefix)) {
                 continue;
             }
 

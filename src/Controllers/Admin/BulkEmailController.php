@@ -333,7 +333,7 @@ final class BulkEmailController extends AdminController
 
         if ($listingId > 0) {
             $listing = $listingRepo->getById($listingId);
-            if ($listing === null || $listing->dbprefix === '') {
+            if ($listing === null || !$memberRepo->hasTable($listing->dbprefix)) {
                 return [[], $siteName];
             }
 
@@ -368,7 +368,7 @@ final class BulkEmailController extends AdminController
         // All listings — deduplicate by email (first listing wins)
         $recipients = [];
         foreach ($listingRepo->getAll() as $listing) {
-            if ($listing->dbprefix === '') {
+            if (!$memberRepo->hasTable($listing->dbprefix)) {
                 continue;
             }
             $es = $settingsRepo->getResolvedEmbedSettings((int) $listing->id);

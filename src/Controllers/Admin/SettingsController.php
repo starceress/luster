@@ -166,7 +166,7 @@ final class SettingsController extends AdminController
         $mostActiveCount = 0;
 
         foreach ($listings as $fl) {
-            if ($fl->dbprefix === '') {
+            if (!$memberRepo->hasTable($fl->dbprefix)) {
                 continue;
             }
 

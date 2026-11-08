@@ -242,7 +242,7 @@ final class Application
         $memberRepo  = new MemberRepo($this->database, $this->config);
 
         foreach ($listingRepo->getAll() as $fl) {
-            if ($fl->dbprefix === '') {
+            if (!$memberRepo->hasTable($fl->dbprefix)) {
                 continue;
             }
             $pending += $memberRepo->countPending($fl->dbprefix);

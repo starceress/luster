@@ -75,14 +75,27 @@ final class MemberEmailRekey
      * An unconfirmed change holds every request at the old address, because rollback
      * has just put them back there and they can't be trusted to reach the right person.
      *
+     * The member table is checked before anything else, because the links go first.
+     *
      * @param array<string, mixed> $changes Must include the new 'email'.
      * @return array{outcome: string, held: int} outcome is DONE, FAILED, UNCONFIRMED or
      *         UNRESOLVED. On UNRESOLVED, do no more database work in this request.
+     * @throws MemberStorageUnavailable if the listing has no member table. Nothing has changed.
      */
     public function run(int $listingId, string $dbprefix, string $email, array $changes): array
     {
         if ($this->transactionIsOpen()) {
             return ['outcome' => self::UNRESOLVED, 'held' => 0];
+        }
+
+        try {
+            $hasTable = $this->memberRepo->hasTable($dbprefix);
+        } catch (\Throwable $e) {
+            error_log('[Luster] Checking the member table for listing #' . $listingId . ' failed: ' . $e->getMessage());
+            return ['outcome' => self::FAILED, 'held' => 0];
+        }
+        if (!$hasTable) {
+            throw new MemberStorageUnavailable($this->memberRepo->tableNameFor($dbprefix));
         }
 
         $result = $this->attempt($listingId, $dbprefix, $email, $changes);
@@ -110,7 +123,7 @@ final class MemberEmailRekey
         $writing  = false;
 
         try {
-            $this->clearTheWay($listingId, $email, $newEmail);
+            $this->clearTheWay($listingId, $dbprefix, $email, $newEmail);
 
             $this->db->beginTransaction();
 
@@ -152,12 +165,15 @@ final class MemberEmailRekey
      * it's only a change of capitals, when it's the same mailbox and nobody new. A reset
      * link was issued to the old address and can't be renamed.
      *
-     * @throws \RuntimeException if anything can't be cleared. Don't go on to write the member.
+     * @throws MemberStorageUnavailable if the listing has no member table. Nothing is cleared.
+     * @throws \RuntimeException        if anything can't be cleared. Don't go on to write the member.
      */
-    public function clearTheWay(int $listingId, string $oldEmail, string $newEmail): void
+    public function clearTheWay(int $listingId, string $dbprefix, string $oldEmail, string $newEmail): void
     {
+        $this->memberRepo->requireTable($dbprefix);
+
         if (!self::sameAddress($oldEmail, $newEmail)) {
-            (new MemberAddressHandover($this->db))->clear($listingId, $newEmail);
+            (new MemberAddressHandover($this->db, $this->config))->clear($listingId, $dbprefix, $newEmail);
         }
 
         (new FanPasswordResetRepo($this->db))->deleteByEmail($listingId, $oldEmail);

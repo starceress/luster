@@ -75,7 +75,9 @@ $tabDefs = [
   <div class="actions-row">
     <?php if ($lid > 0): ?>
       <a href="<?= $b ?>/admin/import-members" class="btn btn-quaternary btn-sm">&#8595; Import Members</a>
-      <a href="<?= $b ?>/admin/members/<?= $lid ?>/export" class="btn btn-quaternary btn-sm">&#8593; Export Members</a>
+      <?php if (($member_storage_problem ?? '') === ''): ?>
+        <a href="<?= $b ?>/admin/members/<?= $lid ?>/export" class="btn btn-quaternary btn-sm">&#8593; Export Members</a>
+      <?php endif; ?>
     <?php else: ?>
       <a href="<?= $b ?>/admin/members/export-pending" class="btn btn-quaternary btn-sm">&#8593; Export Pending</a>
     <?php endif; ?>
@@ -99,7 +101,8 @@ $tabDefs = [
         <?php $_allMemTotal = array_sum(array_map(static fn($c) => ($c['approved'] ?? 0) + ($c['pending'] ?? 0) + ($c['rejected'] ?? 0), $_memListingCounts)); ?>
         <option value="0"<?= $lid === 0 ? ' selected' : '' ?>>All Listings<?= $_allMemTotal > 0 ? ' (' . $_allMemTotal . ')' : '' ?></option>
         <?php
-          $_memListings = array_values(array_filter($all_listings, static fn($fl) => $fl->dbprefix !== ''));
+          // The listings with members, plus the chosen one if it has no member table.
+          $_memListings = array_values($filter_listings ?? []);
           usort($_memListings, static fn($a, $b) => strcasecmp($a->subject ?: $a->title, $b->subject ?: $b->title));
         ?>
         <?php foreach ($_memListings as $fl): ?>
@@ -125,6 +128,7 @@ $tabDefs = [
 </div>
 
 <!-- ──── STATUS TABS ─────────────────────────────────────────────────────── -->
+<?php if (($member_storage_problem ?? '') === ''): ?>
 <div class="tabs-wrap">
   <div class="tabs">
     <?php foreach ($tabDefs as $key => $td): ?>
@@ -151,12 +155,17 @@ $tabDefs = [
     </select>
   </div>
 </div>
+<?php endif; // no member storage problem ?>
 
 <!-- ════════════════════════════════════════════════════════════════════════ -->
 <?php if ($lid > 0 && $listing !== null): ?>
 <!-- ── PER-LISTING VIEW ────────────────────────────────────────────────── -->
 
-<?php if ($status === 'pending'): ?>
+<?php if (($member_storage_problem ?? '') !== ''): ?>
+<!-- No member table: nothing to list and nothing to act on. -->
+<?php include LUSTER_BASE . '/templates/admin/_member-storage-alert.php'; ?>
+
+<?php elseif ($status === 'pending'): ?>
 <?php
 $pendingNew    = array_values(array_filter($members ?? [], static fn($m) => !$m->approved));
 $pendingNewCnt = count($pendingNew);
@@ -968,7 +977,7 @@ endif;
 <?php else: ?>
 <!-- ── CROSS-LISTING ALL / APPROVED: listing summary ─────────────────── -->
 <?php
-$validListings  = array_values(array_filter($all_listings ?? [], static fn($fl) => $fl->dbprefix !== ''));
+$validListings  = array_values($member_listings ?? []);
 $_lcMap         = $listing_counts ?? [];
 
 // Sort by active URL param; default = listing name asc

@@ -213,10 +213,11 @@ final class EmailsController extends AdminController
         $listingTypes      = [];
         $allEmails         = [];
         foreach ($allListings as $lst) {
-            $count = $lst->dbprefix !== '' ? $memberRepo->countApproved($lst->dbprefix) : 0;
+            $hasTable = $memberRepo->hasTable($lst->dbprefix);
+            $count    = $hasTable ? $memberRepo->countApproved($lst->dbprefix) : 0;
             $listingCounts[$lst->id] = $count;
             $listingTypes[$lst->id]  = $settingsRepo->getListingType($lst->id);
-            if ($lst->dbprefix !== '') {
+            if ($hasTable) {
                 foreach ($memberRepo->getApproved($lst->dbprefix) as $m) {
                     $allEmails[strtolower($m->email)] = true;
                 }

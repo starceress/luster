@@ -21,6 +21,7 @@ use Luster\Core\Response;
 use Luster\Import\SqlDumpLoader;
 use Luster\Repositories\ActivityRepo;
 use Luster\Repositories\ListingRepo;
+use Luster\Repositories\MemberRepo;
 
 /**
  * Standalone member-only import wizard.
@@ -61,7 +62,8 @@ final class ImportMembersController
         $config      = $this->app->getConfig();
         $session     = $this->app->getSession();
         $listingRepo = new ListingRepo($db, $config);
-        $listings    = array_filter($listingRepo->getAll(), static fn($l) => $l->dbprefix !== '');
+        $memberRepo  = new MemberRepo($db, $config);
+        $listings    = array_filter($listingRepo->getAll(), static fn($l) => $memberRepo->hasTable($l->dbprefix));
 
         $error = (string) $session->get('lstr_flash_error', '');
         $session->remove('lstr_flash_error');
@@ -99,7 +101,7 @@ final class ImportMembersController
         $listingId = (int) $request->post('listing_id', 0);
         $listing   = $listingId > 0 ? $listingRepo->getById($listingId) : null;
 
-        if ($listing === null || $listing->dbprefix === '') {
+        if ($listing === null || !(new MemberRepo($db, $config))->hasTable($listing->dbprefix)) {
             $session->set('lstr_flash_error', 'Please select a valid listing with a member table.');
             return Response::redirect($baseUrl . '/admin/import-members');
         }
@@ -249,7 +251,7 @@ final class ImportMembersController
         $listingRepo = new ListingRepo($db, $config);
         $listing     = $listingRepo->getById($listingId);
 
-        if ($listing === null || $listing->dbprefix === '') {
+        if ($listing === null || !(new MemberRepo($db, $config))->hasTable($listing->dbprefix)) {
             $session->set('lstr_flash_error', 'Listing not found or has no member table.');
             return Response::redirect($baseUrl . '/admin/import-members');
         }

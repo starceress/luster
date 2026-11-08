@@ -131,7 +131,8 @@ if ($_lusterRawToken !== '') {
         $_lusterMemberships = CollectiveUpdateController::findMembershipsForEmail($_lusterTokenEmail, $_lusterApp);
 
         if ($_lusterMemberships === []) {
-            $_lusterError   = 'No active memberships were found for your email address.';
+            // An error the controller just sent back here says why, so it stays.
+            $_lusterError   = $_lusterError !== '' ? $_lusterError : 'No active memberships were found for your email address.';
             $_lusterTokenRow = null;
         }
     } else {

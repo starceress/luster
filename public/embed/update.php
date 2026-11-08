@@ -190,7 +190,11 @@ $_lusterSignedIn   = $_lusterAuthedEmail !== '';
 // their details. Someone else can have got this address since.
 if ($_lusterSignedIn) {
     $_lusterMemberRepo = new MemberRepo($_lusterApp->getDatabase(), $_lusterApp->getConfig());
-    $_lusterMember     = $_lusterMemberRepo->getByEmail($_lusterListing->dbprefix, $_lusterAuthedEmail);
+    // With no member table there's no member to show, so the sign-in form comes back,
+    // and signing in says why.
+    $_lusterMember     = $_lusterMemberRepo->hasTable($_lusterListing->dbprefix)
+        ? $_lusterMemberRepo->getByEmail($_lusterListing->dbprefix, $_lusterAuthedEmail)
+        : null;
     if ($_lusterMember === null || !MemberSignIn::matches(MemberSignIn::sessionStamp($_lusterSession, $_lusterListingId), $_lusterMember)) {
         $_lusterError = $_lusterMember !== null && $_lusterError === '' ? MemberSignIn::SIGN_IN_AGAIN : $_lusterError;
         MemberSignIn::forget($_lusterSession, $_lusterListingId);

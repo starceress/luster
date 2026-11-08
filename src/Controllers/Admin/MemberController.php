@@ -37,6 +37,7 @@ use Luster\Support\MemberAddressBusy;
 use Luster\Support\MemberAddressHandover;
 use Luster\Support\MemberEmailRekey;
 use Luster\Support\MemberRemoval;
+use Luster\Support\MemberStorageUnavailable;
 use Luster\Support\MemberWidths;
 use Luster\Support\QueuedUpdateApplier;
 
@@ -73,6 +74,13 @@ final class MemberController extends AdminController
         $pendingUpdateRepo = new PendingUpdateRepo($db);
         $allListings       = $listingRepo->getAll();
 
+        // Only these have members to count, list or search. A listing with no member
+        // table is left out of every loop here, the way a blank one always was.
+        $memberListings = array_values(array_filter(
+            $allListings,
+            static fn(Listing $fl): bool => $memberRepo->hasTable($fl->dbprefix),
+        ));
+
         $flById = [];
         foreach ($allListings as $fl) {
             $flById[(int) $fl->id] = $fl;
@@ -98,25 +106,40 @@ final class MemberController extends AdminController
         $session->remove('lstr_flash_success');
         $session->remove('lstr_flash_error');
 
-        // Resolve listing (null if not selected or not found / no dbprefix)
+        // Resolve listing (null if not selected or not found). One with no member table
+        // stays chosen, so its page can say why there's nothing to show.
         $listing = $listingId > 0 ? ($flById[$listingId] ?? null) : null;
-        if ($listing !== null && $listing->dbprefix === '') {
-            $listing   = null;
+        if ($listing === null) {
             $listingId = 0;
+        }
+        $memberStorageProblem = '';
+        if ($listing !== null && !in_array($listing, $memberListings, true)) {
+            $memberStorageProblem = MemberStorageUnavailable::describe($memberRepo->tableNameFor($listing->dbprefix));
         }
 
         // ------------------------------------------------------------------
         // Tab counts (per-listing or cross-listing)
         // ------------------------------------------------------------------
         $listingCountsMap = [];
-        if ($listing !== null) {
+        if ($listing !== null && $memberStorageProblem !== '') {
+            $cntPendingNew     = 0;
+            $cntApproved       = 0;
+            $cntRejected       = 0;
+            $cntPendingUpdates = 0;
+            foreach ($memberListings as $fl) {
+                $listingCountsMap[(int) $fl->id] = [
+                    'approved' => $memberRepo->countApproved($fl->dbprefix),
+                    'pending'  => $memberRepo->countPending($fl->dbprefix),
+                    'rejected' => $memberRepo->countRejected($fl->dbprefix),
+                ];
+            }
+        } elseif ($listing !== null) {
             $cntPendingNew     = $memberRepo->countPending($listing->dbprefix);
             $cntApproved       = $memberRepo->countApproved($listing->dbprefix);
             $cntRejected       = $memberRepo->countRejected($listing->dbprefix);
             $cntPendingUpdates = $pendingUpdateRepo->countByListing($listingId);
             // Populate the full map so the dropdown "All Listings" total is accurate
-            foreach ($allListings as $fl) {
-                if ($fl->dbprefix === '') { continue; }
+            foreach ($memberListings as $fl) {
                 if ((int) $fl->id === (int) $listing->id) {
                     $listingCountsMap[(int) $fl->id] = ['approved' => $cntApproved, 'pending' => $cntPendingNew, 'rejected' => $cntRejected];
                 } else {
@@ -131,8 +154,7 @@ final class MemberController extends AdminController
             $cntApproved       = 0;
             $cntRejected       = 0;
             $cntPendingUpdates = $pendingUpdateRepo->countAll();
-            foreach ($allListings as $fl) {
-                if ($fl->dbprefix === '') { continue; }
+            foreach ($memberListings as $fl) {
                 $p = $memberRepo->countPending($fl->dbprefix);
                 $a = $memberRepo->countApproved($fl->dbprefix);
                 $r = $memberRepo->countRejected($fl->dbprefix);
@@ -174,7 +196,9 @@ final class MemberController extends AdminController
         $puTotal               = 0;
         $puPages               = 1;
 
-        if ($listing !== null) {
+        if ($listing !== null && $memberStorageProblem !== '') {
+            // --- Per-listing, with no member table: nothing to read, the page explains.
+        } elseif ($listing !== null) {
             // --- Per-listing
             $fields = $fieldRepo->getFieldsForListing($listingId);
 
@@ -240,8 +264,7 @@ final class MemberController extends AdminController
             // --- Cross-listing
             if ($search !== '') {
                 // Cross-listing search: results shown in the active tab
-                foreach ($allListings as $fl) {
-                    if ($fl->dbprefix === '') { continue; }
+                foreach ($memberListings as $fl) {
                     foreach ($memberRepo->search($fl->dbprefix, $search) as $member) {
                         $crossListingSearch[] = ['listing' => $fl, 'member' => $member];
                     }
@@ -264,23 +287,23 @@ final class MemberController extends AdminController
                 // Build member-data map for pending updates (name/url/country lookup)
                 foreach ($pendingUpdates as $pu) {
                     $puFl = $flById[(int) $pu->fanlisting_id] ?? null;
+                    $puHasTable = $puFl !== null && in_array($puFl, $memberListings, true);
                     // By listing too: one address can be a different fan's name in each.
                     $key = (int) $pu->fanlisting_id . ':' . $pu->member_email;
-                    if ($puFl !== null && $puFl->dbprefix !== '' && !isset($pendingMemberData[$key])) {
+                    if ($puHasTable && !isset($pendingMemberData[$key])) {
                         $m = $memberRepo->getByEmail($puFl->dbprefix, $pu->member_email);
                         if ($m !== null) {
                             $pendingMemberData[$key] = $m;
                         }
                     }
-                    // With no listing left, a stored hold still shows. There's nothing else to look up.
-                    $pendingHolds[$pu->id] = $puFl !== null && $puFl->dbprefix !== ''
+                    // With no listing or member table, a stored hold still shows. There's nothing else to look up.
+                    $pendingHolds[$pu->id] = $puHasTable
                         ? $applier->holdForScreen($pu, $pendingMemberData[$key] ?? null, $puFl->dbprefix)
                         : QueuedUpdateApplier::holdReason($pu, null);
                 }
 
                 $flatPending = [];
-                foreach ($allListings as $fl) {
-                    if ($fl->dbprefix === '') { continue; }
+                foreach ($memberListings as $fl) {
                     foreach ($memberRepo->getPending($fl->dbprefix) as $m) {
                         $flatPending[] = ['listing' => $fl, 'member' => $m];
                     }
@@ -305,6 +328,10 @@ final class MemberController extends AdminController
             'listing'                 => $listing,
             'listing_id'              => $listingId,
             'all_listings'            => $allListings,
+            // The listings that have members. The filter also offers the chosen one.
+            'member_listings'         => $memberListings,
+            'filter_listings'         => $memberStorageProblem !== '' ? array_merge($memberListings, [$listing]) : $memberListings,
+            'member_storage_problem'  => $memberStorageProblem,
             'fl_by_id'                => $flById,
             'status'                  => $status,
             'tab_counts'              => $tabCounts,
@@ -331,7 +358,7 @@ final class MemberController extends AdminController
             'filters_active'          => $listingId > 0 || $search !== '',
             // Closed / Adopted Out listings take no new members (Add Member).
             'can_add_member'          => $listing === null
-                || (new ListingLifecycleRepo($db))->getByListingId($listingId) === null,
+                || ($memberStorageProblem === '' && (new ListingLifecycleRepo($db))->getByListingId($listingId) === null),
             'success'                 => $success,
             'error'                   => $error,
         ]);
@@ -510,11 +537,11 @@ final class MemberController extends AdminController
             // progress for whoever had this address before from landing on this member.
             $inserted = $this->app->getMemberAddressLock()->run(
                 [[$listingId, $input['email']]],
-                static function () use ($db, $memberRepo, $listing, $listingId, $input, $row): bool {
+                static function () use ($db, $config, $memberRepo, $listing, $listingId, $input, $row): bool {
                     if ($memberRepo->getByEmail($listing->dbprefix, $input['email']) !== null) {
                         return false;
                     }
-                    (new MemberAddressHandover($db))->clear($listingId, $input['email']);
+                    (new MemberAddressHandover($db, $config))->clear($listingId, $listing->dbprefix, $input['email']);
                     $memberRepo->insert($listing->dbprefix, $row);
                     return true;
                 },
@@ -581,10 +608,11 @@ final class MemberController extends AdminController
      */
     private function addableListings(): array
     {
-        $db       = $this->app->getDatabase();
-        $listings = array_values(array_filter(
+        $db         = $this->app->getDatabase();
+        $memberRepo = new MemberRepo($db, $this->app->getConfig());
+        $listings   = array_values(array_filter(
             (new ListingRepo($db, $this->app->getConfig()))->getAll(),
-            static fn(Listing $l): bool => $l->dbprefix !== '',
+            static fn(Listing $l): bool => $memberRepo->hasTable($l->dbprefix),
         ));
         $archived = (new ListingLifecycleRepo($db))->getMapForListings(array_map(static fn(Listing $l): int => $l->id, $listings));
         usort($listings, static fn(Listing $a, Listing $b): int => strcasecmp($a->subject ?: $a->title, $b->subject ?: $b->title));
@@ -675,6 +703,11 @@ final class MemberController extends AdminController
             return Response::notFound('Listing not found.');
         }
 
+        $refused = $this->refuseWithoutMemberTable($listing, $memberRepo, !$request->isPost());
+        if ($refused !== null) {
+            return $refused;
+        }
+
         $session = $this->app->getSession();
         $baseUrl = $this->app->getBaseUrl();
         $fields  = $fieldRepo->getFieldsForListing($listingId);
@@ -695,6 +728,9 @@ final class MemberController extends AdminController
             } catch (MemberAddressBusy) {
                 $session->set('lstr_flash_error', MemberAddressBusy::MESSAGE);
                 return Response::redirect($baseUrl . '/admin/members/' . $listingId . '/edit?email=' . urlencode($email));
+            } catch (MemberStorageUnavailable $e) {
+                $session->set('lstr_flash_error', MemberStorageUnavailable::refusal($e->table));
+                return Response::redirect($baseUrl . '/admin/members?listing_id=' . $listingId . '&status=all');
             }
         }
 
@@ -977,6 +1013,11 @@ final class MemberController extends AdminController
             return Response::notFound('Listing not found.');
         }
 
+        $refused = $this->refuseWithoutMemberTable($listing, $memberRepo);
+        if ($refused !== null) {
+            return $refused;
+        }
+
         $redirectEdit = $baseUrl . '/admin/members/' . $listingId
             . '/edit?email=' . urlencode($primaryEmail);
 
@@ -1020,6 +1061,8 @@ final class MemberController extends AdminController
             );
         } catch (MemberAddressBusy) {
             $problem = MemberAddressBusy::MESSAGE;
+        } catch (MemberStorageUnavailable $e) {
+            $problem = MemberStorageUnavailable::refusal($e->table);
         }
         if ($problem !== null) {
             $session->set('lstr_flash_error', $problem);
@@ -1068,6 +1111,11 @@ final class MemberController extends AdminController
             return Response::notFound('Listing not found.');
         }
 
+        $refused = $this->refuseWithoutMemberTable($listing, $memberRepo);
+        if ($refused !== null) {
+            return $refused;
+        }
+
         $session = $this->app->getSession();
         $baseUrl = $this->app->getBaseUrl();
 
@@ -1113,6 +1161,10 @@ final class MemberController extends AdminController
             } catch (MemberAddressBusy) {
                 $busy++;
                 continue;
+            } catch (MemberStorageUnavailable $e) {
+                // Only if the table went away after the check above: stop, nothing more is tried.
+                $session->set('lstr_flash_error', MemberStorageUnavailable::refusal($e->table) . ($count > 0 ? " {$count} member(s) were done before that." : ''));
+                return Response::redirect($baseUrl . '/admin/members?listing_id=' . $listingId . '&status=all');
             }
 
             // Sync member link check snapshot (best-effort)
@@ -1182,7 +1234,7 @@ final class MemberController extends AdminController
             $allListings   = $listingRepo->getAll();
             $globalPending = $pendingUpdateRepo->countAll();
             foreach ($allListings as $fl) {
-                if ($fl->dbprefix !== '') {
+                if ($memberRepo->hasTable($fl->dbprefix)) {
                     $globalPending += $memberRepo->countPending($fl->dbprefix);
                 }
             }
@@ -1221,6 +1273,11 @@ final class MemberController extends AdminController
 
         if ($listing === null) {
             return Response::notFound('Listing not found.');
+        }
+
+        $refused = $this->refuseWithoutMemberTable($listing, $memberRepo);
+        if ($refused !== null) {
+            return $refused;
         }
 
         $pending = $memberRepo->getPending($listing->dbprefix);
@@ -1317,7 +1374,7 @@ final class MemberController extends AdminController
 
         // --- 1. Approve all pending new members
         foreach ($listingRepo->getAll() as $fl) {
-            if ($fl->dbprefix === '') {
+            if (!$memberRepo->hasTable($fl->dbprefix)) {
                 continue;
             }
 
@@ -1451,11 +1508,17 @@ final class MemberController extends AdminController
             }
         }
 
-        $count = 0;
-        $busy  = 0;
+        $count   = 0;
+        $busy    = 0;
+        $noTable = 0;
         foreach ($byListing as $listingId => $emails) {
             $listing = $listingRepo->getById($listingId);
             if ($listing === null) { continue; }
+            // Checked before anything, because a rejection removes the requests first.
+            if (!$memberRepo->hasTable($listing->dbprefix)) {
+                $noTable += count($emails);
+                continue;
+            }
 
             foreach ($emails as $email) {
                 if ($action === 'approve') {
@@ -1491,6 +1554,9 @@ final class MemberController extends AdminController
                     } catch (MemberAddressBusy) {
                         $busy++;
                         continue;
+                    } catch (MemberStorageUnavailable) {
+                        $noTable++;
+                        continue;
                     }
                 }
                 $count++;
@@ -1512,12 +1578,15 @@ final class MemberController extends AdminController
         if ($busy > 0) {
             $label .= " {$busy} couldn't be done just now. Try them again in a moment.";
         }
+        if ($noTable > 0) {
+            $label .= " Skipped {$noTable} because their listing has no member table, so nothing was changed for them.";
+        }
         $session->set('lstr_flash_success', $label);
 
         $allListings   = $listingRepo->getAll();
         $globalPending = (new PendingUpdateRepo($db))->countAll();
         foreach ($allListings as $fl) {
-            if ($fl->dbprefix !== '') {
+            if ($memberRepo->hasTable($fl->dbprefix)) {
                 $globalPending += $memberRepo->countPending($fl->dbprefix);
             }
         }
@@ -1548,6 +1617,11 @@ final class MemberController extends AdminController
 
         if ($listing === null) {
             return Response::notFound('Listing not found.');
+        }
+
+        $refused = $this->refuseWithoutMemberTable($listing, $memberRepo, true);
+        if ($refused !== null) {
+            return $refused;
         }
 
         $members = $memberRepo->getApproved($listing->dbprefix);
@@ -1610,7 +1684,7 @@ final class MemberController extends AdminController
         fputcsv($handle, ['Listing', 'Name', 'Email', 'Country', 'URL']);
 
         foreach ($all as $fl) {
-            if ($fl->dbprefix === '') {
+            if (!$memberRepo->hasTable($fl->dbprefix)) {
                 continue;
             }
 
@@ -1648,6 +1722,11 @@ final class MemberController extends AdminController
             return Response::notFound('Listing not found.');
         }
 
+        $refused = $this->refuseWithoutMemberTable($listing, $memberRepo);
+        if ($refused !== null) {
+            return $refused;
+        }
+
         $session = $this->app->getSession();
         $baseUrl = $this->app->getBaseUrl();
 
@@ -1665,6 +1744,9 @@ final class MemberController extends AdminController
             };
         } catch (MemberAddressBusy) {
             $session->set('lstr_flash_error', MemberAddressBusy::MESSAGE);
+            return Response::redirect($baseUrl . '/admin/members?listing_id=' . $listingId . '&status=all');
+        } catch (MemberStorageUnavailable $e) {
+            $session->set('lstr_flash_error', MemberStorageUnavailable::refusal($e->table));
             return Response::redirect($baseUrl . '/admin/members?listing_id=' . $listingId . '&status=all');
         }
 
@@ -1719,7 +1801,7 @@ final class MemberController extends AdminController
             $allListings   = (new ListingRepo($db, $config))->getAll();
             $globalPending = $pendingUpdateRepo->countAll();
             foreach ($allListings as $fl) {
-                if ($fl->dbprefix !== '') {
+                if ($memberRepo->hasTable($fl->dbprefix)) {
                     $globalPending += $memberRepo->countPending($fl->dbprefix);
                 }
             }
@@ -1917,8 +1999,14 @@ final class MemberController extends AdminController
             return Response::redirect($this->app->getBaseUrl() . '/admin/members');
         }
 
+        $memberRepo = new MemberRepo($db, $config);
+        $refused    = $this->refuseWithoutMemberTable($listing, $memberRepo, true);
+        if ($refused !== null) {
+            return $refused;
+        }
+
         $email       = trim((string) $request->query('email', ''));
-        $member      = (new MemberRepo($db, $config))->getByEmail($listing->dbprefix, $email);
+        $member      = $memberRepo->getByEmail($listing->dbprefix, $email);
         $savedEmails = (new \Luster\Repositories\SavedEmailRepo($db))->getAll();
         $baseUrl     = $this->app->getBaseUrl();
         $session       = $this->app->getSession();
@@ -1975,6 +2063,13 @@ final class MemberController extends AdminController
         $session  = $this->app->getSession();
 
         $redirectBack = $baseUrl . '/admin/members/' . $id . '/emailmember?email=' . urlencode($toEmail);
+
+        if ($listing !== null) {
+            $refused = $this->refuseWithoutMemberTable($listing, new MemberRepo($db, $config));
+            if ($refused !== null) {
+                return $refused;
+            }
+        }
 
         if ($subject === '' || $body === '') {
             $session->set('lstr_flash_error', 'Please fill in both the subject and message before sending.');
@@ -2054,6 +2149,11 @@ final class MemberController extends AdminController
             return Response::redirect($baseUrl . '/admin/members');
         }
 
+        $refused = $this->refuseWithoutMemberTable($listing, new MemberRepo($db, $config), true);
+        if ($refused !== null) {
+            return $refused;
+        }
+
         $selectedEmails = array_values(array_filter(array_map(
             'trim',
             (array) $session->get('lstr_selected_emails', []),
@@ -2119,6 +2219,11 @@ final class MemberController extends AdminController
 
         if ($listing === null) {
             return Response::redirect($baseUrl . '/admin/members');
+        }
+
+        $refused = $this->refuseWithoutMemberTable($listing, new MemberRepo($db, $config));
+        if ($refused !== null) {
+            return $refused;
         }
 
         $emails  = array_values(array_filter(array_map('trim', (array) $request->post('emails', []))));
@@ -2242,6 +2347,38 @@ final class MemberController extends AdminController
         $session->set('lstr_email_old', ['subject' => $subject, 'body' => $body]);
 
         return Response::redirect($redirect);
+    }
+
+    // -----------------------------------------------------------------------
+
+    /**
+     * Stops anything on a listing with no member table before it reads or writes a thing:
+     * sets the message and returns the redirect to that listing's Members page, which
+     * explains. Null means the table is there. If the check itself fails, that stops it
+     * too, because Luster can't tell whether the table is there.
+     *
+     * @param bool $pageView True for a page that only shows something. The Members page
+     *                       already explains a missing table, so only a failed check is said.
+     */
+    private function refuseWithoutMemberTable(Listing $listing, MemberRepo $memberRepo, bool $pageView = false): ?Response
+    {
+        try {
+            if ($memberRepo->hasTable($listing->dbprefix)) {
+                return null;
+            }
+            $message = $pageView ? '' : MemberStorageUnavailable::refusal($memberRepo->tableNameFor($listing->dbprefix));
+        } catch (\Throwable $e) {
+            error_log('[Luster] Checking the member table for listing #' . $listing->id . ' failed: ' . $e->getMessage());
+            $message = $pageView
+                ? "Couldn't check this listing's member table because of a database error."
+                : MemberStorageUnavailable::CHECK_FAILED;
+        }
+
+        if ($message !== '') {
+            $this->app->getSession()->set('lstr_flash_error', $message);
+        }
+
+        return Response::redirect($this->app->getBaseUrl() . '/admin/members?listing_id=' . $listing->id . '&status=all');
     }
 
     // -----------------------------------------------------------------------

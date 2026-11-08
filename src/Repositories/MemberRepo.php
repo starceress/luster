@@ -19,6 +19,7 @@ use Luster\Core\Config;
 use Luster\Core\Database;
 use Luster\Core\SiteClock;
 use Luster\Models\Member;
+use Luster\Support\MemberStorageUnavailable;
 use PDO;
 use RuntimeException;
 
@@ -102,6 +103,55 @@ final class MemberRepo
         $raw = $this->appendMembers ? $dbprefix . 'members' : $dbprefix;
 
         return $this->db->validatePrefix($raw);
+    }
+
+    /**
+     * The full name of a listing's member table, worked out exactly as resolveTable()
+     * does but not checked, for messages. '' when the listing names no table: a blank
+     * dbtable/dbprefix means no table on either layout, as it always has here.
+     */
+    public function tableNameFor(string $dbprefix): string
+    {
+        if ($dbprefix === '') {
+            return '';
+        }
+
+        return $this->appendMembers ? $dbprefix . 'members' : $dbprefix;
+    }
+
+    /**
+     * True when this listing's member table is really there. A blank or invalid name is
+     * false without asking the database. Otherwise Database::tableExists() asks the
+     * server, keeps the answer for the request, and throws on any error other than "no
+     * such table", so a database that's down is never taken for a missing table.
+     *
+     * Every read and write in this class assumes the table is there. Check this first
+     * wherever a listing might not have one, and skip it or refuse before doing anything.
+     *
+     * @throws \PDOException if the database can't answer.
+     */
+    public function hasTable(string $dbprefix): bool
+    {
+        $table = $this->tableNameFor($dbprefix);
+        if ($table === '' || !preg_match('/^[a-zA-Z0-9_]+$/', $table)) {
+            return false;
+        }
+
+        return $this->db->tableExists($table);
+    }
+
+    /**
+     * hasTable(), for code that has to stop: throws MemberStorageUnavailable when the
+     * table isn't there. Call it before the first read or write.
+     *
+     * @throws MemberStorageUnavailable if the listing has no member table.
+     * @throws \PDOException            if the database can't answer.
+     */
+    public function requireTable(string $dbprefix): void
+    {
+        if (!$this->hasTable($dbprefix)) {
+            throw new MemberStorageUnavailable($this->tableNameFor($dbprefix));
+        }
     }
 
     // -----------------------------------------------------------------------

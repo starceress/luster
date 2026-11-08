@@ -25,6 +25,7 @@ use Luster\Repositories\JoinedListingRepo;
 use Luster\Repositories\ListingLifecycleRepo;
 use Luster\Repositories\ListingRepo;
 use Luster\Repositories\MemberLinkCheckRepo;
+use Luster\Repositories\MemberRepo;
 use Luster\Repositories\SiteSettingsRepo;
 
 /**
@@ -846,8 +847,8 @@ final class LinkCheckerController extends AdminController
             return Response::redirect($this->adminUrl('/admin/link-checker'));
         }
 
-        if ($listing->dbprefix === '') {
-            $this->app->getSession()->set('lstr_flash_error', 'This listing has no member table configured and cannot be scanned.');
+        if (!(new MemberRepo($db, $config))->hasTable($listing->dbprefix)) {
+            $this->app->getSession()->set('lstr_flash_error', 'This listing has no member table, so it can\'t be scanned.');
             return Response::redirect($this->adminUrl('/admin/link-checker?listing_id=' . $listingId));
         }
 
@@ -909,8 +910,8 @@ final class LinkCheckerController extends AdminController
             return Response::json(['error' => 'Listing not found'], 404);
         }
 
-        if ($listing->dbprefix === '') {
-            return Response::json(['error' => 'Listing has no member table configured (skipped)'], 422);
+        if (!(new MemberRepo($db, $config))->hasTable($listing->dbprefix)) {
+            return Response::json(['error' => 'Listing has no member table (skipped)'], 422);
         }
 
         try {
@@ -1104,6 +1105,11 @@ final class LinkCheckerController extends AdminController
         if ($listing === null) {
             $this->app->getSession()->set('lstr_flash_error', 'Listing not found.');
             return Response::redirect($this->adminUrl('/admin/link-checker'));
+        }
+
+        if (!(new MemberRepo($db, $config))->hasTable($listing->dbprefix)) {
+            $this->app->getSession()->set('lstr_flash_error', 'This listing has no member table, so the member\'s URL can\'t be changed. Nothing was changed.');
+            return Response::redirect($this->adminUrl('/admin/link-checker?listing_id=' . $listingId));
         }
 
         if ($id <= 0 || !(new MemberLinkCheckRepo($db, $config))->applyRedirectUrl($id, $listing->dbprefix)) {

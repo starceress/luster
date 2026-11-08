@@ -34,6 +34,9 @@ final class Database
 {
     private ?PDO $pdo = null;
 
+    /** @var array<string, bool> tableExists() answers so far, by exact table name. */
+    private array $tableExists = [];
+
     public function __construct(private readonly Config $config) {}
 
     /**
@@ -77,6 +80,75 @@ final class Database
         }
 
         return $prefix;
+    }
+
+    /**
+     * True when the server has this table. It asks the same way a read does, with a
+     * query that returns nothing: SELECT 1 FROM it LIMIT 0. Only the server's "no such
+     * table" answer means false. Any other error is thrown, so a database that's down
+     * never looks like a missing table, and never like one that's there.
+     *
+     * Each answer is kept for the rest of the request, because a page that loops over
+     * every listing would otherwise ask the same thing again and again. Anything that
+     * creates, renames or drops a member table calls forgetTables() after it:
+     * ListingRepo::provisionMemberTable() and updateDbPrefix(), Delete Listing, and
+     * ImportController after every import run, including one that failed partway (the
+     * sources write through this connection's PDO, so they can't call it themselves).
+     *
+     * @throws RuntimeException if the name isn't a valid table name.
+     * @throws \PDOException    for any error other than "no such table".
+     */
+    public function tableExists(string $table): bool
+    {
+        $this->validatePrefix($table);
+
+        if (isset($this->tableExists[$table])) {
+            return $this->tableExists[$table];
+        }
+
+        try {
+            // With real prepares, MySQL refuses a missing table at prepare(); with
+            // emulated ones, at execute(). Both are inside this try.
+            $stmt = $this->pdo()->prepare("SELECT 1 FROM `{$table}` LIMIT 0");
+            $stmt->execute();
+            $exists = true;
+        } catch (\PDOException $e) {
+            if (!$this->isNoSuchTable($e)) {
+                throw $e;
+            }
+            $exists = false;
+        }
+
+        $this->tableExists[$table] = $exists;
+
+        return $exists;
+    }
+
+    /**
+     * Drops every answer tableExists() has kept. Call it after creating, renaming or
+     * dropping a table, so the next check reads what's really there.
+     */
+    public function forgetTables(): void
+    {
+        $this->tableExists = [];
+    }
+
+    /**
+     * MySQL and MariaDB say "no such table" with SQLSTATE 42S02 (error 1146). SQLite,
+     * which the tests use, has no SQLSTATE for it, only the message.
+     */
+    private function isNoSuchTable(\PDOException $e): bool
+    {
+        if ($this->isSqlite()) {
+            return str_contains($e->getMessage(), 'no such table');
+        }
+
+        $info = $e->errorInfo;
+        if (is_array($info) && (($info[0] ?? null) === '42S02' || (int) ($info[1] ?? 0) === 1146)) {
+            return true;
+        }
+
+        return $e->getCode() === '42S02';
     }
 
     /**

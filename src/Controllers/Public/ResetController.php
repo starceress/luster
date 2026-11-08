@@ -30,6 +30,7 @@ use Luster\Repositories\FanPasswordResetRepo;
 use Luster\Repositories\MemberRepo;
 use Luster\Support\ListingFormUrlResolver;
 use Luster\Support\MemberAddressBusy;
+use Luster\Support\MemberStorageUnavailable;
 use Luster\Support\SuccessRenderer;
 
 /**
@@ -92,6 +93,12 @@ final class ResetController
             $listing->url,
             $globalDefaults['form_url_reset'],
         );
+
+        // No member table: there's nobody to send a link to.
+        if (!(new MemberRepo($this->app->getDatabase(), $this->app->getConfig()))->hasTable($listing->dbprefix)) {
+            $session->set('lstr_flash_error:' . $marker, MemberStorageUnavailable::RESET_MESSAGE);
+            return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $formUrl);
+        }
 
         if ($rateLimit->isBlocked($ip, RateLimit::ACTION_PUBLIC_RESET)) {
             $session->remove('lstr_embed_return_to');
@@ -240,6 +247,12 @@ final class ResetController
         $confirmReturnUrl = $embedReturnTo !== '' ? $embedReturnTo : $resetPageUrl;
         if ($rawToken !== '') {
             $confirmReturnUrl .= (str_contains($confirmReturnUrl, '?') ? '&' : '?') . 'token=' . urlencode($rawToken);
+        }
+
+        // No member table: refused before the link is looked at, so it still works later.
+        if (!(new MemberRepo($this->app->getDatabase(), $this->app->getConfig()))->hasTable($listing->dbprefix)) {
+            $session->set('lstr_flash_error:' . $marker, MemberStorageUnavailable::RESET_MESSAGE);
+            return Response::redirect($confirmReturnUrl);
         }
 
         if ($rateLimit->isBlocked($ip, RateLimit::ACTION_PUBLIC_RESET)) {

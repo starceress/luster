@@ -38,6 +38,7 @@ use Luster\Support\FieldAnswers;
 use Luster\Support\ListingFormUrlResolver;
 use Luster\Support\MemberAddressBusy;
 use Luster\Support\MemberAddressHandover;
+use Luster\Support\MemberStorageUnavailable;
 use Luster\Support\MemberWidths;
 use Luster\Support\OwnerNotice;
 use Luster\Support\SuccessRenderer;
@@ -119,6 +120,11 @@ final class JoinController
         $postData = $request->postAll();
         $old      = FieldAnswers::oldForm($postData, ['name', 'email', 'url', 'country', 'send_info'], $fields);
         $backTo   = $embedReturnTo !== '' ? $embedReturnTo : $formUrl;
+
+        // No member table: there's nowhere to put this fan, so nothing else is tried.
+        if (!(new MemberRepo($this->app->getDatabase(), $this->app->getConfig()))->hasTable($listing->dbprefix)) {
+            return $this->refuse($marker, MemberStorageUnavailable::JOIN_MESSAGE, $old, $backTo);
+        }
 
         // Rate limiting
         if ($rateLimit->isBlocked($ip, RateLimit::ACTION_PUBLIC_JOIN)) {
@@ -251,13 +257,15 @@ final class JoinController
                     if ($memberRepo->getByEmail($listing->dbprefix, $email) !== null) {
                         return false;
                     }
-                    MemberAddressHandover::for($this->app)->clear($listingId, $email);
+                    MemberAddressHandover::for($this->app)->clear($listingId, $listing->dbprefix, $email);
                     $memberRepo->insert($listing->dbprefix, $insertData);
                     return true;
                 },
             );
         } catch (MemberAddressBusy) {
             return $this->refuse($marker, MemberAddressBusy::MESSAGE, $old, $backTo);
+        } catch (MemberStorageUnavailable) {
+            return $this->refuse($marker, MemberStorageUnavailable::JOIN_MESSAGE, $old, $backTo);
         }
         if (!$inserted) {
             return $this->refuse($marker, 'That email address is already registered for this listing.', $old, $backTo);

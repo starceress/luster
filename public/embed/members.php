@@ -20,6 +20,7 @@ use Luster\Repositories\ListingSettingsRepo;
 use Luster\Repositories\MemberRepo;
 use Luster\Repositories\SiteSettingsRepo;
 use Luster\Support\ListingTemplateResolver;
+use Luster\Support\MemberStorageUnavailable;
 use Luster\Support\MembersTemplateRenderer;
 
 // ---------------------------------------------------------------------------
@@ -127,6 +128,17 @@ $_lusterShowSearch = (bool) ($luster_show_search ?? true);
 $_lusterDateFormat = (string) ($luster_date_format ?? '');
 
 $_lusterMemberRepo = new MemberRepo($_lusterApp->getDatabase(), $_lusterApp->getConfig());
+
+// A listing with no member table has no members to show. Said plainly, with nothing
+// logged, because the owner sees it on their own pages.
+if (!$_lusterMemberRepo->hasTable($_lusterListing->dbprefix)) {
+    $_lusterHtml = '<p class="fl-empty">' . htmlspecialchars(MemberStorageUnavailable::MEMBERS_MESSAGE, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</p>';
+    if ($luster_return ?? false) {
+        return $_lusterHtml;
+    }
+    echo $_lusterHtml;
+    return;
+}
 
 // ---------------------------------------------------------------------------
 // 4b. Load member row template from DB (if set)

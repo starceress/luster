@@ -67,6 +67,7 @@ use RuntimeException;
  *   needs_review  Stopped for the owner. Still queued, with a hold.
  *   invalid       A value can't be applied. Still queued, for the owner to reject.
  *   unreadable    The member table couldn't be read. Still queued.
+ *   no_table      The listing has no member table. Nothing read or written. Still queued.
  *   nothing       Nothing left to change. Removed, with no email.
  *   conflict      The new address belongs to someone else. Removed.
  *   too_long      A value won't fit its column. Still queued.
@@ -115,7 +116,8 @@ final class QueuedUpdateApplier
      * @return array{
      *     outcome: string, gone: ?string, reason: ?string, hold: ?string, held: int,
      *     pending: ?object, listing: ?Listing, member: ?Member, final: ?Member, moves_date: bool
-     * } gone is handled, listing or member. reason says what's wrong with a value.
+     * } gone is handled, listing or member. reason says what's wrong with a value, or with
+     *   the member table for no_table.
      *   hold is the reason a row is stopped, and held is how many rows a write marked.
      *   moves_date says what was applied counts towards the listing's Last Updated.
      */
@@ -224,6 +226,15 @@ final class QueuedUpdateApplier
                 return $this->removeRequest($id, self::result('gone', ['gone' => 'listing', 'pending' => $pending]));
             }
 
+            // Not "member gone": with no table there's no telling, so the request waits.
+            if (!$this->memberRepo->hasTable($listing->dbprefix)) {
+                return $this->stopWithoutWriting(self::result('no_table', [
+                    'pending' => $pending,
+                    'listing' => $listing,
+                    'reason'  => MemberStorageUnavailable::describe($this->memberRepo->tableNameFor($listing->dbprefix)),
+                ]));
+            }
+
             $before = $this->memberRepo->lockRawRow($listing->dbprefix, $pending->member_email);
             if ($before === null) {
                 if ($this->anAskedForAddressIsTaken($listing->dbprefix, $atAddress, true)) {
@@ -275,7 +286,7 @@ final class QueuedUpdateApplier
             if (isset($changes['email'])) {
                 if (!$wayIsClear) {
                     $this->db->rollBack();
-                    $this->rekey->clearTheWay($pending->fanlisting_id, $pending->member_email, (string) $changes['email']);
+                    $this->rekey->clearTheWay($pending->fanlisting_id, $listing->dbprefix, $pending->member_email, (string) $changes['email']);
                     return $this->applyLocked($id, true);
                 }
                 $this->pendingRepo->renameMemberEmail($pending->fanlisting_id, $pending->member_email, (string) $changes['email']);
@@ -737,6 +748,7 @@ final class QueuedUpdateApplier
             'invalid'      => "Couldn't apply this: {$result['reason']}. It's still in the queue.",
             'too_long'     => "Couldn't apply this: {$result['reason']}. It's still in the queue.",
             'unreadable'   => "Couldn't check this listing's member table because of a database error, so nothing was changed. It's still in the queue.",
+            'no_table'     => $result['reason'] . " Nothing was changed, and it's still in the queue.",
             'nothing'      => 'That request had nothing left to change, so it was removed.',
             'conflict'     => 'Cannot apply update — the requested email is already taken by another member. Update discarded.',
             'failed'       => "Couldn't apply this update because of a database error. Nothing was changed, so you can try again.",
@@ -776,6 +788,11 @@ final class QueuedUpdateApplier
         }
         if ($count('busy') + $count('moved') > 0) {
             $notes[] = ($count('busy') + $count('moved')) . " couldn't be applied just now, so they're still in the queue. Try again in a moment.";
+        }
+        if ($count('no_table') > 0) {
+            $notes[] = $count('no_table') === 1
+                ? "1 is for a listing with no member table, so nothing was changed and it's still in the queue."
+                : $count('no_table') . " are for a listing with no member table, so nothing was changed and they're still in the queue.";
         }
         if ($count('failed') > 0) {
             $notes[] = $count('failed') . " failed because of a database error. Nothing was changed on those, so you can try again.";

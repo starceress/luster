@@ -185,6 +185,22 @@ $growthDiff          = $growth_this_month - $growth_last_month;
 </div>
 <?php endif; ?>
 
+<!-- ──── LISTINGS WITH NO MEMBER TABLE ───────────────────────────────── -->
+<?php if (!empty($no_member_table)): ?>
+<div class="reminder-banner">
+  <div class="actions-row reminder-banner-left">
+    <span class="reminder-banner-icon"><?= View::icon('caution') ?></span>
+    <div>
+      <span class="reminder-banner-title"><?= count($no_member_table) === 1 ? 'A listing has no member table' : 'Some listings have no member table' ?></span>
+      <span class="reminder-banner-msg">
+        Their members can't be shown, and nobody can join, until that's sorted. Open each one to see why:
+        <?php foreach ($no_member_table as $_nmtIndex => $_nmt): ?><?= $_nmtIndex > 0 ? ', ' : '' ?><a href="<?= $b ?>/admin/listings/<?= (int) $_nmt['id'] ?>/edit" class="link"><?= View::e($_nmt['name']) ?></a><?php endforeach; ?>.
+      </span>
+    </div>
+  </div>
+</div>
+<?php endif; ?>
+
 <!-- ──── LUSTER UPDATES ──────────────────────────────────────────────── -->
 <?php if ($show_update_banner): ?>
 <div class="reminder-banner reminder-banner--update">

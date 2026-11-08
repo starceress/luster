@@ -36,6 +36,7 @@ use Luster\Repositories\ListingRepo;
 use Luster\Support\MemberTableRemoval;
 use Luster\Repositories\ListingSettingsRepo;
 use Luster\Repositories\MemberRepo;
+use Luster\Support\MemberStorageUnavailable;
 use Luster\Repositories\PreviousOwnersRepo;
 use Luster\Repositories\SiteSettingsRepo;
 use Luster\Support\AffiliateRowRenderer;
@@ -331,8 +332,9 @@ final class ListingController extends AdminController
         $categoryData  = [];
         $categoryNames = [];
         foreach ($listings as $fl) {
-            $memberCounts[$fl->id]  = $fl->dbprefix !== '' ? $memberRepo->countApproved($fl->dbprefix) : 0;
-            $pendingCounts[$fl->id] = $fl->dbprefix !== '' ? $memberRepo->countPending($fl->dbprefix) : 0;
+            $hasTable               = $memberRepo->hasTable($fl->dbprefix);
+            $memberCounts[$fl->id]  = $hasTable ? $memberRepo->countApproved($fl->dbprefix) : 0;
+            $pendingCounts[$fl->id] = $hasTable ? $memberRepo->countPending($fl->dbprefix) : 0;
             $images[$fl->id]        = $settingsRepo->getImage($fl->id);
             $listingTypes[$fl->id]  = $allListingTypes[$fl->id];
             $categoryData[$fl->id]  = $allCategoryData[$fl->id];
@@ -1456,6 +1458,7 @@ final class ListingController extends AdminController
         // Only when nobody else uses it. The caller has already worked that out.
         if ($removal->action === MemberTableRemoval::DROP) {
             $db->prepare("DROP TABLE IF EXISTS `{$removal->table}`")->execute();
+            $db->forgetTables();
         }
 
         $imageFilename = $settingsRepo->getImage($id);
@@ -2028,15 +2031,15 @@ final class ListingController extends AdminController
 
     private function ltplPreviewMembers(string $tpl, object $listing, \Luster\Core\Database $db, \Luster\Core\Config $config, string $uploadsUrl): string
     {
-        $prefix = (string) ($listing->dbprefix ?? '');
-        if ($prefix === '') {
-            return '<p style="font-style:italic;color:#888">No member table configured for this listing.</p>';
+        $prefix     = (string) ($listing->dbprefix ?? '');
+        $memberRepo = new MemberRepo($db, $config);
+        if (!$memberRepo->hasTable($prefix)) {
+            return '<p style="font-style:italic;color:#888">No member table for this listing, so there are no members to preview.</p>';
         }
 
         $fieldRepo = new FieldRepo($db, $config);
         $fields    = $fieldRepo->getFieldsForListing((int) $listing->id);
 
-        $memberRepo = new MemberRepo($db, $config);
         $page       = $memberRepo->paginateByStatus($prefix, 'approved', 1, 10);
         $members    = $page['members'];
         $total      = $page['total'];
@@ -2240,11 +2243,12 @@ final class ListingController extends AdminController
 
         $prefix     = (string) ($listing->dbprefix ?? '');
         $memberRepo = new MemberRepo($db, $config);
-        $approved   = $prefix !== '' ? $memberRepo->countApproved($prefix) : 0;
-        $pending    = $prefix !== '' ? $memberRepo->countPending($prefix) : 0;
-        $countries  = $prefix !== '' ? $memberRepo->countUniqueCountries($prefix) : 0;
-        $newest     = $prefix !== '' ? $memberRepo->getNewestMembers($prefix, $newestLimit) : [];
-        $memberDate = $prefix !== '' ? $memberRepo->getMostRecentApprovedDate($prefix) : null;
+        $hasTable   = $memberRepo->hasTable($prefix);
+        $approved   = $hasTable ? $memberRepo->countApproved($prefix) : 0;
+        $pending    = $hasTable ? $memberRepo->countPending($prefix) : 0;
+        $countries  = $hasTable ? $memberRepo->countUniqueCountries($prefix) : 0;
+        $newest     = $hasTable ? $memberRepo->getNewestMembers($prefix, $newestLimit) : [];
+        $memberDate = $hasTable ? $memberRepo->getMostRecentApprovedDate($prefix) : null;
 
         $newestFormatted = self::formatNewestMembers($newest, $approved, $newestLimit);
 
@@ -2394,19 +2398,21 @@ final class ListingController extends AdminController
         $adoptionCount          = $adoptionAddonInstalled
             ? (new \Luster\Addons\Adoption\AdoptionRepo($db))->countForListing($id, 'all')
             : 0;
-        $approved           = $listing->dbprefix !== '' ? $memberRepo->countApproved($listing->dbprefix) : 0;
-        $pending            = $listing->dbprefix !== '' ? $memberRepo->countPending($listing->dbprefix) : 0;
-        $countries          = $listing->dbprefix !== '' ? $memberRepo->countUniqueCountries($listing->dbprefix) : 0;
-        $lastUpdated        = $listing->dbprefix !== '' ? $memberRepo->getLastUpdated($listing->dbprefix) : null;
+        // A listing with no member table shows its banner and no member numbers.
+        $hasMemberTable     = $memberRepo->hasTable($listing->dbprefix);
+        $approved           = $hasMemberTable ? $memberRepo->countApproved($listing->dbprefix) : 0;
+        $pending            = $hasMemberTable ? $memberRepo->countPending($listing->dbprefix) : 0;
+        $countries          = $hasMemberTable ? $memberRepo->countUniqueCountries($listing->dbprefix) : 0;
+        $lastUpdated        = $hasMemberTable ? $memberRepo->getLastUpdated($listing->dbprefix) : null;
 
         $newestMember = null;
-        if ($listing->dbprefix !== '' && $approved > 0) {
+        if ($hasMemberTable && $approved > 0) {
             $newest = $memberRepo->getNewestMembers($listing->dbprefix, 1);
             $newestMember = $newest[0] ?? null;
         }
 
         $topCountries = [];
-        if ($listing->dbprefix !== '' && $approved > 0) {
+        if ($hasMemberTable && $approved > 0) {
             $countrySummary = $memberRepo->getCountrySummary($listing->dbprefix);
             usort($countrySummary, static fn(array $a, array $b): int => $b['fan_count'] <=> $a['fan_count']);
             $topCountries = array_slice($countrySummary, 0, 3);
@@ -2538,6 +2544,7 @@ final class ListingController extends AdminController
             'affiliates'          => $affiliates,
             'fields'              => $fields,
             'unsavable_fields'    => $fieldRepo->fieldsWithoutColumn($listing->dbprefix, $fields),
+            'member_storage_problem' => $hasMemberTable ? '' : MemberStorageUnavailable::describe($memberRepo->tableNameFor($listing->dbprefix)),
             'templates'           => $templates,
             'global_templates'    => $globalTemplates,
             'global_form_urls'    => $globalFormUrls,

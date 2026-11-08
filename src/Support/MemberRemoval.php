@@ -40,10 +40,15 @@ final class MemberRemoval
     }
 
     /**
-     * @throws MemberAddressBusy if the address is busy. Nothing has changed.
+     * @throws MemberAddressBusy        if the address is busy. Nothing has changed.
+     * @throws MemberStorageUnavailable if the listing has no member table. Nothing has changed:
+     *                                  the requests and links stay with nothing to remove them for.
      */
     public function remove(int $listingId, string $dbprefix, string $email): void
     {
+        // Checked first, because the requests and links go before the member does.
+        (new MemberRepo($this->db, $this->config))->requireTable($dbprefix);
+
         $this->lock->run([[$listingId, $email]], function () use ($listingId, $dbprefix, $email): void {
             (new PendingUpdateRepo($this->db))->deleteByListingAndEmail($listingId, $email);
             (new FanPasswordResetRepo($this->db))->deleteByEmail($listingId, $email);
@@ -62,11 +67,13 @@ final class MemberRemoval
      * on the other they keep their address, so nothing else moves.
      *
      * @return bool True when the member was removed outright.
-     * @throws MemberAddressBusy if the address is busy. Nothing has changed.
+     * @throws MemberAddressBusy        if the address is busy. Nothing has changed.
+     * @throws MemberStorageUnavailable if the listing has no member table. Nothing has changed.
      */
     public function reject(int $listingId, string $dbprefix, string $email): bool
     {
         $memberRepo = new MemberRepo($this->db, $this->config);
+        $memberRepo->requireTable($dbprefix);
         if ($memberRepo->supportsRejectedState()) {
             $memberRepo->reject($dbprefix, $email);
             return false;

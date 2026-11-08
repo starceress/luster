@@ -14,9 +14,11 @@ declare(strict_types=1);
 namespace Luster\Support;
 
 use Luster\Core\Application;
+use Luster\Core\Config;
 use Luster\Core\Database;
 use Luster\Repositories\CollectiveUpdateTokenRepo;
 use Luster\Repositories\FanPasswordResetRepo;
+use Luster\Repositories\MemberRepo;
 use Luster\Repositories\PendingUpdateRepo;
 
 /**
@@ -31,16 +33,28 @@ use Luster\Repositories\PendingUpdateRepo;
  */
 final class MemberAddressHandover
 {
-    public function __construct(private readonly Database $db) {}
+    public function __construct(
+        private readonly Database $db,
+        private readonly Config $config,
+    ) {}
 
     public static function for(Application $app): self
     {
-        return new self($app->getDatabase());
+        return new self($app->getDatabase(), $app->getConfig());
     }
 
-    /** @throws \RuntimeException if anything can't be cleared. Don't go on to write the member. */
-    public function clear(int $listingId, string $email): void
+    /**
+     * The member table is checked first. A Collective Update link ends in every listing,
+     * so clearing one for a member who then can't be written would cost the fan their
+     * link everywhere for nothing.
+     *
+     * @throws MemberStorageUnavailable if the listing has no member table. Nothing is cleared.
+     * @throws \RuntimeException        if anything can't be cleared. Don't go on to write the member.
+     */
+    public function clear(int $listingId, string $dbprefix, string $email): void
     {
+        (new MemberRepo($this->db, $this->config))->requireTable($dbprefix);
+
         (new PendingUpdateRepo($this->db))->deleteStale($listingId, $email);
         (new FanPasswordResetRepo($this->db))->deleteByEmail($listingId, $email);
         (new CollectiveUpdateTokenRepo($this->db))->deleteByEmail($email);

@@ -57,6 +57,14 @@ release page.
   the overdue cutoff could be a day off.
 - **The overdue email points to the right place.** Its last line said Settings > General >
   Notifications. It's Settings > Notifications.
+- **A listing with no member table can't crash your admin panel anymore.** If a listing's
+  member table was missing, the Dashboard, Members and Emails pages all crashed, for every
+  listing and not just that one, and fans got an error page when they tried to join. Now
+  the rest of your collective carries on, the Dashboard lists the listings with a problem,
+  and the Join, Update and password reset forms just say they can't do that right now.
+  Nothing gets lost while the table's gone: pending updates, reset links and Collective
+  Update links all stay put, and if a fan picks that listing on Collective Update, they're
+  told it wasn't changed.
 
 **Changed:**
 - **The Enthusiast migration guide doesn't list `enth_fanlistings` anymore.** It said some

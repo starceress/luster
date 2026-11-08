@@ -221,9 +221,12 @@ final class DashboardController
         $growthLastMonth     = 0;
         $thisMonthStart      = date('Y-m-01');
         $lastMonthStart      = date('Y-m-01', strtotime('first day of last month'));
+        // Listings with no member table, for the notice: none set up, or the one named is gone.
+        $noMemberTable       = [];
 
         foreach ($listings as $fl) {
-            if ($fl->dbprefix === '') {
+            if (!$memberRepo->hasTable($fl->dbprefix)) {
+                $noMemberTable[] = ['id' => $fl->id, 'name' => $fl->subject !== '' ? $fl->subject . ' - ' . $fl->title : $fl->title];
                 continue;
             }
             $approved      = $memberRepo->countApproved($fl->dbprefix);
@@ -434,6 +437,7 @@ final class DashboardController
             'update_status'              => $updateStatus,
             'show_update_banner'         => $showUpdateBanner,
             'no_listings'                => $noListings,
+            'no_member_table'            => $noMemberTable,
             'base_url'                   => $baseUrl,
         ]);
 

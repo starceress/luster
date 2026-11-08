@@ -68,7 +68,7 @@ final class PendingItemsDigest
         $byListing    = [];
 
         foreach ($listingRepo->getAll() as $listing) {
-            if ($listing->dbprefix === '') {
+            if (!$memberRepo->hasTable($listing->dbprefix)) {
                 continue;
             }
             $count = $memberRepo->countPending($listing->dbprefix);

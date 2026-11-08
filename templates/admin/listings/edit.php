@@ -174,6 +174,9 @@ $dataExisting = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON_H
 <?php if ($error !== ''): ?>
   <div class="alert alert-error"><?= View::e($error) ?></div>
 <?php endif; ?>
+<?php if (($member_storage_problem ?? '') !== ''): ?>
+  <?php include LUSTER_BASE . '/templates/admin/_member-storage-alert.php'; ?>
+<?php endif; ?>
 
 <div class="stats-grid stats-grid-row">
 <?php $pl = View::e($b . '/admin/members?listing_id=' . (int) $listing->id . '&status=pending'); ?>
