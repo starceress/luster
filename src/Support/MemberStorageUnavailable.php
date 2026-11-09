@@ -40,7 +40,7 @@ final class MemberStorageUnavailable extends RuntimeException
     public static function describe(string $table): string
     {
         return $table === ''
-            ? 'Member storage has not been set up for this listing.'
+            ? "This listing isn't ready for members yet, because Luster hasn't made the place to store them."
             : "This listing's member table, {$table}, isn't in the database, so its members can't be shown or changed.";
     }
 

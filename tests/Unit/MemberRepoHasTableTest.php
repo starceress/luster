@@ -144,12 +144,12 @@ final class MemberRepoHasTableTest extends TestCase
 
     public function testWhatTheAdminIsTold(): void
     {
-        self::assertSame('Member storage has not been set up for this listing.', MemberStorageUnavailable::describe(''));
+        self::assertSame("This listing isn't ready for members yet, because Luster hasn't made the place to store them.", MemberStorageUnavailable::describe(''));
         self::assertSame(
             "This listing's member table, ghost_members, isn't in the database, so its members can't be shown or changed.",
             MemberStorageUnavailable::describe('ghost_members'),
         );
-        self::assertSame('Member storage has not been set up for this listing. Nothing was changed.', MemberStorageUnavailable::refusal(''));
+        self::assertSame("This listing isn't ready for members yet, because Luster hasn't made the place to store them. Nothing was changed.", MemberStorageUnavailable::refusal(''));
     }
 
     private static function emptyConfig(): string

@@ -628,7 +628,7 @@ final class AddListingRecoveryTest extends TestCase
     private static function assertLandedOnEditWithReport(Response $response, array $lines): void
     {
         self::assertSame(self::EDIT, $response->getRedirectUrl());
-        self::assertSame("This listing was added, but Luster couldn't finish everything:", $_SESSION[self::REPORT]['summary'] ?? null);
+        self::assertSame("This listing was added. Here's what needs a look:", $_SESSION[self::REPORT]['summary'] ?? null);
         self::assertSame($lines, self::reportLines());
     }
 

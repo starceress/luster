@@ -692,7 +692,7 @@ final class ListingController extends AdminController
         }
 
         $session->set(self::setupReportKey($newId), [
-            'summary' => "This listing was added, but Luster couldn't finish everything:",
+            'summary' => "This listing was added. Here's what needs a look:",
             'lines'   => $problems,
         ]);
         return Response::redirect($this->app->getBaseUrl() . '/admin/listings/' . $newId . '/edit');

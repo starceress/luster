@@ -25,7 +25,7 @@ final class MemberStorageMissingTest extends TestCase
 
     private const MISSING_OWNED = "This listing's member table, fl_moon, isn't in the database, so its members can't be shown or changed. Nothing was changed.";
     private const MISSING_ENTH  = "This listing's member table, fl_moon_members, isn't in the database, so its members can't be shown or changed. Nothing was changed.";
-    private const BLANK         = 'Member storage has not been set up for this listing. Nothing was changed.';
+    private const BLANK         = "This listing isn't ready for members yet, because Luster hasn't made the place to store them. Nothing was changed.";
 
     /**
      * Every path that writes to a member, with what it should say. Each runs after a
