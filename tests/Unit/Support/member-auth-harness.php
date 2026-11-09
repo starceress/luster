@@ -42,6 +42,7 @@ use Luster\Controllers\Admin\AuthController;
 use Luster\Controllers\Admin\ListingController;
 use Luster\Controllers\Admin\MemberController;
 use Luster\Controllers\Admin\BulkEmailController;
+use Luster\Controllers\Admin\EmailTemplatesController;
 use Luster\Controllers\Admin\PendingUpdateController;
 use Luster\Controllers\Public\AffiliateApplyController;
 use Luster\Controllers\Public\CodesSubmitController;
@@ -56,6 +57,7 @@ use Luster\Core\MemberFormSessionService;
 use Luster\Core\Request;
 use Luster\Middleware\AuthMiddleware;
 use Luster\Repositories\CollectiveUpdateTokenRepo;
+use Luster\Repositories\EmailTemplateRepo;
 use Luster\Repositories\FanPasswordResetRepo;
 use Luster\Repositories\MemberFormSessionRepo;
 use Luster\Support\MemberRemoval;
@@ -104,7 +106,7 @@ function authFixture(string $root, array $s): array
         'site_name'         => 'Test Collective',
         'owner_name'        => 'Owner',
         'owner_email'       => $s['owner_email'] ?? 'owner@example.com',
-    ], true) . ';');
+    ] + (!empty($s['smtp_fail']) ? ['smtp_enabled' => '1', 'smtp_host' => '127.0.0.1', 'smtp_port' => 1] : []), true) . ';');
     $app = new Application($root, $cfgPath);
     unlink($cfgPath);
 
@@ -805,6 +807,54 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
                     }
                     (new KimResetController($app))->submit($post(['email' => $email]), []);
                     break;
+                // ---- Approvals ----
+                case 'member_approve':
+                    (new MemberController($app))->approve($post(['member_email' => $email]), ['id' => (string) $listing]);
+                    break;
+                case 'member_approve_all':
+                    (new MemberController($app))->approveAllPending($post([]), ['id' => (string) $listing]);
+                    break;
+                case 'pending_approve':
+                    (new MemberController($app))->pendingBulk($post(['action' => 'approve', 'items' => $step['items'] ?? [$listing . ':' . $email]]), []);
+                    break;
+                case 'kim_approve':
+                    (new KimAdminController($app))->approve($post([]), ['id' => (string) $ids[$step['entry']]]);
+                    break;
+                case 'kim_bulk':
+                    (new KimAdminController($app))->bulk($post(['bulk_action' => 'approve', 'ids' => [(string) $ids[$step['entry']]]]), ['fid' => (string) $listing, 'id' => (string) $listing]);
+                    break;
+                case 'kim_bulk_global':
+                    (new KimAdminController($app))->bulkGlobal($post(['bulk_action' => 'approve', 'ids' => [(string) $ids[$step['entry']]]]), []);
+                    break;
+                case 'kim_add':
+                    (new KimAdminController($app))->add($post($body + ['name' => 'Added Fan', 'email' => $email, 'url' => '', 'fanlisting_id' => (string) $listing, 'approve_now' => '1']), []);
+                    $ids['added'] = $maxId('lstr_kim_members');
+                    break;
+                case 'use_mailed_link':
+                    // The link in the newest email, as if the fan clicked it. Only a token in
+                    // the query reaches the server, so one after a # gets nothing here either.
+                    $mailedText = str_replace('=3D', '=', str_replace(["=\r\n", "=\n"], '', fileFrom($mailFile, $mailStart)));
+                    preg_match_all('#https?://[^\s<>"]*token=[^\s<>"]*#', $mailedText, $mailedLinks);
+                    parse_str((string) parse_url((string) end($mailedLinks[0]), PHP_URL_QUERY), $clicked);
+                    $tokens['reset'] = $tokens['kim_reset'] = (string) ($clicked['token'] ?? '');
+                    break;
+                case 'save_emails_page_unchanged':
+                    // What a browser sends back when nobody touched the box: the words the
+                    // Emails page filled it with, in a form's line endings.
+                    $pdo->quiet('CREATE UNIQUE INDEX IF NOT EXISTS one_template_a_scope ON lstr_email_templates (fanlisting_id, type)');
+                    $pdo->upsertKey = 'fanlisting_id, type';
+                    $wording = $step['scope'] === 'collective'
+                        ? [EmailTemplateRepo::collectiveDefaultSubject($step['type']), EmailTemplateRepo::collectiveDefaultBody($step['type'])]
+                        : [EmailTemplateRepo::defaultSubject($step['type']), EmailTemplateRepo::defaultBody($step['type'])];
+                    (new EmailTemplatesController($app))->save($post([
+                        'scope'                        => (string) $step['scope'],
+                        'email_subject_' . $step['type'] => str_replace("\n", "\r\n", $wording[0]),
+                        'email_body_' . $step['type']    => str_replace("\n", "\r\n", $wording[1]),
+                        'email_enabled_' . $step['type'] => '1',
+                    ]), []);
+                    $pdo->upsertKey = null;
+                    break;
+
                 case 'kim_admin_edit':
                     (new KimAdminController($app))->edit($post($body + ['name' => 'A Fan', 'url' => '', 'fanlisting_id' => (string) $listing]), ['id' => (string) $ids[$step['entry']]]);
                     break;
@@ -870,6 +920,7 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
         'error'          => $error,
         'members'        => $members,
         'last_updated'   => array_column($read('SELECT fanlisting_id, last_updated FROM lstr_fanlisting_settings ORDER BY fanlisting_id'), 'last_updated', 'fanlisting_id'),
+        'saved_templates' => $read("SELECT fanlisting_id, type, enabled, subject, body FROM lstr_email_templates WHERE subject <> '' ORDER BY id"),
         'today'          => date('Y-m-d'),
         'kim'            => $kim,
         'kim_tokens'     => (int) $pdo->query('SELECT COUNT(*) FROM lstr_kim_password_resets')->fetchColumn(),

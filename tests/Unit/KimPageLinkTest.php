@@ -82,7 +82,7 @@ final class KimPageLinkTest extends TestCase
      */
     public function testEveryKimControllerUsesTheSameRule(string $file): void
     {
-        $controller = (string) file_get_contents(dirname(__DIR__, 2) . '/src/Addons/Kim/Controllers/' . $file);
+        $controller = (string) file_get_contents(dirname(__DIR__, 2) . '/src/' . $file);
 
         self::assertStringContainsString('KimPageLink::address(', $controller);
         self::assertStringNotContainsString('CollectiveFormUrlResolver', $controller);
@@ -94,10 +94,10 @@ final class KimPageLinkTest extends TestCase
     public static function kimControllers(): array
     {
         return [
-            'signup' => ['KimSignupController.php'],
-            'update' => ['KimUpdateController.php'],
-            'reset'  => ['KimResetController.php'],
-            'admin'  => ['KimAdminController.php'],
+            'signup'   => ['Addons/Kim/Controllers/KimSignupController.php'],
+            'update'   => ['Addons/Kim/Controllers/KimUpdateController.php'],
+            'reset'    => ['Addons/Kim/Controllers/KimResetController.php'],
+            'approval' => ['Support/ApprovalEmails.php'],
         ];
     }
 

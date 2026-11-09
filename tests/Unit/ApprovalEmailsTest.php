@@ -1,0 +1,478 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Luster\Tests\Unit;
+
+use Luster\Repositories\EmailTemplateRepo;
+use Luster\Tests\Unit\Support\RunsMemberAuthHarness;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * Every way of approving someone, through the real controllers: who gets an email,
+ * whether it has a working set-password link, and what cancels that link later.
+ *
+ * Each scenario gets a fresh database, and mail goes to a file, never anywhere real.
+ */
+final class ApprovalEmailsTest extends TestCase
+{
+    use RunsMemberAuthHarness;
+
+    private const RESET_PAGE = 'https://fans.test/reset.php';
+    private const KIM_PAGE   = 'https://fans.test/kim-reset.php';
+    private const LINK_WORDS = 'You can set or change your password here:';
+    private const FAN        = 'a@x.test';
+    private const OLD_DATE   = '2020-01-01';
+
+    private const MEMBER_RESET_SET = ['do' => 'site_setting', 'key' => 'global_form_url_reset', 'value' => self::RESET_PAGE];
+    private const KIM_RESET_SET    = ['do' => 'site_setting', 'key' => 'kim_url_reset', 'value' => self::KIM_PAGE];
+
+    /** @return array<string, array<string, mixed>> */
+    private static function memberPaths(): array
+    {
+        return [
+            'Approve button'  => ['do' => 'member_approve'],
+            'Bulk'            => ['do' => 'bulk', 'action' => 'approve'],
+            'Approve All'     => ['do' => 'member_approve_all'],
+            'Overview'        => ['do' => 'approve_overview'],
+            'Pending bulk'    => ['do' => 'pending_approve'],
+            'Edit Member'     => ['do' => 'edit', 'post' => ['status' => 'approved']],
+        ];
+    }
+
+    /** @param list<array<string, mixed>> $steps */
+    private static function memberScenario(array $steps, string $status = 'pending', string $layout = 'owned', array $extra = []): array
+    {
+        return $extra + [
+            'layout'  => $layout,
+            'members' => [['email' => self::FAN, 'name' => 'Fan A', 'status' => $status]],
+            'steps'   => $steps,
+        ];
+    }
+
+    private static function isApproved(array $row): bool
+    {
+        return array_key_exists('pending', $row) ? (int) $row['pending'] === 0 : (int) $row['approved'] === 1;
+    }
+
+    private static function mailText(array $r): string
+    {
+        return (string) $r['mail'];
+    }
+
+    private static function assertOneEmailWithALink(array $r, string $page, string $label): void
+    {
+        self::assertNull($r['error'], $label);
+        self::assertSame(1, substr_count((string) $r['mail'], '--LSTR-MAIL-END--'), $label . ': one email');
+        self::assertStringContainsString(self::LINK_WORDS, self::mailText($r), $label);
+        self::assertMatchesRegularExpression('#' . preg_quote($page, '#') . '\?token=[0-9a-f]{64}#', self::mailText($r), $label);
+    }
+
+    // -------------------------------------------------------------------------
+    // Members
+    // -------------------------------------------------------------------------
+
+    public function testEveryMemberApprovalSendsOneEmailWithAWorkingLink(): void
+    {
+        foreach (['owned', 'enth'] as $layout) {
+            $scenarios = [];
+            foreach (self::memberPaths() as $path => $step) {
+                $scenarios[$path] = self::memberScenario([self::MEMBER_RESET_SET, $step, ['do' => 'use_mailed_link'], ['do' => 'reset_confirm', 'password' => 'a-new-password-1']], 'pending', $layout);
+            }
+
+            foreach ($this->runScenarios($scenarios) as $path => $r) {
+                self::assertOneEmailWithALink($r, self::RESET_PAGE, "{$layout}, {$path}");
+                self::assertTrue(self::isApproved($r['members'][1][0]), "{$layout}, {$path}: approved");
+                self::assertSame([], $r['resets'], "{$layout}, {$path}: the link was used up");
+                self::assertTrue(password_verify('a-new-password-1', (string) $r['members'][1][0]['password']), "{$layout}, {$path}: and it set the password");
+                self::assertSame($r['today'], $r['last_updated'][1], "{$layout}, {$path}: Last Updated moved");
+            }
+        }
+    }
+
+    public function testTheLinkLastsThreeDays(): void
+    {
+        $r = $this->runOne(self::memberScenario([self::MEMBER_RESET_SET, ['do' => 'member_approve']]));
+
+        self::assertCount(1, $r['expiries']['fan_resets']);
+        $hours = (strtotime((string) $r['expiries']['fan_resets'][0]) - time()) / 3600;
+        self::assertEqualsWithDelta(72, $hours, 0.1);
+    }
+
+    public function testApprovingARejectedMemberStillWorks(): void
+    {
+        $r = $this->runOne(self::memberScenario([self::MEMBER_RESET_SET, ['do' => 'member_approve']], 'rejected'));
+
+        self::assertOneEmailWithALink($r, self::RESET_PAGE, 'Re-approve');
+        self::assertTrue(self::isApproved($r['members'][1][0]));
+    }
+
+    public function testApprovingSomeoneAlreadyApprovedDoesNothing(): void
+    {
+        foreach (['owned', 'enth'] as $layout) {
+            $scenarios = [];
+            foreach (self::memberPaths() as $path => $step) {
+                if ($path === 'Edit Member' || $path === 'Approve All' || $path === 'Overview') {
+                    continue; // These only ever offer pending members, or see no status change.
+                }
+                $scenarios[$path] = self::memberScenario([self::MEMBER_RESET_SET, $step], 'approved', $layout);
+            }
+
+            foreach ($this->runScenarios($scenarios) as $path => $r) {
+                self::assertNull($r['error'], "{$layout}, {$path}");
+                self::assertSame('', (string) $r['mail'], "{$layout}, {$path}: no email");
+                self::assertSame([], $r['resets'], "{$layout}, {$path}: no link");
+                self::assertSame(self::OLD_DATE, $r['last_updated'][1], "{$layout}, {$path}: Last Updated left alone");
+            }
+        }
+    }
+
+    public function testAddMemberSavedAsApprovedGetsTheEmailAndLink(): void
+    {
+        $add = static fn(string $emailFan): array => [
+            'layout'  => 'owned',
+            'members' => [],
+            'steps'   => [self::MEMBER_RESET_SET, ['do' => 'add', 'email' => 'new@x.test', 'post' => ['status' => 'approved', 'email_fan' => $emailFan]]],
+        ];
+        $results = $this->runScenarios(['on' => $add('1'), 'off' => $add('0')]);
+
+        self::assertOneEmailWithALink($results['on'], self::RESET_PAGE, 'Add Member');
+        self::assertCount(1, $results['on']['resets']);
+        self::assertSame('', (string) $results['off']['mail'], 'Email Fan off');
+        self::assertSame([], $results['off']['resets']);
+    }
+
+    public function testNoLinkIsMadeWhenTheEmailWontUseIt(): void
+    {
+        $results = $this->runScenarios([
+            'turned off' => self::memberScenario([self::MEMBER_RESET_SET, ['do' => 'template', 'scope' => 0, 'type' => 'approve', 'enabled' => 0, 'subject' => 'x', 'body' => '{reset_url}'], ['do' => 'member_approve']]),
+            'leaves it out' => self::memberScenario([self::MEMBER_RESET_SET, ['do' => 'template', 'scope' => 0, 'type' => 'approve', 'subject' => 'Welcome', 'body' => 'You are in.'], ['do' => 'member_approve']]),
+        ]);
+
+        self::assertSame('', (string) $results['turned off']['mail']);
+        self::assertTrue(self::isApproved($results['turned off']['members'][1][0]), 'still approved');
+        self::assertSame([], $results['turned off']['resets']);
+
+        self::assertStringContainsString('You are in.', self::mailText($results['leaves it out']));
+        self::assertSame([], $results['leaves it out']['resets']);
+    }
+
+    public function testWithNoResetPageTheBuiltInEmailOffersNoLink(): void
+    {
+        $r = $this->runOne(self::memberScenario([['do' => 'member_approve']]));
+
+        self::assertNull($r['error']);
+        self::assertSame([], $r['resets'], 'no link can be made');
+        self::assertStringContainsString('has been approved!', self::mailText($r));
+        self::assertStringNotContainsString(self::LINK_WORDS, self::mailText($r));
+        self::assertStringNotContainsString('token=', self::mailText($r));
+    }
+
+    public function testWithNoResetPageACustomEmailKeepsTheAddress(): void
+    {
+        $r = $this->runOne(self::memberScenario([
+            ['do' => 'template', 'scope' => 0, 'type' => 'approve', 'subject' => 'Welcome', 'body' => 'Reset here: {reset_url}'],
+            ['do' => 'member_approve'],
+        ]));
+
+        self::assertSame([], $r['resets']);
+        self::assertStringContainsString('Reset here: https://fans.test/fl_moon/reset.php', str_replace("\n", '', self::mailText($r)));
+        self::assertStringNotContainsString('token=', self::mailText($r));
+    }
+
+    public function testAnEmailSavedUnchangedStillOffersNoLinkWithoutAResetPage(): void
+    {
+        $results = $this->runScenarios([
+            'Global' => self::memberScenario([['do' => 'save_emails_page_unchanged', 'scope' => 'global', 'type' => 'approve'], ['do' => 'member_approve']]),
+            'Listing' => self::memberScenario([['do' => 'save_emails_page_unchanged', 'scope' => '1', 'type' => 'approve'], ['do' => 'member_approve']]),
+            'Collective' => self::kimScenario([['do' => 'save_emails_page_unchanged', 'scope' => 'collective', 'type' => 'kim_approved'], self::KIM_ENTRY, ['do' => 'kim_approve', 'entry' => 'one']]),
+        ]);
+        $savedAt = ['Global' => 0, 'Listing' => 1, 'Collective' => -1];
+
+        foreach ($results as $scope => $r) {
+            self::assertNull($r['error'], $scope);
+            self::assertCount(1, $r['saved_templates'], $scope . ': the page really saved it');
+            self::assertSame($savedAt[$scope], (int) $r['saved_templates'][0]['fanlisting_id'], $scope);
+            self::assertStringContainsString("\r\n", (string) $r['saved_templates'][0]['body'], $scope . ": in a form's line endings");
+            self::assertStringContainsString('approved', self::mailText($r), $scope);
+            self::assertStringNotContainsString(self::LINK_WORDS, self::mailText($r), $scope);
+            self::assertStringNotContainsString('{reset_url}', self::mailText($r), $scope);
+            self::assertStringNotContainsString('token=', self::mailText($r), $scope);
+            self::assertSame([], $r['resets'], $scope);
+            self::assertSame(0, $r['kim_tokens'], $scope);
+        }
+    }
+
+    public function testAnEmailSavedUnchangedStillGetsItsLinkWithAResetPage(): void
+    {
+        $results = $this->runScenarios([
+            'member' => self::memberScenario([self::MEMBER_RESET_SET, ['do' => 'save_emails_page_unchanged', 'scope' => 'global', 'type' => 'approve'], ['do' => 'member_approve']]),
+            'KIM' => self::kimScenario([self::KIM_RESET_SET, ['do' => 'save_emails_page_unchanged', 'scope' => 'collective', 'type' => 'kim_approved'], self::KIM_ENTRY, ['do' => 'kim_approve', 'entry' => 'one']]),
+        ]);
+
+        self::assertOneEmailWithALink($results['member'], self::RESET_PAGE, 'member');
+        self::assertOneEmailWithALink($results['KIM'], self::KIM_PAGE, 'KIM');
+    }
+
+    public function testChangingTheSavedWordingAtAllKeepsItAsWritten(): void
+    {
+        $edited = str_replace('Thanks for joining!', 'Thanks a million!', EmailTemplateRepo::defaultBody('approve'));
+        self::assertNotSame(EmailTemplateRepo::defaultBody('approve'), $edited);
+
+        $r = $this->runOne(self::memberScenario([['do' => 'template', 'scope' => 0, 'type' => 'approve', 'subject' => 'Welcome', 'body' => $edited], ['do' => 'member_approve']]));
+
+        self::assertStringContainsString('Thanks a million!', self::mailText($r));
+        self::assertStringContainsString(self::LINK_WORDS, self::mailText($r), 'an email the owner wrote is sent as they wrote it');
+        self::assertSame([], $r['resets']);
+    }
+
+    public function testAChangedSubjectStillDropsTheOfferWhenTheBodyIsLustersOwn(): void
+    {
+        $r = $this->runOne(self::memberScenario([['do' => 'template', 'scope' => 0, 'type' => 'approve', 'subject' => 'Welcome aboard', 'body' => EmailTemplateRepo::defaultBody('approve')], ['do' => 'member_approve']]));
+
+        self::assertStringContainsString('Welcome aboard', self::mailText($r));
+        self::assertStringNotContainsString(self::LINK_WORDS, self::mailText($r));
+    }
+
+    public function testTheTokenGoesBeforeAnAnchor(): void
+    {
+        $pages = [
+            'anchor'           => ['saved' => '/reset.php#password', 'before' => '/reset.php?token=', 'after' => '#password'],
+            'query and anchor' => ['saved' => '/page.php?id=7#password', 'before' => '/page.php?id=7&token=', 'after' => '#password'],
+            '? in the anchor'  => ['saved' => '/reset.php#a?b', 'before' => '/reset.php?token=', 'after' => '#a?b'],
+        ];
+
+        $scenarios = [];
+        foreach ($pages as $label => $page) {
+            $scenarios["member, {$label}"] = self::memberScenario([['do' => 'site_setting', 'key' => 'global_form_url_reset', 'value' => 'https://fans.test' . $page['saved']], ['do' => 'member_approve'], ['do' => 'use_mailed_link'], ['do' => 'reset_confirm', 'password' => 'a-new-password-1']]);
+            $scenarios["KIM, {$label}"] = self::kimScenario([['do' => 'site_setting', 'key' => 'kim_url_reset', 'value' => 'https://fans.test' . $page['saved']], self::KIM_ENTRY, ['do' => 'kim_approve', 'entry' => 'one'], ['do' => 'use_mailed_link'], ['do' => 'kim_reset_confirm', 'password' => 'a-new-password-1']]);
+        }
+
+        $results = $this->runScenarios($scenarios);
+        foreach ($pages as $label => $page) {
+            foreach (['member', 'KIM'] as $who) {
+                $r = $results["{$who}, {$label}"];
+                self::assertNull($r['error'], "{$who}, {$label}");
+                self::assertMatchesRegularExpression('#https://fans\.test' . preg_quote($page['before'], '#') . '[0-9a-f]{64}' . preg_quote($page['after'], '#') . '\s#', self::mailText($r), "{$who}, {$label}");
+                $password = $who === 'member' ? $r['members'][1][0]['password'] : array_values($r['kim'])[0]['password'];
+                self::assertTrue(password_verify('a-new-password-1', (string) $password), "{$who}, {$label}: the link really worked");
+            }
+        }
+    }
+
+    public function testAListingsOwnResetPageIsUsed(): void
+    {
+        $r = $this->runOne(self::memberScenario([
+            ['do' => 'sql', 'sql' => "UPDATE lstr_fanlisting_settings SET form_url_reset = 'https://fans.test/moon/lost.php' WHERE fanlisting_id = 1"],
+            ['do' => 'member_approve'],
+        ]));
+
+        self::assertOneEmailWithALink($r, 'https://fans.test/moon/lost.php', 'per-listing page');
+    }
+
+    public function testAFailedEmailLeavesThemApprovedAndSaysSo(): void
+    {
+        $r = $this->runOne(self::memberScenario([self::MEMBER_RESET_SET, ['do' => 'bulk', 'action' => 'approve']], 'pending', 'owned', ['smtp_fail' => true]));
+
+        self::assertNull($r['error']);
+        self::assertTrue(self::isApproved($r['members'][1][0]));
+        self::assertCount(1, $r['resets'], 'the link stays, for a resend');
+        $flashes = $r['flashes'];
+        self::assertStringContainsString("1 approval email couldn't be sent.", (string) end($flashes)['lstr_flash_success']);
+    }
+
+    public function testABusyAddressChangesNothing(): void
+    {
+        $results = $this->runScenarios([
+            'Approve button' => self::memberScenario([self::MEMBER_RESET_SET, ['do' => 'set_lock'], ['do' => 'member_approve']]),
+            'Bulk'           => self::memberScenario([self::MEMBER_RESET_SET, ['do' => 'set_lock'], ['do' => 'bulk', 'action' => 'approve']]),
+            'Approve All'    => self::memberScenario([self::MEMBER_RESET_SET, ['do' => 'set_lock'], ['do' => 'member_approve_all']]),
+            'Overview'       => self::memberScenario([self::MEMBER_RESET_SET, ['do' => 'set_lock'], ['do' => 'approve_overview']]),
+            'Pending bulk'   => self::memberScenario([self::MEMBER_RESET_SET, ['do' => 'set_lock'], ['do' => 'pending_approve']]),
+        ]);
+
+        foreach ($results as $path => $r) {
+            self::assertNull($r['error'], $path);
+            self::assertFalse(self::isApproved($r['members'][1][0]), $path);
+            self::assertSame([], $r['resets'], $path);
+            self::assertSame('', (string) $r['mail'], $path);
+            self::assertSame(self::OLD_DATE, $r['last_updated'][1], $path . ': Last Updated left alone');
+        }
+    }
+
+    public function testABatchOnlyMovesLastUpdatedWhereSomeoneWasReallyApproved(): void
+    {
+        $fan   = static fn(int $listing, string $email, string $status): array => ['listing' => $listing, 'email' => $email, 'status' => $status];
+        $items = ['1:a@x.test', '2:b@x.test'];
+        $scenario = static fn(array $members, array $steps): array => ['layout' => 'owned', 'members' => $members, 'steps' => $steps];
+        $lockB = ['do' => 'set_lock', 'listing' => 2, 'email' => 'b@x.test'];
+
+        $results = $this->runScenarios([
+            'Pending bulk, the other listing already approved' => $scenario([$fan(1, 'a@x.test', 'pending'), $fan(2, 'b@x.test', 'approved')], [['do' => 'pending_approve', 'items' => $items]]),
+            'Pending bulk, the other listing busy' => $scenario([$fan(1, 'a@x.test', 'pending'), $fan(2, 'b@x.test', 'pending')], [$lockB, ['do' => 'pending_approve', 'items' => $items]]),
+            'Overview, the other listing busy' => $scenario([$fan(1, 'a@x.test', 'pending'), $fan(2, 'b@x.test', 'pending')], [$lockB, ['do' => 'approve_overview']]),
+        ]);
+
+        foreach ($results as $path => $r) {
+            self::assertNull($r['error'], $path);
+            self::assertSame($r['today'], $r['last_updated'][1], $path . ': someone was approved here');
+            self::assertSame(self::OLD_DATE, $r['last_updated'][2], $path . ': nobody was approved here');
+        }
+
+        $oneOfTwo = static fn(array $approve): array => $scenario(
+            [$fan(1, 'a@x.test', 'pending'), $fan(1, 'b@x.test', 'pending')],
+            [['do' => 'set_lock', 'listing' => 1, 'email' => 'b@x.test'], $approve],
+        );
+        $partial = $this->runScenarios([
+            'Approve All'  => $oneOfTwo(['do' => 'member_approve_all']),
+            'Pending bulk' => $oneOfTwo(['do' => 'pending_approve', 'items' => ['1:a@x.test', '1:b@x.test']]),
+        ]);
+        foreach ($partial as $path => $r) {
+            self::assertSame($r['today'], $r['last_updated'][1], $path . ': one of two approved still counts');
+        }
+    }
+
+    public function testTheMailGoesOutAfterTheLockIsLetGo(): void
+    {
+        $r = $this->runOne(self::memberScenario([self::MEMBER_RESET_SET, ['do' => 'member_approve']]));
+
+        self::assertSame([0], $r['mail_at_release'], 'nothing sent yet when the lock was released');
+        self::assertNotSame('', (string) $r['mail']);
+    }
+
+    public function testEditMemberSendsAfterItsLockToo(): void
+    {
+        $r = $this->runOne(self::memberScenario([self::MEMBER_RESET_SET, ['do' => 'edit', 'post' => ['status' => 'approved']]]));
+
+        self::assertSame(0, array_sum($r['mail_at_release']), 'nothing sent while Edit Member held the lock');
+        self::assertNotSame('', (string) $r['mail']);
+    }
+
+    // -------------------------------------------------------------------------
+    // KIM
+    // -------------------------------------------------------------------------
+
+    private const KIM_ENTRY = ['do' => 'kim_entry', 'as' => 'one', 'password' => 'a-password-1', 'pending' => true];
+
+    /** @return array<string, array<string, mixed>> */
+    private static function kimPaths(): array
+    {
+        return [
+            'Approve'     => ['do' => 'kim_approve', 'entry' => 'one'],
+            'Bulk'        => ['do' => 'kim_bulk', 'entry' => 'one'],
+            'Global bulk' => ['do' => 'kim_bulk_global', 'entry' => 'one'],
+        ];
+    }
+
+    private static function kimScenario(array $steps, array $extra = []): array
+    {
+        return $extra + ['layout' => 'owned', 'members' => [], 'steps' => $steps];
+    }
+
+    public function testEveryKimApprovalSendsOneEmailWithAWorkingLink(): void
+    {
+        $scenarios = [];
+        foreach (self::kimPaths() as $path => $step) {
+            $scenarios[$path] = self::kimScenario([self::KIM_RESET_SET, self::KIM_ENTRY, $step, ['do' => 'use_mailed_link'], ['do' => 'kim_reset_confirm', 'password' => 'a-new-password-1']]);
+        }
+        $scenarios['Add, Approve now'] = self::kimScenario([self::KIM_RESET_SET, ['do' => 'kim_add'], ['do' => 'use_mailed_link'], ['do' => 'kim_reset_confirm', 'password' => 'a-new-password-1']]);
+
+        foreach ($this->runScenarios($scenarios) as $path => $r) {
+            self::assertOneEmailWithALink($r, self::KIM_PAGE, $path);
+            $entry = array_values($r['kim'])[0];
+            self::assertSame(0, (int) $entry['pending'], $path . ': approved');
+            self::assertSame(0, $r['kim_tokens'], $path . ': the link was used up');
+            self::assertTrue(password_verify('a-new-password-1', (string) $entry['password']), $path . ': and it set the password');
+        }
+    }
+
+    public function testAKimLinkLastsThreeDays(): void
+    {
+        $r = $this->runOne(self::kimScenario([self::KIM_RESET_SET, self::KIM_ENTRY, ['do' => 'kim_approve', 'entry' => 'one']]));
+
+        self::assertEqualsWithDelta(72, (strtotime((string) $r['expiries']['kim_resets'][0]) - time()) / 3600, 0.1);
+    }
+
+    public function testApprovingAKimEntryTwiceDoesNothing(): void
+    {
+        $r = $this->runOne(self::kimScenario([self::KIM_RESET_SET, ['do' => 'kim_entry', 'as' => 'one', 'password' => 'a-password-1'], ['do' => 'kim_approve', 'entry' => 'one'], ['do' => 'kim_bulk', 'entry' => 'one']]));
+
+        self::assertNull($r['error']);
+        self::assertSame('', (string) $r['mail']);
+        self::assertSame(0, $r['kim_tokens']);
+    }
+
+    public function testWithNoKimResetPageTheBuiltInOffersNoLink(): void
+    {
+        $r = $this->runOne(self::kimScenario([self::KIM_ENTRY, ['do' => 'kim_approve', 'entry' => 'one']]));
+
+        self::assertNull($r['error']);
+        self::assertSame(0, $r['kim_tokens']);
+        self::assertStringContainsString('has been approved.', self::mailText($r));
+        self::assertStringNotContainsString(self::LINK_WORDS, self::mailText($r));
+    }
+
+    public function testAKimApprovalAndItsLinkLandTogetherOrNotAtAll(): void
+    {
+        $r = $this->runOne(self::kimScenario([
+            self::KIM_RESET_SET,
+            self::KIM_ENTRY,
+            ['do' => 'fail_on', 'regex' => '/INSERT INTO lstr_kim_password_resets/'],
+            ['do' => 'kim_bulk', 'entry' => 'one'],
+        ]));
+
+        self::assertNull($r['error'], 'bulk carries on and says so');
+        self::assertSame(1, (int) array_values($r['kim'])[0]['pending'], 'the approval was undone with it');
+        self::assertSame('', (string) $r['mail']);
+        $flashes = $r['flashes'];
+        self::assertStringContainsString("1 couldn't be approved because of a database error.", (string) end($flashes)['lstr_flash_success']);
+    }
+
+    // -------------------------------------------------------------------------
+    // What cancels a link
+    // -------------------------------------------------------------------------
+
+    public function testChangingAPasswordCancelsTheLink(): void
+    {
+        $approved = [
+            self::MEMBER_RESET_SET,
+            ['do' => 'member_approve'],
+            ['do' => 'use_mailed_link'],
+        ];
+        $results = $this->runScenarios([
+            'Update' => self::memberScenario([...$approved, ['do' => 'signed_in'], ['do' => 'submit', 'post' => ['new_password' => 'a-different-pw-2', 'new_password_confirm' => 'a-different-pw-2']], ['do' => 'reset_confirm', 'password' => 'a-new-password-1']]),
+            'Collective Update' => self::memberScenario([...$approved, ['do' => 'collective_token'], ['do' => 'collective', 'post' => ['listing_ids' => ['1'], 'new_password' => 'a-different-pw-2', 'new_password_confirm' => 'a-different-pw-2']], ['do' => 'reset_confirm', 'password' => 'a-new-password-1']]),
+        ]);
+
+        foreach ($results as $path => $r) {
+            self::assertNull($r['error'], $path);
+            self::assertSame([], $r['resets'], $path);
+            self::assertFalse(password_verify('a-new-password-1', (string) $r['members'][1][0]['password']), $path . ': the old link set nothing');
+            self::assertTrue(password_verify('a-different-pw-2', (string) $r['members'][1][0]['password']), $path);
+        }
+    }
+
+    public function testKimLinksAreCancelledByAPasswordChangeOrAMove(): void
+    {
+        $approved = [self::KIM_RESET_SET, self::KIM_ENTRY, ['do' => 'kim_approve', 'entry' => 'one'], ['do' => 'use_mailed_link']];
+        $results = $this->runScenarios([
+            'admin sets a password' => self::kimScenario([...$approved, ['do' => 'kim_admin_edit', 'entry' => 'one', 'post' => ['email' => self::FAN, 'new_password' => 'a-different-pw-2', 'new_password_confirm' => 'a-different-pw-2']], ['do' => 'kim_reset_confirm', 'password' => 'a-new-password-1']]),
+            'moved to another listing, same email' => self::kimScenario([...$approved, ['do' => 'kim_admin_edit', 'entry' => 'one', 'post' => ['email' => self::FAN, 'fanlisting_id' => '2']], ['do' => 'kim_reset_confirm', 'password' => 'a-new-password-1']]),
+            'fan sets a password' => self::kimScenario([...$approved, ['do' => 'kim_sign_in', 'password' => 'a-password-1'], ['do' => 'kim_save', 'entries' => ['one'], 'post' => ['new_password' => 'a-different-pw-2', 'new_password_confirm' => 'a-different-pw-2']], ['do' => 'kim_reset_confirm', 'password' => 'a-new-password-1']]),
+        ]);
+
+        foreach ($results as $path => $r) {
+            self::assertNull($r['error'], $path);
+            self::assertSame(0, $r['kim_tokens'], $path);
+            self::assertFalse(password_verify('a-new-password-1', (string) array_values($r['kim'])[0]['password']), $path . ': the old link set nothing');
+        }
+    }
+
+    public function testEditingAKimEntryWithoutMovingItKeepsTheLink(): void
+    {
+        $r = $this->runOne(self::kimScenario([self::KIM_RESET_SET, self::KIM_ENTRY, ['do' => 'kim_approve', 'entry' => 'one'], ['do' => 'kim_admin_edit', 'entry' => 'one', 'post' => ['email' => self::FAN, 'name' => 'New Name']]]));
+
+        self::assertNull($r['error']);
+        self::assertSame(1, $r['kim_tokens']);
+    }
+}

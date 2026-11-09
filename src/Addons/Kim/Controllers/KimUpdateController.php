@@ -272,8 +272,8 @@ final class KimUpdateController
                     $kimRepo->update($tid, $fields);
                 }
 
-                // A link for the old address mustn't work once the entry has moved.
-                if ($newEmail !== '' && mb_strtolower($newEmail, 'UTF-8') !== mb_strtolower($locked[$tid]->email, 'UTF-8')) {
+                // A link for the old address, or from before a new password, mustn't work now.
+                if ($newHash !== null || ($newEmail !== '' && mb_strtolower($newEmail, 'UTF-8') !== mb_strtolower($locked[$tid]->email, 'UTF-8'))) {
                     $resetRepo->deleteByMember($tid);
                 }
             }

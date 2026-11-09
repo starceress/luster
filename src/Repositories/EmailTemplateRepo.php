@@ -288,6 +288,14 @@ final class EmailTemplateRepo
     private const DEFAULT_BODY_APPROVE =
         'Hi {fan_name},' . "\n\n"
         . 'Your membership in "{listing_title}", the {listing_type} for {listing_subject}, has been approved! You should now be able to see your information at the site: {listing_url}.' . "\n\n"
+        . 'You can set or change your password here: {reset_url} It works for 3 days. After that, you can ask for a new one on the same page.' . "\n\n"
+        . 'Thanks for joining!' . "\n\n"
+        . '-- {owner_name}' . "\n"
+        . '{listing_title} ({listing_url})';
+
+    private const DEFAULT_BODY_APPROVE_NO_LINK =
+        'Hi {fan_name},' . "\n\n"
+        . 'Your membership in "{listing_title}", the {listing_type} for {listing_subject}, has been approved! You should now be able to see your information at the site: {listing_url}.' . "\n\n"
         . 'Thanks for joining!' . "\n\n"
         . '-- {owner_name}' . "\n"
         . '{listing_title} ({listing_url})';
@@ -421,6 +429,14 @@ final class EmailTemplateRepo
         'Hi {kim_name},' . "\n\n"
         . 'Your Keep In Mind sign-up for {listing_subject} has been approved.' . "\n\n"
         . 'We will let you know when the listing is open for members.' . "\n\n"
+        . 'You can set or change your password here: {reset_url} It works for 3 days. After that, you can ask for a new one on the same page.' . "\n\n"
+        . '-- {owner_name}' . "\n"
+        . '{site_name} ({site_url})';
+
+    private const DEFAULT_BODY_KIM_APPROVED_NO_LINK =
+        'Hi {kim_name},' . "\n\n"
+        . 'Your Keep In Mind sign-up for {listing_subject} has been approved.' . "\n\n"
+        . 'We will let you know when the listing is open for members.' . "\n\n"
         . '-- {owner_name}' . "\n"
         . '{site_name} ({site_url})';
 
@@ -533,6 +549,8 @@ final class EmailTemplateRepo
         . '{site_name} ({site_url})';
 
     // -----------------------------------------------------------------------
+
+    private const OFF = ['subject' => '', 'body' => '', 'builtIn' => false];
 
     public function __construct(private readonly Database $db) {}
 
@@ -750,6 +768,23 @@ final class EmailTemplateRepo
      */
     public function resolveForListing(?int $listingId, string $type, array $tokens): array
     {
+        $template = $this->effective($listingId, $type);
+
+        return [
+            self::applyTokens($template['subject'], $tokens),
+            self::applyTokens($template['body'],    $tokens),
+        ];
+    }
+
+    /**
+     * The template an email would really use, before its tokens are filled in, and
+     * whether its body is Luster's own words, saved or not. All blank when the email
+     * is turned off.
+     *
+     * @return array{subject: string, body: string, builtIn: bool}
+     */
+    public function effective(?int $listingId, string $type): array
+    {
         // Collective-only types must not pick up stale per-listing rows: treat as collective
         $effectiveId = ($listingId !== null && in_array($type, self::COLLECTIVE_ONLY_TYPES, true))
             ? null
@@ -765,31 +800,25 @@ final class EmailTemplateRepo
 
             if ($collective !== null) {
                 if (!$collective->enabled) {
-                    return ['', ''];
+                    return self::OFF;
                 }
                 if (trim($collective->subject) !== '') {
-                    return [
-                        self::applyTokens($collective->subject, $tokens),
-                        self::applyTokens($collective->body,    $tokens),
-                    ];
+                    return ['subject' => $collective->subject, 'body' => $collective->body, 'builtIn' => self::isBuiltInWording($collective->body, self::collectiveDefaultBody($type))];
                 }
             }
 
             if (in_array($type, self::DISABLED_BY_DEFAULT, true)) {
-                return ['', ''];
+                return self::OFF;
             }
 
-            return [
-                self::applyTokens(self::collectiveDefaultSubject($type), $tokens),
-                self::applyTokens(self::collectiveDefaultBody($type),    $tokens),
-            ];
+            return ['subject' => self::collectiveDefaultSubject($type), 'body' => self::collectiveDefaultBody($type), 'builtIn' => true];
         }
 
         // Listing-level resolution: per-listing → global → built-in default
         $perListing = $effectiveId !== null ? $this->get($effectiveId, $type) : null;
         $global     = $this->getGlobal($type);
 
-        return self::resolve($perListing, $type, $tokens, $global);
+        return self::pick($perListing, $type, $global);
     }
 
     // -----------------------------------------------------------------------
@@ -1097,38 +1126,55 @@ final class EmailTemplateRepo
         array   $tokens,
         ?object $global = null,
     ): array {
-        if ($perListing !== null) {
-            if (!$perListing->enabled) {
-                return ['', ''];
-            }
-            if (trim($perListing->subject) !== '') {
-                return [
-                    self::applyTokens($perListing->subject, $tokens),
-                    self::applyTokens($perListing->body,    $tokens),
-                ];
-            }
-        }
+        $template = self::pick($perListing, $type, $global);
 
-        if ($global !== null) {
-            if (!$global->enabled) {
-                return ['', ''];
+        return [
+            self::applyTokens($template['subject'], $tokens),
+            self::applyTokens($template['body'],    $tokens),
+        ];
+    }
+
+    /**
+     * @return array{subject: string, body: string, builtIn: bool}
+     */
+    private static function pick(?object $perListing, string $type, ?object $global): array
+    {
+        foreach ([$perListing, $global] as $row) {
+            if ($row === null) {
+                continue;
             }
-            if (trim($global->subject) !== '') {
-                return [
-                    self::applyTokens($global->subject, $tokens),
-                    self::applyTokens($global->body,    $tokens),
-                ];
+            if (!$row->enabled) {
+                return self::OFF;
+            }
+            if (trim($row->subject) !== '') {
+                return ['subject' => $row->subject, 'body' => $row->body, 'builtIn' => self::isBuiltInWording($row->body, self::defaultBody($type))];
             }
         }
 
         if (in_array($type, self::DISABLED_BY_DEFAULT, true)) {
-            return ['', ''];
+            return self::OFF;
         }
 
-        return [
-            self::applyTokens(self::defaultSubject($type), $tokens),
-            self::applyTokens(self::defaultBody($type),    $tokens),
-        ];
+        return ['subject' => self::defaultSubject($type), 'body' => self::defaultBody($type), 'builtIn' => true];
+    }
+
+    /**
+     * The Emails page saves whatever is in its boxes, so a saved email can be Luster's
+     * own words that nobody changed. A form sends its line endings as \r\n.
+     */
+    private static function isBuiltInWording(string $saved, string $builtIn): bool
+    {
+        return str_replace(["\r\n", "\r"], "\n", trim($saved)) === $builtIn;
+    }
+
+    /** Luster's own email for when there's no set-password link to offer. */
+    public static function builtInWithoutResetLink(string $type): string
+    {
+        return match ($type) {
+            self::TYPE_APPROVE      => self::DEFAULT_BODY_APPROVE_NO_LINK,
+            self::TYPE_KIM_APPROVED => self::DEFAULT_BODY_KIM_APPROVED_NO_LINK,
+            default                 => self::defaultBody($type),
+        };
     }
 
     // -----------------------------------------------------------------------

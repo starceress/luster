@@ -137,6 +137,7 @@ $allTokenDesc = [
 $commonTokens = ['{fan_name}', '{fan_email}', '{fan_url}', '{fan_country}', '{listing_title}', '{listing_subject}', '{listing_type}', '{listing_url}', '{listing_email}', '{join_url}', '{update_url}', '{site_name}', '{site_url}', '{owner_name}', '{owner_email}'];
 $typeTokens   = array_fill_keys(EmailTemplateRepo::TYPES, $commonTokens);
 $typeTokens[EmailTemplateRepo::TYPE_JOIN] = array_merge($commonTokens, ['{reset_url}', '{fan_password}']);
+$typeTokens[EmailTemplateRepo::TYPE_APPROVE] = array_merge($commonTokens, ['{reset_url}']);
 $typeTokens[EmailTemplateRepo::TYPE_RESET] = array_merge(
     ['{fan_name}', '{fan_email}', '{reset_url}'],
     array_slice($commonTokens, 2)
@@ -154,7 +155,7 @@ $typeTokens[EmailTemplateRepo::TYPE_ADOPTION_REJECTED]  = $adoptionTokens;
 $kimTokens = ['{kim_name}', '{kim_email}', '{kim_url}', '{kim_password}', '{kim_update_url}', '{listing_title}', '{listing_subject}', '{listing_type}', '{listing_url}', '{site_name}', '{owner_name}', '{owner_email}'];
 $typeTokens[EmailTemplateRepo::TYPE_KIM_SIGNUP]   = array_merge(['{reset_url}'], $kimTokens);
 $typeTokens[EmailTemplateRepo::TYPE_KIM_APPLIED]  = $kimTokens;
-$typeTokens[EmailTemplateRepo::TYPE_KIM_APPROVED] = $kimTokens;
+$typeTokens[EmailTemplateRepo::TYPE_KIM_APPROVED] = array_merge(['{reset_url}'], $kimTokens);
 $typeTokens[EmailTemplateRepo::TYPE_KIM_UPDATE]   = $kimTokens;
 $kimResetTokens = ['{kim_name}', '{kim_email}', '{kim_url}', '{kim_update_url}', '{listing_title}', '{listing_url}', '{site_name}', '{owner_name}', '{owner_email}'];
 $typeTokens[EmailTemplateRepo::TYPE_KIM_RESET]    = array_merge(['{reset_url}'], $kimResetTokens);
@@ -166,6 +167,7 @@ $typeTokens[EmailTemplateRepo::TYPE_COLLECTIVE_UPDATE_CONFIRM] = ['{membership_l
 
 $typeExtraHints = [
     EmailTemplateRepo::TYPE_JOIN  => '{fan_password} is always populated (user-chosen or auto-generated). Include {reset_url} so fans can reset their password later.',
+    EmailTemplateRepo::TYPE_APPROVE => '{reset_url} is a link the fan can use once, for 3 days, to set or change their password. It needs a Reset page set under Form URLs. Without one, it\'s just a plain address, and Luster\'s own email leaves the password part out.',
     EmailTemplateRepo::TYPE_RESET => 'This email needs {reset_url}. Without it, the fan will not have a password reset link to click.',
     EmailTemplateRepo::TYPE_AFFILIATE_APPLIED => 'Affiliate emails use {aff_*} tokens instead of {fan_*} tokens because the person is applying with a website, not joining as a member.',
     EmailTemplateRepo::TYPE_AFFILIATE_APPROVED => 'Affiliate emails use {aff_*} tokens instead of {fan_*} tokens because the person is applying with a website, not joining as a member.',
@@ -176,7 +178,7 @@ $typeExtraHints = [
     EmailTemplateRepo::TYPE_ADOPTION_REJECTED => 'Adoption emails use {applicant_*} tokens instead of {fan_*} tokens. This email is sent to the applicant when you reject their application.',
     EmailTemplateRepo::TYPE_KIM_SIGNUP   => 'KIM emails use {kim_*} tokens. This email is sent to the fan who just signed up. {kim_password} is always populated (user-chosen or auto-generated). Include {reset_url} so they can reset their password later.',
     EmailTemplateRepo::TYPE_KIM_APPLIED  => 'KIM emails use {kim_*} tokens instead of {fan_*} tokens. This notification goes to the listing admin email when someone signs up to the KIM List.',
-    EmailTemplateRepo::TYPE_KIM_APPROVED => 'KIM emails use {kim_*} tokens instead of {fan_*} tokens. This email is sent to the KIM member when you approve their sign-up.',
+    EmailTemplateRepo::TYPE_KIM_APPROVED => 'KIM emails use {kim_*} tokens instead of {fan_*} tokens. This email is sent to the KIM member when you approve their sign-up. {reset_url} is a link they can use once, for 3 days, to set or change their password. It needs a KIM Reset page set in Collective Settings. Without one, Luster\'s own email leaves the password part out.',
     EmailTemplateRepo::TYPE_KIM_UPDATE   => 'KIM emails use {kim_*} tokens. This email is sent to the KIM member after their entry details are changed.',
     EmailTemplateRepo::TYPE_KIM_RESET    => 'KIM emails use {kim_*} tokens. This email must include {reset_url} so the KIM member can click a link to set a new password.',
     EmailTemplateRepo::TYPE_COLLECTIVE_UPDATE => 'This email needs {verify_url}. Without it, the fan will not have a link to click to update their memberships. There is no per-fan name token since one email address can match several memberships at once.',

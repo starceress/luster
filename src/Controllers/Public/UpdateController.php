@@ -553,6 +553,8 @@ final class UpdateController
         // result is still possible, and it's handled below.
         $renaming = !$shouldQueue && isset($updateData['email']);
         if ($passwordHash !== null && !$renaming) {
+            // First, so a link sent before now can't set the password over this one.
+            (new \Luster\Repositories\FanPasswordResetRepo($this->app->getDatabase()))->deleteByEmail($listingId, $email);
             $memberRepo->update($listing->dbprefix, $email, ['password' => $passwordHash]);
         }
 

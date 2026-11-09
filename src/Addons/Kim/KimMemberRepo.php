@@ -71,6 +71,19 @@ final class KimMemberRepo
     }
 
     /**
+     * Approves an entry that's still pending.
+     *
+     * @return bool True only when it really changed, so a repeat does nothing.
+     */
+    public function approveIfPending(int $id): bool
+    {
+        $stmt = $this->db->prepare('UPDATE lstr_kim_members SET pending = 0 WHERE id = :id AND pending = 1');
+        $stmt->execute(['id' => $id]);
+
+        return $stmt->rowCount() > 0;
+    }
+
+    /**
      * Updates allowed columns on a KIM member row.
      *
      * @param array<string,mixed> $fields  Allowed keys: name, email, url, password, fanlisting_id

@@ -114,8 +114,26 @@ release page.
   changes on your site without you choosing it.
 - **The adoption form lists your listings on the older Enthusiast table layout.** On that
   layout, it said nothing was up for adoption.
+- **Every way of approving someone sends the approval email now.** Setting a member to Approved
+  on their Edit page, both KIM bulk approvals and approving a KIM entry as you add it all
+  approved people without telling them.
+- **Approving only counts when someone really gets approved.** The number in the "Approved"
+  message used to include people who already were, and **Approve All** and the Pending bulk
+  action moved Last Updated even if nobody got approved. Now neither happens, and someone
+  who's already approved doesn't get another email.
+- **Changing a password cancels any reset links still out there.** So a link sent before the
+  change can't set the password over the new one. Moving a KIM entry to another listing
+  cancels its links too.
 
 **Changed:**
+- **Approval emails can come with a link to set a password.** When you approve a member or a
+  KIM entry, Luster's email now gives them a link to set or change their password, good for
+  3 days. It needs a Reset page: one under Form URLs for members, and the KIM Reset page in
+  **Collective Settings** for KIM. No Reset page, no link, and the email reads like it always
+  did. If you wrote your own approval email, `{reset_url}` in it is a real link now too. One
+  catch: if you've ever pressed Save on the Emails page, you've got a saved copy of the old
+  wording, so it won't have the link until you press Reset on that email or add `{reset_url}`
+  yourself.
 - **The Enthusiast migration guide doesn't list `enth_fanlistings` anymore.** It said some
   Enthusiast installs use those tables, and we couldn't find a real one that does. Luster
   still reads them, just in case.

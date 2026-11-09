@@ -852,26 +852,29 @@ final class MemberRepo
     }
 
     /**
-     * Marks a pending member as approved.
+     * Approves a member who isn't approved yet: pending, or rejected where that exists.
      *
      * Standard schema: sets approved=1.
      * Unprefixed schema: sets pending=0.
+     *
+     * @return bool True only when someone really became approved, so a repeat changes nothing.
      */
-    public function approve(string $prefix, string $email): bool
+    public function approveIfNotApproved(string $prefix, string $email): bool
     {
         $p = $this->resolveTable($prefix);
 
         if ($this->approvedWhere === 'pending = 0') {
             $stmt = $this->db->prepare(
-                "UPDATE {$p} SET pending = 0 WHERE email = :email"
+                "UPDATE {$p} SET pending = 0 WHERE email = :email AND pending <> 0"
             );
         } else {
             $stmt = $this->db->prepare(
-                "UPDATE {$p} SET approved = 1, updated = NOW() WHERE email = :email"
+                "UPDATE {$p} SET approved = 1, updated = NOW() WHERE email = :email AND approved = 0"
             );
         }
+        $stmt->execute(['email' => $email]);
 
-        return $stmt->execute(['email' => $email]);
+        return $stmt->rowCount() > 0;
     }
 
     /**

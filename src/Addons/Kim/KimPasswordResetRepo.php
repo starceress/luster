@@ -85,11 +85,7 @@ final class KimPasswordResetRepo
                 return null;
             }
 
-            $rawToken  = bin2hex(random_bytes(32));
-            $expiresAt = $this->db->expiresIn($ttlSeconds);
-
-            $this->deleteByMember($kimMemberId);
-            $this->create($kimMemberId, hash('sha256', $rawToken), $expiresAt);
+            $rawToken = $this->issueWithinTransaction($kimMemberId, $ttlSeconds);
 
             $this->db->commit();
             return $rawToken;
@@ -100,6 +96,21 @@ final class KimPasswordResetRepo
             error_log('[KIM] Issuing a reset link failed: ' . $e->getMessage());
             return null;
         }
+    }
+
+    /**
+     * Replaces this entry's reset token and returns the new one. For a caller that
+     * already has a transaction open with the entry's row locked; a failure throws,
+     * so the caller's work is undone along with it.
+     */
+    public function issueWithinTransaction(int $kimMemberId, int $ttlSeconds): string
+    {
+        $rawToken = bin2hex(random_bytes(32));
+
+        $this->deleteByMember($kimMemberId);
+        $this->create($kimMemberId, hash('sha256', $rawToken), $this->db->expiresIn($ttlSeconds));
+
+        return $rawToken;
     }
 
     /**

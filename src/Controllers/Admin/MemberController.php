@@ -31,6 +31,7 @@ use Luster\Repositories\ListingSettingsRepo;
 use Luster\Repositories\MemberLinkCheckRepo;
 use Luster\Repositories\MemberRepo;
 use Luster\Repositories\PendingUpdateRepo;
+use Luster\Support\ApprovalEmails;
 use Luster\Support\FieldAnswers;
 use Luster\Support\ListingFormUrlResolver;
 use Luster\Support\MemberAddressBusy;
@@ -51,6 +52,9 @@ use Luster\Support\QueuedUpdateApplier;
  */
 final class MemberController extends AdminController
 {
+    /** An approval Edit Member made under the address lock, so its email can go out after. */
+    private ?array $editApproval = null;
+
 
     // -----------------------------------------------------------------------
     // GET /admin/members          — unified listing+overview page
@@ -533,17 +537,22 @@ final class MemberController extends AdminController
             return $this->renderAddForm($listings, $listingId, $post, $v->errors(), implode(' ', $v->allErrors()));
         }
 
+        $approvals = ApprovalEmails::for($this->app);
+        $approval  = null;
         try {
             // Checked again under the address's lock, which also keeps a save still in
             // progress for whoever had this address before from landing on this member.
             $inserted = $this->app->getMemberAddressLock()->run(
                 [[$listingId, $input['email']]],
-                static function () use ($db, $config, $memberRepo, $listing, $listingId, $input, $row): bool {
+                static function () use ($db, $config, $memberRepo, $listing, $listingId, $input, $row, $isApproved, $approvals, &$approval): bool {
                     if ($memberRepo->getByEmail($listing->dbprefix, $input['email']) !== null) {
                         return false;
                     }
                     (new MemberAddressHandover($db, $config))->clear($listingId, $listing->dbprefix, $input['email']);
                     $memberRepo->insert($listing->dbprefix, $row);
+                    if ($isApproved && $input['email_fan'] === '1') {
+                        $approval = $approvals->memberAddedApproved($listing, Member::fromRow($row));
+                    }
                     return true;
                 },
             );
@@ -577,10 +586,9 @@ final class MemberController extends AdminController
 
         $emailOutcome = 'off';
         if ($input['email_fan'] === '1') {
-            $member       = Member::fromRow($row);
             $emailOutcome = $isApproved
-                ? $this->sendApprovalEmail($listing, $member)
-                : $this->sendJoinEmail($listing, $member, $rawPassword);
+                ? $approvals->deliver($listing, $approval)['mail']
+                : $this->sendJoinEmail($listing, Member::fromRow($row), $rawPassword);
         }
 
         $session = $this->app->getSession();
@@ -722,10 +730,16 @@ final class MemberController extends AdminController
             }
 
             try {
-                return $this->app->getMemberAddressLock()->run(
+                $response = $this->app->getMemberAddressLock()->run(
                     [[$listingId, $email], [$listingId, trim((string) $request->post('email', $email))]],
                     fn(): Response => $this->saveEdit($request, $listing, $listingId, $email, $fields, $allListings),
                 );
+                // The lock's rule is no mail inside it.
+                if ($this->editApproval !== null) {
+                    ApprovalEmails::for($this->app)->deliver($listing, $this->editApproval);
+                    $this->editApproval = null;
+                }
+                return $response;
             } catch (MemberAddressBusy) {
                 $session->set('lstr_flash_error', MemberAddressBusy::MESSAGE);
                 return Response::redirect($baseUrl . '/admin/members/' . $listingId . '/edit?email=' . urlencode($email));
@@ -917,7 +931,7 @@ final class MemberController extends AdminController
         $deleted = false;
         if ($status !== $currentStatus) {
             if ($status === 'approved') {
-                $memberRepo->approve($listing->dbprefix, $email);
+                $this->editApproval = ApprovalEmails::for($this->app)->approveAndIssue($listing, $email);
             } elseif ($status === 'pending') {
                 $memberRepo->setPending($listing->dbprefix, $email);
             } else { // 'rejected'
@@ -1142,19 +1156,21 @@ final class MemberController extends AdminController
             return Response::redirect($baseUrl . '/admin/members/' . $listingId . '/email-selected');
         }
 
-        $mailer   = new Mailer($this->app->getConfig());
+        $approvals = ApprovalEmails::for($this->app);
         $siteName = (string) $config->get('site_name', 'Luster');
 
         $count = 0;
         $busy  = 0;
+        $mailFailed = 0;
         foreach ($emails as $email) {
             if ($email === '') {
                 continue;
             }
 
+            $approval = null;
             try {
                 match ($action) {
-                    'approve' => $memberRepo->approve($listing->dbprefix, $email),
+                    'approve' => $approval = $approvals->approveMember($listing, $email),
                     'pending' => $memberRepo->setPending($listing->dbprefix, $email),
                     'reject'  => MemberRemoval::for($this->app)->reject($listingId, $listing->dbprefix, $email),
                     'delete'  => MemberRemoval::for($this->app)->remove($listingId, $listing->dbprefix, $email),
@@ -1175,40 +1191,18 @@ final class MemberController extends AdminController
                 } catch (\Throwable) {}
             }
 
-            // Approval email — mirrors the single-action path (best-effort)
-            if ($action === 'approve') {
-                $member = $memberRepo->getByEmail($listing->dbprefix, $email);
-                if ($member !== null) {
-                    if (($member->url ?? '') !== '') {
-                        try {
-                            (new MemberLinkCheckRepo($db, $config))->upsertMember($listingId, $member->email, $member->name, $member->url);
-                        } catch (\Throwable) {}
-                    }
+            if ($approval !== null) {
+                if (!$approval['changed']) {
+                    continue;
+                }
+                $member = $approval['member'];
+                if (($member->url ?? '') !== '') {
                     try {
-                        $cfg       = $this->app->getConfig();
-                        $emailRepo = new EmailTemplateRepo($db);
-                        $_lsr      = new ListingSettingsRepo($db);
-                        $_es       = $_lsr->getResolvedEmbedSettings($listingId);
-                        $tokens    = EmailTemplateRepo::buildTokens(
-                            listingName:    $listing->title,
-                            listingUrl:     $listing->url,
-                            siteName:       (string) $cfg->get('site_name', 'Luster'),
-                            listingSubject: $listing->subject,
-                            ownerName:      (string) $cfg->get('owner_name', ''),
-                            ownerEmail:     (string) $cfg->get('owner_email', ''),
-                            fanName:        $member->name,
-                            fanEmail:       $member->email,
-                            listingEmail:   $listing->email,
-                            formUrlJoin:    (string) $_es['form_url_join'],
-                            formUrlUpdate:  (string) $_es['form_url_update'],
-                            formUrlReset:   (string) $_es['form_url_reset'],
-                            listingType:    $_lsr->getListingType($listingId),
-                        );
-                        [$subject, $body] = $emailRepo->resolveForListing($listingId, EmailTemplateRepo::TYPE_APPROVE, $tokens);
-                        if ($subject !== '') { $mailer->send($member->email, $member->name, $subject, $body); }
-                    } catch (\Throwable $e) {
-                        error_log('[Luster] Bulk approve email failed for ' . $email . ': ' . $e->getMessage());
-                    }
+                        (new MemberLinkCheckRepo($db, $config))->upsertMember($listingId, $member->email, $member->name, $member->url);
+                    } catch (\Throwable) {}
+                }
+                if ($approval['mail'] === ApprovalEmails::FAILED) {
+                    $mailFailed++;
                 }
             }
 
@@ -1227,7 +1221,7 @@ final class MemberController extends AdminController
             $request->ip(),
         );
 
-        $session->set('lstr_flash_success', "Bulk {$action}: {$count} member(s) processed." . ($busy > 0 ? " {$busy} couldn't be done just now. Try them again in a moment." : ''));
+        $session->set('lstr_flash_success', "Bulk {$action}: {$count} member(s) processed." . ApprovalEmails::failureNote($mailFailed) . ($busy > 0 ? " {$busy} couldn't be done just now. Try them again in a moment." : ''));
 
         $pendingUpdateRepo = new PendingUpdateRepo($db);
         $from = (string) $request->post('from', '');
@@ -1254,7 +1248,7 @@ final class MemberController extends AdminController
     /**
      * Approves all pending members for a single listing in one operation,
      * sending an approval email for each. Touches the listing's last_updated
-     * date after all approvals complete.
+     * date when at least one of them really was approved.
      */
     public function approveAllPending(Request $request, array $params): Response
     {
@@ -1288,48 +1282,38 @@ final class MemberController extends AdminController
             return Response::redirect($baseUrl . '/admin/members?listing_id=' . $listingId . '&status=all');
         }
 
-        $mailer    = new Mailer($config);
-        $emailRepo = new EmailTemplateRepo($db);
-        $_lsr      = new ListingSettingsRepo($db);
-        $_es       = $_lsr->getResolvedEmbedSettings($listingId);
-        $_lt       = $_lsr->getListingType($listingId);
-        $count     = 0;
+        $approvals  = ApprovalEmails::for($this->app);
+        $count      = 0;
+        $busy       = 0;
+        $mailFailed = 0;
 
-        foreach ($pending as $member) {
-            $memberRepo->approve($listing->dbprefix, $member->email);
+        foreach ($pending as $pendingMember) {
+            try {
+                $approval = $approvals->approveMember($listing, $pendingMember->email);
+            } catch (MemberAddressBusy) {
+                $busy++;
+                continue;
+            }
+            if (!$approval['changed']) {
+                continue;
+            }
 
+            $member = $approval['member'];
             if (($member->url ?? '') !== '') {
                 try {
                     (new MemberLinkCheckRepo($db, $config))->upsertMember($listingId, $member->email, $member->name, $member->url);
                 } catch (\Throwable) {}
             }
-
-            try {
-                $tokens    = EmailTemplateRepo::buildTokens(
-                    listingName:    $listing->title,
-                    listingUrl:     $listing->url,
-                    siteName:       (string) $config->get('site_name', 'Luster'),
-                    listingSubject: $listing->subject,
-                    ownerName:      (string) $config->get('owner_name', ''),
-                    ownerEmail:     (string) $config->get('owner_email', ''),
-                    fanName:        $member->name,
-                    fanEmail:       $member->email,
-                    listingEmail:   $listing->email,
-                    formUrlJoin:    (string) $_es['form_url_join'],
-                    formUrlUpdate:  (string) $_es['form_url_update'],
-                    formUrlReset:   (string) $_es['form_url_reset'],
-                    listingType:    $_lt,
-                );
-                [$subject, $body] = $emailRepo->resolveForListing($listingId, EmailTemplateRepo::TYPE_APPROVE, $tokens);
-                if ($subject !== '') { $mailer->send($member->email, $member->name, $subject, $body); }
-            } catch (\Throwable $e) {
-                error_log('[Luster] Approve-all email failed for ' . $member->email . ': ' . $e->getMessage());
+            if ($approval['mail'] === ApprovalEmails::FAILED) {
+                $mailFailed++;
             }
 
             $count++;
         }
 
-        (new ListingSettingsRepo($db))->touchLastUpdated($listingId);
+        if ($count > 0) {
+            (new ListingSettingsRepo($db))->touchLastUpdated($listingId);
+        }
 
         $activityRepo->log(
             (int) $session->get('lstr_admin_id'),
@@ -1338,7 +1322,9 @@ final class MemberController extends AdminController
             $request->ip(),
         );
 
-        $session->set('lstr_flash_success', "Approved {$count} pending member" . ($count !== 1 ? 's' : '') . '.');
+        $session->set('lstr_flash_success', "Approved {$count} pending member" . ($count !== 1 ? 's' : '') . '.'
+            . ApprovalEmails::failureNote($mailFailed)
+            . ($busy > 0 ? " {$busy} couldn't be done just now. Try them again in a moment." : ''));
         return Response::redirect($baseUrl . '/admin/members?listing_id=' . $listingId . '&status=all');
     }
 
@@ -1363,15 +1349,16 @@ final class MemberController extends AdminController
         $memberRepo        = new MemberRepo($db, $config);
         $settingsRepo      = new ListingSettingsRepo($db);
         $pendingUpdateRepo = new PendingUpdateRepo($db);
-        $emailTemplateRepo = new EmailTemplateRepo($db);
         $activityRepo      = new ActivityRepo($db);
-        $mailer            = new Mailer($config);
+        $approvals         = ApprovalEmails::for($this->app);
 
         $session = $this->app->getSession();
         $baseUrl = $this->app->getBaseUrl();
 
         $approvedMembers = 0;
         $approvedUpdates = 0;
+        $busyMembers     = 0;
+        $mailFailed      = 0;
 
         // --- 1. Approve all pending new members
         foreach ($listingRepo->getAll() as $fl) {
@@ -1382,41 +1369,26 @@ final class MemberController extends AdminController
             $pending     = $memberRepo->getPending($fl->dbprefix);
             $listingCount = 0;
 
-            foreach ($pending as $member) {
-                $memberRepo->approve($fl->dbprefix, $member->email);
+            foreach ($pending as $pendingMember) {
+                try {
+                    $approval = $approvals->approveMember($fl, $pendingMember->email);
+                } catch (MemberAddressBusy) {
+                    $busyMembers++;
+                    continue;
+                }
+                if (!$approval['changed']) {
+                    continue;
+                }
                 $listingCount++;
 
+                $member = $approval['member'];
                 if (($member->url ?? '') !== '') {
                     try {
                         (new MemberLinkCheckRepo($db, $config))->upsertMember((int) $fl->id, $member->email, $member->name, $member->url);
                     } catch (\Throwable) {}
                 }
-
-                try {
-                    $_es    = $settingsRepo->getResolvedEmbedSettings((int) $fl->id);
-                    $tokens = EmailTemplateRepo::buildTokens(
-                        listingName:    $fl->title,
-                        listingUrl:     $fl->url,
-                        siteName:       (string) $config->get('site_name', 'Luster'),
-                        listingSubject: $fl->subject,
-                        ownerName:      (string) $config->get('owner_name', ''),
-                        ownerEmail:     (string) $config->get('owner_email', ''),
-                        fanName:        $member->name,
-                        fanEmail:       $member->email,
-                        listingEmail:   $fl->email,
-                        formUrlJoin:    (string) $_es['form_url_join'],
-                        formUrlUpdate:  (string) $_es['form_url_update'],
-                        formUrlReset:   (string) $_es['form_url_reset'],
-                        listingType:    $settingsRepo->getListingType((int) $fl->id),
-                    );
-                    [$subject, $body] = $emailTemplateRepo->resolveForListing(
-                        (int) $fl->id,
-                        EmailTemplateRepo::TYPE_APPROVE,
-                        $tokens,
-                    );
-                    if ($subject !== '') { $mailer->send($member->email, $member->name, $subject, $body); }
-                } catch (\Throwable $e) {
-                    error_log('[Luster] approve-all-overview email failed for ' . $member->email . ': ' . $e->getMessage());
+                if ($approval['mail'] === ApprovalEmails::FAILED) {
+                    $mailFailed++;
                 }
             }
 
@@ -1459,6 +1431,10 @@ final class MemberController extends AdminController
         if ($notes !== '') {
             $msg .= ' Pending updates: ' . $notes;
         }
+        $msg .= ApprovalEmails::failureNote($mailFailed);
+        if ($busyMembers > 0) {
+            $msg .= " {$busyMembers} couldn't be done just now. Try them again in a moment.";
+        }
 
         $session->set($stopped ? 'lstr_flash_error' : 'lstr_flash_success', $msg);
         return Response::redirect($baseUrl . '/admin/members');
@@ -1495,7 +1471,7 @@ final class MemberController extends AdminController
         $memberRepo   = new MemberRepo($db, $config);
         $settingsRepo = new ListingSettingsRepo($db);
         $activityRepo = new ActivityRepo($db);
-        $mailer       = new Mailer($config);
+        $approvals    = ApprovalEmails::for($this->app);
 
         // Group by listing ID
         $byListing = [];
@@ -1512,6 +1488,7 @@ final class MemberController extends AdminController
         $count   = 0;
         $busy    = 0;
         $noTable = 0;
+        $mailFailed = 0;
         foreach ($byListing as $listingId => $emails) {
             $listing = $listingRepo->getById($listingId);
             if ($listing === null) { continue; }
@@ -1521,33 +1498,20 @@ final class MemberController extends AdminController
                 continue;
             }
 
+            $countBefore = $count;
             foreach ($emails as $email) {
                 if ($action === 'approve') {
-                    $memberRepo->approve($listing->dbprefix, $email);
-
-                    $member = $memberRepo->getByEmail($listing->dbprefix, $email);
-                    if ($member !== null) {
-                        try {
-                            $emailRepo = new EmailTemplateRepo($db);
-                            $_es       = (new ListingSettingsRepo($db))->getResolvedEmbedSettings($listingId);
-                            $tokens    = EmailTemplateRepo::buildTokens(
-                                listingName:    $listing->title,
-                                listingUrl:     $listing->url,
-                                siteName:       (string) $config->get('site_name', 'Luster'),
-                                listingSubject: $listing->subject,
-                                ownerName:      (string) $config->get('owner_name', ''),
-                                ownerEmail:     (string) $config->get('owner_email', ''),
-                                fanName:        $member->name,
-                                fanEmail:       $member->email,
-                                listingEmail:   $listing->email,
-                                formUrlJoin:    (string) $_es['form_url_join'],
-                                formUrlUpdate:  (string) $_es['form_url_update'],
-                                formUrlReset:   (string) $_es['form_url_reset'],
-                                listingType:    $settingsRepo->getListingType($listingId),
-                            );
-                            [$subj, $body] = $emailRepo->resolveForListing($listingId, EmailTemplateRepo::TYPE_APPROVE, $tokens);
-                            if ($subj !== '') { $mailer->send($member->email, $member->name, $subj, $body); }
-                        } catch (\Throwable) {}
+                    try {
+                        $approval = $approvals->approveMember($listing, $email);
+                    } catch (MemberAddressBusy) {
+                        $busy++;
+                        continue;
+                    }
+                    if (!$approval['changed']) {
+                        continue;
+                    }
+                    if ($approval['mail'] === ApprovalEmails::FAILED) {
+                        $mailFailed++;
                     }
                 } else {
                     try {
@@ -1563,7 +1527,7 @@ final class MemberController extends AdminController
                 $count++;
             }
 
-            if ($action === 'approve') {
+            if ($action === 'approve' && $count > $countBefore) {
                 $settingsRepo->touchLastUpdated($listingId);
             }
         }
@@ -1576,6 +1540,7 @@ final class MemberController extends AdminController
         );
 
         $label = $action === 'approve' ? "Approved {$count} member(s)." : "Rejected {$count} member(s).";
+        $label .= ApprovalEmails::failureNote($mailFailed);
         if ($busy > 0) {
             $label .= " {$busy} couldn't be done just now. Try them again in a moment.";
         }
@@ -1736,9 +1701,10 @@ final class MemberController extends AdminController
             return Response::redirect($baseUrl . '/admin/members?listing_id=' . $listingId . '&status=all');
         }
 
+        $approval = null;
         try {
             match ($action) {
-                'approve' => $memberRepo->approve($listing->dbprefix, $email),
+                'approve' => $approval = ApprovalEmails::for($this->app)->approveMember($listing, $email),
                 'pending' => $memberRepo->setPending($listing->dbprefix, $email),
                 'reject'  => MemberRemoval::for($this->app)->reject($listingId, $listing->dbprefix, $email),
                 'delete'  => MemberRemoval::for($this->app)->remove($listingId, $listing->dbprefix, $email),
@@ -1759,18 +1725,14 @@ final class MemberController extends AdminController
         }
 
         // Touch last_updated when a member is approved (signals listing activity)
-        if ($action === 'approve') {
+        if ($approval !== null && $approval['changed']) {
             (new ListingSettingsRepo($db))->touchLastUpdated($listingId);
 
-            // Approval email (best-effort)
-            $member = $memberRepo->getByEmail($listing->dbprefix, $email);
-            if ($member !== null) {
-                if (($member->url ?? '') !== '') {
-                    try {
-                        (new MemberLinkCheckRepo($db, $config))->upsertMember($listingId, $member->email, $member->name, $member->url);
-                    } catch (\Throwable) {}
-                }
-                $this->sendApprovalEmail($listing, $member);
+            $member = $approval['member'];
+            if (($member->url ?? '') !== '') {
+                try {
+                    (new MemberLinkCheckRepo($db, $config))->upsertMember($listingId, $member->email, $member->name, $member->url);
+                } catch (\Throwable) {}
             }
         }
 
@@ -1816,51 +1778,9 @@ final class MemberController extends AdminController
     }
 
     /**
-     * Sends one member the approval email (the Approve button and Add Member)
-     * and says how it went: 'sent', 'disabled' (the template is turned off, so
-     * nothing went out) or 'failed' (logged). Best-effort: never throws.
-     */
-    private function sendApprovalEmail(Listing $listing, Member $member): string
-    {
-        try {
-            $db       = $this->app->getDatabase();
-            $cfg      = $this->app->getConfig();
-            $settings = new ListingSettingsRepo($db);
-            $embed    = $settings->getResolvedEmbedSettings($listing->id);
-            $tokens   = EmailTemplateRepo::buildTokens(
-                listingName:    $listing->title,
-                listingUrl:     $listing->url,
-                siteName:       (string) $cfg->get('site_name', 'Luster'),
-                listingSubject: $listing->subject,
-                ownerName:      (string) $cfg->get('owner_name', ''),
-                ownerEmail:     (string) $cfg->get('owner_email', ''),
-                fanName:        $member->name,
-                fanEmail:       $member->email,
-                fanUrl:         $member->url,
-                fanCountry:     $member->country,
-                resetUrl:       $this->resetPageUrl($listing, $settings, $embed),
-                listingEmail:   $listing->email,
-                formUrlJoin:    (string) $embed['form_url_join'],
-                formUrlUpdate:  (string) $embed['form_url_update'],
-                formUrlReset:   (string) $embed['form_url_reset'],
-                listingType:    $settings->getListingType($listing->id),
-            );
-            [$subject, $body] = (new EmailTemplateRepo($db))->resolveForListing($listing->id, EmailTemplateRepo::TYPE_APPROVE, $tokens);
-            if ($subject === '') {
-                return 'disabled';
-            }
-            (new Mailer($cfg))->send($member->email, $member->name, $subject, $body);
-            return 'sent';
-        } catch (\Throwable $e) {
-            error_log('[Luster] Approve email failed: ' . $e->getMessage());
-            return 'failed';
-        }
-    }
-
-    /**
      * Sends a member Add Member saved as Pending the join email, the same one
      * the public join form sends, password included. Returns 'sent',
-     * 'disabled' or 'failed' like sendApprovalEmail().
+     * 'disabled' or 'failed'.
      */
     private function sendJoinEmail(Listing $listing, Member $member, string $rawPassword): string
     {

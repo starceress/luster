@@ -148,7 +148,7 @@ final class MemberControllerAddTest extends TestCase
             $mail = $r['mails'][0];
             self::assertStringContainsString('ann@example.com', $mail, $schema);
             self::assertStringContainsString('Subject: Welcome Ann Example', $mail, $schema);
-            self::assertStringContainsString('URL=https://ann.test/ COUNTRY=Canada RESET=https://fans.test/moon/reset.php PASSWORD=[]', $mail, $schema);
+            self::assertMatchesRegularExpression('#URL=https://ann\.test/ COUNTRY=Canada RESET=https://fans\.test/moon/reset\.php\?token=[0-9a-f]{64} PASSWORD=\[\]#', $mail, $schema);
             self::assertSame('approved', self::statusOf($r['members'][1][0]), $schema);
         }
     }

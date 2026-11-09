@@ -28,6 +28,7 @@ use Luster\Repositories\ListingRepo;
 use Luster\Repositories\ListingLifecycleRepo;
 use Luster\Repositories\ListingSettingsRepo;
 use Luster\Repositories\SiteSettingsRepo;
+use Luster\Support\ApprovalEmails;
 
 /**
  * Admin KIM management controller.
@@ -266,9 +267,9 @@ final class KimAdminController extends AdminController
 
         match ($action) {
             'approve' => (function () use ($kimRepo, $activityRepo, $ids, $adminId, $count, $request, $session): void {
-                $kimRepo->approveByIds($ids);
-                $activityRepo->log($adminId, 'kim.bulk_approve', "Bulk approved {$count} KIM member(s)", $request->ip());
-                $session->set('lstr_flash_success', "Approved {$count} member(s).");
+                $approved = $this->approveEntries($ids);
+                $activityRepo->log($adminId, 'kim.bulk_approve', "Bulk approved {$approved['approved']} KIM member(s)", $request->ip());
+                $session->set('lstr_flash_success', "Approved {$approved['approved']} member(s)." . $approved['note']);
             })(),
             'delete' => (function () use ($kimRepo, $activityRepo, $ids, $adminId, $count, $request, $session): void {
                 $kimRepo->deleteByIds($ids);
@@ -279,6 +280,43 @@ final class KimAdminController extends AdminController
         };
 
         return Response::redirect($returnTo);
+    }
+
+    /**
+     * Approves each entry on its own, so one that fails doesn't stop the rest.
+     *
+     * @param int[] $ids
+     * @return array{approved: int, note: string}
+     */
+    private function approveEntries(array $ids): array
+    {
+        $approvals  = ApprovalEmails::for($this->app);
+        $approved   = 0;
+        $mailFailed = 0;
+        $failed     = 0;
+
+        foreach ($ids as $id) {
+            try {
+                $result = $approvals->approveKim($id);
+            } catch (\Throwable $e) {
+                error_log('[KIM] Approving entry #' . $id . ' failed: ' . $e->getMessage());
+                $failed++;
+                continue;
+            }
+            if ($result['changed']) {
+                $approved++;
+                if ($result['mail'] === ApprovalEmails::FAILED) {
+                    $mailFailed++;
+                }
+            }
+        }
+
+        $note = ApprovalEmails::failureNote($mailFailed);
+        if ($failed > 0) {
+            $note .= " {$failed} couldn't be approved because of a database error.";
+        }
+
+        return ['approved' => $approved, 'note' => $note];
     }
 
     // -----------------------------------------------------------------------
@@ -400,12 +438,17 @@ final class KimAdminController extends AdminController
             $updateFields['password'] = password_hash($newPassword, PASSWORD_ARGON2ID);
         }
 
-        // Moving an entry revokes its reset links, with the entry locked, so a link for
-        // the old address can't be issued or used around the move.
+        // Moving an entry, to a new address or another listing, or changing its password
+        // revokes its reset links, with the entry locked, so an old link can't be issued
+        // or used around the change.
         $db->beginTransaction();
         try {
             $locked = $kimRepo->lockById($memberId);
-            if ($locked !== null && mb_strtolower($locked->email, 'UTF-8') !== mb_strtolower($email, 'UTF-8')) {
+            if ($locked !== null && (
+                mb_strtolower($locked->email, 'UTF-8') !== mb_strtolower($email, 'UTF-8')
+                || $locked->fanlistingId !== $fanlistingId
+                || isset($updateFields['password'])
+            )) {
                 (new KimPasswordResetRepo($db))->deleteByMember($memberId);
             }
             $kimRepo->update($memberId, $updateFields);
@@ -453,43 +496,7 @@ final class KimAdminController extends AdminController
             return Response::notFound('KIM member not found.');
         }
 
-        $kimRepo->approve($memberId);
-
-        // Send approval email to KIM member
-        try {
-            $config      = $this->app->getConfig();
-            $listingRepo = new ListingRepo($db, $config);
-            $listing     = $listingRepo->getById($member->fanlistingId);
-            $emailRepo   = new EmailTemplateRepo($db);
-            $tokens      = EmailTemplateRepo::buildKimTokens(
-                listingName    : $listing?->title ?? '',
-                listingUrl     : $listing?->url   ?? '',
-                siteName       : (string) $config->get('site_name',   ''),
-                ownerName      : (string) $config->get('owner_name',  ''),
-                ownerEmail     : (string) $config->get('owner_email', ''),
-                kimName        : $member->name,
-                kimEmail       : $member->email,
-                kimUrl         : $member->url,
-                listingSubject : $listing?->subject ?? '',
-                listingType    : $listing !== null
-                    ? (new ListingSettingsRepo($db))->getListingType($member->fanlistingId)
-                    : 'listing',
-                kimUpdateUrl   : \Luster\Addons\Kim\KimPageLink::address(
-                    (new \Luster\Repositories\SiteSettingsRepo($db))->get('kim_url_update') ?: 'kim-update.php',
-                    ((string) $config->get('site_url', '')) ?: (string) $config->get('app_url', ''),
-                ),
-            );
-            [$subject, $body] = $emailRepo->resolveForListing(
-                $member->fanlistingId,
-                EmailTemplateRepo::TYPE_KIM_APPROVED,
-                $tokens,
-            );
-            if ($subject !== '') {
-                (new Mailer($config))->send($member->email, $member->name, $subject, $body);
-            }
-        } catch (\Throwable) {
-            // Email failures are non-fatal
-        }
+        ApprovalEmails::for($this->app)->approveKim($memberId);
 
         $activityRepo = new ActivityRepo($db);
         $activityRepo->log(
@@ -893,9 +900,9 @@ final class KimAdminController extends AdminController
 
         match ($action) {
             'approve' => (function () use ($kimRepo, $activityRepo, $ids, $fanlistingId, $adminId, $count, $request, $session): void {
-                $kimRepo->approveByIds($ids);
-                $activityRepo->log($adminId, 'kim.bulk_approve', "Bulk approved {$count} KIM member(s) for fanlisting {$fanlistingId}", $request->ip());
-                $session->set('lstr_flash_success', "Approved {$count} member(s).");
+                $approved = $this->approveEntries($ids);
+                $activityRepo->log($adminId, 'kim.bulk_approve', "Bulk approved {$approved['approved']} KIM member(s) for fanlisting {$fanlistingId}", $request->ip());
+                $session->set('lstr_flash_success', "Approved {$approved['approved']} member(s)." . $approved['note']);
             })(),
             'delete' => (function () use ($kimRepo, $activityRepo, $ids, $fanlistingId, $adminId, $count, $request, $session): void {
                 $kimRepo->deleteByIds($ids);
@@ -1074,7 +1081,7 @@ final class KimAdminController extends AdminController
         $newId = $kimRepo->create($fanlistingId, $name, $email, $url, $passwordHash);
 
         if ($approveNow) {
-            $kimRepo->approve($newId);
+            ApprovalEmails::for($this->app)->approveKim($newId);
         }
 
         $activityRepo = new ActivityRepo($db);
