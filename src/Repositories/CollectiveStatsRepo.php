@@ -594,9 +594,10 @@ final class CollectiveStatsRepo
     public function getLastOwnedOpenedDate(): ?string
     {
         try {
+            // CAST because strict MySQL can refuse to compare a DATE column with a blank string.
             $stmt = $this->db->prepare(
                 "SELECT MAX(opened) FROM {$this->ownedTable}
-                 WHERE opened IS NOT NULL AND opened != ''"
+                 WHERE opened IS NOT NULL AND CAST(opened AS CHAR) NOT IN ('', '0000-00-00')"
             );
             $stmt->execute();
             $value = $stmt->fetchColumn();
@@ -676,9 +677,10 @@ final class CollectiveStatsRepo
         $membersPerDay   = '0.00';
 
         try {
+            // CAST because strict MySQL can refuse to compare a DATE column with a blank string.
             $stmt = $this->db->prepare(
                 "SELECT MIN(opened) AS earliest FROM {$this->ownedTable}
-                 WHERE opened IS NOT NULL AND opened != ''"
+                 WHERE opened IS NOT NULL AND CAST(opened AS CHAR) NOT IN ('', '0000-00-00')"
             );
             $stmt->execute();
             $earliest = $stmt->fetchColumn();
@@ -697,9 +699,10 @@ final class CollectiveStatsRepo
         $joinedPerYear = '0.00';
 
         try {
+            // CAST because strict MySQL can refuse to compare a DATE column with a blank string.
             $stmt = $this->db->prepare(
                 "SELECT MIN(date_joined) AS earliest FROM lstr_joined
-                 WHERE date_joined IS NOT NULL AND date_joined != '' AND active = 1"
+                 WHERE date_joined IS NOT NULL AND CAST(date_joined AS CHAR) NOT IN ('', '0000-00-00') AND active = 1"
             );
             $stmt->execute();
             $earliest = $stmt->fetchColumn();

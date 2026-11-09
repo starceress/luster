@@ -97,6 +97,10 @@ release page.
   always gets a name nothing else is using. Imports and listing setup also take turns now,
   so if you click **Finish setting up** during an import, Luster asks you to try again in a
   moment.
+- **Opened and joined dates work right on MySQL 8.** Latest Listing, your last-opened date and
+  your owned-per-year and joined-per-year numbers all skip listings with no date, but the way
+  they checked could get refused on MySQL 8. Latest Listing then quietly picked whichever
+  listing you added last, and the others came up blank or zero.
 
 **Changed:**
 - **The Enthusiast migration guide doesn't list `enth_fanlistings` anymore.** It said some

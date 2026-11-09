@@ -1112,9 +1112,10 @@ final class ListingRepo
             : 'upcoming = 0 AND trouble = 0';
 
         try {
+            // CAST because strict MySQL can refuse to compare a DATE column with a blank string.
             $stmt = $this->db->prepare(
                 "SELECT * FROM {$this->table}
-                 WHERE {$activeWhere} AND opened IS NOT NULL AND opened != ''
+                 WHERE {$activeWhere} AND opened IS NOT NULL AND CAST(opened AS CHAR) NOT IN ('', '0000-00-00')
                  ORDER BY opened DESC, {$this->pkCol} DESC
                  LIMIT :lim"
             );
