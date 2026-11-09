@@ -446,6 +446,33 @@ final class KimSignInFlowTest extends TestCase
         self::assertStringContainsString('a@x.test', $r['mail']);
     }
 
+    public function testTheResetEmailHasAFullLinkThatARequestCannotAimElsewhere(): void
+    {
+        $entry   = ['do' => 'kim_entry', 'as' => 'one', 'password' => 'one-password-1'];
+        $results = $this->runScenarios([
+            'from a page'     => ['layout' => 'owned', 'steps' => [$entry, ['do' => 'kim_reset_request', 'return_to' => '/gaia/kim-reset.php']]],
+            'crafted address' => ['layout' => 'owned', 'steps' => [$entry, ['do' => 'kim_reset_request', 'return_to' => 'http://evil.test/gaia/kim-reset.php']]],
+            'x:https address' => ['layout' => 'owned', 'steps' => [$entry, ['do' => 'kim_reset_request', 'return_to' => 'x:https://evil.test/reset.php']]],
+            'x:http address'  => ['layout' => 'owned', 'steps' => [$entry, ['do' => 'kim_reset_request', 'return_to' => 'x:http://evil.test/reset.php']]],
+            'no page known'   => ['layout' => 'owned', 'steps' => [$entry, ['do' => 'kim_reset_request']]],
+            'saved page'      => ['layout' => 'owned', 'steps' => [
+                $entry,
+                ['do' => 'site_setting', 'key' => 'kim_url_reset', 'value' => 'https://elsewhere.test/reset.php'],
+                ['do' => 'kim_reset_request', 'return_to' => '/gaia/kim-reset.php'],
+            ]],
+        ]);
+
+        self::assertStringContainsString('https://fans.test/gaia/kim-reset.php?token=', $results['from a page']['mail']);
+        self::assertStringContainsString('https://fans.test/gaia/kim-reset.php?token=', $results['crafted address']['mail']);
+        self::assertStringNotContainsString('evil.test', $results['crafted address']['mail']);
+        foreach (['x:https address', 'x:http address'] as $why) {
+            self::assertStringContainsString('https://fans.test/kim-reset.php?token=', $results[$why]['mail'], $why . ': falls back to the usual page');
+            self::assertStringNotContainsString('evil.test', $results[$why]['mail'], $why);
+        }
+        self::assertStringContainsString('https://fans.test/kim-reset.php?token=', $results['no page known']['mail']);
+        self::assertStringContainsString('https://elsewhere.test/reset.php?token=', $results['saved page']['mail'], 'a saved page wins');
+    }
+
     public function testSignupMailsNoPasswordOrLinkOnceTheEntryHasLeftThatAddress(): void
     {
         // No password is posted, so it's generated: the mail would be the first anyone saw of it.

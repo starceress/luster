@@ -26,9 +26,6 @@ if (isset($form_html) && $form_html !== null) {
 <div class="fl-embed fl-embed--kim-reset"><div class="fl-kim">
   <?php if (($errors ?? '') !== ''): ?><div class="fl-errors"><?= $errors ?></div><?php endif; ?>
   <?= $form_html ?>
-  <?php if ($_linkUpdate !== null): ?>
-  <p class="fl-kim-meta"><a href="<?= View::e($_linkUpdate) ?>">&larr; Back to Update</a></p>
-  <?php endif; ?>
 </div></div>
     <?php
     return;

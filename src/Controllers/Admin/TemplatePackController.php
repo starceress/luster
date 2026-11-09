@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Luster\Controllers\Admin;
 
+use Luster\Addons\Kim\KimFormLinks;
 use Luster\Core\Application;
 use Luster\Core\Request;
 use Luster\Core\Response;
@@ -1236,11 +1237,18 @@ final class TemplatePackController
 
         $templates = array_filter($stored, static fn(?string $v): bool => $v !== null);
 
+        try {
+            $kimLinksInTemplates = $this->kimLinksAreInTemplates();
+        } catch (\PDOException) {
+            return $this->kimLinkStateUnreadable();
+        }
+
         $pack = [
             'luster_template_pack' => '1.0',
             'luster_version'       => Version::CURRENT,
             'exported_at'          => gmdate('Y-m-d\TH:i:s\Z'),
             'scope'                => 'collective',
+            KimFormLinks::PACK_MARKER => $kimLinksInTemplates,
             'required_addons'      => $this->detectRequiredAddons($templates),
             'templates'            => $templates,
         ];
@@ -1273,11 +1281,18 @@ final class TemplatePackController
         $stored    = $siteRepo->getMany(self::COLLECTIVE_TEMPLATE_KEYS);
         $templates = array_filter($stored, static fn(?string $v): bool => $v !== null);
 
+        try {
+            $kimLinksInTemplates = $this->kimLinksAreInTemplates();
+        } catch (\PDOException) {
+            return $this->kimLinkStateUnreadable();
+        }
+
         $manifest = [
             'luster_template_pack' => '1.0',
             'luster_version'       => Version::CURRENT,
             'exported_at'          => gmdate('Y-m-d\TH:i:s\Z'),
             'scope'                => 'collective',
+            KimFormLinks::PACK_MARKER => $kimLinksInTemplates,
             'required_addons'      => $this->detectRequiredAddons($templates),
         ];
 
@@ -1321,6 +1336,10 @@ final class TemplatePackController
         if (!is_array($incoming)) {
             return Response::json(['error' => 'Pack has no templates section.']);
         }
+
+        // Done here, not on apply: this is the only step that can see the pack's
+        // marker, and apply saves exactly what this preview shows.
+        $incoming = KimFormLinks::addToOldPack($pack, $incoming);
 
         $siteRepo = new SiteSettingsRepo($this->app->getDatabase());
         $stored   = $siteRepo->getMany(self::COLLECTIVE_TEMPLATE_KEYS);
@@ -1454,7 +1473,11 @@ final class TemplatePackController
             return Response::json(['error' => 'Revision not found.'], 404);
         }
 
-        return Response::json(['ok' => true, 'value' => $revision['value']]);
+        try {
+            return Response::json(['ok' => true, 'value' => $this->collectiveRevisionContent($revision)]);
+        } catch (\PDOException) {
+            return $this->kimLinkStateUnreadable();
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -1481,8 +1504,13 @@ final class TemplatePackController
             return Response::json(['error' => 'Revision not found.'], 404);
         }
 
-        $key   = $revision['template_key'];
-        $value = $revision['value'];
+        $key = $revision['template_key'];
+
+        try {
+            $value = $this->collectiveRevisionContent($revision);
+        } catch (\PDOException) {
+            return $this->kimLinkStateUnreadable();
+        }
 
         if (!in_array($key, self::COLLECTIVE_TEMPLATE_KEYS, true)) {
             return Response::json(['error' => 'Unknown template key.']);
@@ -1589,6 +1617,47 @@ final class TemplatePackController
         $zip->close();
 
         return $tempPath;
+    }
+
+    /**
+     * What a collective History entry brings back. The Revert button reads this into
+     * the editor and the restore endpoint saves it, so both have to get the same text.
+     *
+     * @param array{id: int, template_key: string, value: string|null} $revision
+     * @throws \PDOException When a KIM entry's cutoff can't be read. A missing cutoff
+     *                       means the migration hasn't run; a failed read means nothing.
+     */
+    private function collectiveRevisionContent(array $revision): ?string
+    {
+        // Other templates never change here, so they don't depend on this read.
+        if (!in_array($revision['template_key'], KimFormLinks::TEMPLATE_KEYS, true)) {
+            return $revision['value'];
+        }
+
+        $lastOld = (new SiteSettingsRepo($this->app->getDatabase()))->getStrict(KimFormLinks::LAST_OLD_REVISION_SETTING);
+
+        return KimFormLinks::forRevision($revision['template_key'], $revision['value'], $revision['id'], (int) $lastOld);
+    }
+
+    /**
+     * Whether saved KIM templates hold their own links yet, so a new pack can say so.
+     *
+     * @throws \PDOException When the migrations table can't be read. Calling that "no"
+     *                       would mark a modern pack as old, and importing it would
+     *                       add back links the owner removed.
+     */
+    private function kimLinksAreInTemplates(): bool
+    {
+        $stmt = $this->app->getDatabase()->prepare('SELECT COUNT(*) FROM `lstr_migrations` WHERE migration_number = :n');
+        $stmt->execute(['n' => KimFormLinks::MIGRATION]);
+
+        return (int) $stmt->fetchColumn() > 0;
+    }
+
+    /** Stops an export or History action that can't tell whether KIM links apply. */
+    private function kimLinkStateUnreadable(): Response
+    {
+        return Response::json(['error' => 'The database could not be read, so nothing was exported or changed. Please try again.'], 500);
     }
 
     /** Normalizes a template value for comparison. */

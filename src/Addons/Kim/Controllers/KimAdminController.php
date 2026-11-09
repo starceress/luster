@@ -474,9 +474,8 @@ final class KimAdminController extends AdminController
                 listingType    : $listing !== null
                     ? (new ListingSettingsRepo($db))->getListingType($member->fanlistingId)
                     : 'listing',
-                kimUpdateUrl   : \Luster\Support\CollectiveFormUrlResolver::resolve(
+                kimUpdateUrl   : \Luster\Addons\Kim\KimPageLink::address(
                     (new \Luster\Repositories\SiteSettingsRepo($db))->get('kim_url_update') ?: 'kim-update.php',
-                    ((string) $config->get('site_url', '')) ?: (string) $config->get('app_url', ''),
                     ((string) $config->get('site_url', '')) ?: (string) $config->get('app_url', ''),
                 ),
             );

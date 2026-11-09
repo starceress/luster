@@ -22,7 +22,8 @@ namespace Luster\Support;
  * An override path is resolved relative to the collective's public site URL
  * (`site_url`), since that is where the admin-hosted page lives. With no
  * override, the caller's fallback (one of Luster's own built-in routes) is
- * used unchanged.
+ * used unchanged. A full http/https address is used as it is, the same as
+ * ListingFormUrlResolver.
  *
  * Pure function — no DB calls, trivially unit-testable.
  */
@@ -33,6 +34,10 @@ final class CollectiveFormUrlResolver
         $override = trim((string) ($override ?? ''));
         if ($override === '') {
             return $fallback;
+        }
+
+        if (preg_match('#^https?://#i', $override) === 1) {
+            return $override;
         }
 
         return rtrim($siteUrl, '/') . '/' . ltrim($override, '/');

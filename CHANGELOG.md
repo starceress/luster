@@ -27,6 +27,22 @@ release page.
   the default instead of your work, and saving anything on the Templates tab then replaced
   yours with it. Affiliates did the same thing if yours started with `{if_affiliates}` and
   had no `<h1>`. If you lost one, the History button next to that template still has it.
+- **KIM pages link to the right place when your collective is in a folder.** Links like
+  "Update your entry" and "Back to Update" dropped the folder and went to a page that wasn't
+  there. They keep it now, and if you haven't filled in your KIM Page URLs, they look for the
+  usual filename right next to the page you're on. Those boxes in Collective Settings take a
+  full address now too.
+- **The links under your KIM forms are in your templates now.** "Already signed up?", "Back to
+  Update" and the rest used to get stuck on after your template, so you couldn't touch them.
+  Now they're right there in the KIM Sign-Up, Update and Reset templates, and you can reword
+  them, move them, style them or delete them. If you've already saved those templates, Luster
+  adds the links for you once when you run the update, so your pages look the same. The
+  Update page also stops showing "Forgot password?" twice.
+- **The KIM "Forgot password?" email has a link that works.** The link was missing your
+  website's address, so it couldn't take anybody anywhere. Now it's a full link. If you've
+  saved a Password Reset page in Collective Settings, that's where it goes.
+- **The Collective Update verification email has a working link too.** Same missing address,
+  same fix.
 - **A member list template from Enthusiast doesn't show up as code on your country list
   anymore.** If your template has no `{each_member}` in it, which is how templates imported
   from Enthusiast look, the default view of your member list (sorted by country) printed the

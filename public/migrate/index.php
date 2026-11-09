@@ -319,6 +319,7 @@ $config = require $configPath;
 
 require_once __DIR__ . '/../../src/Support/CategorySeedCatalog.php';
 require_once __DIR__ . '/../../src/Support/JoinedCategories.php';
+require_once __DIR__ . '/../../src/Addons/Kim/KimFormLinks.php';
 
 $dsn = sprintf(
     'mysql:host=%s;port=%d;dbname=%s;charset=%s',
@@ -3556,6 +3557,55 @@ try {
     $pdo->exec('INSERT IGNORE INTO `lstr_migrations` (migration_number) VALUES (111)');
 } catch (PDOException $e) {
     $errors[] = 'Migration 111 &mdash; ' . htmlspecialchars($e->getMessage(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+}
+
+// --- Migration 112: the links under the KIM forms become part of the KIM templates.
+// "Already signed up?", "Back to Update" and the rest used to be added after the template,
+// where nobody could change them. They live in the template now, so saved templates get
+// them added here, and nobody's page loses them. The number is checked first because this
+// runner goes through every migration each time it's opened: an owner who deletes the links
+// afterwards would otherwise get them back. Each old template goes in its History first, and
+// the last History id is remembered: entries up to it get the links when they're brought back.
+try {
+    if (!(int) $pdo->query('SELECT COUNT(*) FROM `lstr_migrations` WHERE migration_number = 112')->fetchColumn()) {
+        $kimRead    = $pdo->prepare('SELECT setting_value FROM `lstr_site_settings` WHERE setting_key = :k');
+        $kimWrite   = $pdo->prepare('UPDATE `lstr_site_settings` SET setting_value = :v WHERE setting_key = :k');
+        $kimHistory = $pdo->prepare(
+            'INSERT INTO `lstr_template_revisions` (fanlisting_id, template_key, value, saved_by_admin_id)
+             VALUES (0, :k, :v, NULL)'
+        );
+        $kimChanged = 0;
+
+        $pdo->beginTransaction();
+        foreach (\Luster\Addons\Kim\KimFormLinks::TEMPLATE_KEYS as $kimKey) {
+            $kimRead->execute(['k' => $kimKey]);
+            $kimSaved = $kimRead->fetchColumn();
+            if ($kimSaved === false || $kimSaved === null) {
+                continue;
+            }
+            $kimNew = \Luster\Addons\Kim\KimFormLinks::addTo($kimKey, (string) $kimSaved);
+            if ($kimNew !== (string) $kimSaved) {
+                $kimHistory->execute(['k' => $kimKey, 'v' => (string) $kimSaved]);
+                $kimWrite->execute(['k' => $kimKey, 'v' => $kimNew]);
+                $kimChanged++;
+            }
+        }
+        $pdo->prepare('REPLACE INTO `lstr_site_settings` (setting_key, setting_value) VALUES (:k, :v)')->execute([
+            'k' => \Luster\Addons\Kim\KimFormLinks::LAST_OLD_REVISION_SETTING,
+            'v' => (string) (int) $pdo->query('SELECT COALESCE(MAX(id), 0) FROM `lstr_template_revisions`')->fetchColumn(),
+        ]);
+        $pdo->exec('INSERT IGNORE INTO `lstr_migrations` (migration_number) VALUES (112)');
+        $pdo->commit();
+
+        if ($kimChanged > 0) {
+            $done[] = "Migration 112: the links under your KIM forms are part of your KIM templates now, so you can edit them ({$kimChanged} saved template(s) updated)";
+        }
+    }
+} catch (PDOException $e) {
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+    $errors[] = 'Migration 112 &mdash; ' . htmlspecialchars($e->getMessage(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
 
 // Build results HTML

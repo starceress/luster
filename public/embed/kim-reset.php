@@ -12,6 +12,7 @@
 
 declare(strict_types=1);
 
+use Luster\Addons\Kim\KimPageLink;
 use Luster\Core\TemplateEngine;
 use Luster\Core\View;
 use Luster\Repositories\SiteSettingsRepo;
@@ -132,20 +133,14 @@ $_lusterKimUrls = $_lusterSiteSettings->getMany([
     "kim_url_signup", "kim_url_update", "kim_url_reset", "kim_url_list"
 ]);
 
-// Stored values are page filenames; combine with the site origin to build full URLs.
 // Host-page $luster_kim_*_url overrides are used as-is (they are already full URLs).
-$_lusterKimParsed   = parse_url((string) ($_lusterApp->getConfig()->get('site_url', '')));
-$_lusterKimSiteRoot = ($_lusterKimParsed['scheme'] ?? 'https') . '://' . ($_lusterKimParsed['host'] ?? '');
-if (!empty($_lusterKimParsed['port'])) {
-    $_lusterKimSiteRoot .= ':' . $_lusterKimParsed['port'];
-}
-$_toKimLink = static fn(?string $v): ?string =>
-    ($v !== null && $v !== '') ? $_lusterKimSiteRoot . '/' . ltrim($v, '/') : null;
+$_lusterKimConfig  = $_lusterApp->getConfig();
+$_lusterKimSiteUrl = ((string) $_lusterKimConfig->get('site_url', '')) ?: (string) $_lusterKimConfig->get('app_url', '');
 
-$_lusterLinkSignup = $luster_kim_signup_url ?? $_toKimLink($_lusterKimUrls["kim_url_signup"] ?: null);
-$_lusterLinkUpdate = $luster_kim_update_url ?? $_toKimLink($_lusterKimUrls["kim_url_update"] ?? null) ?? $_lusterKimSiteRoot . '/kim-update.php';
-$_lusterLinkReset  = $luster_kim_reset_url  ?? $_toKimLink($_lusterKimUrls["kim_url_reset"]  ?: null);
-$_lusterLinkList   = $luster_kim_list_url   ?? $_toKimLink($_lusterKimUrls["kim_url_list"]   ?: null);
+$_lusterLinkSignup = $luster_kim_signup_url ?? KimPageLink::to($_lusterKimUrls['kim_url_signup'] ?? null, $_lusterKimSiteUrl);
+$_lusterLinkUpdate = $luster_kim_update_url ?? KimPageLink::to($_lusterKimUrls['kim_url_update'] ?? null, $_lusterKimSiteUrl, 'kim-update.php');
+$_lusterLinkReset  = $luster_kim_reset_url  ?? KimPageLink::to($_lusterKimUrls['kim_url_reset'] ?? null, $_lusterKimSiteUrl);
+$_lusterLinkList   = $luster_kim_list_url   ?? KimPageLink::to($_lusterKimUrls['kim_url_list'] ?? null, $_lusterKimSiteUrl);
 
 // ---------------------------------------------------------------------------
 // 5. Render fragment (no layout wrapper)
@@ -221,6 +216,7 @@ if ($_lusterKimResetStep === 'confirm') {
             'step_confirm'  => false,
             'token_valid'   => false,
             'token_invalid' => false,
+            'kim_update_url' => (string) $_lusterLinkUpdate !== '',
         ]);
         $_lusterTokens = [
             '{site_name}'                    => View::e((string) $_lusterApp->getConfig()->get('site_name', 'Collective')),
@@ -229,6 +225,7 @@ if ($_lusterKimResetStep === 'confirm') {
             '{submit_button}'                => '<button type="submit" class="fl-submit">Send Reset Link</button>',
             '{clear_button}'                 => '<button type="reset" class="fl-btn-secondary">Clear</button>',
             '{reset_request_url}'            => View::e($_lusterResetRecoveryUrl),
+            '{kim_update_url}'               => View::e((string) $_lusterLinkUpdate),
         ];
         $_lusterInner    = FormTemplateRenderer::expandTokens($_lusterTplOut, $_lusterTokens);
         $_lusterFormHtml = FormTemplateRenderer::wrapForm($_lusterInner, $_lusterRedirectToClean, $_lusterApp->getCSRF()->token(), false, false, $_lusterMarker);

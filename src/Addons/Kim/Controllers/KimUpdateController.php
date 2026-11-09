@@ -27,7 +27,6 @@ use Luster\Repositories\EmailTemplateRepo;
 use Luster\Repositories\ListingRepo;
 use Luster\Repositories\ListingSettingsRepo;
 use Luster\Repositories\SiteSettingsRepo;
-use Luster\Support\CollectiveFormUrlResolver;
 use Luster\Support\MemberChangeList;
 use Luster\Support\OwnerNotice;
 use Luster\Support\SuccessRenderer;
@@ -61,9 +60,8 @@ final class KimUpdateController
         $ip            = $request->ip();
         $embedReturnTo = (string) $session->get('lstr_embed_return_to', '');
         $siteUrl       = (string) $this->app->getConfig()->get('site_url', '');
-        $fallbackUrl   = CollectiveFormUrlResolver::resolve(
+        $fallbackUrl   = \Luster\Addons\Kim\KimPageLink::address(
             (new SiteSettingsRepo($this->app->getDatabase()))->get('kim_url_update') ?: 'kim-update.php',
-            $siteUrl !== '' ? $siteUrl : $baseUrl,
             $siteUrl !== '' ? $siteUrl : $baseUrl,
         );
 
@@ -140,9 +138,8 @@ final class KimUpdateController
         $authedEmail   = KimSignIn::email($session);
         $embedReturnTo = (string) $session->get('lstr_embed_return_to', '');
         $siteUrl       = (string) $this->app->getConfig()->get('site_url', '');
-        $kimUpdateUrl  = CollectiveFormUrlResolver::resolve(
+        $kimUpdateUrl  = \Luster\Addons\Kim\KimPageLink::address(
             (new SiteSettingsRepo($this->app->getDatabase()))->get('kim_url_update') ?: 'kim-update.php',
-            $siteUrl !== '' ? $siteUrl : $baseUrl,
             $siteUrl !== '' ? $siteUrl : $baseUrl,
         );
         $dashboardUrl  = $embedReturnTo !== '' ? $embedReturnTo : $kimUpdateUrl;
@@ -324,9 +321,8 @@ final class KimUpdateController
                     listingType:    $listing !== null
                         ? (new ListingSettingsRepo($this->app->getDatabase()))->getListingType((int) $listing->id)
                         : 'listing',
-                    kimUpdateUrl:   \Luster\Support\CollectiveFormUrlResolver::resolve(
+                    kimUpdateUrl:   \Luster\Addons\Kim\KimPageLink::address(
                         (new \Luster\Repositories\SiteSettingsRepo($this->app->getDatabase()))->get('kim_url_update') ?: 'kim-update.php',
-                        ((string) $config->get('site_url', '')) ?: (string) $config->get('app_url', ''),
                         ((string) $config->get('site_url', '')) ?: (string) $config->get('app_url', ''),
                     ),
                 );

@@ -12,7 +12,9 @@
 
 declare(strict_types=1);
 
+use Luster\Addons\Kim\KimFormLinks;
 use Luster\Addons\Kim\KimMemberRepo;
+use Luster\Addons\Kim\KimPageLink;
 use Luster\Addons\Kim\KimSignIn;
 use Luster\Core\Request;
 use Luster\Core\TemplateEngine;
@@ -147,16 +149,11 @@ $_lusterKimUrls = $_lusterSiteSettings->getMany([
     'kim_url_signup', 'kim_url_update', 'kim_url_reset', 'kim_url_list',
 ]);
 
-$_lusterKimParsed   = parse_url((string) ($_lusterApp->getConfig()->get('site_url', '')));
-$_lusterKimSiteRoot = ($_lusterKimParsed['scheme'] ?? 'https') . '://' . ($_lusterKimParsed['host'] ?? '');
-if (!empty($_lusterKimParsed['port'])) {
-    $_lusterKimSiteRoot .= ':' . $_lusterKimParsed['port'];
-}
-$_toKimLink = static fn(?string $v): ?string =>
-    ($v !== null && $v !== '') ? $_lusterKimSiteRoot . '/' . ltrim($v, '/') : null;
+$_lusterKimConfig  = $_lusterApp->getConfig();
+$_lusterKimSiteUrl = ((string) $_lusterKimConfig->get('site_url', '')) ?: (string) $_lusterKimConfig->get('app_url', '');
 
-$_lusterLinkReset = $luster_kim_reset_url ?? $_toKimLink($_lusterKimUrls['kim_url_reset'] ?? null) ?? $_lusterKimSiteRoot . '/kim-reset.php';
-$_lusterLinkList  = $luster_kim_list_url  ?? $_toKimLink($_lusterKimUrls['kim_url_list']  ?: null);
+$_lusterLinkReset = $luster_kim_reset_url ?? KimPageLink::to($_lusterKimUrls['kim_url_reset'] ?? null, $_lusterKimSiteUrl, 'kim-reset.php');
+$_lusterLinkList  = $luster_kim_list_url  ?? KimPageLink::to($_lusterKimUrls['kim_url_list'] ?? null, $_lusterKimSiteUrl);
 
 $_lusterBaseUrl = $_lusterApp->getBaseUrl();
 $_lusterAuthedEmail = KimSignIn::email($_lusterSession);
@@ -239,7 +236,10 @@ $_lusterFormHtml = null;
 $_lusterUpdateTpl = $_lusterSiteSettings->get('kim_update_form_template') ?? '';
 if ($_lusterUpdateTpl !== '') {
     $_lusterLostPwUrl = $_lusterLinkReset ?? $_lusterBaseUrl . '/kim/reset';
-    $_lusterTplOut    = TemplateEngine::conditionals($_lusterUpdateTpl, ['lost_password_url' => true]);
+    $_lusterTplOut    = TemplateEngine::conditionals($_lusterUpdateTpl, KimFormLinks::updateConditions(
+        (string) $_lusterLostPwUrl,
+        (string) $_lusterLinkList,
+    ));
     $_lusterTokens    = [
         '{site_name}'                        => View::e((string) $_lusterApp->getConfig()->get('site_name', 'Collective')),
         '{field_email}'                      => $_lusterF['email'],
@@ -248,7 +248,8 @@ if ($_lusterUpdateTpl !== '') {
         '{field_password_input}'             => $_lusterF['password_input'],
         '{submit_button}'                    => '<button type="submit" class="fl-submit">Sign In</button>',
         '{clear_button}'                     => '<button type="reset" class="fl-btn-secondary">Clear</button>',
-        '{lost_password_url}'                => View::e($_lusterLostPwUrl),
+        '{lost_password_url}'                => View::e((string) $_lusterLostPwUrl),
+        '{kim_list_url}'                     => View::e((string) $_lusterLinkList),
     ];
     $_lusterInner    = FormTemplateRenderer::expandTokens($_lusterTplOut, $_lusterTokens);
     $_lusterFormHtml = FormTemplateRenderer::wrapForm($_lusterInner, $_lusterRedirectTo, $_lusterApp->getCSRF()->token(), false, false, 'kim_update_auth');

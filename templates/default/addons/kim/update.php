@@ -28,14 +28,6 @@ if (isset($form_html) && $form_html !== null) {
 <div class="fl-embed fl-embed--kim-update"><div class="fl-kim">
   <?php if (($errors ?? '') !== ''): ?><div class="fl-errors"><?= $errors ?></div><?php endif; ?>
   <?= $form_html ?>
-  <?php
-  $_metaLinks = [];
-  if ($_linkReset !== null) $_metaLinks[] = '<a href="' . View::e($_linkReset) . '">Forgot password?</a>';
-  if ($_linkList  !== null) $_metaLinks[] = '<a href="' . View::e($_linkList)  . '">View the KIM list</a>';
-  ?>
-  <?php if (!empty($_metaLinks)): ?>
-  <p class="fl-kim-meta"><?= implode(' &middot; ', $_metaLinks) ?></p>
-  <?php endif; ?>
 </div></div>
     <?php
     return;

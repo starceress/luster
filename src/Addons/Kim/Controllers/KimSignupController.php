@@ -58,9 +58,8 @@ final class KimSignupController
         $ip            = $request->ip();
         $embedReturnTo = (string) $session->get('lstr_embed_return_to', '');
         $siteUrl       = (string) $this->app->getConfig()->get('site_url', '');
-        $fallbackUrl   = \Luster\Support\CollectiveFormUrlResolver::resolve(
+        $fallbackUrl   = \Luster\Addons\Kim\KimPageLink::address(
             (new SiteSettingsRepo($this->app->getDatabase()))->get('kim_url_signup') ?: 'kim.php',
-            $siteUrl !== '' ? $siteUrl : $baseUrl,
             $siteUrl !== '' ? $siteUrl : $baseUrl,
         );
 
@@ -219,9 +218,8 @@ final class KimSignupController
                     ? (new ListingSettingsRepo($this->app->getDatabase()))->getListingType((int) $selectedListing->id)
                     : 'listing',
                 kimPassword:    $rawPassword,
-                kimUpdateUrl:   \Luster\Support\CollectiveFormUrlResolver::resolve(
+                kimUpdateUrl:   \Luster\Addons\Kim\KimPageLink::address(
                     $_kimSiteRepo->get('kim_url_update') ?: 'kim-update.php',
-                    ((string) $config->get('site_url', '')) ?: (string) $config->get('app_url', ''),
                     ((string) $config->get('site_url', '')) ?: (string) $config->get('app_url', ''),
                 ),
             );
@@ -253,9 +251,8 @@ final class KimSignupController
                 listingType    : $selectedListing !== null
                     ? (new ListingSettingsRepo($this->app->getDatabase()))->getListingType((int) $selectedListing->id)
                     : 'listing',
-                kimUpdateUrl   : \Luster\Support\CollectiveFormUrlResolver::resolve(
+                kimUpdateUrl   : \Luster\Addons\Kim\KimPageLink::address(
                     (new SiteSettingsRepo($this->app->getDatabase()))->get('kim_url_update') ?: 'kim-update.php',
-                    ((string) $config->get('site_url', '')) ?: (string) $config->get('app_url', ''),
                     ((string) $config->get('site_url', '')) ?: (string) $config->get('app_url', ''),
                 ),
             );
@@ -301,9 +298,8 @@ final class KimSignupController
         $siteUrl        = (string) $this->app->getConfig()->get('site_url', '');
         $kimResetPage   = $siteRepo->get('kim_url_reset') ?: 'kim-reset.php';
         $siteUrlOrBase  = $siteUrl !== '' ? $siteUrl : $this->app->getBaseUrl();
-        $baseResetUrl   = \Luster\Support\CollectiveFormUrlResolver::resolve(
+        $baseResetUrl   = \Luster\Addons\Kim\KimPageLink::address(
             $kimResetPage,
-            $siteUrlOrBase,
             $siteUrlOrBase,
         );
 

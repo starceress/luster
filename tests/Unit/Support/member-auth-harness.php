@@ -733,6 +733,10 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
                 case 'collective_token':
                     $tokens['collective'] = (new CollectiveUpdateTokenRepo($app->getDatabase()))->create($email);
                     break;
+                case 'collective_request':
+                    $session->set('lstr_embed_return_to', (string) $step['return_to']);
+                    (new CollectiveUpdateController($app))->request($post(['email' => $email]));
+                    break;
                 case 'collective':
                     $session->set('lstr_embed_return_to', 'https://fans.test/update.php');
                     $redirect = (new CollectiveUpdateController($app))->submit($post($body + ['_cu_token' => $tokens['collective']]))->getRedirectUrl();
@@ -796,6 +800,9 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
                     (new KimResetController($app))->submitConfirm($post(['token' => $tokens['kim_reset'], 'new_password' => $step['password'], 'new_password_confirm' => $step['password']]), []);
                     break;
                 case 'kim_reset_request':
+                    if (isset($step['return_to'])) {
+                        $session->set('lstr_embed_return_to', (string) $step['return_to']);
+                    }
                     (new KimResetController($app))->submit($post(['email' => $email]), []);
                     break;
                 case 'kim_admin_edit':

@@ -1005,9 +1005,13 @@ final class SettingsController extends AdminController
             '{captcha_question}'                  => '2 + 3',
             '{submit_button}'                     => '<button type="submit" class="fl-submit">Sign Up</button>',
             '{clear_button}'                      => '<button type="reset" class="fl-btn-secondary">Clear</button>',
+            '{kim_update_url}'                    => '#',
+            '{lost_password_url}'                 => '#',
+            '{kim_list_url}'                      => '#',
         ];
 
-        $inner = FormTemplateRenderer::expandTokens($tpl, $tokens);
+        $tplOut = TemplateEngine::conditionals($tpl, \Luster\Addons\Kim\KimFormLinks::signUpConditions('#', '#', '#'));
+        $inner  = FormTemplateRenderer::expandTokens($tplOut, $tokens);
         return FormTemplateRenderer::wrapForm($inner, '#', $this->app->getCSRF()->token(), false, preview: true);
     }
 
@@ -1099,9 +1103,10 @@ final class SettingsController extends AdminController
         ], '');
 
         $siteName = (string) $config->get('site_name', 'Collective');
-        $tplOut = TemplateEngine::conditionals($tpl, ['lost_password_url' => true]);
+        $tplOut = TemplateEngine::conditionals($tpl, \Luster\Addons\Kim\KimFormLinks::updateConditions('#', '#'));
         $tokens = [
             '{site_name}'                        => View::e($siteName),
+            '{kim_list_url}'                     => '#',
             '{field_email}'                      => $f1['email'],
             '{field_email_input}'                => $f1['email_input'],
             '{field_password}'                   => $f1['password'],
@@ -1179,6 +1184,7 @@ final class SettingsController extends AdminController
         $tokens = [
             '{site_name}'          => View::e($siteName),
             '{reset_request_url}'  => '#',
+            '{kim_update_url}'     => '#',
             '{clear_button}'       => '<button type="reset" class="fl-btn-secondary">Clear</button>',
             '{field_email}'        => $fEmail['email'],
             '{field_email_input}'  => $fEmail['email_input'],
@@ -1193,6 +1199,7 @@ final class SettingsController extends AdminController
             'step_confirm'  => false,
             'token_valid'   => false,
             'token_invalid' => false,
+            'kim_update_url' => true,
         ]);
         $inner = FormTemplateRenderer::expandTokens($processed, $tokens);
         return FormTemplateRenderer::wrapForm($inner, '#', $this->app->getCSRF()->token(), false, preview: true);

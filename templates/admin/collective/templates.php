@@ -1048,6 +1048,14 @@ $srcBadge = static function (string $key) use ($ct): string {
             <?= $tok('kim_signup_form_template', '{captcha_question}',            '{captcha_question}',            'The captcha question text on its own.') ?>
             <?= $tok('kim_signup_form_template', '{submit_button}',               '{submit_button}',               'The submit button.') ?>
             <?= $tok('kim_signup_form_template', '{clear_button}',                '{clear_button}',                'A reset button that clears the form.') ?>
+            <?= $tok('kim_signup_form_template', '{kim_update_url}',              '{kim_update_url}',              'URL of your KIM Update page.') ?>
+            <?= $tok('kim_signup_form_template', '{if_kim_update_url}{/if_kim_update_url}', '{if_kim_update_url}...{/if_kim_update_url}', 'Shows only when there is an Update page to link to.') ?>
+            <?= $tok('kim_signup_form_template', '{lost_password_url}',           '{lost_password_url}',           'URL of your KIM password reset page.') ?>
+            <?= $tok('kim_signup_form_template', '{if_lost_password_url}{/if_lost_password_url}', '{if_lost_password_url}...{/if_lost_password_url}', 'Shows only when you have saved a Password Reset page in Collective Settings.') ?>
+            <?= $tok('kim_signup_form_template', '{kim_list_url}',                '{kim_list_url}',                'URL of your public KIM list page.') ?>
+            <?= $tok('kim_signup_form_template', '{if_kim_list_url}{/if_kim_list_url}', '{if_kim_list_url}...{/if_kim_list_url}', 'Shows only when you have saved a Public KIM List page in Collective Settings.') ?>
+            <?= $tok('kim_signup_form_template', '{if_kim_any_link}{/if_kim_any_link}', '{if_kim_any_link}...{/if_kim_any_link}', 'Shows only when at least one of the links above is available.') ?>
+            <?= $tok('kim_signup_form_template', '{if_kim_link_before_list}{/if_kim_link_before_list}', '{if_kim_link_before_list}...{/if_kim_link_before_list}', 'Shows only when the Update or reset link comes before the KIM list link. Handy for a separator.') ?>
           </tbody></table>
         </div>
       </details>
@@ -1067,6 +1075,9 @@ $srcBadge = static function (string $key) use ($ct): string {
             <?= $tok('kim_update_form_template', '{clear_button}',                    '{clear_button}',                    'A reset button that clears the form.') ?>
             <?= $tok('kim_update_form_template', '{lost_password_url}',               '{lost_password_url}',               'URL of the KIM password reset page.') ?>
             <?= $tok('kim_update_form_template', '{if_lost_password_url}{/if_lost_password_url}', '{if_lost_password_url}...{/if_lost_password_url}', 'Shows only when a "Forgot your password?" link is available.') ?>
+            <?= $tok('kim_update_form_template', '{kim_list_url}',                    '{kim_list_url}',                    'URL of your public KIM list page.') ?>
+            <?= $tok('kim_update_form_template', '{if_kim_list_url}{/if_kim_list_url}', '{if_kim_list_url}...{/if_kim_list_url}', 'Shows only when you have saved a Public KIM List page in Collective Settings.') ?>
+            <?= $tok('kim_update_form_template', '{if_kim_any_link}{/if_kim_any_link}', '{if_kim_any_link}...{/if_kim_any_link}', 'Shows only when the reset link or the KIM list link is available.') ?>
           </tbody></table>
         </div>
       </details>
@@ -1082,6 +1093,8 @@ $srcBadge = static function (string $key) use ($ct): string {
             <?= $tok('kim_reset_form_template', '{field_email_input}',   '{field_email_input}',   'Just the email input element.') ?>
             <?= $tok('kim_reset_form_template', '{submit_button}',       '{submit_button}',       'The submit button.') ?>
             <?= $tok('kim_reset_form_template', '{clear_button}',        '{clear_button}',        'The "Clear" reset button.') ?>
+            <?= $tok('kim_reset_form_template', '{kim_update_url}',      '{kim_update_url}',      'URL of your KIM Update page.') ?>
+            <?= $tok('kim_reset_form_template', '{if_kim_update_url}{/if_kim_update_url}', '{if_kim_update_url}...{/if_kim_update_url}', 'Shows only when there is an Update page to link to.') ?>
           </tbody></table>
         </div>
       </details>

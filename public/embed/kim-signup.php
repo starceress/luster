@@ -12,7 +12,10 @@
 
 declare(strict_types=1);
 
+use Luster\Addons\Kim\KimFormLinks;
 use Luster\Addons\Kim\KimMemberRepo;
+use Luster\Addons\Kim\KimPageLink;
+use Luster\Core\TemplateEngine;
 use Luster\Core\View;
 use Luster\Repositories\ListingRepo;
 use Luster\Repositories\SiteSettingsRepo;
@@ -131,25 +134,19 @@ $_lusterKimUrls = $_lusterSiteSettings->getMany([
     "kim_url_signup", "kim_url_update", "kim_url_reset", "kim_url_list"
 ]);
 
-// Stored values are page filenames; combine with the site origin to build full URLs.
 // Host-page $luster_kim_*_url overrides are used as-is (they are already full URLs).
-$_lusterKimParsed   = parse_url((string) ($_lusterApp->getConfig()->get('site_url', '')));
-$_lusterKimSiteRoot = ($_lusterKimParsed['scheme'] ?? 'https') . '://' . ($_lusterKimParsed['host'] ?? '');
-if (!empty($_lusterKimParsed['port'])) {
-    $_lusterKimSiteRoot .= ':' . $_lusterKimParsed['port'];
-}
-$_toKimLink = static fn(?string $v): ?string =>
-    ($v !== null && $v !== '') ? $_lusterKimSiteRoot . '/' . ltrim($v, '/') : null;
+$_lusterKimConfig  = $_lusterApp->getConfig();
+$_lusterKimSiteUrl = ((string) $_lusterKimConfig->get('site_url', '')) ?: (string) $_lusterKimConfig->get('app_url', '');
 
-$_lusterLinkSignup = $luster_kim_signup_url ?? $_toKimLink($_lusterKimUrls["kim_url_signup"] ?: null);
-$_lusterLinkUpdate = $luster_kim_update_url ?? $_toKimLink($_lusterKimUrls["kim_url_update"] ?? null) ?? $_lusterKimSiteRoot . '/kim-update.php';
+$_lusterLinkSignup = $luster_kim_signup_url ?? KimPageLink::to($_lusterKimUrls['kim_url_signup'] ?? null, $_lusterKimSiteUrl);
+$_lusterLinkUpdate = $luster_kim_update_url ?? KimPageLink::to($_lusterKimUrls['kim_url_update'] ?? null, $_lusterKimSiteUrl, 'kim-update.php');
 // $_lusterLinkReset is for the visible "Forgot your password?" link on this form only.
 // The emailed setup-link URL is resolved by KimSignupController::issuePasswordSetupUrl()
 // from the saved kim_url_reset setting — not from this per-page override. Design intent:
 // per-page overrides control visible links; the emailed URL must be a single canonical
 // address (the configured setting) valid for all users across all host pages.
-$_lusterLinkReset  = $luster_kim_reset_url  ?? $_toKimLink($_lusterKimUrls["kim_url_reset"]  ?: null);
-$_lusterLinkList   = $luster_kim_list_url   ?? $_toKimLink($_lusterKimUrls["kim_url_list"]   ?: null);
+$_lusterLinkReset  = $luster_kim_reset_url  ?? KimPageLink::to($_lusterKimUrls['kim_url_reset'] ?? null, $_lusterKimSiteUrl);
+$_lusterLinkList   = $luster_kim_list_url   ?? KimPageLink::to($_lusterKimUrls['kim_url_list'] ?? null, $_lusterKimSiteUrl);
 
 // ---------------------------------------------------------------------------
 // 5. Render fragment (no layout wrapper)
@@ -205,8 +202,16 @@ if ($_lusterKimSignupTpl !== '') {
         '{captcha_question}'                  => htmlspecialchars($_lusterCaptchaQ, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
         '{submit_button}'                     => '<button type="submit" class="fl-submit">Sign Up</button>',
         '{clear_button}'                      => '<button type="reset" class="fl-btn-secondary">Clear</button>',
+        '{kim_update_url}'                    => View::e((string) $_lusterLinkUpdate),
+        '{lost_password_url}'                 => View::e((string) $_lusterLinkReset),
+        '{kim_list_url}'                      => View::e((string) $_lusterLinkList),
     ];
-    $_lusterInnerHtml = FormTemplateRenderer::expandTokens($_lusterKimSignupTpl, $_lusterKimTokens);
+    $_lusterKimTplOut = TemplateEngine::conditionals($_lusterKimSignupTpl, KimFormLinks::signUpConditions(
+        (string) $_lusterLinkUpdate,
+        (string) $_lusterLinkReset,
+        (string) $_lusterLinkList,
+    ));
+    $_lusterInnerHtml = FormTemplateRenderer::expandTokens($_lusterKimTplOut, $_lusterKimTokens);
     $_lusterFormHtml  = FormTemplateRenderer::wrapForm($_lusterInnerHtml, $_lusterRedirectTo, $_lusterApp->getCSRF()->token(), false, false, $_lusterMarker);
 }
 

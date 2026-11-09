@@ -15,6 +15,7 @@ declare(strict_types=1);
 
 namespace Luster\Repositories;
 
+use Luster\Addons\Kim\KimFormLinks;
 use Luster\Core\Database;
 
 /**
@@ -56,26 +57,35 @@ class SiteSettingsRepo
     public function get(string $key, ?string $default = null): ?string
     {
         try {
-            $stmt = $this->db->prepare(
-                'SELECT setting_value FROM lstr_site_settings WHERE setting_key = :key'
-            );
-            $stmt->execute(['key' => $key]);
-            $row = $stmt->fetch();
-
-            // set() upserts, so clearing a previously-set key (set($key, null))
-            // leaves the row in place with setting_value = SQL NULL rather than
-            // deleting it. Casting that straight to (string) would silently turn
-            // "cleared" into "" instead of the caller's $default (usually null) —
-            // e.g. (int) '' is 0, not the built-in default a blank field is meant
-            // to fall back to. Row-absent and value-is-null must both mean "unset".
-            if ($row === false || $row['setting_value'] === null) {
-                return $default;
-            }
-
-            return (string) $row['setting_value'];
+            return $this->getStrict($key) ?? $default;
         } catch (\PDOException) {
             return $default;
         }
+    }
+
+    /**
+     * Strict variant of get(), for when "not set" and "couldn't read it" lead to
+     * different decisions. Returns null when unset; propagates \PDOException on failure.
+     */
+    public function getStrict(string $key): ?string
+    {
+        $stmt = $this->db->prepare(
+            'SELECT setting_value FROM lstr_site_settings WHERE setting_key = :key'
+        );
+        $stmt->execute(['key' => $key]);
+        $row = $stmt->fetch();
+
+        // set() upserts, so clearing a previously-set key (set($key, null))
+        // leaves the row in place with setting_value = SQL NULL rather than
+        // deleting it. Casting that straight to (string) would silently turn
+        // "cleared" into "" instead of the caller's $default (usually null) —
+        // e.g. (int) '' is 0, not the built-in default a blank field is meant
+        // to fall back to. Row-absent and value-is-null must both mean "unset".
+        if ($row === false || $row['setting_value'] === null) {
+            return null;
+        }
+
+        return (string) $row['setting_value'];
     }
 
     /**
@@ -339,7 +349,8 @@ class SiteSettingsRepo
              . '<div class="fl-form-actions">' . "\n"
              . '{submit_button}' . "\n"
              . '{clear_button}' . "\n"
-             . '</div>';
+             . '</div>' . "\n\n"
+             . KimFormLinks::SIGNUP;
     }
 
     /**
@@ -568,7 +579,8 @@ HTML;
             . '{clear_button}' . "\n"
             . '</div>' . "\n"
             . "\n"
-            . '{if_lost_password_url}<p class="fl-form-hint"><a href="{lost_password_url}">Forgot your password?</a></p>{/if_lost_password_url}';
+            . '{if_lost_password_url}<p class="fl-form-hint"><a href="{lost_password_url}">Forgot your password?</a></p>{/if_lost_password_url}' . "\n\n"
+            . KimFormLinks::UPDATE;
     }
 
     /**
@@ -591,7 +603,8 @@ HTML;
             . '<div class="fl-form-actions">' . "\n"
             . '{submit_button}' . "\n"
             . '{clear_button}' . "\n"
-            . '</div>';
+            . '</div>' . "\n\n"
+            . KimFormLinks::RESET;
     }
 
     /**

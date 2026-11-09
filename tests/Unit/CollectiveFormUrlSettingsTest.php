@@ -102,6 +102,22 @@ SQL;
         );
     }
 
+    public function testResolveUsesAFullAddressAsItIs(): void
+    {
+        self::assertSame(
+            'https://elsewhere.example/gaia/donate.php',
+            CollectiveFormUrlResolver::resolve('https://elsewhere.example/gaia/donate.php', 'https://mysite.com', 'https://example.com/fallback'),
+        );
+    }
+
+    public function testResolveDoesNotTreatOtherSchemesAsAFullAddress(): void
+    {
+        self::assertSame(
+            'https://mysite.com/javascript:alert(1)',
+            CollectiveFormUrlResolver::resolve('javascript:alert(1)', 'https://mysite.com', 'https://example.com/fallback'),
+        );
+    }
+
     // -----------------------------------------------------------------------
     // CodesSubmitController::submit() collective $submitUrl logic
     // -----------------------------------------------------------------------

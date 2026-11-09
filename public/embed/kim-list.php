@@ -13,6 +13,7 @@
 declare(strict_types=1);
 
 use Luster\Addons\Kim\KimMemberRepo;
+use Luster\Addons\Kim\KimPageLink;
 use Luster\Core\Pagination;
 use Luster\Core\TemplateEngine;
 use Luster\Core\View;
@@ -83,16 +84,11 @@ $_lusterKimUrls      = $_lusterSiteSettings->getMany([
     'kim_url_signup', 'kim_url_update', 'kim_url_reset', 'kim_url_list',
 ]);
 
-$_lusterKimParsed   = parse_url((string) ($_lusterApp->getConfig()->get('site_url', '')));
-$_lusterKimSiteRoot = ($_lusterKimParsed['scheme'] ?? 'https') . '://' . ($_lusterKimParsed['host'] ?? '');
-if (!empty($_lusterKimParsed['port'])) {
-    $_lusterKimSiteRoot .= ':' . $_lusterKimParsed['port'];
-}
-$_toKimLink = static fn(?string $v): ?string =>
-    ($v !== null && $v !== '') ? $_lusterKimSiteRoot . '/' . ltrim($v, '/') : null;
+$_lusterKimConfig  = $_lusterApp->getConfig();
+$_lusterKimSiteUrl = ((string) $_lusterKimConfig->get('site_url', '')) ?: (string) $_lusterKimConfig->get('app_url', '');
 
-$_lusterLinkSignup = $luster_kim_signup_url ?? $_toKimLink($_lusterKimUrls['kim_url_signup'] ?? null) ?? $_lusterKimSiteRoot . '/kim.php';
-$_lusterListBase   = $_lusterListBaseOverride ?? $_toKimLink($_lusterKimUrls['kim_url_list'] ?? null) ?? $_lusterKimSiteRoot . '/kim-list.php';
+$_lusterLinkSignup = $luster_kim_signup_url ?? KimPageLink::to($_lusterKimUrls['kim_url_signup'] ?? null, $_lusterKimSiteUrl, 'kim.php');
+$_lusterListBase   = $_lusterListBaseOverride ?? KimPageLink::to($_lusterKimUrls['kim_url_list'] ?? null, $_lusterKimSiteUrl, 'kim-list.php');
 
 // ---------------------------------------------------------------------------
 // 5. Render the appropriate fragment

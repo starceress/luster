@@ -155,6 +155,7 @@ $_affiliateOn = ($site_settings['collective_affiliate_apply_enabled'] ?? '1') ==
     <?php if ($kim_installed ?? false): ?>
     <div class="card-body" id="collective-kim-urls">
       <div class="section-label">KIM Page URLs</div>
+      <p class="form-hint form-hint--spaced">Enter each page's full address, or its path from your Website Public URL (like <code>kim-update.php</code>). The emails fans get use these too, so fill them in if your KIM pages aren't right under that URL.</p>
 
       <div class="field-row">
         <label class="field-label" for="s-kim-url-signup">Sign Up page</label>

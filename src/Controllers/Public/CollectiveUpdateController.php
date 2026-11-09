@@ -36,6 +36,7 @@ use Luster\Support\MemberEmailRekey;
 use Luster\Support\MemberRemoval;
 use Luster\Support\MemberWidths;
 use Luster\Support\OwnerNotice;
+use Luster\Support\ReturnPageAddress;
 
 /**
  * Handles collective-level cross-listing membership updates.
@@ -94,12 +95,20 @@ final class CollectiveUpdateController
 
         $memberships = self::findMembershipsForEmail($email, $this->app);
 
-        if ($memberships !== []) {
+        // The link goes in an email, so it has to be a full address on this site. There's
+        // no saved page to fall back on here, so an address that can't be used sends nothing.
+        $config     = $this->app->getConfig();
+        $verifyPage = ReturnPageAddress::forEmail(
+            $embedReturnTo,
+            ((string) $config->get('site_url', '')) ?: (string) $config->get('app_url', ''),
+        );
+
+        if ($memberships !== [] && $verifyPage !== '') {
             $tokenRepo = new CollectiveUpdateTokenRepo($this->app->getDatabase());
             $rawToken  = $tokenRepo->create($email);
 
-            $sep       = str_contains($embedReturnTo, '?') ? '&' : '?';
-            $verifyUrl = $embedReturnTo . $sep . '_luster_cu_token=' . urlencode($rawToken);
+            $sep       = str_contains($verifyPage, '?') ? '&' : '?';
+            $verifyUrl = $verifyPage . $sep . '_luster_cu_token=' . urlencode($rawToken);
 
             try {
                 $cfg      = $this->app->getConfig();

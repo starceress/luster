@@ -23,7 +23,6 @@ use Luster\Core\Response;
 use Luster\Core\Validator;
 use Luster\Repositories\EmailTemplateRepo;
 use Luster\Repositories\SiteSettingsRepo;
-use Luster\Support\CollectiveFormUrlResolver;
 use Luster\Support\SuccessRenderer;
 
 /**
@@ -57,9 +56,8 @@ final class KimResetController
         $embedReturnTo = (string) $session->get('lstr_embed_return_to', '');
         $siteUrl       = (string) $this->app->getConfig()->get('site_url', '');
         $siteUrlOrBase = $siteUrl !== '' ? $siteUrl : $baseUrl;
-        $fallbackUrl   = CollectiveFormUrlResolver::resolve(
+        $fallbackUrl   = \Luster\Addons\Kim\KimPageLink::address(
             (new SiteSettingsRepo($this->app->getDatabase()))->get('kim_url_reset') ?: 'kim-reset.php',
-            $siteUrlOrBase,
             $siteUrlOrBase,
         );
 
@@ -94,13 +92,13 @@ final class KimResetController
 
             $listingRepo = new \Luster\Repositories\ListingRepo($db, $config);
             $siteUrl     = (string) $config->get('site_url', '');
-            $kimResetPage = $embedReturnTo !== ''
-                ? $embedReturnTo
-                : CollectiveFormUrlResolver::resolve(
-                    (new SiteSettingsRepo($db))->get('kim_url_reset') ?: 'kim-reset.php',
-                    $siteUrlOrBase,
-                    $siteUrlOrBase,
-                );
+
+            // A saved Password Reset page wins, the same as the sign-up email. With
+            // none saved, the link goes back to the page the fan asked from. Either
+            // way it has to be a full address, because it's going in an email.
+            $hasSavedPage = trim((string) (new SiteSettingsRepo($db))->get('kim_url_reset')) !== '';
+            $returnPage   = \Luster\Support\ReturnPageAddress::forEmail($embedReturnTo, $siteUrlOrBase);
+            $kimResetPage = $hasSavedPage || $returnPage === '' ? $fallbackUrl : $returnPage;
 
             $resetLinks  = [];
             $recipientName = '';
@@ -153,9 +151,8 @@ final class KimResetController
                         kimName:      $recipientName,
                         kimEmail:     $email,
                         resetUrl:     $resetUrlText,
-                        kimUpdateUrl: \Luster\Support\CollectiveFormUrlResolver::resolve(
+                        kimUpdateUrl: \Luster\Addons\Kim\KimPageLink::address(
                             (new \Luster\Repositories\SiteSettingsRepo($this->app->getDatabase()))->get('kim_url_update') ?: 'kim-update.php',
-                            ((string) $this->app->getConfig()->get('site_url', '')) ?: (string) $this->app->getConfig()->get('app_url', ''),
                             ((string) $this->app->getConfig()->get('site_url', '')) ?: (string) $this->app->getConfig()->get('app_url', ''),
                         ),
                     );
@@ -195,9 +192,8 @@ final class KimResetController
 
         $siteUrl       = (string) $this->app->getConfig()->get('site_url', '');
         $siteUrlOrBase = $siteUrl !== '' ? $siteUrl : $baseUrl;
-        $resetPageUrl  = CollectiveFormUrlResolver::resolve(
+        $resetPageUrl  = \Luster\Addons\Kim\KimPageLink::address(
             (new SiteSettingsRepo($this->app->getDatabase()))->get('kim_url_reset') ?: 'kim-reset.php',
-            $siteUrlOrBase,
             $siteUrlOrBase,
         );
         $fallbackUrl   = $embedReturnTo !== '' ? $embedReturnTo : $resetPageUrl;
