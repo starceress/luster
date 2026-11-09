@@ -102,6 +102,16 @@ final class EmailTemplatesController extends AdminController
             ? EmailTemplateRepo::COLLECTIVE_TYPES
             : EmailTemplateRepo::LISTING_TYPES;
 
+        $qs = match (true) {
+            $isCollective    => '?tab=templates&listing=collective',
+            $listingId === 0 => '?tab=templates',
+            default          => '?tab=templates&listing=' . $listingId,
+        };
+
+        // Checked before anything is written. A template missing from the post is left as
+        // it is, and one with only half of its fields would be saved blank and turned off.
+        $posted = $request->postAll();
+        $toSave = [];
         foreach (EmailTemplateRepo::TYPES as $type) {
             if (!in_array($type, $allowedTypes, true)) {
                 continue;
@@ -110,6 +120,23 @@ final class EmailTemplatesController extends AdminController
             if ($listingId > 0 && in_array($type, EmailTemplateRepo::COLLECTIVE_ONLY_TYPES, true)) {
                 continue;
             }
+            $hasSubject = array_key_exists('email_subject_' . $type, $posted);
+            $hasBody    = array_key_exists('email_body_' . $type, $posted);
+            if ($hasSubject !== $hasBody) {
+                $toSave = [];
+                break;
+            }
+            if ($hasSubject) {
+                $toSave[] = $type;
+            }
+        }
+
+        if ($toSave === []) {
+            $session->set('lstr_flash_error', "Part of the form didn't arrive, so nothing was saved. Please reload the page and try again.");
+            return Response::redirect($baseUrl . '/admin/emails' . $qs);
+        }
+
+        foreach ($toSave as $type) {
             $subject = trim((string) $request->post('email_subject_' . $type, ''));
             $body    = trim((string) $request->post('email_body_'    . $type, ''));
             $enabled = $request->post('email_enabled_' . $type) === '1';
@@ -130,11 +157,6 @@ final class EmailTemplatesController extends AdminController
 
         $session->set('lstr_flash_success', 'Email templates saved.');
 
-        $qs = match (true) {
-            $isCollective    => '?tab=templates&listing=collective',
-            $listingId === 0 => '?tab=templates',
-            default          => '?tab=templates&listing=' . $listingId,
-        };
         return Response::redirect($baseUrl . '/admin/emails' . $qs);
     }
 

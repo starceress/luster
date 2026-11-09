@@ -640,25 +640,23 @@ final class ListingSettingsRepo
      */
     public function getAdoptableListings(\Luster\Repositories\ListingRepo $repo): array
     {
-        $pdo = $this->db->pdo();
         try {
-            $stmt = $pdo->prepare(
-                "SELECT o.listingid AS id, o.title
-                   FROM owned o
-                   JOIN lstr_fanlisting_settings s ON s.fanlisting_id = o.listingid
-                  WHERE s.for_adoption = 1 AND o.status != 0
-                  ORDER BY LOWER(o.title)"
-            );
+            $stmt = $this->db->prepare('SELECT fanlisting_id FROM lstr_fanlisting_settings WHERE for_adoption = 1');
             $stmt->execute();
-            $rows = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+            $flagged  = array_flip(array_map('intval', $stmt->fetchAll(\PDO::FETCH_COLUMN)));
+            // Through the repository, which reads the right table on either layout.
+            $listings = $repo->getAll();
         } catch (\Exception) {
             return [];
         }
 
-        return array_values(array_map(
-            static fn(array $r): array => ['id' => (int) $r['id'], 'title' => (string) $r['title']],
-            $rows,
-        ));
+        $adoptable = array_filter(
+            $listings,
+            static fn(\Luster\Models\Listing $l): bool => isset($flagged[$l->id]) && !$l->trouble,
+        );
+        usort($adoptable, static fn(\Luster\Models\Listing $a, \Luster\Models\Listing $b): int => strcasecmp($a->title, $b->title));
+
+        return array_map(static fn(\Luster\Models\Listing $l): array => ['id' => $l->id, 'title' => $l->title], $adoptable);
     }
 
     /**

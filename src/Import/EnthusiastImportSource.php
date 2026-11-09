@@ -17,6 +17,7 @@ declare(strict_types=1);
 
 namespace Luster\Import;
 
+use Luster\Repositories\EmailTemplateRepo;
 use Luster\Support\FieldColumnMap;
 use Luster\Support\RequiredColumns;
 use PDO;
@@ -1454,7 +1455,7 @@ final class EnthusiastImportSource implements ImportSourceInterface
         );
         $insertStmt = $target->prepare(
             'INSERT INTO lstr_email_templates (fanlisting_id, type, enabled, subject, body)
-             VALUES (:fanlisting_id, :type, 1, \'\', :body)'
+             VALUES (:fanlisting_id, :type, 1, :subject, :body)'
         );
         $updateStmt = $target->prepare(
             'UPDATE lstr_email_templates SET body = :body WHERE fanlisting_id = :fanlisting_id AND type = :type'
@@ -1555,7 +1556,10 @@ final class EnthusiastImportSource implements ImportSourceInterface
                         $updateStmt->execute(['body' => $body, 'fanlisting_id' => $targetListingId, 'type' => $lstrType]);
                         $skipped++;
                     } else {
-                        $insertStmt->execute(['fanlisting_id' => $targetListingId, 'type' => $lstrType, 'body' => $body]);
+                        // With a subject, or Luster skips the row and sends its built-in email.
+                        // An existing row's subject isn't touched, so an older import that's
+                        // been going unused can't start sending without the owner choosing to.
+                        $insertStmt->execute(['fanlisting_id' => $targetListingId, 'type' => $lstrType, 'subject' => EmailTemplateRepo::defaultSubject($lstrType), 'body' => $body]);
                         $imported++;
                     }
                 } catch (\Throwable $e) {

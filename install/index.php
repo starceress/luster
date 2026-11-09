@@ -897,7 +897,7 @@ function installTables(PDO $pdo): void
         "CREATE TABLE IF NOT EXISTS `lstr_email_templates` (
             `id`            INT UNSIGNED  NOT NULL AUTO_INCREMENT,
             `fanlisting_id` INT           NOT NULL,
-            `type`          VARCHAR(20)   NOT NULL,
+            `type`          VARCHAR(40)   NOT NULL,
             `enabled`       TINYINT(1)    NOT NULL DEFAULT 1,
             `subject`       VARCHAR(255)  NOT NULL DEFAULT '',
             `body`          TEXT          NOT NULL,
@@ -1186,7 +1186,7 @@ function installTables(PDO $pdo): void
          (58),(59),(60),(61),(62),(63),(64),(65),(66),(67),(68),
          (69),(70),(71),(72),(73),(74),(75),(76),(77),(78),
          (79),(80),(81),(82),(83),(84),(85),(86),(87),(88),(89),(90),(91),(92),(93),
-         (94),(95),(96),(97),(98),(99),(100),(101),(102),(103),(104),(105),(106),(107),(108),(109),(110),(111),(112)'
+         (94),(95),(96),(97),(98),(99),(100),(101),(102),(103),(104),(105),(106),(107),(108),(109),(110),(111),(112),(113)'
     );
 }
 

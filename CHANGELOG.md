@@ -101,6 +101,19 @@ release page.
   your owned-per-year and joined-per-year numbers all skip listings with no date, but the way
   they checked could get refused on MySQL 8. Latest Listing then quietly picked whichever
   listing you added last, and the others came up blank or zero.
+- **The Collective Update confirmation email saves now.** If you edited that email or turned
+  it off, it looked like it worked, but your change never took. The email's name was too long
+  for its spot in the database. It saves properly now, and if an earlier save got stuck under
+  a cut-off name, Luster puts it back when you run the update.
+- **A half-sent Emails page can't wipe your templates.** If part of that form went missing on
+  the way, the missing emails got saved blank and switched off. Now Luster saves nothing and
+  asks you to reload the page and try again.
+- **Email templates you import from Enthusiast get used.** They came in with no subject line,
+  and Luster skips an email with no subject, so your fans got the built-in email instead.
+  New imports get a subject line. Anything you've already imported stays as it is, so nothing
+  changes on your site without you choosing it.
+- **The adoption form lists your listings on the older Enthusiast table layout.** On that
+  layout, it said nothing was up for adoption.
 
 **Changed:**
 - **The Enthusiast migration guide doesn't list `enth_fanlistings` anymore.** It said some

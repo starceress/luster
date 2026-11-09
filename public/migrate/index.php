@@ -3608,6 +3608,40 @@ try {
     $errors[] = 'Migration 112 &mdash; ' . htmlspecialchars($e->getMessage(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
 
+// --- Migration 113: the email template type column fits every type's name.
+// collective_update_confirm is 25 characters and the column held 20, so that template's
+// text and off switch never saved. The number is checked first because the rename only
+// makes sense once, and the column goes first because the real name wouldn't fit before.
+try {
+    if (!(int) $pdo->query('SELECT COUNT(*) FROM `lstr_migrations` WHERE migration_number = 113')->fetchColumn()) {
+        $emailTypeLength = (int) $pdo->query(
+            "SELECT CHARACTER_MAXIMUM_LENGTH FROM INFORMATION_SCHEMA.COLUMNS
+              WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'lstr_email_templates' AND COLUMN_NAME = 'type'"
+        )->fetchColumn();
+        if ($emailTypeLength < 40) {
+            $pdo->exec('ALTER TABLE `lstr_email_templates` MODIFY `type` VARCHAR(40) NOT NULL');
+        }
+
+        $pdo->beginTransaction();
+        $emailTypeRepair = \Luster\Support\TruncatedEmailTemplateTypes::repair($pdo);
+        $pdo->exec('INSERT IGNORE INTO `lstr_migrations` (migration_number) VALUES (113)');
+        $pdo->commit();
+
+        $done[] = 'Migration 113: every email template type fits its column now.';
+        if ($emailTypeRepair['renamed'] > 0) {
+            $done[] = "Migration 113: restored {$emailTypeRepair['renamed']} Collective Update confirmation email that had been saved under a cut-off name.";
+        }
+        if ($emailTypeRepair['left'] > 0) {
+            $done[] = "Migration 113: left {$emailTypeRepair['left']} leftover <code>" . \Luster\Support\TruncatedEmailTemplateTypes::TRUNCATED . '</code> row alone, because the real template is already there. Nothing reads it.';
+        }
+    }
+} catch (PDOException $e) {
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+    $errors[] = 'Migration 113 &mdash; ' . htmlspecialchars($e->getMessage(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+}
+
 // Build results HTML
 
 echo mig_page('Migration Results', 'Migration Results', 'All migrations have been processed.', mig_render_results($done, $errors), false, $migSelectedSkin);
