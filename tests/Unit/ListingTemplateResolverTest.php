@@ -37,6 +37,13 @@ final class ListingTemplateResolverTest extends TestCase
         }
     }
 
+    public function testATemplateOfExactlyZeroIsStillATemplate(): void
+    {
+        $result = ListingTemplateResolver::resolve('0', self::GLOBAL, self::BUILT_IN);
+        self::assertSame('0',      $result['value']);
+        self::assertSame('custom', $result['source']);
+    }
+
     public function testCustomReturnedWhenPerListingSet(): void
     {
         $result = ListingTemplateResolver::resolve(self::CUSTOM, self::GLOBAL, self::BUILT_IN);

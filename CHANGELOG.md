@@ -22,6 +22,11 @@ release page.
 ### [Unreleased]
 
 **Fixed:**
+- **Your Statistics and Affiliates templates stay put now.** If your Statistics template
+  started with the same `<div class="fl-stats">` line as Luster's default, the editor showed
+  the default instead of your work, and saving anything on the Templates tab then replaced
+  yours with it. Affiliates did the same thing if yours started with `{if_affiliates}` and
+  had no `<h1>`. If you lost one, the History button next to that template still has it.
 - **A member list template from Enthusiast doesn't show up as code on your country list
   anymore.** If your template has no `{each_member}` in it, which is how templates imported
   from Enthusiast look, the default view of your member list (sorted by country) printed the

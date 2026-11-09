@@ -11,6 +11,7 @@
 */
 use Luster\Core\View;
 use Luster\Repositories\ListingSettingsRepo;
+use Luster\Support\ListingTemplateResolver;
 use Luster\Support\RulesBodyRenderer;
 $b  = rtrim(View::e($base_url), '/');
 $fe = $field_errors ?? [];
@@ -677,13 +678,11 @@ $hasNewsfeedAddon = (bool) ($newsfeed_addon_installed ?? false);
 $hasCodesSubmit   = (bool) ($embed_settings['codes_submit_enabled'] ?? true);
 $hasRulesAddon    = (bool) ($rules_addon_installed ?? false) && (bool) ($rules_enabled_for_listing ?? false);
 
-// For templates that have known code defaults, treat a DB value that
-// matches any recognised old default format as absent (null) so the
-// current code default is shown instead. This lets default changes
-// flow through to the textarea without a manual per-listing migration.
-$_isOldStatsTemplate = static function (?string $v): bool {
-    return $v !== null && str_starts_with(ltrim($v), '<div class="fl-stats">');
-};
+// Whatever lands in these textareas is what the next save writes, so a saved
+// template only gets swapped for a default when it exactly matches an old
+// built-in one (see ListingSettingsRepo::isLegacyMembersTemplate()). Never match
+// on how a template starts, or on a class or token inside it: that can't tell an
+// old default from the owner's own work, and the owner's work is what gets lost.
 
 // When no per-listing override exists, show the global default if one is set, otherwise the built-in.
 // This keeps the textarea contents and reset-button targets consistent with the badge showing 'Global'.
@@ -695,33 +694,9 @@ $_gFallback = static function (string $builtIn, string $globalKey) use ($global_
 $tplMembersVal   = (ListingSettingsRepo::isLegacyMembersTemplate($templates['members_template'] ?? null) || ($templates['members_template'] ?? '') === '')
     ? $_gFallback(ListingSettingsRepo::defaultMembersTemplate(), 'listing_default_members_template')
     : ($templates['members_template'] ?? '');
-$_isOldAffTemplate = static function (?string $v): bool {
-    // Pre-heading default: starts with {if_affiliates} and has no <h1>
-    return $v !== null && trim($v) !== ''
-        && str_starts_with(ltrim($v), '{if_affiliates}')
-        && !str_contains($v, '<h1>');
-};
-$tplAffVal       = ($_isOldAffTemplate($templates['affiliates_section_template'] ?? null) || ($templates['affiliates_section_template'] ?? '') === '')
-    ? $_gFallback(ListingSettingsRepo::defaultAffiliatesSectionTemplate(), 'listing_default_affiliates_section_template')
-    : ($templates['affiliates_section_template'] ?? '');
-$_statsNeedsReset = static function (?string $v) use ($_isOldStatsTemplate): bool {
-    if ($v === null || trim($v) === '') return true;
-    if ($_isOldStatsTemplate($v)) return true;
-    // Migrate templates that still use the old {stat_newmembers_label} token
-    if (str_contains($v, '{stat_newmembers_label}')) return true;
-    // Migrate templates that still use the retired {stat_last_updated} or {stat_newmembers_oxford} tokens
-    if (str_contains($v, '{stat_last_updated}') || str_contains($v, '{stat_newmembers_oxford}')) return true;
-    // Migrate templates that look like the old built-in default (no h1, no stat_countries)
-    if (str_starts_with(ltrim($v), '<p>Members:') && !str_contains($v, '{stat_countries}')) return true;
-    // Migrate previous defaults that used "<b>Newest:</b>" or lacked internal newlines
-    if (str_contains($v, '<b>Newest:</b>') && !str_contains($v, '<b>Newest Members:</b>')) return true;
-    if (str_contains($v, '<b>Newest Members:</b>') && !str_contains($v, "\n")) return true;
-    return false;
-};
-$tplStatsVal     = $_statsNeedsReset($templates['stats_template'] ?? null)
-    ? $_gFallback(ListingSettingsRepo::defaultStatsTemplate(), 'listing_default_stats_template')
-    : ($templates['stats_template'] ?? '');
-$tplUpdatesVal      = ($templates['newsfeed_template']            ?? '') ?: $_gFallback(ListingSettingsRepo::defaultNewsfeedTemplate(),              'listing_default_newsfeed_template');
+$tplAffVal       = ListingTemplateResolver::resolve($templates['affiliates_section_template'] ?? null, $global_templates['listing_default_affiliates_section_template'] ?? null, ListingSettingsRepo::defaultAffiliatesSectionTemplate())['value'];
+$tplStatsVal     = ListingTemplateResolver::resolve($templates['stats_template'] ?? null, $global_templates['listing_default_stats_template'] ?? null, ListingSettingsRepo::defaultStatsTemplate())['value'];
+$tplUpdatesVal      =($templates['newsfeed_template']            ?? '') ?: $_gFallback(ListingSettingsRepo::defaultNewsfeedTemplate(),              'listing_default_newsfeed_template');
 $tplCodesFormVal    = ($templates['codes_submit_form_template']    ?? '') ?: $_gFallback(ListingSettingsRepo::defaultCodesSubmitFormTemplate(),    'listing_default_codes_submit_form_template');
 $tplAffApplyFormVal = ($templates['affiliate_apply_form_template'] ?? '') ?: $_gFallback(ListingSettingsRepo::defaultAffiliateApplyFormTemplate(), 'listing_default_affiliate_apply_form_template');
 $tplJoinFormVal     = ($templates['join_form_template']              ?? '') ?: $_gFallback(ListingSettingsRepo::defaultJoinFormTemplate(),          'listing_default_join_form_template');
