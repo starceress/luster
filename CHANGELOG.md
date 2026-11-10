@@ -129,6 +129,14 @@ release page.
 - **Changing a password cancels any reset links still out there.** So a link sent before the
   change can't set the password over the new one. Moving a KIM entry to another listing
   cancels its links too.
+- **Importing from Enthusiast doesn't lose people with no real join date.** Old servers saved
+  "no date" as `0000-00-00`, and newer ones like MySQL 8 refuse it, so those members and
+  joined listings got left out. Now they come in with no date. If your old server saved
+  a date that doesn't exist, like the 0th of a month, that counts as no date too.
+- **Uploading an old `.sql` backup doesn't quietly lose rows on newer servers.** A backup packs
+  lots of rows into each step, and on MySQL 8 one `0000-00-00` date threw out that whole step
+  without saying so. A backup with a date column that starts out as `0000-00-00` got refused
+  completely. Luster now loads backups the same way the backup itself asks to be loaded.
 
 **Changed:**
 - **Luster's own join and KIM sign-up emails don't send the password anymore.** A password sent

@@ -1091,8 +1091,8 @@ final class EnthusiastImportSource implements ImportSourceInterface
             // Invert pending flag: Enthusiast pending=0 means approved → active=1
             $active = ((int) ($row['pending'] ?? 0)) === 0 ? 1 : 0;
 
-            // Date
-            $dateJoined = !empty($row['added']) ? $row['added'] : null;
+            // Old servers stored 0000-00-00 for "no date", which a strict server refuses.
+            $dateJoined = self::normalizeImportDate($row['added'] ?? null);
 
             // Image migration for new records
             $newImage = null;
@@ -1282,10 +1282,7 @@ final class EnthusiastImportSource implements ImportSourceInterface
                     try {
                         $luStmt = $source->prepare("SELECT MAX(added) FROM `{$dbtable}`");
                         $luStmt->execute();
-                        $maxDate = (string) $luStmt->fetchColumn();
-                        if (strlen($maxDate) >= 8 && !str_starts_with($maxDate, '0000')) {
-                            $lastUpdated = substr($maxDate, 0, 10);
-                        }
+                        $lastUpdated = self::normalizeImportDate($luStmt->fetchColumn() ?: null);
                     } catch (\Throwable) {}
                 }
             }
@@ -2272,7 +2269,9 @@ final class EnthusiastImportSource implements ImportSourceInterface
 
     /**
      * Returns a YYYY-MM-DD string from $raw, or null for empty/sentinel/invalid values.
-     * Rejects '', '0000-00-00', '1970-01-01', and anything not matching YYYY-MM-DD.
+     * Rejects '', '0000-00-00', '1970-01-01', anything not starting with YYYY-MM-DD,
+     * and dates that don't exist (2009-05-00, 2024-02-30). Old servers stored those,
+     * and a strict server refuses them.
      */
     private static function normalizeImportDate(mixed $raw): ?string
     {
@@ -2283,7 +2282,7 @@ final class EnthusiastImportSource implements ImportSourceInterface
         if ($s === '' || $s === '0000-00-00' || $s === '1970-01-01') {
             return null;
         }
-        if (preg_match('/^\d{4}-\d{2}-\d{2}/', $s)) {
+        if (preg_match('/^(\d{4})-(\d{2})-(\d{2})/', $s, $m) && checkdate((int) $m[2], (int) $m[3], (int) $m[1])) {
             return substr($s, 0, 10);
         }
         return null;
@@ -2854,7 +2853,8 @@ final class EnthusiastImportSource implements ImportSourceInterface
                     // No choice in the source means nobody agreed to show it.
                     'showemail' => (int)         ($row['showemail'] ?? 0),
                     'showurl'   => (int)         ($row['showurl']   ?? 1),
-                    'added'     => !empty($row['added']) ? $row['added'] : null,
+                    // Old servers stored 0000-00-00 for "no date", which a strict server refuses.
+                    'added'     => self::normalizeImportDate($row['added'] ?? null),
                 ];
 
                 $cols   = ['`email`'];

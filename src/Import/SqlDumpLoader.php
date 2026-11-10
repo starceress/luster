@@ -9,6 +9,8 @@
  all other SQL (DROP, ALTER, SET, GRANT, etc.) is silently
  discarded for security. Table names are prefixed to avoid
  collisions, and cleanup() drops them all after the import.
+ While it loads, the connection is as loose as mysqldump's own
+ header makes it, so an old dump's 0000-00-00 dates aren't refused.
 */
 
 declare(strict_types=1);
@@ -52,6 +54,24 @@ final class SqlDumpLoader
         }
 
         $statements = $this->splitStatements($content);
+
+        $modeToRestore = $this->loosenSqlMode($pdo);
+        try {
+            $createdTables = $this->runStatements($statements, $pdo, $tempPrefix);
+        } finally {
+            $this->restoreSqlMode($pdo, $modeToRestore);
+        }
+
+        return array_unique($createdTables);
+    }
+
+    /**
+     * @param string[] $statements
+     * @return string[] Original names of the tables it made.
+     * @throws \RuntimeException on an unsafe or failed CREATE TABLE.
+     */
+    private function runStatements(array $statements, \PDO $pdo, string $tempPrefix): array
+    {
         $createdTables = [];
 
         foreach ($statements as $stmt) {
@@ -117,7 +137,41 @@ final class SqlDumpLoader
             // All other statement types are silently discarded.
         }
 
-        return array_unique($createdTables);
+        return $createdTables;
+    }
+
+    /**
+     * Loads with the sql_mode mysqldump's own header sets, NO_AUTO_VALUE_ON_ZERO and
+     * nothing else. Dumps from old servers hold 0000-00-00 dates and date columns that
+     * default to it. A strict server refuses the column, and refuses a whole INSERT
+     * over one of those dates, which in a dump is many rows. The importers turn those
+     * dates into "no date" when they copy the rows over.
+     *
+     * Returns the connection's own mode to put back, or null when nothing was changed.
+     */
+    private function loosenSqlMode(\PDO $pdo): ?string
+    {
+        if ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME) !== 'mysql') {
+            return null;
+        }
+
+        $mode = $pdo->query('SELECT @@SESSION.sql_mode')->fetchColumn();
+        if (!is_string($mode)) {
+            return null;
+        }
+
+        $pdo->exec("SET SESSION sql_mode = 'NO_AUTO_VALUE_ON_ZERO'");
+
+        return $mode;
+    }
+
+    private function restoreSqlMode(\PDO $pdo, ?string $mode): void
+    {
+        if ($mode === null) {
+            return;
+        }
+
+        $pdo->prepare('SET SESSION sql_mode = :mode')->execute(['mode' => $mode]);
     }
 
     /**

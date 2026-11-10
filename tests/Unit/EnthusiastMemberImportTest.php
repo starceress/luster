@@ -344,6 +344,40 @@ final class EnthusiastMemberImportTest extends TestCase
         $this->assertSame('bob@test.com',   $rows[1]['email']);
     }
 
+    /** Old servers stored dates a strict one refuses, and one refused row lost the member. */
+    public function testRunMembersBringsDatesAStrictServerRefusesInWithNoDate(): void
+    {
+        $src = $this->makePdo();
+        $tgt = $this->memberTarget();
+
+        $this->seedUnprefixedSource($src, 'huntrix');
+        $dates = [
+            'zero@test.com'       => '0000-00-00',
+            'zeroday@test.com'    => '2009-05-00',
+            'impossible@test.com' => '2009-02-30',
+            'epoch@test.com'      => '1970-01-01',
+            'blank@test.com'      => '',
+            'real@test.com'       => '2009-05-05',
+            'withtime@test.com'   => '2009-05-06 10:11:12',
+        ];
+        foreach ($dates as $email => $added) {
+            $this->insertMember($src, 'huntrix', ['email' => $email, 'added' => $added]);
+        }
+
+        $this->adapter()->run($src, $tgt, $this->makeOptions());
+
+        $stored = $tgt->query('SELECT email, added FROM `huntrix` ORDER BY email')->fetchAll(PDO::FETCH_KEY_PAIR);
+        $this->assertSame([
+            'blank@test.com'      => null,
+            'epoch@test.com'      => null,
+            'impossible@test.com' => null,
+            'real@test.com'       => '2009-05-05',
+            'withtime@test.com'   => '2009-05-06',
+            'zero@test.com'       => null,
+            'zeroday@test.com'    => null,
+        ], $stored);
+    }
+
     // -----------------------------------------------------------------------
     // runMembers — basic copy (enth_ schema)
     // -----------------------------------------------------------------------
@@ -829,6 +863,35 @@ final class EnthusiastMemberImportTest extends TestCase
         );
         $this->assertSame('TFL', $json[0]['network']);
         $this->assertSame('Albums', $json[0]['name']);
+    }
+
+    /** A strict server refuses 0000-00-00, and the joined listing used to be lost with it. */
+    public function testRunJoinedBringsDatesAStrictServerRefusesInWithNoDate(): void
+    {
+        $src = $this->makePdo();
+        $tgt = $this->makePdo();
+        $this->seedForCategoryTests($src, $tgt);
+
+        $src->exec("INSERT INTO category (catid, catname) VALUES (1, 'Albums')");
+        $src->exec(
+            "INSERT INTO joined (joinedid, url, subject, catid, added) VALUES
+                (1, 'http://zero.com', 'Zero', '1', '0000-00-00'),
+                (2, 'http://zeroday.com', 'Zero Day', '1', '2010-03-00'),
+                (3, 'http://real.com', 'Real', '1', '2010-03-04')"
+        );
+
+        $this->adapter()->run($src, $tgt, ImportOptions::fromPost([
+            'source'            => 'enthusiast',
+            'conflict_strategy' => 'skip',
+            'import_joined'     => '1',
+        ]));
+
+        $stored = $tgt->query('SELECT url, date_joined FROM lstr_joined ORDER BY url')->fetchAll(PDO::FETCH_KEY_PAIR);
+        $this->assertSame([
+            'http://real.com'    => '2010-03-04',
+            'http://zero.com'    => null,
+            'http://zeroday.com' => null,
+        ], $stored);
     }
 
     // -----------------------------------------------------------------------
@@ -1668,6 +1731,40 @@ final class EnthusiastMemberImportTest extends TestCase
         // queue is never confused by a NULL.
         $this->assertSame(date('Y-m-d'), $lastUpdated,
             'last_updated must be today when no real source date exists (never NULL after import)');
+    }
+
+    /** The newest member's date can be one a strict server refuses, like 2009-05-00. */
+    public function testRunSettingsDoesNotTakeLastUpdatedFromADateThatDoesNotExist(): void
+    {
+        $src = $this->makePdo();
+        $tgt = $this->makeTargetWithOpened();
+
+        $src->exec('CREATE TABLE IF NOT EXISTS category (catid INTEGER PRIMARY KEY, catname TEXT NOT NULL, parent INTEGER NOT NULL DEFAULT 0)');
+        $src->exec(
+            'CREATE TABLE owned (
+                listingid INTEGER PRIMARY KEY, dbtable TEXT NOT NULL DEFAULT \'\',
+                url TEXT NOT NULL DEFAULT \'\', title TEXT NOT NULL DEFAULT \'\',
+                subject TEXT NOT NULL DEFAULT \'\', email TEXT NOT NULL DEFAULT \'\',
+                catid TEXT NOT NULL DEFAULT \'\', additional TEXT NOT NULL DEFAULT \'\',
+                status INTEGER NOT NULL DEFAULT 2,
+                perpage INTEGER NOT NULL DEFAULT 25, holdupdate INTEGER NOT NULL DEFAULT 0
+            )'
+        );
+        $src->exec("INSERT INTO owned (listingid, dbtable, url, title, subject) VALUES (1, 'odd_fl', 'http://odd.example.com', 'FL', 'FL')");
+        $src->exec('CREATE TABLE odd_fl (email TEXT PRIMARY KEY, added DATE NULL)');
+        $src->exec("INSERT INTO odd_fl (email, added) VALUES ('a@test.com', '2009-05-00')");
+
+        $tgt->exec("INSERT INTO owned (listingid, dbtable, url, title, subject, status)
+                    VALUES (1, 'odd_fl', 'http://odd.example.com', 'FL', 'FL', 2)");
+
+        $this->adapter()->run($src, $tgt, ImportOptions::fromPost([
+            'source'            => 'enthusiast',
+            'conflict_strategy' => 'skip',
+            'import_settings'   => '1',
+        ]));
+
+        $lastUpdated = $tgt->query('SELECT last_updated FROM lstr_fanlisting_settings WHERE fanlisting_id = 1')->fetchColumn();
+        $this->assertSame(date('Y-m-d'), $lastUpdated, 'a date that does not exist counts as no date');
     }
 
     /**
