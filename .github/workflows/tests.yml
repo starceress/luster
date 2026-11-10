@@ -31,3 +31,46 @@ jobs:
 
       - name: Run PHPUnit
         run: vendor/bin/phpunit
+
+  # The tests above use a stand-in database. This installs Luster for real, on Linux,
+  # where `Members` and `members` are two different tables, and on the databases web
+  # hosts really run. The database lasts as long as the job does.
+  real-database:
+    name: Real database (${{ matrix.database }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        database: ['mysql:8.0', 'mysql:8.4', 'mariadb:10.11']
+
+    services:
+      database:
+        image: ${{ matrix.database }}
+        env:
+          MYSQL_ROOT_PASSWORD: throwaway-password
+          MARIADB_ROOT_PASSWORD: throwaway-password
+        ports:
+          - 3306:3306
+
+    steps:
+      # The whole history, because it installs older versions and updates them.
+      - name: Check out code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.1'
+          extensions: pdo, pdo_mysql, mbstring, intl, zip, gd, fileinfo, curl
+          coverage: none
+
+      - name: Install Composer dependencies
+        run: composer install --prefer-dist --no-progress
+
+      - name: Run the real-database check
+        env:
+          LUSTER_REALDB_USER: root
+          LUSTER_REALDB_PASS: throwaway-password
+        run: php tests/RealDatabase/run.php

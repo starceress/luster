@@ -1,0 +1,193 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Luster\Tests\RealDatabase;
+
+/** What an owner and their fans do most days, through the real forms. */
+final class EverydayWorkCheck
+{
+    public const SUBJECT = 'Real Database Cats';
+
+    /**
+     * Leaves the site with data on it, so the page walk later has something to show.
+     *
+     * @return array<string, int|string> The ids of what was made, for the later sections.
+     */
+    public static function run(Report $report, LusterSite $site): array
+    {
+        $report->section('Everyday work');
+
+        $listing = self::addListing($report, $site);
+        self::addMembers($report, $site, $listing);
+        self::joinAsAFan($report, $site, $listing);
+        self::approveTheFan($report, $site, $listing);
+        self::addAField($report, $site, $listing);
+
+        $affiliate = self::addAffiliate($report, $site, $listing);
+        $ids = [
+            'listing'   => (int) $listing['listingid'],
+            'table'     => (string) $listing['dbtable'],
+            'member'    => 'first@example.com',
+            'affiliate' => $affiliate,
+            'field'     => 'favorite_thing',
+            'admin'     => (int) $site->value('SELECT id FROM lstr_admin_users ORDER BY id LIMIT 1'),
+        ];
+
+        self::addLotsOfMembers($report, $site, (string) $listing['dbtable']);
+
+        FreshInstallCheck::checkNothingWasLogged($report, $site);
+
+        return $ids;
+    }
+
+    /** @return array<string, mixed> The listing's row in `owned`. */
+    private static function addListing(Report $report, LusterSite $site): array
+    {
+        $site->browser->get('/public/admin/listings/add');
+        $page = $site->browser->post('/public/admin/listings/add', [
+            'subject'      => self::SUBJECT,
+            'title'        => 'Cats',
+            'url'          => 'https://example.com/cats/',
+            'email'        => 'owner@example.com',
+            'status'       => 'current',
+            'listing_type' => 'listing',
+            'opened'       => '2024-03-05',
+            'description'  => 'A listing for the check.',
+        ]);
+
+        $rows = $site->rows('SELECT * FROM owned WHERE subject = :subject', ['subject' => self::SUBJECT]);
+        if (!$report->check('Add Listing saves the listing', count($rows) === 1, $page->excerpt())) {
+            throw new \RuntimeException('Nothing after this can run without a listing.');
+        }
+
+        $table = (string) $rows[0]['dbtable'];
+        $found = (int) $site->value(
+            'SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :name',
+            ['name' => $table]
+        );
+        $report->check("Add Listing makes its member table ({$table})", $table !== '' && $found === 1, $page->excerpt());
+
+        return $rows[0];
+    }
+
+    /** @param array<string, mixed> $listing */
+    private static function addMembers(Report $report, LusterSite $site, array $listing): void
+    {
+        $id    = (int) $listing['listingid'];
+        $table = (string) $listing['dbtable'];
+
+        foreach ([['first@example.com', 'Canada', 'approved'], ['second@example.com', 'Japan', 'approved'], ['third@example.com', 'Japan', 'pending']] as [$email, $country, $status]) {
+            $site->browser->get('/public/admin/members/add?listing_id=' . $id);
+            $page = $site->browser->post('/public/admin/members/add', [
+                'listing_id' => (string) $id,
+                'name'       => 'Fan ' . strtok($email, '@'),
+                'email'      => $email,
+                'url'        => '',
+                'country'    => $country,
+                'showurl'    => '1',
+                'status'     => $status,
+                'email_fan'  => '0',
+            ]);
+
+            $pending = $site->value("SELECT pending FROM `{$table}` WHERE email = :email", ['email' => $email]);
+            $report->check("Add Member saves {$email} as {$status}", $pending !== false && (int) $pending === ($status === 'pending' ? 1 : 0), $page->excerpt());
+        }
+    }
+
+    /** @param array<string, mixed> $listing */
+    private static function joinAsAFan(Report $report, LusterSite $site, array $listing): void
+    {
+        $id   = (int) $listing['listingid'];
+        $fan  = new Browser($site->url);
+        $form = $fan->get('/embed-host.php?embed=join&listing=' . $id);
+
+        if (preg_match('/(\d+)\s*([+-])\s*(\d+)/', (string) strstr($form->body, 'captcha'), $sum) !== 1) {
+            $report->fail('The Join form shows its question', $form->excerpt(600));
+            return;
+        }
+
+        $page = $fan->post('/public/join/' . $id, [
+            'name'               => 'A Real Fan',
+            'email'              => 'fan@example.com',
+            'url'                => '',
+            'country'            => 'Canada',
+            'password'           => '',
+            'password_confirm'   => '',
+            'website_confirm'    => '',
+            'captcha_answer'     => (string) ($sum[2] === '+' ? (int) $sum[1] + (int) $sum[3] : (int) $sum[1] - (int) $sum[3]),
+            '_luster_embed_form' => $form->hiddenValue('_luster_embed_form'),
+        ]);
+
+        $table   = (string) $listing['dbtable'];
+        $pending = $site->value("SELECT pending FROM `{$table}` WHERE email = :email", ['email' => 'fan@example.com']);
+        $report->check('a fan can join and waits for approval', $pending !== false && (int) $pending === 1, $page->excerpt());
+    }
+
+    /** @param array<string, mixed> $listing */
+    private static function approveTheFan(Report $report, LusterSite $site, array $listing): void
+    {
+        $id    = (int) $listing['listingid'];
+        $table = (string) $listing['dbtable'];
+
+        $site->browser->get('/public/admin/members/' . $id . '?status=pending');
+        $page = $site->browser->post('/public/admin/members/' . $id . '/approve', ['member_email' => 'fan@example.com']);
+
+        $pending = $site->value("SELECT pending FROM `{$table}` WHERE email = :email", ['email' => 'fan@example.com']);
+        $report->check('approving the fan works', $pending !== false && (int) $pending === 0, $page->excerpt());
+    }
+
+    /** @param array<string, mixed> $listing */
+    private static function addAField(Report $report, LusterSite $site, array $listing): void
+    {
+        $id = (int) $listing['listingid'];
+
+        $site->browser->get('/public/admin/listings/' . $id . '/fields');
+        $page = $site->browser->post('/public/admin/listings/' . $id . '/fields/add', [
+            'field_name'  => 'favorite_thing',
+            'name'        => 'favorite_thing',
+            'field_label' => 'Favorite Thing',
+            'label'       => 'Favorite Thing',
+            'field_type'  => 'text',
+            'type'        => 'text',
+        ]);
+
+        $column = (int) $site->value(
+            'SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :t AND COLUMN_NAME = :c',
+            ['t' => (string) $listing['dbtable'], 'c' => 'favorite_thing']
+        );
+        $report->check('adding a field makes its column', $column === 1, $page->excerpt());
+    }
+
+    /** @param array<string, mixed> $listing */
+    private static function addAffiliate(Report $report, LusterSite $site, array $listing): int
+    {
+        $site->browser->get('/public/admin/affiliates/add');
+        $page = $site->browser->post('/public/admin/affiliates/add', [
+            'fanlisting_id' => (string) $listing['listingid'],
+            'name'          => 'A Friend',
+            'url'           => 'https://example.com/friend/',
+            'email'         => 'friend@example.com',
+            'sort_order'    => '1',
+        ]);
+
+        $id = (int) $site->value('SELECT id FROM lstr_affiliates ORDER BY id DESC LIMIT 1');
+        $report->check('adding an affiliate works', $id > 0, $page->excerpt());
+
+        return $id;
+    }
+
+    /** Enough rows that the member list has a second page and the stats have something to count. */
+    private static function addLotsOfMembers(Report $report, LusterSite $site, string $table): void
+    {
+        $stmt = $site->pdo()->prepare(
+            "INSERT INTO `{$table}` (email, name, country, url, pending, password, showemail, showurl, added)
+             VALUES (:email, :name, :country, '', 0, '', 0, 1, '2024-06-01')"
+        );
+        foreach (range(1, 40) as $number) {
+            $stmt->execute(['email' => "bulk{$number}@example.com", 'name' => "Bulk Fan {$number}", 'country' => $number % 2 === 0 ? 'Japan' : 'Brazil']);
+        }
+
+        $report->check('the member table takes a batch of rows', true);
+    }
+}
