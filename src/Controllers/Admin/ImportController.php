@@ -28,6 +28,7 @@ use Luster\Import\FanUpdateImportSource;
 use Luster\Import\ImageMigrator;
 use Luster\Import\ListingAdminImportSource;
 use Luster\Import\CodeSortSourceKey;
+use Luster\Import\FanaticallySourceKey;
 use Luster\Import\ListingAdminSourceKey;
 use Luster\Import\ImportOptions;
 use Luster\Import\ImportSourceInterface;
@@ -610,6 +611,10 @@ final class ImportController extends AdminController
         $csKnownSources = $source === 'codesort'
             ? CodeSortSourceKey::knownSources($this->app->getDatabase()->pdo())
             : [];
+        // And for Fanatically (see FanaticallySourceKey).
+        $fnKnownSources = $source === 'fanatically'
+            ? FanaticallySourceKey::knownSources($this->app->getDatabase()->pdo())
+            : [];
 
         return $this->adminLayout('admin/import/import-wizard/options.php', 'Import Options', 'import', [
             'source'           => $source,
@@ -620,6 +625,7 @@ final class ImportController extends AdminController
             'enth_networks'    => $enthNetworks,
             'la_known_sources' => $laKnownSources,
             'cs_known_sources' => $csKnownSources,
+            'fn_known_sources' => $fnKnownSources,
             'la_installs'      => $source === 'listing-admin'
                 ? (array) ($session->get(self::SESSION_LA_INSTALLS) ?? [])
                 : [],

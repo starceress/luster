@@ -72,6 +72,8 @@ final class FanaticallyImportSourceTest extends TestCase
             'conflict_strategy' => 'skip',
             // Use no prefix so tests can create tables without the fanatic_ prefix
             'fn_table_prefix'   => '',
+            // A typed Source ID, so the test source needs no Installation URL.
+            'fn_source_id'      => 'test-site',
         ], $overrides));
     }
 
@@ -1088,7 +1090,7 @@ final class FanaticallyImportSourceTest extends TestCase
         $opts = $this->makeOptions(['import_listings' => '1']);
         $this->adapter()->run($src, $tgt, $opts);
 
-        $row = $tgt->query("SELECT metadata_json FROM lstr_listing_external_refs WHERE source='fanatically'")->fetch();
+        $row = $tgt->query("SELECT metadata_json FROM lstr_listing_external_refs WHERE source='fanatically:test-site'")->fetch();
         self::assertNotFalse($row, 'External ref row must exist');
         $meta = json_decode((string) ($row['metadata_json'] ?? ''), true);
         self::assertSame('closed', $meta['source_status'] ?? null, 'closed source_status must be preserved in metadata_json');
@@ -1322,7 +1324,7 @@ final class FanaticallyImportSourceTest extends TestCase
         $opts = $this->makeOptions(['import_listings' => '1']);
         $this->adapter()->run($src, $tgt, $opts);
 
-        $row = $tgt->query("SELECT metadata_json FROM lstr_listing_external_refs WHERE source='fanatically'")->fetch();
+        $row = $tgt->query("SELECT metadata_json FROM lstr_listing_external_refs WHERE source='fanatically:test-site'")->fetch();
         self::assertNotFalse($row, 'External ref row must exist');
         self::assertNull($row['metadata_json'], 'metadata_json should be NULL for current status (no lossless mapping needed)');
     }
@@ -1371,7 +1373,7 @@ final class FanaticallyImportSourceTest extends TestCase
         $opts = $this->makeOptions(['import_listings' => '1']);
         $this->adapter()->run($src, $tgt, $opts);
 
-        $row = $tgt->query("SELECT metadata_json FROM lstr_listing_external_refs WHERE source='fanatically'")->fetch();
+        $row = $tgt->query("SELECT metadata_json FROM lstr_listing_external_refs WHERE source='fanatically:test-site'")->fetch();
         self::assertNotFalse($row, 'External ref row must exist for blank-URL listing');
         $meta = json_decode((string) ($row['metadata_json'] ?? ''), true);
         self::assertSame('current', $meta['source_status'] ?? null, 'Original source status must be in metadata even for blank-URL listings');
@@ -2368,11 +2370,13 @@ final class FanaticallyImportSourceTest extends TestCase
 
         $ref = $tgt->query(
             "SELECT listing_id, source, external_id FROM lstr_listing_external_refs
-             WHERE source = 'fanatically'"
+             WHERE source = 'fanatically:test-site'"
         )->fetch();
 
-        self::assertNotFalse($ref, 'A fanatically external ref should be recorded');
-        self::assertSame('fanatically', (string) $ref['source']);
+        self::assertNotFalse($ref, "This site's own external ref should be recorded");
+        self::assertSame('fanatically:test-site', (string) $ref['source']);
+        self::assertSame('0', (string) $tgt->query("SELECT COUNT(*) FROM lstr_listing_external_refs WHERE source = 'fanatically'")->fetchColumn(),
+            'No shared record is written any more');
         self::assertSame((string) $fanId, (string) $ref['external_id']);
         self::assertGreaterThan(0, (int) $ref['listing_id']);
     }
@@ -2425,7 +2429,7 @@ final class FanaticallyImportSourceTest extends TestCase
         ]));
 
         $ref = $tgt->query(
-            "SELECT external_id FROM lstr_listing_external_refs WHERE source = 'fanatically'"
+            "SELECT external_id FROM lstr_listing_external_refs WHERE source = 'fanatically:test-site'"
         )->fetch();
 
         self::assertNotFalse($ref, 'Skip mode should backfill the external ref before continuing');
@@ -2445,7 +2449,7 @@ final class FanaticallyImportSourceTest extends TestCase
         $this->adapter()->run($src, $tgt, $this->makeOptions(['import_listings' => '1']));
 
         // Manually corrupt the mapping with a wrong listing_id
-        $tgt->exec("UPDATE lstr_listing_external_refs SET listing_id = 999 WHERE source = 'fanatically'");
+        $tgt->exec("UPDATE lstr_listing_external_refs SET listing_id = 999 WHERE source = 'fanatically:test-site'");
 
         // Second run in overwrite mode: should repair the stale mapping
         $this->adapter()->run($src, $tgt, $this->makeOptions([
@@ -2454,7 +2458,7 @@ final class FanaticallyImportSourceTest extends TestCase
         ]));
 
         $ref = $tgt->query(
-            "SELECT listing_id FROM lstr_listing_external_refs WHERE source = 'fanatically'"
+            "SELECT listing_id FROM lstr_listing_external_refs WHERE source = 'fanatically:test-site'"
         )->fetch();
 
         self::assertNotFalse($ref, 'Ref should still exist after overwrite');

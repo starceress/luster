@@ -119,6 +119,15 @@ final class FanaticallyImportSource implements ImportSourceInterface
     private const LIFECYCLE_NEEDS_MIGRATION =
         "Some of your Fanatically listings are Closed or Adopted Out, and Luster needs a database update before it can bring them over that way. Run the migration page first (Luster needs Migration 108), then import again.";
 
+    /**
+     * Shown when the Fanatically site's settings couldn't be read to find its
+     * address, which is what tells one Fanatically site from another (see
+     * FanaticallySourceKey). Read as "no address", it would refuse anyway, but
+     * with the wrong reason.
+     */
+    private const SITE_URL_UNREADABLE =
+        "Luster couldn't read this Fanatically site's settings to find its Installation URL, which is how it tells one Fanatically site from another. Check the connection details and try again, or type a Source ID on the Options step.";
+
     /** Shown when the Fanatically listings themselves couldn't be read. */
     private const SOURCE_LISTINGS_UNREADABLE =
         "Luster couldn't read your Fanatically listings, so it couldn't work out their custom fields. Check the connection details and try the import again.";
@@ -147,6 +156,16 @@ final class FanaticallyImportSource implements ImportSourceInterface
 
     /** Set by finishFailedTransaction() when a rollback left a transaction open; run() stops. */
     private bool $transactionLeftOpen = false;
+
+    /**
+     * This Fanatically site's source key (FanaticallySourceKey), worked out at the
+     * start of every preview and import. Null until then, and when no step that
+     * needs it was ticked.
+     */
+    private ?string $sourceKey = null;
+
+    /** Where $sourceKey came from: 'override' (typed) or 'site_url'. */
+    private string $sourceKeyOrigin = '';
 
     /**
      * Validates a table prefix string against the same pattern as Database::validatePrefix().
@@ -236,21 +255,31 @@ final class FanaticallyImportSource implements ImportSourceInterface
             ]], 'fanatically_1x', false);
         }
 
+        // Which Fanatically site this is, before anything else reads Luster's records.
+        $keyRefusal = $this->resolveSourceKey($source, $p, $options);
+        if ($keyRefusal !== null) {
+            return new ImportPreview([[
+                'type' => 'Source ID', 'found' => 0, 'import' => 0, 'skip' => 0,
+                'warnings' => ["Can't import — " . $keyRefusal],
+            ]], 'fanatically_1x', false);
+        }
+
         // Same custom-field names (and renames) the import will use, from the same
-        // up-front reads of Luster's own database.
-        $fieldPlans = [];
-        $fieldNotes = [];
-        $fieldError = null;
-        $state      = null;
+        // up-front reads of Luster's own database, and the same listing matches.
+        $fieldPlans     = [];
+        $fieldNotes     = [];
+        $fieldError     = null;
+        $listingMatches = [];
+        $state          = null;
         if ($options->importListings) {
-            $state = $this->readListingTargetState($target, $this->detectTargetSchema($target), false);
+            $state = $this->readListingTargetState($target, $this->detectTargetSchema($target), false, $options->fnMatchEarlier);
             if ($state === null) {
                 return new ImportPreview([[
                     'type' => 'Database', 'found' => 0, 'import' => 0, 'skip' => 0,
                     'warnings' => ["Can't import — " . self::TARGET_UNREADABLE],
                 ]], 'fanatically_1x', false);
             }
-            [$fieldPlans, $fieldNotes, $fieldError] = $this->readCustomFieldPlans($source, $target, $p, $options, $state['index']);
+            [$fieldPlans, $fieldNotes, $fieldError, $listingMatches] = $this->readCustomFieldPlans($source, $target, $p, $options, $state['index']);
         }
         if ($fieldError !== null) {
             return new ImportPreview([[
@@ -428,7 +457,21 @@ final class FanaticallyImportSource implements ImportSourceInterface
             $rows[] = $this->previewTable($source, "{$p}categories", 'Categories');
         }
         if ($options->importListings) {
-            $rows[] = $this->previewTable($source, "{$p}listings", 'Owned Listings', $this->previewListingStatusWarnings($source, "{$p}listings"));
+            $listRow = $this->previewTable($source, "{$p}listings", 'Owned Listings', array_merge(
+                [$this->sourceIdPreviewNote()],
+                $this->previewListingStatusWarnings($source, "{$p}listings")
+            ));
+            // Listings that can't be matched safely (planListingMatches()), each with why.
+            $refused = 0;
+            foreach ($listingMatches as $match) {
+                if ($match['dest'] === null) {
+                    $refused++;
+                    $listRow['warnings'][] = (string) $match['refusal'];
+                }
+            }
+            $listRow['import'] = max(0, $listRow['import'] - $refused);
+            $listRow['skip']  += $refused;
+            $rows[] = $listRow;
             $ownersRow = $this->previewPreviousOwners($options, $state ?? [], $fieldPlans);
             if ($ownersRow !== null) {
                 $rows[] = $ownersRow;
@@ -542,17 +585,22 @@ final class FanaticallyImportSource implements ImportSourceInterface
         // names and clashes renamed), all before anything is written. The import
         // waits when any of it couldn't be read, and for Migration 91 when Luster
         // couldn't remember the names: see TARGET_UNREADABLE and FIELD_NAMES_NEED_MIGRATION.
-        $listingState = null;
-        $fieldPlans   = [];
-        $fieldNotes   = [];
-        $fieldError   = null;
-        if ($options->importListings) {
-            $listingState = $this->readListingTargetState($target, $targetSchema, true);
+        // Which Fanatically site this is comes first: every listing record is kept
+        // under it (FanaticallySourceKey), so without one nothing may be written.
+        $keyRefusal     = $this->resolveSourceKey($source, $p, $options);
+        $listingState   = null;
+        $fieldPlans     = [];
+        $fieldNotes     = [];
+        $fieldError     = null;
+        $listingMatches = [];
+        if ($keyRefusal === null && $options->importListings) {
+            $listingState = $this->readListingTargetState($target, $targetSchema, true, $options->fnMatchEarlier);
             if ($listingState !== null) {
-                [$fieldPlans, $fieldNotes, $fieldError] = $this->readCustomFieldPlans($source, $target, $p, $options, $listingState['index']);
+                [$fieldPlans, $fieldNotes, $fieldError, $listingMatches] = $this->readCustomFieldPlans($source, $target, $p, $options, $listingState['index']);
             }
         }
         $refusal = match (true) {
+            $keyRefusal !== null                               => ['Source ID', $keyRefusal],
             $options->importListings && $listingState === null => ['Database', self::TARGET_UNREADABLE],
             $fieldError !== null                               => ['Custom fields', $fieldError],
             $this->fieldNamesCantBeKept($target, $fieldPlans)  => ['Database update', self::FIELD_NAMES_NEED_MIGRATION],
@@ -598,7 +646,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
         $memberStorage   = []; // fanatic listing_id → member table, its columns, field plan
         if ($options->importListings) {
             [$listRow, $listingIdMap, $listingDbtables, $imgList, $listingOutcomes] =
-                $this->runListings($source, $target, $targetSchema, $options, $p, $caps, $categoryIdMap, $migrator, $listingState);
+                $this->runListings($source, $target, $targetSchema, $options, $p, $caps, $categoryIdMap, $migrator, $listingState, $listingMatches);
 
             // Previous owners next, while every listing's save is finished and
             // before any member-table DDL, which would commit an open transaction.
@@ -887,13 +935,16 @@ final class FanaticallyImportSource implements ImportSourceInterface
      * @return array{0:array,1:array<int,int>,2:array<int,string>,3:array}
      */
     /**
-     * @param array{index: array{urls: array<string,int>, byExternal: array<string,int>, dbtables: array<int,string>}, tables: list<string>, lifecycle: string} $state
-     *        From readListingTargetState(): the same reads the field plans used.
+     * @param array<string,mixed> $state From readListingTargetState(): the same reads the field plans used.
+     * @param array<int, array{dest: ?int, via: string, refusal: ?string, address: string, claimMap?: array<string,string>}> $listingMatches
+     *        planListingMatches(), via readCustomFieldPlans(): where each Fanatically
+     *        listing goes. A destination below 0 is a listing this step creates;
+     *        null is a listing that isn't imported.
      */
     private function runListings(
         PDO $source, PDO $target, string $targetSchema,
         ImportOptions $options, string $p, array $caps,
-        array $categoryIdMap, ?ImageMigrator $migrator, array $state
+        array $categoryIdMap, ?ImageMigrator $migrator, array $state, array $listingMatches
     ): array {
         $imported     = 0;
         $skipped      = 0;
@@ -909,11 +960,13 @@ final class FanaticallyImportSource implements ImportSourceInterface
 
         [$regTable, $pkCol, $isOwned] = $this->targetRegistryInfo($targetSchema);
 
-        // Existing listings by address and by earlier import, with each one's member
-        // table. Overwrite reuses that table instead of generating a new one (which
-        // would leave members in an orphaned table). readCustomFieldPlans() matched
-        // listings with this same copy, so the field plans and this step agree.
-        $index = $state['index'];
+        // Each existing listing's member table: Overwrite reuses it instead of
+        // generating a new one (which would leave members in an orphaned table).
+        // Where each listing goes was planned once, with this same copy
+        // ($listingMatches), so the field plans and this step agree.
+        $index      = $state['index'];
+        $createdIds = []; // planned stand-in id (below 0) => the listing this step created for it
+        $refusals   = [];
 
         $usedDbtables = []; // lower(dbtable/dbprefix) → true
         foreach ($index['dbtables'] as $dt) {
@@ -991,7 +1044,46 @@ final class FanaticallyImportSource implements ImportSourceInterface
             $openedDate  = (string) ($lst['opened_date'] ?? '');
             $description = (string) ($lst['description'] ?? '');
 
-            $existingId = $this->matchExistingListing($index, $url, $srcId);
+            $match = $listingMatches[$srcId] ?? null;
+            $label = trim((string) ($lst['title'] ?? '')) ?: "Fanatically listing #{$srcId}";
+            if ($match === null || $match['dest'] === null) {
+                // Not imported: either Luster can't tell safely where it belongs (the
+                // refusal says why), or it wasn't there when the import was planned.
+                // Nothing is written for it, and it's left out of every later step.
+                $refusals[] = $match === null
+                    ? "Fanatically listing #{$srcId} ({$label}) wasn't there when this import started, so it wasn't imported. Import again to bring it over."
+                    : (string) $match['refusal'];
+                $skippedItems[] = ['label' => $label, 'reason' => 'Not imported, see the note above'];
+                $skipped++;
+                continue;
+            }
+            if (self::addressKey((string) ($lst['url'] ?? '')) !== $match['address']) {
+                // Its address changed in Fanatically after the import was planned, so
+                // where it was matched may be wrong (another listing's address now, or
+                // two). Nothing is written for it, so it's left out of every later step.
+                // Later rows were matched after it, assuming it had its old address
+                // (a listing it would create or move there), so they stop too, the
+                // same way they do after a save that fails.
+                $errors[] = "Fanatically listing #{$srcId} ({$label}): its address changed in Fanatically while this import was running, so it wasn't imported and nothing was saved for it. Import again to bring it over.";
+                $skippedItems[] = ['label' => $label, 'reason' => 'Its address changed during the import'];
+                $skipped++;
+                $left = count($srcListings) - $position - 1;
+                if ($left > 0) {
+                    $errors[] = "The {$left} listing(s) after it weren't imported either, because where they belong was worked out with its old address. Import again to bring them over.";
+                }
+                break;
+            }
+            $planned    = $match['dest'];
+            $existingId = $planned > 0 ? $planned : ($createdIds[$planned] ?? null);
+
+            // The import record this listing gets. Claiming an earlier import's
+            // shared record brings its field names along, so they're kept even if
+            // saving the field names later fails.
+            $refMeta = $sourceStatusMeta ?? [];
+            if ($match['via'] === 'legacy' && ($match['claimMap'] ?? []) !== []) {
+                $refMeta['field_map'] = $match['claimMap'];
+            }
+            $refMeta = $refMeta !== [] ? $refMeta : null;
 
             if ($existingId !== null) {
                 if ($options->conflictStrategy === 'skip') {
@@ -1012,7 +1104,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
                     }
                     // Record external ref even in skip mode — ensures a re-run
                     // backfills the mapping without needing an overwrite pass.
-                    if (!$this->upsertExternalRef($target, $existingId, 'fanatically', (string) $srcId, $sourceStatusMeta)) {
+                    if (!$this->upsertExternalRef($target, $existingId, $this->listingRefSource(), (string) $srcId, $refMeta)) {
                         $errors[] = "Listing '" . (string) ($lst['title'] ?? '') . "': Luster couldn't update its record of which Fanatically listing it came from.";
                     }
                     $fansFansId = trim((string) ($lst['fansfansfans_id'] ?? ''));
@@ -1140,22 +1232,22 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 $listingIdMap[$srcId]    = $newId;
                 $listingDbtables[$srcId] = $dbtable;
                 $listingOutcomes[$srcId] = $existingId !== null ? 'updated' : 'created';
-                // The listing now has this row's address (new, or written by
-                // Overwrite), so later rows match it by that address and not by an
-                // old one. A later row with the same address finds this listing, so
-                // it has to find its member table too, not get a new one.
-                $this->rememberListingAddress($index, $newId, $url);
+                // A later row planned for the same new listing (same address) finds
+                // it, and its member table, instead of creating another.
+                if ($planned < 0) {
+                    $createdIds[$planned] = (int) $newId;
+                }
                 $index['dbtables'][$newId] = $dbtable;
 
-                // Record external refs. REPLACE INTO repairs a stale mapping when
-                // the same external ID re-imports to a different Luster listing.
-                // When it can't, the record still names another listing, and the
-                // field names can't be saved with it (saveFieldMap() checks), so
-                // this listing's fields and members are held back and reported.
-                if (!$this->upsertExternalRef($target, $newId, 'fanatically', (string) $srcId, $sourceStatusMeta)) {
+                // This site's own record (FanaticallySourceKey). REPLACE INTO
+                // repairs a stale mapping when the same external ID re-imports to a
+                // different Luster listing. When it can't, the record still names
+                // another listing, and the field names can't be saved with it
+                // (saveFieldMap() checks), so this listing's fields and members are
+                // held back and reported.
+                if (!$this->upsertExternalRef($target, $newId, $this->listingRefSource(), (string) $srcId, $refMeta)) {
                     $errors[] = "Listing '{$title}': Luster couldn't update its record of which Fanatically listing it came from.";
                 }
-                $index['byExternal'][(string) $srcId] = $newId;
                 $fansFansId = trim((string) ($lst['fansfansfans_id'] ?? ''));
                 if ($fansFansId !== '') {
                     $this->upsertExternalRef($target, $newId, 'fansfansfans', $fansFansId);
@@ -1208,7 +1300,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 } elseif ($registryTouched && !$registryWritten) {
                     $undone = $this->unfinishedSaveOutcome(
                         $target, $regTable, $pkCol, $isOwned, (int) $newId, $before,
-                        $url, (string) $srcId, $sourceStatusMeta
+                        $url, (string) $srcId, $refMeta
                     );
                 }
                 $errors[] = "Listing '{$title}': " . $e->getMessage() . $undone;
@@ -1228,7 +1320,8 @@ final class FanaticallyImportSource implements ImportSourceInterface
 
         return [
             ['type' => 'Owned Listings', 'imported' => $imported, 'skipped' => $skipped,
-             'warnings' => array_merge($joinNotes, $listingNotes), 'errors' => $errors, 'skipped_items' => $skippedItems,
+             'warnings' => array_merge([$this->sourceIdResultNote()], $refusals, $joinNotes, $listingNotes),
+             'errors' => $errors, 'skipped_items' => $skippedItems,
              'image_copied' => $imgCopied, 'image_skipped' => $imgSkipped, 'image_errors' => $imgErrors],
             $listingIdMap,
             $listingDbtables,
@@ -3691,12 +3784,12 @@ final class FanaticallyImportSource implements ImportSourceInterface
      * Works out every source listing's custom-field names before anything is
      * written (see planCustomFields()).
      *
-     * First, each source listing is matched to the Luster listing it will go into,
-     * row by row, the same way runListings() matches it (existingListingIndex()),
-     * including the address changes runListings() makes as it goes: a listing an
-     * earlier row creates, and (Overwrite only) an existing listing's new address.
-     * The names earlier imports gave (storedFieldMaps()) only count while their
-     * import record still points at that Luster listing.
+     * First, each source listing is matched to the Luster listing it will go into
+     * (planListingMatches()), including the address changes runListings() makes
+     * as it goes: a listing an earlier row creates, and (Overwrite only) an
+     * existing listing's new address. The names earlier imports gave
+     * (storedFieldMaps()) only count while their import record still points at
+     * that Luster listing.
      *
      * Then each listing's fields are named. A field can't take a name that Luster
      * listing already has, a name kept for a field that's gone from Fanatically,
@@ -3708,10 +3801,14 @@ final class FanaticallyImportSource implements ImportSourceInterface
      * already has couldn't be read; there are no plans then, and nothing may be
      * imported, because names chosen without them could take another field's column.
      *
-     * $index is the same existingListingIndex() copy runListings() gets.
+     * $index is the same existingListingIndex() copy runListings() gets, and
+     * where each listing goes is planListingMatches()'s answer, returned fourth
+     * so runListings() follows the very same plan. A listing it refuses gets no
+     * field plan, so every later step leaves it alone.
      *
-     * @param array{urls: array<string,int>, byExternal: array<string,int>, dbtables: array<int,string>} $index
-     * @return array{0: array<int, array<string,mixed>>, 1: list<string>, 2: string|null} plans keyed by source listing id, notes, error
+     * @param array<string,mixed> $index existingListingIndex()
+     * @return array{0: array<int, array<string,mixed>>, 1: list<string>, 2: string|null, 3: array<int, array<string,mixed>>}
+     *         plans keyed by source listing id, notes, error, listing matches
      */
     private function readCustomFieldPlans(PDO $source, PDO $target, string $p, ImportOptions $options, array $index): array
     {
@@ -3720,52 +3817,55 @@ final class FanaticallyImportSource implements ImportSourceInterface
         try {
             $st = $source->query("SELECT * FROM `{$p}listings` ORDER BY id ASC");
             if ($st === false) {
-                return [[], [], self::SOURCE_LISTINGS_UNREADABLE];
+                return [[], [], self::SOURCE_LISTINGS_UNREADABLE, []];
             }
             $rows = $st->fetchAll();
         } catch (\Throwable) {
-            return [[], [], self::SOURCE_LISTINGS_UNREADABLE];
+            return [[], [], self::SOURCE_LISTINGS_UNREADABLE, []];
         }
 
         [$regTable, $pkCol, $isOwned] = $this->targetRegistryInfo($this->detectTargetSchema($target));
-        $storedMaps = $this->storedFieldMaps($target);
         $overwrite  = $options->conflictStrategy !== 'skip';
-        if ($storedMaps === null) {
-            return [[], [], self::FIELD_NAMES_UNREADABLE];
+        // This site's own records, and the shared ones earlier imports left only
+        // when the admin says they came from this site.
+        $storedMaps = $this->storedFieldMaps($target, $this->listingRefSource());
+        $legacyMaps = $options->fnMatchEarlier ? $this->storedFieldMaps($target, FanaticallySourceKey::LEGACY_SOURCE) : [];
+        if ($storedMaps === null || $legacyMaps === null) {
+            return [[], [], self::FIELD_NAMES_UNREADABLE, []];
         }
+
+        $matches = $this->planListingMatches($rows, $index, $overwrite);
 
         // 1. Where each source listing goes, and what it has on record there.
         $listings  = [];
         $destNames = []; // Luster listing id => field names it already has
         $onRecord  = []; // Luster listing id => stored name => source listing ids holding it
-        $nextNew   = -1; // stands in for the id of a listing runListings() will create
         foreach ($rows as $row) {
             $srcId = (int) ($row['id'] ?? 0);
             $label = trim((string) ($row['title'] ?? '')) ?: trim((string) ($row['subject'] ?? '')) ?: "listing #{$srcId}";
 
-            $url    = rtrim(trim((string) ($row['url'] ?? '')), '/');
-            $destId = $this->matchExistingListing($index, $url, $srcId);
+            // Below 0: a listing runListings() creates. Null: not imported.
+            $destId = $matches[$srcId]['dest'] ?? null;
             if ($destId === null) {
-                // runListings() creates a listing here, and later rows find it the same way.
-                $destId = $nextNew--;
-                $this->rememberListingAddress($index, $destId, $url);
-                $index['byExternal'][(string) $srcId] = $destId;
-            } elseif ($overwrite) {
-                // Overwrite gives the listing this row's address; Skip leaves it.
-                $this->rememberListingAddress($index, $destId, $url);
-                $index['byExternal'][(string) $srcId] = $destId;
+                continue;
             }
             if ($destId > 0 && !isset($destNames[$destId])) {
                 $destNames[$destId] = $this->destinationFieldNames(
                     $target, $destId, $index['dbtables'][$destId] ?? '', $regTable, $pkCol, $isOwned
                 );
                 if ($destNames[$destId] === null) {
-                    return [[], [], self::FIELD_NAMES_UNREADABLE];
+                    return [[], [], self::FIELD_NAMES_UNREADABLE, []];
                 }
             }
 
-            $stored = $storedMaps[$srcId] ?? null;
-            $map    = $stored !== null && $stored['listing_id'] === $destId ? $stored['map'] : [];
+            // A claimed shared record's names are kept, and go onto this site's
+            // record when runListings() writes it.
+            $claimed = $matches[$srcId]['via'] === 'legacy';
+            $stored  = ($claimed ? $legacyMaps : $storedMaps)[$srcId] ?? null;
+            $map     = $stored !== null && $stored['listing_id'] === $destId ? $stored['map'] : [];
+            if ($claimed) {
+                $matches[$srcId]['claimMap'] = $map;
+            }
             foreach ($map as $name) {
                 $onRecord[$destId][$name][] = $srcId;
             }
@@ -3816,7 +3916,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
             $notes = array_merge($notes, $planNotes);
         }
 
-        return [$plans, $notes, null];
+        return [$plans, $notes, null, $matches];
     }
 
     /**
@@ -3832,7 +3932,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
      *
      * @return array<int, array{listing_id: int, map: array<string,string>}>|null
      */
-    private function storedFieldMaps(PDO $target): ?array
+    private function storedFieldMaps(PDO $target, string $refSource): ?array
     {
         if (!$this->refsHaveMetadata($target)) {
             return [];
@@ -3841,10 +3941,10 @@ final class FanaticallyImportSource implements ImportSourceInterface
         $maps = [];
         try {
             $st = $target->prepare(
-                "SELECT external_id, listing_id, metadata_json FROM lstr_listing_external_refs
-                  WHERE source = 'fanatically' AND metadata_json IS NOT NULL"
+                'SELECT external_id, listing_id, metadata_json FROM lstr_listing_external_refs
+                  WHERE source = :src AND metadata_json IS NOT NULL'
             );
-            $st->execute();
+            $st->execute(['src' => $refSource]);
             foreach ($st->fetchAll() as $row) {
                 $meta = json_decode((string) $row['metadata_json'], true);
                 if (!is_array($meta) || !is_array($meta['field_map'] ?? null)) {
@@ -4331,11 +4431,12 @@ final class FanaticallyImportSource implements ImportSourceInterface
             return $map === [];
         }
 
-        $read = static function () use ($target, $srcId): array|false {
+        $refSource = $this->listingRefSource();
+        $read = static function () use ($target, $srcId, $refSource): array|false {
             $st = $target->prepare(
-                "SELECT listing_id, metadata_json FROM lstr_listing_external_refs WHERE source = 'fanatically' AND external_id = :eid"
+                'SELECT listing_id, metadata_json FROM lstr_listing_external_refs WHERE source = :src AND external_id = :eid'
             );
-            $st->execute(['eid' => (string) $srcId]);
+            $st->execute(['src' => $refSource, 'eid' => (string) $srcId]);
             return $st->fetch(PDO::FETCH_ASSOC);
         };
 
@@ -4355,9 +4456,9 @@ final class FanaticallyImportSource implements ImportSourceInterface
             }
 
             $target->prepare(
-                "UPDATE lstr_listing_external_refs SET metadata_json = :meta
-                  WHERE source = 'fanatically' AND external_id = :eid AND listing_id = :lid"
-            )->execute(['meta' => $this->encodeRefMetadata($meta), 'eid' => (string) $srcId, 'lid' => $listingId]);
+                'UPDATE lstr_listing_external_refs SET metadata_json = :meta
+                  WHERE source = :src AND external_id = :eid AND listing_id = :lid'
+            )->execute(['meta' => $this->encodeRefMetadata($meta), 'src' => $refSource, 'eid' => (string) $srcId, 'lid' => $listingId]);
 
             $saved = $read();
             if ($saved === false || (int) $saved['listing_id'] !== $listingId) {
@@ -4410,49 +4511,74 @@ final class FanaticallyImportSource implements ImportSourceInterface
     }
 
     /**
-     * Luster listings a Fanatically listing can match: by address (lowercase,
-     * no trailing slash), and by the Fanatically id an earlier import recorded
-     * (only for listings still in the registry, so a deleted listing doesn't
-     * absorb a re-imported one), plus every listing's member table name.
-     * It's read once per preview or import, before anything is written, and
-     * runListings() and readCustomFieldPlans() both match with that copy, each
-     * adding the listings it creates, so they always agree. Throws when either
-     * read fails: an empty index would make every listing look new.
+     * What planListingMatches() matches with, read once per preview or import,
+     * before anything is written, so the field plans and runListings() follow the
+     * same plan:
      *
-     * @return array{urls: array<string,int>, byExternal: array<string,int>, dbtables: array<int,string>}
+     *  - 'urls': every Luster listing at each address (addressKey()). All of
+     *    them, never just the last one read, so two at one address are seen.
+     *  - 'byRecord': this site's own import records ('fanatically:<key>'),
+     *    Fanatically listing id => Luster listing.
+     *  - 'byLegacy': the shared 'fanatically' records earlier imports left, only
+     *    when $matchEarlier (the admin says they came from this site).
+     *  - 'dbtables' and 'titles': every listing's member table and name.
+     *
+     * Records only count while their Luster listing exists, so a deleted listing
+     * doesn't absorb a re-imported one. Throws when a read fails: an empty index
+     * would make every listing look new.
+     *
+     * @return array{urls: array<string, list<int>>, byRecord: array<string,int>, byLegacy: array<string,int>, dbtables: array<int,string>, titles: array<int,string>}
      */
-    private function existingListingIndex(PDO $target, string $regTable, string $pkCol, bool $isOwned): array
+    private function existingListingIndex(PDO $target, string $regTable, string $pkCol, bool $isOwned, bool $matchEarlier): array
     {
         $urls     = [];
         $dbtables = [];
+        $titles   = [];
         $dtCol    = $isOwned ? 'dbtable' : 'dbprefix';
-        $stmt     = $target->query("SELECT {$pkCol}, url, {$dtCol} FROM `{$regTable}`");
+        $titleCol = $isOwned ? 'title' : 'name';
+        $stmt     = $target->query("SELECT {$pkCol}, url, {$dtCol}, {$titleCol} FROM `{$regTable}`");
         if ($stmt === false) {
             throw new \RuntimeException("Couldn't read {$regTable}.");
         }
         foreach ($stmt->fetchAll() as $row) {
-            $uKey = strtolower(rtrim((string) $row['url'], '/'));
-            $rid  = (int) $row[$pkCol];
-            if ($uKey !== '') {
-                $urls[$uKey] = $rid;
+            $rid     = (int) $row[$pkCol];
+            $address = self::addressKey((string) $row['url']);
+            if ($address !== '') {
+                $urls[$address][] = $rid;
             }
             $dbtables[$rid] = (string) $row[$dtCol];
+            $titles[$rid]   = (string) $row[$titleCol];
         }
 
-        $byExternal = [];
-        $stmt       = $target->prepare(
-            "SELECT listing_id, external_id FROM lstr_listing_external_refs WHERE source = 'fanatically'"
-        );
-        if ($stmt === false || !$stmt->execute()) {
+        return [
+            'urls'     => $urls,
+            'byRecord' => $this->readListingRecords($target, $this->listingRefSource(), $dbtables),
+            'byLegacy' => $matchEarlier ? $this->readListingRecords($target, FanaticallySourceKey::LEGACY_SOURCE, $dbtables) : [],
+            'dbtables' => $dbtables,
+            'titles'   => $titles,
+        ];
+    }
+
+    /**
+     * One source value's listing records, Fanatically listing id => Luster
+     * listing, for listings that still exist. Throws when they can't be read.
+     *
+     * @param array<int,string> $existing Luster listing id => member table
+     * @return array<string,int>
+     */
+    private function readListingRecords(PDO $target, string $refSource, array $existing): array
+    {
+        $stmt = $target->prepare('SELECT listing_id, external_id FROM lstr_listing_external_refs WHERE source = :src');
+        if ($stmt === false || !$stmt->execute(['src' => $refSource])) {
             throw new \RuntimeException("Couldn't read lstr_listing_external_refs.");
         }
+        $records = [];
         foreach ($stmt->fetchAll() as $row) {
-            if (isset($dbtables[(int) $row['listing_id']])) {
-                $byExternal[(string) $row['external_id']] = (int) $row['listing_id'];
+            if (isset($existing[(int) $row['listing_id']])) {
+                $records[(string) $row['external_id']] = (int) $row['listing_id'];
             }
         }
-
-        return ['urls' => $urls, 'byExternal' => $byExternal, 'dbtables' => $dbtables];
+        return $records;
     }
 
     /**
@@ -4464,16 +4590,16 @@ final class FanaticallyImportSource implements ImportSourceInterface
      * them couldn't be read: the import then stops (TARGET_UNREADABLE), because
      * each of them read as empty would put something in the wrong place.
      *
-     * @return array{index: array{urls: array<string,int>, byExternal: array<string,int>, dbtables: array<int,string>}, tables: list<string>, lifecycle: string}|null
+     * @return array<string,mixed>|null 'index' (existingListingIndex()), 'tables', 'lifecycle', 'previousOwners', 'ownedFill'
      */
-    private function readListingTargetState(PDO $target, string $targetSchema, bool $withTables): ?array
+    private function readListingTargetState(PDO $target, string $targetSchema, bool $withTables, bool $matchEarlier): ?array
     {
         [$regTable, $pkCol, $isOwned] = $this->targetRegistryInfo($targetSchema);
         $this->refsHaveMetadata = null;
         try {
             $this->refsHaveMetadata($target);
             return [
-                'index'     => $this->existingListingIndex($target, $regTable, $pkCol, $isOwned),
+                'index'     => $this->existingListingIndex($target, $regTable, $pkCol, $isOwned, $matchEarlier),
                 'tables'    => $withTables ? $this->physicalTableNames($target) : [],
                 'lifecycle' => $this->lifecycleTableState($target),
                 'previousOwners' => $this->previousOwnersTableState($target),
@@ -5312,7 +5438,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
             return ", and Luster couldn't put listing #{$listingId} back the way it was ({$undo['error']}). It has its new details from Fanatically and {$shows}. Import again with Overwrite to finish it.";
         }
 
-        $recorded = $this->upsertExternalRef($target, $listingId, 'fanatically', $externalId, $refMeta)
+        $recorded = $this->upsertExternalRef($target, $listingId, $this->listingRefSource(), $externalId, $refMeta)
             && $this->externalRefPointsAt($target, $externalId, $listingId);
         return ", and Luster couldn't remove the new listing again ({$undo['error']}). It's saved as listing #{$listingId}, which {$shows}."
             . ($recorded || $url !== ''
@@ -5340,12 +5466,12 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 : " If listing #{$listingId} is on your Listings page, delete it before importing again, or the import will add it a second time.");
     }
 
-    /** Whether the Fanatically import record for $externalId now names $listingId. */
+    /** Whether this site's import record for $externalId now names $listingId. */
     private function externalRefPointsAt(PDO $target, string $externalId, int $listingId): bool
     {
         try {
-            $st = $target->prepare("SELECT listing_id FROM lstr_listing_external_refs WHERE source = 'fanatically' AND external_id = :eid");
-            if ($st === false || !$st->execute(['eid' => $externalId])) {
+            $st = $target->prepare('SELECT listing_id FROM lstr_listing_external_refs WHERE source = :src AND external_id = :eid');
+            if ($st === false || !$st->execute(['src' => $this->listingRefSource(), 'eid' => $externalId])) {
                 return false;
             }
             $found = $st->fetchColumn();
@@ -5428,36 +5554,128 @@ final class FanaticallyImportSource implements ImportSourceInterface
     }
 
     /**
-     * The Luster listing a Fanatically listing goes into, or null for a new one.
-     * The address is primary (authoritative Luster state); the recorded
-     * Fanatically id is the fallback, which covers a listing with no address yet.
+     * Where every Fanatically listing goes, worked out once for the preview, the
+     * field plans and runListings(), in source order. Per listing:
      *
-     * @param array{urls: array<string,int>, byExternal: array<string,int>} $index
+     *  - R, this site's own record, wins, unless Luster has listings at the
+     *    listing's address and R isn't one of them: then it's a conflict.
+     *  - Without R, L (an earlier import's shared record, only when the admin
+     *    ticked that it came from this site) is used the same way, conflict
+     *    check included. runListings() then writes R with L's field names.
+     *  - Without either, one Luster listing at the address is that listing.
+     *    Two or more is ambiguous.
+     *  - Otherwise it's a new listing, given a stand-in id below 0.
+     *
+     * A conflict or an ambiguous address is refused under Skip and Overwrite
+     * ('dest' null, with the reason): neither listing is touched, and the listing
+     * is left out of every later step. R matching where other Luster listings
+     * share its address is fine: the record says which one it is.
+     *
+     * It follows the address changes runListings() makes as it goes: a listing
+     * an earlier row creates (so a later row at the same address shares it, the
+     * one way listings may share), and under Overwrite an existing listing's new
+     * address, so a later row can't land in it by the address it had before.
+     *
+     * @param list<array<string,mixed>> $rows  Fanatically listings, ORDER BY id
+     * @param array<string,mixed>       $index existingListingIndex()
+     * @return array<int, array{dest: ?int, via: 'record'|'legacy'|'address'|'new'|'refused', refusal: ?string, address: string}>
+     *         keyed by Fanatically listing id. 'address' is the addressKey() it was matched by,
+     *         which runListings() checks is still the listing's address before writing it.
      */
-    private function matchExistingListing(array $index, string $url, int $srcId): ?int
+    private function planListingMatches(array $rows, array $index, bool $overwrite): array
     {
-        return ($url !== '' ? ($index['urls'][strtolower($url)] ?? null) : null)
-            ?? $index['byExternal'][(string) $srcId]
-            ?? null;
+        $matches = [];
+        $nextNew = -1;
+        foreach ($rows as $row) {
+            $srcId   = (int) ($row['id'] ?? 0);
+            $label   = trim((string) ($row['title'] ?? '')) ?: trim((string) ($row['subject'] ?? '')) ?: "listing #{$srcId}";
+            $address = self::addressKey((string) ($row['url'] ?? ''));
+            $atIt    = $address !== '' ? ($index['urls'][$address] ?? []) : [];
+
+            $recorded = $index['byRecord'][(string) $srcId] ?? null;
+            $via      = 'record';
+            if ($recorded === null && isset($index['byLegacy'][(string) $srcId])) {
+                $recorded = $index['byLegacy'][(string) $srcId];
+                $via      = 'legacy';
+            }
+
+            if ($recorded !== null) {
+                if ($atIt !== [] && !in_array($recorded, $atIt, true)) {
+                    $matches[$srcId] = ['dest' => null, 'via' => 'refused', 'address' => $address, 'refusal' =>
+                        "Fanatically listing #{$srcId} ({$label}) was imported before as " . self::quotedTitles($index, [$recorded])
+                        . ', but its address now belongs to ' . self::quotedTitles($index, $atIt) . ' in Luster. It wasn\'t imported, so '
+                        . "neither listing changes. Check which one is right and change the other one's address, then import again."];
+                    continue;
+                }
+                $dest = $recorded;
+            } elseif (count($atIt) === 1) {
+                $dest = $atIt[0];
+                $via  = 'address';
+            } elseif ($atIt !== []) {
+                $matches[$srcId] = ['dest' => null, 'via' => 'refused', 'address' => $address, 'refusal' =>
+                    'Luster has more than one listing at the address of Fanatically listing #' . $srcId . " ({$label}): "
+                    . self::quotedTitles($index, $atIt) . ". It wasn't imported, so it can't land in the wrong one. "
+                    . 'Give one of them a different address, then import again.'];
+                continue;
+            } else {
+                $dest = $nextNew--;
+                $via  = 'new';
+                $index['titles'][$dest] = $label;
+            }
+
+            if ($via === 'new' || $overwrite) {
+                self::moveListingAddress($index['urls'], $dest, $address);
+            }
+            $matches[$srcId] = ['dest' => $dest, 'via' => $via, 'address' => $address, 'refusal' => null];
+        }
+        return $matches;
     }
 
     /**
-     * Records the address a listing now has in the index: the one it was just
-     * created or overwritten with. Any address it had before is dropped, so a
-     * later row at that old address can't land in this listing.
-     *
-     * @param array{urls: array<string,int>, byExternal: array<string,int>, dbtables: array<int,string>} $index
+     * How addresses are compared: ListingAdminSourceKey::normalizeUrl(), so
+     * http/https and capitals in the domain don't matter, and capitals in folder
+     * names do ('/Moon' and '/moon' can be different folders). '' for none.
      */
-    private function rememberListingAddress(array &$index, int $listingId, string $url): void
+    private static function addressKey(string $url): string
     {
-        foreach ($index['urls'] as $key => $id) {
-            if ($id === $listingId) {
-                unset($index['urls'][$key]);
+        return ListingAdminSourceKey::normalizeUrl($url);
+    }
+
+    /**
+     * Gives a listing its new address in the planner's index: it's dropped from
+     * every address it was at, so a later row at an old address can't land in it.
+     *
+     * @param array<string, list<int>> $urls
+     */
+    private static function moveListingAddress(array &$urls, int $listingId, string $address): void
+    {
+        foreach ($urls as $key => $ids) {
+            $left = array_values(array_filter($ids, static fn(int $id): bool => $id !== $listingId));
+            if ($left === []) {
+                unset($urls[$key]);
+            } else {
+                $urls[$key] = $left;
             }
         }
-        if ($url !== '') {
-            $index['urls'][strtolower($url)] = $listingId;
+        if ($address !== '') {
+            $urls[$address][] = $listingId;
         }
+    }
+
+    /**
+     * Luster listings by name, for a message: "Moon" or "Moon" and "Luna".
+     *
+     * @param array<string,mixed> $index existingListingIndex()
+     * @param list<int>           $ids
+     */
+    private static function quotedTitles(array $index, array $ids): string
+    {
+        $names = array_map(static function (int $id) use ($index): string {
+            $title = trim((string) ($index['titles'][$id] ?? ''));
+            return $title !== '' ? "\"{$title}\"" : "listing #{$id}";
+        }, $ids);
+        $last = array_pop($names);
+        return $names === [] ? (string) $last : implode(', ', $names) . ' and ' . $last;
     }
 
     /**
@@ -5676,6 +5894,101 @@ final class FanaticallyImportSource implements ImportSourceInterface
         } catch (\Throwable) {}
 
         return $globalSettings;
+    }
+
+    // -----------------------------------------------------------------------
+    // Source identity (FanaticallySourceKey)
+    // -----------------------------------------------------------------------
+
+    /**
+     * Works out which Fanatically site this is ($sourceKey) at the start of a
+     * preview or import, and returns why the import can't go ahead, or null.
+     *
+     * A typed Source ID is always checked, and a bad one always refuses. Without
+     * one, the site's own address is only read when a step that keeps records
+     * under the key is ticked (usesSourceKey()); then a site with no address, or
+     * one that isn't a web address, refuses, and so does a settings table that
+     * can't be read. Nothing has been written when it refuses.
+     */
+    private function resolveSourceKey(PDO $source, string $p, ImportOptions $options): ?string
+    {
+        $this->sourceKey       = null;
+        $this->sourceKeyOrigin = '';
+
+        if ($options->fnSourceId === '' && !self::usesSourceKey($options)) {
+            return null;
+        }
+
+        $siteUrl = '';
+        if ($options->fnSourceId === '') {
+            try {
+                $st = $source->prepare("SELECT setting_value FROM `{$p}settings` WHERE setting_key = 'site_url'");
+                if ($st === false || !$st->execute()) {
+                    return self::SITE_URL_UNREADABLE;
+                }
+                $found = $st->fetchColumn();
+                $st->closeCursor();
+                $siteUrl = $found === false || $found === null ? '' : (string) $found;
+            } catch (\Throwable) {
+                return self::SITE_URL_UNREADABLE;
+            }
+        }
+
+        try {
+            $resolved = FanaticallySourceKey::resolve($options->fnSourceId, $siteUrl, $options->fnTablePrefix);
+        } catch (\RuntimeException $e) {
+            return $e->getMessage();
+        }
+
+        if ($resolved['key'] === null) {
+            return $resolved['origin'] === 'unusable'
+                ? FanaticallySourceKey::unusableAddressMessage($siteUrl)
+                : FanaticallySourceKey::NO_ADDRESS_MESSAGE;
+        }
+
+        $this->sourceKey       = $resolved['key'];
+        $this->sourceKeyOrigin = $resolved['origin'];
+        return null;
+    }
+
+    /**
+     * Whether the import keeps records under the source key. Listings do: their
+     * import records are 'fanatically:<key>'. Members, codes, KIM and adoption
+     * applications all follow a listing, so they can't run without one anyway.
+     */
+    private static function usesSourceKey(ImportOptions $options): bool
+    {
+        return $options->importListings;
+    }
+
+    /**
+     * This site's listing record source ('fanatically:<key>'). A step that writes
+     * or reads records only runs after resolveSourceKey() found the key, so a
+     * missing one is a bug, never a reason to fall back to the shared records.
+     */
+    private function listingRefSource(): string
+    {
+        if ($this->sourceKey === null) {
+            throw new \LogicException('The Fanatically source key was used before it was worked out.');
+        }
+        return FanaticallySourceKey::refSource($this->sourceKey);
+    }
+
+    /** The preview's note on the Owned Listings row: which Source ID records go under. */
+    private function sourceIdPreviewNote(): string
+    {
+        return $this->sourceKeyOrigin === 'override'
+            ? "Listings will be saved under the Source ID you entered: {$this->sourceKey}."
+            : "Listings will be saved under Source ID {$this->sourceKey}, worked out from this Fanatically site's Installation URL. "
+                . 'Running the import again finds them by it.';
+    }
+
+    /** The results' note on the Owned Listings row: the Source ID, and where the bridge needs it. */
+    private function sourceIdResultNote(): string
+    {
+        return "Source ID for this Fanatically site: {$this->sourceKey}. If you import more than one Fanatically site into "
+            . "this Luster, set LUSTER_FN_SOURCE to \"{$this->sourceKey}\" in this site's luster-bridge.php, so its pages "
+            . 'only use this site\'s listings.';
     }
 
     /**

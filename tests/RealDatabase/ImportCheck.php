@@ -10,6 +10,7 @@ use Luster\Import\ImportResult;
 use Luster\Import\ImportSourceInterface;
 use Luster\Import\ListingAdminImportSource;
 use Luster\Import\SqlDumpLoader;
+use Luster\Support\FanaticallyBridgeResolver;
 
 /** Runs the real importers from a separate database into a fresh Luster. */
 final class ImportCheck
@@ -28,6 +29,7 @@ final class ImportCheck
         self::enthusiast($report, $server, $site);
         self::listingAdmin($report, $server, $site);
         self::sqlDumps($report, $site);
+        self::fanaticallyBridge($report, $site);
 
         FreshInstallCheck::checkNothingWasLogged($report, $site);
     }
@@ -184,6 +186,44 @@ final class ImportCheck
         $table = (string) $row['dbtable'];
         $count = (int) $site->value("SELECT COUNT(*) FROM `{$table}`");
         $report->check("Listing Admin: its members arrive in {$table}", $count === 2, "found {$count}");
+    }
+
+    /**
+     * The Fanatically bridge's lookup (FanaticallyBridgeResolver), on the real
+     * listing records table through Luster's own connection, as the bridge
+     * makes it: its 'fanatically:' start is compared with a bound SUBSTR length.
+     * Listing numbers 9001-9003 are this check's own, removed again afterwards.
+     */
+    private static function fanaticallyBridge(Report $report, LusterSite $site): void
+    {
+        $records = [
+            ['fanatically:site-a', '9001', 12], ['fanatically:site-b', '9001', 40],
+            ['fanatically', '9002', 15], ['fanatically:site-a', '9002', 15],
+            ['fanatically', '9003', 16], ['fanaticallyx', '9003', 17], ['listing-admin', '9003', 18],
+        ];
+        $insert = $site->pdo()->prepare('INSERT INTO lstr_listing_external_refs (listing_id, source, external_id) VALUES (?, ?, ?)');
+        foreach ($records as [$source, $externalId, $listingId]) {
+            $insert->execute([$listingId, $source, $externalId]);
+        }
+
+        try {
+            $pdo   = $site->luster()->pdo();
+            $cases = [
+                'two sites share a listing number, no setting: no answer'   => [9001, '', null],
+                'two sites share a listing number, with the setting'        => [9001, 'site-b', 40],
+                'an old shared record and a keyed one that agree'           => [9002, '', 15],
+                'the setting never falls back to another site'              => [9002, 'site-b', null],
+                'other sources that only start the same way are left out'   => [9003, '', 16],
+            ];
+            foreach ($cases as $label => [$fnId, $sourceKey, $expected]) {
+                $found = FanaticallyBridgeResolver::resolve($pdo, $fnId, $sourceKey);
+                $report->check("Fanatically bridge: {$label}", $found === $expected, 'found ' . var_export($found, true));
+            }
+        } catch (\Throwable $e) {
+            $report->fail('Fanatically bridge: the lookup runs', get_class($e) . ': ' . $e->getMessage());
+        } finally {
+            $site->pdo()->exec("DELETE FROM lstr_listing_external_refs WHERE external_id IN ('9001', '9002', '9003')");
+        }
     }
 
     /** @param array<string, string> $choices What the owner picked in the wizard. */

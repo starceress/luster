@@ -324,11 +324,22 @@ final class FanaticallyMemberProvisioningTest extends TestCase
         return $result;
     }
 
+    /**
+     * An importer that already knows which Fanatically site it's importing
+     * (options()'s Source ID), for tests that call its steps one at a time.
+     */
+    private function adapterForSite(): FanaticallyImportSource
+    {
+        $adapter = new FanaticallyImportSource();
+        (new \ReflectionProperty($adapter, 'sourceKey'))->setValue($adapter, self::fixtureSourceId());
+        return $adapter;
+    }
+
     /** @return array<string,string> The source field → Luster field names stored with a Fanatically listing's import record */
     private function fieldMap(PDO $tgt, int $srcId = 1): array
     {
-        $st = $tgt->prepare("SELECT metadata_json FROM lstr_listing_external_refs WHERE source = 'fanatically' AND external_id = :id");
-        $st->execute(['id' => (string) $srcId]);
+        $st = $tgt->prepare('SELECT metadata_json FROM lstr_listing_external_refs WHERE source = :src AND external_id = :id');
+        $st->execute(['src' => self::fixtureRefSource(), 'id' => (string) $srcId]);
         $meta = json_decode((string) $st->fetchColumn(), true);
         return is_array($meta) ? ($meta['field_map'] ?? []) : [];
     }
@@ -560,10 +571,12 @@ final class FanaticallyMemberProvisioningTest extends TestCase
         $tgt = $this->makeOwnedTarget();
         $this->existingTargetListing($tgt);
         $tgt->exec('ALTER TABLE old_moon ADD COLUMN color TEXT NULL');
-        $tgt->exec("INSERT INTO owned (listingid, dbtable, title, subject, url) VALUES (2, 'sun', 'Sun', 'Sun', 'https://fans.test/sun')");
-        // An earlier import recorded Fanatically listing 7 against Sun, with Sun's names.
+        // An earlier import recorded Fanatically listing 7 against Sun, with Sun's
+        // names, and Sun has been deleted since. (While Sun is there, its record
+        // and Moon's address conflict, and nothing is imported: see
+        // FanaticallySourceIdentityTest.)
         $tgt->exec("INSERT INTO lstr_listing_external_refs (listing_id, source, external_id, metadata_json)
-            VALUES (2, 'fanatically', '7', '{\"field_map\":{\"Color\":\"color\"}}')");
+            VALUES (2, '" . self::fixtureRefSource() . "', '7', '{\"field_map\":{\"Color\":\"color\"}}')");
         $this->addSourceListing($src, 7, 'Moon FL', 'https://fans.test/moon', [['name' => 'Color', 'label' => 'Colour']]);
 
         $row = $this->resultRow($this->runImport($src, $tgt, $this->options([
@@ -640,13 +653,15 @@ final class FanaticallyMemberProvisioningTest extends TestCase
         $tgt = $this->makeOwnedTarget();
         $this->addSourceListing($src, 1, 'Moon FL', 'https://fans.test/moon');
         $this->addSourceListing($src, 2, 'Moon FL again', 'https://fans.test/moon');
-        $adapter = new FanaticallyImportSource();
+        $adapter = $this->adapterForSite();
+        $options = $this->options(['import_listings' => '1', 'conflict_strategy' => 'overwrite']);
         $caps    = (new \ReflectionMethod($adapter, 'detectCapabilities'))->invoke($adapter, $src, '');
-        $state   = (new \ReflectionMethod($adapter, 'readListingTargetState'))->invoke($adapter, $tgt, 'enthusiast_unprefixed', true);
+        $state   = (new \ReflectionMethod($adapter, 'readListingTargetState'))->invoke($adapter, $tgt, 'enthusiast_unprefixed', true, false);
+        [, , , $matches] = (new \ReflectionMethod($adapter, 'readCustomFieldPlans'))->invoke($adapter, $src, $tgt, '', $options, $state['index']);
 
         [, $idMap, $dbtables, , $outcomes] = (new \ReflectionMethod($adapter, 'runListings'))->invoke(
-            $adapter, $src, $tgt, 'enthusiast_unprefixed', $this->options(['import_listings' => '1', 'conflict_strategy' => 'overwrite']),
-            '', $caps, [], null, $state,
+            $adapter, $src, $tgt, 'enthusiast_unprefixed', $options,
+            '', $caps, [], null, $state, $matches,
         );
 
         self::assertSame($idMap[1], $idMap[2]);
@@ -662,10 +677,10 @@ final class FanaticallyMemberProvisioningTest extends TestCase
     {
         $src = $this->makeSource();
         $tgt = $this->makeOwnedTarget();
-        // Fanatically listing 7 went into Sun before, where its "Color" became "color".
-        $tgt->exec("INSERT INTO owned (listingid, dbtable, title, subject, url) VALUES (1, 'sun', 'Sun', 'Sun', 'https://fans.test/sun')");
+        // Fanatically listing 7 went into Sun before, where its "Color" became
+        // "color". Sun has been deleted since, so its record no longer counts.
         $tgt->exec("INSERT INTO lstr_listing_external_refs (listing_id, source, external_id, metadata_json)
-            VALUES (1, 'fanatically', '7', '{\"field_map\":{\"Color\":\"color\"}}')");
+            VALUES (1, '" . self::fixtureRefSource() . "', '7', '{\"field_map\":{\"Color\":\"color\"}}')");
         // Moon's table has the owner's own "color", but lacks a column a member table needs.
         $tgt->exec("INSERT INTO owned (listingid, dbtable, title, subject, url) VALUES (2, 'moon_tbl', 'Moon', 'Moon', 'https://fans.test/moon')");
         $tgt->exec("CREATE TABLE moon_tbl (
@@ -700,9 +715,9 @@ final class FanaticallyMemberProvisioningTest extends TestCase
         $src = $this->makeSource();
         $tgt = $this->makeOwnedTarget();
         $this->existingTargetListing($tgt);
-        $tgt->exec("INSERT INTO owned (listingid, dbtable, title, subject, url) VALUES (2, 'sun', 'Sun', 'Sun', 'https://fans.test/sun')");
+        // Sun, where listing 7 went before, has been deleted since.
         $tgt->exec("INSERT INTO lstr_listing_external_refs (listing_id, source, external_id, metadata_json)
-            VALUES (2, 'fanatically', '7', '{\"field_map\":{\"Color\":\"color\"}}')");
+            VALUES (2, '" . self::fixtureRefSource() . "', '7', '{\"field_map\":{\"Color\":\"color\"}}')");
         $this->addSourceListing($src, 7, 'Moon FL', 'https://fans.test/moon');
 
         $this->runImport($src, $tgt, $this->options(['import_listings' => '1']));
@@ -715,10 +730,10 @@ final class FanaticallyMemberProvisioningTest extends TestCase
     {
         $tgt = $this->makeOwnedTarget();
         $tgt->exec("INSERT INTO lstr_listing_external_refs (listing_id, source, external_id, metadata_json)
-            VALUES (1, 'fanatically', '7', '{\"field_map\":{\"Color\":\"color\"},\"source_status\":\"closed\"}')");
+            VALUES (1, '" . self::fixtureRefSource() . "', '7', '{\"field_map\":{\"Color\":\"color\"},\"source_status\":\"closed\"}')");
 
         (new \ReflectionMethod(FanaticallyImportSource::class, 'saveFieldMap'))
-            ->invoke(new FanaticallyImportSource(), $tgt, 7, 1, ['label' => 'Moon FL', 'fields' => [], 'bySource' => [], 'retained' => []]);
+            ->invoke($this->adapterForSite(), $tgt, 7, 1, ['label' => 'Moon FL', 'fields' => [], 'bySource' => [], 'retained' => []]);
 
         $meta = json_decode((string) $tgt->query("SELECT metadata_json FROM lstr_listing_external_refs WHERE external_id = '7'")->fetchColumn(), true);
         self::assertSame(['source_status' => 'closed'], $meta, 'The names go; everything else stays');
@@ -786,8 +801,9 @@ final class FanaticallyMemberProvisioningTest extends TestCase
     /** @return array<string,int> Fanatically listing id => the Luster listing its import record points at */
     private function importRecords(PDO $tgt): array
     {
-        return $tgt->query("SELECT external_id, listing_id FROM lstr_listing_external_refs WHERE source = 'fanatically' ORDER BY external_id")
-            ->fetchAll(PDO::FETCH_KEY_PAIR);
+        $st = $tgt->prepare('SELECT external_id, listing_id FROM lstr_listing_external_refs WHERE source = :src ORDER BY external_id');
+        $st->execute(['src' => self::fixtureRefSource()]);
+        return $st->fetchAll(PDO::FETCH_KEY_PAIR);
     }
 
     public function testANewListingAtAMovedListingsOldAddressIsNotMergedIntoIt(): void
@@ -1051,10 +1067,10 @@ final class FanaticallyMemberProvisioningTest extends TestCase
     {
         $src = $this->makeSource();
         $tgt = $this->makeOwnedTarget($this->makeTracingPdo());
-        // Fanatically listing 7 went into Sun before, where its "Color" became "color".
-        $tgt->exec("INSERT INTO owned (listingid, dbtable, title, subject, url) VALUES (1, 'sun', 'Sun', 'Sun', 'https://fans.test/sun')");
+        // Fanatically listing 7 went into Sun before, where its "Color" became
+        // "color". Sun has been deleted since, so its record no longer counts.
         $tgt->exec("INSERT INTO lstr_listing_external_refs (listing_id, source, external_id, metadata_json)
-            VALUES (1, 'fanatically', '7', '{\"field_map\":{\"Color\":\"color\"}}')");
+            VALUES (1, '" . self::fixtureRefSource() . "', '7', '{\"field_map\":{\"Color\":\"color\"}}')");
         // Moon's own member table has a "color" of its own.
         $tgt->exec("INSERT INTO owned (listingid, dbtable, title, subject, url) VALUES (2, 'moon_tbl', 'Moon', 'Moon', 'https://fans.test/moon')");
         $tgt->exec("CREATE TABLE moon_tbl (
@@ -1140,8 +1156,8 @@ final class FanaticallyMemberProvisioningTest extends TestCase
     public static function listingLookupProvider(): array
     {
         return [
-            'the listings'       => ['/SELECT listingid, url, dbtable FROM `owned`/'],
-            'the import records' => ["/SELECT listing_id, external_id FROM lstr_listing_external_refs WHERE source = 'fanatically'/"],
+            'the listings'       => ['/SELECT listingid, url, dbtable, title FROM `owned`/'],
+            'the import records' => ['/SELECT listing_id, external_id FROM lstr_listing_external_refs WHERE source = :src/'],
         ];
     }
 

@@ -675,7 +675,7 @@ final class FanaticallyLifecycleImportTest extends TestCase
         $row = $this->resultRow($this->runImport($src, $tgt, $this->options(['import_listings' => '1'])), 'Owned Listings');
         $tgt->failOn = null;
         self::assertStringEndsWith("It's saved as listing #1, which shows as Pending. Import again with Overwrite to finish it.", $row['errors'][0]);
-        self::assertSame('1', (string) $tgt->query("SELECT listing_id FROM lstr_listing_external_refs WHERE source = 'fanatically' AND external_id = '1'")->fetchColumn(),
+        self::assertSame('1', (string) $tgt->query("SELECT listing_id FROM lstr_listing_external_refs WHERE source = '" . self::fixtureRefSource() . "' AND external_id = '1'")->fetchColumn(),
             'The record that lets the next import find it');
 
         $row = $this->resultRow($this->runImport($src, $tgt, $this->overwrite()), 'Owned Listings');
@@ -689,7 +689,7 @@ final class FanaticallyLifecycleImportTest extends TestCase
     {
         return [
             'the record fails'              => ['REPLACE INTO lstr_listing_external_refs'],
-            'the record can\'t be read back' => ["SELECT listing_id FROM lstr_listing_external_refs WHERE source = 'fanatically'"],
+            'the record can\'t be read back' => ['SELECT listing_id FROM lstr_listing_external_refs WHERE source = :src AND external_id = :eid'],
         ];
     }
 

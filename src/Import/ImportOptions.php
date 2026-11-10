@@ -139,6 +139,17 @@ final class ImportOptions
         public readonly bool   $fnImportAdoption        = false,
         /** Import non-sensitive site settings into lstr_site_settings. */
         public readonly bool   $fnImportSiteSettings    = false,
+        /**
+         * The Source ID the admin typed, or '' to work it out from the site's own
+         * address. Checked by FanaticallySourceKey when the import runs, not here,
+         * so a bad value shows up on the preview.
+         */
+        public readonly string $fnSourceId              = '',
+        /**
+         * Earlier imports (from before Source IDs) came from this site, so their
+         * shared 'fanatically' listing records may be claimed for it.
+         */
+        public readonly bool   $fnMatchEarlier          = false,
         // --- Enthusiast-specific
         /** The host typed in the wizard, set by the controller. A POST can't supply it. */
         public readonly string $sourceHost              = '',
@@ -298,6 +309,8 @@ final class ImportOptions
             fnKimStatus:          $fnKimStatus,
             fnImportAdoption:     $fnImportAdoption,
             fnImportSiteSettings: $fnImportSiteSettings,
+            fnSourceId:           $source === 'fanatically' ? trim((string) ($post['fn_source_id'] ?? '')) : '',
+            fnMatchEarlier:       $source === 'fanatically' && !empty($post['fn_match_earlier']),
             sourceHost:           trim((string) ($post['_source_host'] ?? '')),
             memberConsent:        trim((string) ($post['_member_consent'] ?? '')),
         );

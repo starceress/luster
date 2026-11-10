@@ -183,14 +183,32 @@ trait FanaticallyImportFixture
         return $pdo;
     }
 
-    /** @param array<string,string> $overrides POST-style option values */
+    /**
+     * POST-style options. A Source ID is typed by default, so the test source
+     * needs no Installation URL; pass 'fn_source_id' => '' to use the address.
+     *
+     * @param array<string,string> $overrides
+     */
     private function options(array $overrides = []): ImportOptions
     {
         return ImportOptions::fromPost(array_merge([
             'source'            => 'fanatically',
             'conflict_strategy' => 'skip',
             'fn_table_prefix'   => '',
+            'fn_source_id'      => self::fixtureSourceId(),
         ], $overrides));
+    }
+
+    /** The Source ID options() types by default. */
+    private static function fixtureSourceId(): string
+    {
+        return 'test-site';
+    }
+
+    /** Where this site's listing records are kept: lstr_listing_external_refs.source. */
+    private static function fixtureRefSource(): string
+    {
+        return 'fanatically:' . self::fixtureSourceId();
     }
 
     private function runImport(PDO $src, PDO $tgt, ImportOptions $options): ImportResult

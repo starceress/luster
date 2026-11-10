@@ -71,4 +71,21 @@ final class ImportOptionsTest extends TestCase
         self::assertSame('', $other->csSourceId);
         self::assertFalse($other->csMatchEarlier);
     }
+
+    public function testFanaticallySourceIdAndMatchOptionAreReadForFanaticallyOnly(): void
+    {
+        $post = ['fn_source_id' => ' old-site ', 'fn_match_earlier' => '1'];
+
+        $fanatically = ImportOptions::fromPost(['source' => 'fanatically'] + $post);
+        self::assertSame('old-site', $fanatically->fnSourceId);
+        self::assertTrue($fanatically->fnMatchEarlier);
+
+        $unticked = ImportOptions::fromPost(['source' => 'fanatically']);
+        self::assertSame('', $unticked->fnSourceId);
+        self::assertFalse($unticked->fnMatchEarlier);
+
+        $other = ImportOptions::fromPost(['source' => 'codesort'] + $post);
+        self::assertSame('', $other->fnSourceId);
+        self::assertFalse($other->fnMatchEarlier);
+    }
 }

@@ -205,6 +205,41 @@ $imagesOn     = !empty($old['import_images']) || empty($old);
     </div>
     <?php endif; ?>
 
+    <?php if ($source === 'fanatically'): ?>
+    <?php $fnKnownSources = $fn_known_sources ?? []; ?>
+    <div class="card-body">
+      <div class="section-label">Source ID <span style="font-size:var(--fs-sm);text-transform:none;letter-spacing:0;font-weight:400;color:var(--text-dim);margin-left:.4rem">(optional)</span></div>
+      <div class="card-body">
+        <input id="fn_source_id" type="text" name="fn_source_id" class="form" style="max-width:220px"
+               placeholder="old-collective" maxlength="36" autocomplete="off"
+               <?= !empty($fnKnownSources) ? 'list="fn-known-sources"' : '' ?>
+               value="<?= scopeOld($old, 'fn_source_id') ?>">
+        <p class="form-hint" style="margin-top:.35rem">Usually leave this blank &mdash; Luster works it out from your Fanatically site's Installation URL. Fill it in if there isn't one, if it changed since an earlier import, or if you're importing more than one Fanatically site. Lowercase letters, numbers, and hyphens, up to 36 characters.</p>
+        <?php if (!empty($fnKnownSources)): ?>
+        <datalist id="fn-known-sources">
+          <?php foreach ($fnKnownSources as $knownSource): ?>
+            <option value="<?= View::e($knownSource['key']) ?>">
+          <?php endforeach; ?>
+        </datalist>
+        <p class="form-hint">Used by earlier imports:
+          <?php foreach ($fnKnownSources as $i => $knownSource): ?>
+            <?php
+              $knownCounts = [];
+              if ((int) $knownSource['listings'] > 0) {
+                  $knownCounts[] = (int) $knownSource['listings'] . ' listing' . ((int) $knownSource['listings'] === 1 ? '' : 's');
+              }
+              if ((int) ($knownSource['codes'] ?? 0) > 0) {
+                  $knownCounts[] = (int) $knownSource['codes'] . ' code' . ((int) $knownSource['codes'] === 1 ? '' : 's');
+              }
+            ?>
+            <?= $i > 0 ? '&middot;' : '' ?> <code><?= View::e($knownSource['key']) ?></code><?= $knownCounts !== [] ? ' (' . View::e(implode(', ', $knownCounts)) . ')' : '' ?>
+          <?php endforeach; ?>
+        </p>
+        <?php endif; ?>
+      </div>
+    </div>
+    <?php endif; ?>
+
     <!-- ── Conflict strategy ─────────────────────────────────── -->
     <div class="card-body">
       <div class="section-label">If a record already exists in Luster</div>
@@ -304,6 +339,14 @@ $imagesOn     = !empty($old['import_images']) || empty($old);
             <div class="import-chk-body">
               <label class="import-chk-lbl" for="ck-listings">Owned listings</label>
               <div class="import-chk-sub">Creates per-listing member tables. Must be imported before Members.</div>
+            </div>
+          </div>
+          <div class="import-chk">
+            <?php /* Off by default, unlike the boxes above: only the admin knows where earlier imports came from. */ ?>
+            <input type="checkbox" name="fn_match_earlier" value="1" id="ck-fn-match-earlier" <?= !empty($old['fn_match_earlier']) ? 'checked' : '' ?>>
+            <div class="import-chk-body">
+              <label class="import-chk-lbl" for="ck-fn-match-earlier">Earlier Fanatically imports came from this site</label>
+              <div class="import-chk-sub">Listings imported from Fanatically before this update don't record which Fanatically site they came from. Tick this only if this Luster's earlier Fanatically listings came from <em>this</em> site. Luster then picks them up again instead of matching them by address only. Leave it off if you've imported more than one Fanatically site before.</div>
             </div>
           </div>
           <div class="import-chk">

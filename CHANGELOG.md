@@ -137,8 +137,32 @@ release page.
   lots of rows into each step, and on MySQL 8 one `0000-00-00` date threw out that whole step
   without saying so. A backup with a date column that starts out as `0000-00-00` got refused
   completely. Luster now loads backups the same way the backup itself asks to be loaded.
+- **Importing a second Fanatically site doesn't mix it into the first.** Every Fanatically site
+  numbers its listings from 1, and Luster only remembered the number. So listing #1 from your
+  second site landed in listing #1 from your first: its members went onto the wrong fanlisting,
+  or with "Update matching records" it replaced the first site's listing. Now each site gets its
+  own Source ID, worked out from its Installation URL, and they stay apart.
 
 **Changed:**
+- **The Fanatically import asks for a Source ID when it can't tell your sites apart.** If your
+  Fanatically site has no Installation URL saved, or one that isn't a real web address, type a
+  short name like `old-collective` into the new Source ID box on the Options step. Moved your
+  site to a new domain? Type the Source ID from your last import (it's listed under the box) and
+  Luster finds the listings it brought over before.
+- **Fanatically listings Luster can't place safely are left out, and the results say why.**
+  That's when a listing was imported into one Luster listing before but its address now belongs
+  to a different one, or when two of your Luster listings have its address. Nothing changes in
+  either listing. Fix the address and import again. While matching, `http://` and `https://`
+  count as the same address, and so do capitals in the domain, but `/Moon` and `/moon` are
+  different folders.
+- **Imported from Fanatically before this update?** Tick "Earlier Fanatically imports came from
+  this site" once, so Luster picks those listings up again. Only tick it if they all came from
+  the site you're importing now.
+- **The Fanatically bridge can stick to one site's listings.** If you've imported more than one
+  Fanatically site, add the `LUSTER_FN_SOURCE` line from the import's results page to that
+  site's `luster-bridge.php`. Without it, when two sites have a listing with the same number, the
+  page says the listing wasn't found instead of guessing. A listing ID you set on the page by
+  hand always wins, `$luster_listing_id` included.
 - **Luster's own join and KIM sign-up emails don't send the password anymore.** A password sent
   by email stays in someone's inbox for good. If you've never saved those emails, you've got the
   new wording already. If you have, yours stay exactly as they are until you choose otherwise.
