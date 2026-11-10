@@ -9,14 +9,41 @@ use PHPUnit\Framework\TestCase;
 
 final class EmailTemplateRepoTest extends TestCase
 {
-    public function testDefaultJoinBodyIncludesPasswordAndResetTokens(): void
+    /** @return array<string, array{0: string, 1: string, 2: string}> */
+    public static function signUpEmails(): array
     {
-        $body = EmailTemplateRepo::defaultBody(EmailTemplateRepo::TYPE_JOIN);
+        return [
+            'join'        => [EmailTemplateRepo::TYPE_JOIN, '{fan_password}', "Your membership is currently in queue for approval. You'll receive another email once you've been approved."],
+            'KIM sign-up' => [EmailTemplateRepo::TYPE_KIM_SIGNUP, '{kim_password}', "Your entry is currently in queue for approval. You'll receive another email once you've been approved."],
+        ];
+    }
 
-        self::assertStringContainsString('{fan_password}', $body,
-            'Default join email should include {fan_password} so members receive their password');
-        self::assertStringContainsString('{reset_url}', $body,
-            'Default join email should include {reset_url} for password resets');
+    /** @dataProvider signUpEmails */
+    public function testLustersOwnSignUpEmailsDontSendThePassword(string $type, string $token, string $queueSentence): void
+    {
+        $body = EmailTemplateRepo::defaultBody($type);
+
+        self::assertStringNotContainsString($token, $body);
+        self::assertStringNotContainsString('Password:', $body);
+        self::assertStringNotContainsString('somewhere safe', $body);
+        self::assertStringContainsString($queueSentence, $body, 'the queue sentence stays, and promises no link');
+        self::assertStringContainsString('If you ever need to reset your password, you can do so at: {reset_url}.', $body);
+    }
+
+    public function testAPasswordTokenInAnOwnersEmailStillGetsFilledIn(): void
+    {
+        $tokens = EmailTemplateRepo::buildTokens(listingName: 'Example', listingUrl: 'https://example.test/', siteName: 'Luster', fanPassword: 'secret123');
+        $kim    = EmailTemplateRepo::buildKimTokens(kimPassword: 'kimsecret456');
+
+        self::assertSame('Yours is secret123', EmailTemplateRepo::applyTokens('Yours is {fan_password}', $tokens));
+        self::assertSame('Yours is kimsecret456', EmailTemplateRepo::applyTokens('Yours is {kim_password}', $kim));
+    }
+
+    public function testAValueThatLooksLikeATokenIsNotFilledInToo(): void
+    {
+        $tokens = EmailTemplateRepo::buildKimTokens(kimName: '{kim_url}', kimUrl: 'https://secret.test/');
+
+        self::assertSame('Hi {kim_url}, your site is https://secret.test/', EmailTemplateRepo::applyTokens('Hi {kim_name}, your site is {kim_url}', $tokens));
     }
 
     public function testBuildTokensIncludesResetUrlAndFanPassword(): void

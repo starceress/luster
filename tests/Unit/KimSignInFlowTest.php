@@ -475,16 +475,21 @@ final class KimSignInFlowTest extends TestCase
 
     public function testSignupMailsNoPasswordOrLinkOnceTheEntryHasLeftThatAddress(): void
     {
-        // No password is posted, so it's generated: the mail would be the first anyone saw of it.
+        // No password is posted, so it's generated: the mail would be the first anyone saw
+        // of it. Luster's own email doesn't send one, so this is an owner's email that does.
+        $ownersEmail = ['do' => 'template', 'scope' => -1, 'type' => 'kim_signup', 'subject' => 'Welcome', 'body' => "Password: {kim_password}\nLink: {reset_url}"];
         $results = $this->runScenarios([
             'normal' => ['layout' => 'owned', 'steps' => [
+                $ownersEmail,
                 ['do' => 'kim_signup', 'as' => 'new'],
             ]],
             'moved first' => ['layout' => 'owned', 'steps' => [
+                $ownersEmail,
                 ['do' => 'before', 'match' => '/ORDER BY id ASC/', 'sql' => "UPDATE lstr_kim_members SET email = 'moved@x.test' WHERE email = 'a@x.test'"],
                 ['do' => 'kim_signup', 'as' => 'new'],
             ]],
             'removed first' => ['layout' => 'owned', 'steps' => [
+                $ownersEmail,
                 ['do' => 'before', 'match' => '/ORDER BY id ASC/', 'sql' => "DELETE FROM lstr_kim_members WHERE email = 'a@x.test'"],
                 ['do' => 'kim_signup', 'as' => 'new'],
             ]],

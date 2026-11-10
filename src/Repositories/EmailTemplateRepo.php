@@ -89,7 +89,9 @@ use Luster\Core\Database;
  *   {kim_name}          — KIM member's name
  *   {kim_email}         — KIM member's email address
  *   {kim_url}           — KIM member's website URL
- *   {kim_password}      — KIM member's password (user-chosen or auto-generated)
+ *   {kim_password}      — KIM member's password, sign-up email only. Not recommended, and
+ *                         not in Luster's own emails, but it stays filled so nothing an
+ *                         owner wrote breaks (Support\EmailPasswordReminder nags about it).
  *   {kim_update_url}    — link to the KIM update form
  *   plus {listing_title}, {listing_subject}, {listing_type}, {listing_url},
  *        {site_name}, {owner_name}, {owner_email}
@@ -278,10 +280,9 @@ final class EmailTemplateRepo
         . '  Name: {fan_name}' . "\n"
         . '  Email: {fan_email}' . "\n"
         . '  Website: {fan_url}' . "\n"
-        . '  Country: {fan_country}' . "\n"
-        . '  Password: {fan_password}' . "\n\n"
+        . '  Country: {fan_country}' . "\n\n"
         . 'Your membership is currently in queue for approval. You\'ll receive another email once you\'ve been approved.' . "\n\n"
-        . 'Keep your password somewhere safe! If you ever need to reset your password, you can do so at: {reset_url}. If you need to update your information, you can do so at: {update_url}.' . "\n\n"
+        . 'If you ever need to reset your password, you can do so at: {reset_url}. If you need to update your information, you can do so at: {update_url}.' . "\n\n"
         . '-- {owner_name}' . "\n"
         . '{listing_title} ({listing_url})';
 
@@ -451,10 +452,9 @@ final class EmailTemplateRepo
         . 'You have signed up for the KIM List for {listing_subject}.' . "\n\n"
         . '  Name: {kim_name}' . "\n"
         . '  Email: {kim_email}' . "\n"
-        . '  Website: {kim_url}' . "\n"
-        . '  Password: {kim_password}' . "\n\n"
+        . '  Website: {kim_url}' . "\n\n"
         . 'Your entry is currently in queue for approval. You\'ll receive another email once you\'ve been approved.' . "\n\n"
-        . 'Keep your password somewhere safe! If you ever need to reset it, you can do so at: {reset_url}. If you need to update your information, you can do so at: {kim_update_url}.' . "\n\n"
+        . 'If you ever need to reset your password, you can do so at: {reset_url}. If you need to update your information, you can do so at: {kim_update_url}.' . "\n\n"
         . '-- {owner_name}' . "\n"
         . '{site_name} ({site_url})';
 
@@ -887,11 +887,14 @@ final class EmailTemplateRepo
     /**
      * Replaces all {token} placeholders in $text with the corresponding values.
      *
+     * In one pass, so a value that happens to look like a token (a name saved as
+     * {kim_url}, say) goes into the email as it is and doesn't get filled in too.
+     *
      * @param array<string, string> $tokens  Keys are '{token_name}' style strings
      */
     public static function applyTokens(string $text, array $tokens): string
     {
-        return str_replace(array_keys($tokens), array_values($tokens), $text);
+        return strtr($text, $tokens);
     }
 
     /**

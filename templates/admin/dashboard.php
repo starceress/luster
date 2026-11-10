@@ -201,6 +201,22 @@ $growthDiff          = $growth_this_month - $growth_last_month;
 </div>
 <?php endif; ?>
 
+<!-- ──── EMAILS THAT USE A PASSWORD TOKEN ────────────────────────────── -->
+<?php if (($password_email_count ?? 0) > 0): ?>
+<div class="reminder-banner">
+  <div class="actions-row reminder-banner-left">
+    <span class="reminder-banner-icon"><?= View::icon('caution') ?></span>
+    <div>
+      <span class="reminder-banner-title"><?= $password_email_count === 1 ? 'One of your saved emails uses a password token' : (int) $password_email_count . ' of your saved emails use a password token' ?></span>
+      <span class="reminder-banner-msg">
+        A password sent by email stays in someone's inbox for good, so a link is safer.
+        <a href="<?= $b ?>/admin/emails?tab=templates#password-emails" class="link">See which ones &rarr;</a>
+      </span>
+    </div>
+  </div>
+</div>
+<?php endif; ?>
+
 <!-- ──── LUSTER UPDATES ──────────────────────────────────────────────── -->
 <?php if ($show_update_banner): ?>
 <div class="reminder-banner reminder-banner--update">

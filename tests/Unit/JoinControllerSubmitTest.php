@@ -58,7 +58,7 @@ final class JoinControllerSubmitTest extends TestCase
         }
         self::assertSame(0, (int) $member['showemail'], 'Nobody agreed to show this address');
 
-        // One email to the fan: the join email, with the password still filled in.
+        // One email to the fan: the join email, which doesn't carry the password.
         self::assertCount(2, $mails, 'The join email and the notice to the owner');
         self::assertStringContainsString('New member joined', $mails[1]);
         self::assertStringContainsString('owner@example.com', $mails[1]);
@@ -66,12 +66,11 @@ final class JoinControllerSubmitTest extends TestCase
         self::assertStringContainsString('newfan@example.com', $mails[0]);
         self::assertStringContainsString('Thank you for joining', $mails[0]);
         self::assertStringNotContainsString('set a new password', $mails[0], 'No reset email');
-        self::assertSame(1, preg_match('/Password:\s*(\S+)/', $mails[0], $m), 'The join email shows the password');
+        self::assertStringNotContainsString('Password:', $mails[0], "Luster's own join email doesn't send the password");
+        self::assertStringNotContainsString('{fan_password}', $mails[0]);
         if ($passwordMode === 'chosen') {
-            self::assertSame($result['chosen_password'], $m[1]);
+            self::assertStringNotContainsString($result['chosen_password'], $mails[0]);
         }
-        self::assertTrue(password_verify($m[1], (string) $member['password']),
-            'The emailed password is the one saved for the member');
 
         // Joining alone doesn't count as an update.
         self::assertSame('2020-01-01', $result['last_updated']);
@@ -80,9 +79,25 @@ final class JoinControllerSubmitTest extends TestCase
     }
 
     /**
+     * @dataProvider joinCaseProvider
+     */
+    public function testAnOwnersOwnJoinEmailStillGetsThePassword(string $schema, string $passwordMode): void
+    {
+        [$result, $mails] = $this->runHarness($schema, $passwordMode, true);
+
+        self::assertNull($result['error'], 'The controller should not throw');
+        self::assertSame(1, preg_match('/Password:\s*(\S+)/', $mails[0], $m), 'A saved email that asks for the password gets it');
+        if ($passwordMode === 'chosen') {
+            self::assertSame($result['chosen_password'], $m[1]);
+        }
+        self::assertTrue(password_verify($m[1], (string) $result['members'][0]['password']),
+            'The emailed password is the one saved for the member');
+    }
+
+    /**
      * @return array{0: array<string, mixed>, 1: list<string>} harness result, captured mails
      */
-    private function runHarness(string $schema, string $passwordMode): array
+    private function runHarness(string $schema, string $passwordMode, bool $ownersTemplate = false): array
     {
         if (!function_exists('proc_open')) {
             self::markTestSkipped('proc_open is not available');
@@ -100,7 +115,7 @@ final class JoinControllerSubmitTest extends TestCase
         }
 
         $process = proc_open(
-            [PHP_BINARY, '-d', 'sendmail_path=' . $sendmail, $support . 'join-controller-harness.php', $schema, $passwordMode],
+            [PHP_BINARY, '-d', 'sendmail_path=' . $sendmail, $support . 'join-controller-harness.php', $schema, $passwordMode, $ownersTemplate ? 'owners_template' : ''],
             [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
             $pipes,
         );

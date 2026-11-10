@@ -114,6 +114,11 @@ release page.
   changes on your site without you choosing it.
 - **The adoption form lists your listings on the older Enthusiast table layout.** On that
   layout, it said nothing was up for adoption.
+- **Password links work when your Reset page's address has a `#` in it.** The "Forgot password?"
+  emails and the KIM sign-up email put the secret part of the link after the `#`, and browsers
+  don't send that part, so the link did nothing. Approval emails already had this right.
+- **A name that looks like a token stays a name.** Someone who signed up as `{kim_url}` got their
+  name swapped for a website address in the email. Now what they typed is what shows.
 - **Every way of approving someone sends the approval email now.** Setting a member to Approved
   on their Edit page, both KIM bulk approvals and approving a KIM entry as you add it all
   approved people without telling them.
@@ -126,6 +131,21 @@ release page.
   cancels its links too.
 
 **Changed:**
+- **Luster's own join and KIM sign-up emails don't send the password anymore.** A password sent
+  by email stays in someone's inbox for good. If you've never saved those emails, you've got the
+  new wording already. If you have, yours stay exactly as they are until you choose otherwise.
+  `{fan_password}` and `{kim_password}` still work, so nothing you wrote breaks. Fans who didn't
+  pick a password can set one with the link in their approval email.
+- **A reminder tells you when a saved email still uses a password token.** It's on your
+  Dashboard and the Emails page, and it goes away by itself once none of them do. For an email
+  that really does send a password, Luster shows you yours next to a version without it, and
+  nothing changes until you confirm. You can undo that afterwards. Run the update first, because
+  undo needs a new table.
+- **Your Emails page tells you if approved fans have no way to set a password.** That's when an
+  approval email doesn't have `{reset_url}`, or you haven't set a Reset page. It's only a note.
+- **Bulk and member emails warn you about tokens they can't fill in.** `{fan_password}`,
+  `{kim_password}` and `{reset_url}` only work in the automatic emails. In one you write by hand
+  they'd go out as plain text, so now it tells you before you send.
 - **Approval emails can come with a link to set a password.** When you approve a member or a
   KIM entry, Luster's email now gives them a link to set or change their password, good for
   3 days. It needs a Reset page: one under Form URLs for members, and the KIM Reset page in

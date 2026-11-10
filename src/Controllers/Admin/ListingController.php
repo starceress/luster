@@ -1553,6 +1553,11 @@ final class ListingController extends AdminController
            ->execute(['id' => $id]);
         $db->prepare('DELETE FROM lstr_email_templates WHERE fanlisting_id = :id')
            ->execute(['id' => $id]);
+        // May not exist yet on an install that hasn't run Migration 114.
+        try {
+            $db->prepare('DELETE FROM lstr_email_template_revisions WHERE fanlisting_id = :id')
+               ->execute(['id' => $id]);
+        } catch (\Throwable) {}
         $db->prepare('DELETE FROM lstr_listing_external_refs WHERE listing_id = :id')
            ->execute(['id' => $id]);
         // Previous Owners table may not exist yet on an install that hasn't run

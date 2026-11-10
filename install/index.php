@@ -905,6 +905,21 @@ function installTables(PDO $pdo): void
             UNIQUE KEY `uq_fanlisting_type` (`fanlisting_id`, `type`)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
 
+        // What a change Luster offered to make to an email replaced, for undo. Migration 114.
+        "CREATE TABLE IF NOT EXISTS `lstr_email_template_revisions` (
+            `id`               INT UNSIGNED  NOT NULL AUTO_INCREMENT,
+            `fanlisting_id`    INT           NOT NULL,
+            `type`             VARCHAR(40)   NOT NULL,
+            `had_row`          TINYINT(1)    NOT NULL DEFAULT 1,
+            `enabled`          TINYINT(1)    NOT NULL DEFAULT 1,
+            `subject`          VARCHAR(255)  NOT NULL DEFAULT '',
+            `body`             TEXT          NOT NULL,
+            `left_fingerprint` CHAR(64)      NOT NULL,
+            `created_at`       DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (`id`),
+            KEY `idx_template` (`fanlisting_id`, `type`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+
         // Fan-facing password reset tokens.
         "CREATE TABLE IF NOT EXISTS `lstr_fan_password_resets` (
             `id`            INT UNSIGNED  NOT NULL AUTO_INCREMENT,
@@ -1186,7 +1201,7 @@ function installTables(PDO $pdo): void
          (58),(59),(60),(61),(62),(63),(64),(65),(66),(67),(68),
          (69),(70),(71),(72),(73),(74),(75),(76),(77),(78),
          (79),(80),(81),(82),(83),(84),(85),(86),(87),(88),(89),(90),(91),(92),(93),
-         (94),(95),(96),(97),(98),(99),(100),(101),(102),(103),(104),(105),(106),(107),(108),(109),(110),(111),(112),(113)'
+         (94),(95),(96),(97),(98),(99),(100),(101),(102),(103),(104),(105),(106),(107),(108),(109),(110),(111),(112),(113),(114)'
     );
 }
 

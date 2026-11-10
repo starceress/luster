@@ -21,6 +21,8 @@ use Luster\Repositories\ListingRepo;
 use Luster\Repositories\ListingSettingsRepo;
 use Luster\Repositories\MemberRepo;
 use Luster\Repositories\SavedEmailRepo;
+use Luster\Support\EmailPasswordReminder;
+use Luster\Support\EmailTemplateChanges;
 
 /**
  * Renders the unified Emails admin page (GET /admin/emails).
@@ -228,6 +230,17 @@ final class EmailsController extends AdminController
         $fromEmail = (string) $config->get('owner_email', '');
         $fromName  = (string) $config->get('owner_name',  '');
 
+        // --- Reminder about emails that use a password token
+        $listingNames = [];
+        foreach ($allListings as $lst) {
+            $listingNames[$lst->id] = $lst->subject !== '' ? $lst->subject : $lst->title;
+        }
+        $passwordReminder = EmailPasswordReminder::for($this->app);
+        $passwordUndoable = [];
+        foreach ((new EmailTemplateChanges($db))->undoable() as $change) {
+            $passwordUndoable[] = $change + ['where' => EmailPasswordReminder::where($change['listing_id'], $listingNames)];
+        }
+
         // --- Render
         $tabLabel = match ($tab) {
             'bulk'   => 'Bulk Email',
@@ -258,6 +271,10 @@ final class EmailsController extends AdminController
             'listing'             => $listing,
             'listing_type'        => $listing !== null ? $settingsRepo->getListingType($listing->id) : 'listing',
             'cards'               => $cards,
+            'open_type'           => (string) $request->query('type', ''),
+            'password_items'      => $passwordReminder->items(),
+            'password_notes'      => $passwordReminder->notes(),
+            'password_undoable'   => $passwordUndoable,
             'isCollective'        => $isCollective,
             'owner_name'          => (string) $config->get('owner_name', ''),
             'owner_email'         => (string) $config->get('owner_email', ''),

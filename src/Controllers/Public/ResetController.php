@@ -168,8 +168,7 @@ final class ResetController
         }
 
         if ($member !== null && $rawToken !== null) {
-            $sep      = str_contains($formUrl, '?') ? '&' : '?';
-            $resetUrl = $formUrl . $sep . 'token=' . urlencode($rawToken);
+            $resetUrl = \Luster\Support\ResetLink::withToken($formUrl, $rawToken);
 
             try {
                 $cfg       = $this->app->getConfig();
@@ -246,7 +245,7 @@ final class ResetController
 
         $confirmReturnUrl = $embedReturnTo !== '' ? $embedReturnTo : $resetPageUrl;
         if ($rawToken !== '') {
-            $confirmReturnUrl .= (str_contains($confirmReturnUrl, '?') ? '&' : '?') . 'token=' . urlencode($rawToken);
+            $confirmReturnUrl = \Luster\Support\ResetLink::withToken($confirmReturnUrl, $rawToken);
         }
 
         // No member table: refused before the link is looked at, so it still works later.

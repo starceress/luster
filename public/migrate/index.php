@@ -3642,6 +3642,33 @@ try {
     $errors[] = 'Migration 113 &mdash; ' . htmlspecialchars($e->getMessage(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
 
+// --- Migration 114: changes Luster offers to make to an email can be undone.
+// The existing template history can't hold this: it has no room for the subject, the
+// on/off switch or "there was no saved copy", and its scope numbers overlap.
+try {
+    if (!(int) $pdo->query('SELECT COUNT(*) FROM `lstr_migrations` WHERE migration_number = 114')->fetchColumn()) {
+        $pdo->exec(
+            "CREATE TABLE IF NOT EXISTS `lstr_email_template_revisions` (
+                `id`               INT UNSIGNED  NOT NULL AUTO_INCREMENT,
+                `fanlisting_id`    INT           NOT NULL,
+                `type`             VARCHAR(40)   NOT NULL,
+                `had_row`          TINYINT(1)    NOT NULL DEFAULT 1,
+                `enabled`          TINYINT(1)    NOT NULL DEFAULT 1,
+                `subject`          VARCHAR(255)  NOT NULL DEFAULT '',
+                `body`             TEXT          NOT NULL,
+                `left_fingerprint` CHAR(64)      NOT NULL,
+                `created_at`       DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (`id`),
+                KEY `idx_template` (`fanlisting_id`, `type`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+        );
+        $pdo->exec('INSERT IGNORE INTO `lstr_migrations` (migration_number) VALUES (114)');
+        $done[] = 'Migration 114: changes Luster makes to your emails for you can now be undone.';
+    }
+} catch (PDOException $e) {
+    $errors[] = 'Migration 114 &mdash; ' . htmlspecialchars($e->getMessage(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+}
+
 // Build results HTML
 
 echo mig_page('Migration Results', 'Migration Results', 'All migrations have been processed.', mig_render_results($done, $errors), false, $migSelectedSkin);

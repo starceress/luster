@@ -438,6 +438,7 @@ final class DashboardController
             'show_update_banner'         => $showUpdateBanner,
             'no_listings'                => $noListings,
             'no_member_table'            => $noMemberTable,
+            'password_email_count'       => \Luster\Support\EmailPasswordReminder::for($this->app)->count(),
             'base_url'                   => $baseUrl,
         ]);
 

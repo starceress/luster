@@ -11,8 +11,10 @@
 
 declare(strict_types=1);
 
+use Luster\Controllers\Admin\EmailPasswordController;
 use Luster\Core\View;
 use Luster\Repositories\EmailTemplateRepo;
+use Luster\Support\EmailPasswordReminder;
 
 $b = rtrim(View::e($base_url), '/');
 
@@ -103,7 +105,7 @@ $allTokenDesc = [
     '{fan_email}'       => "The fan or donor's email address",
     '{fan_url}'         => "The fan or donor's website link, if they gave one",
     '{fan_country}'     => "Fan's country",
-    '{fan_password}'    => "The fan's password (user-chosen or auto-generated; join email only)",
+    '{fan_password}'    => "Not recommended. Puts the fan's password in the email, where it stays. Only filled in on the join email",
     '{reset_url}'       => "The secure link the fan clicks to set a new password",
     '{listing_title}'    => "The listing's display name",
     '{listing_subject}' => "What the listing is about",
@@ -128,7 +130,7 @@ $allTokenDesc = [
     '{kim_name}'           => "KIM member's name",
     '{kim_email}'          => "KIM member's email address",
     '{kim_url}'            => "KIM member's website link",
-    '{kim_password}'       => "KIM member's password (user-chosen or auto-generated)",
+    '{kim_password}'       => "Not recommended. Puts the KIM member's password in the email, where it stays. Only filled in on the sign-up email",
     '{kim_update_url}'     => "Link to the KIM update form",
     '{verify_url}'         => "The secure, single-use link the fan clicks to update their info",
     '{membership_list}'    => "Bullet list of the fanlistings this email is registered for, one per line as \"- Title (Subject)\"",
@@ -152,8 +154,8 @@ $adoptionTokens = ['{applicant_name}', '{applicant_email}', '{applicant_url}', '
 $typeTokens[EmailTemplateRepo::TYPE_ADOPTION_APPLIED]   = $adoptionTokens;
 $typeTokens[EmailTemplateRepo::TYPE_ADOPTION_APPROVED]  = $adoptionTokens;
 $typeTokens[EmailTemplateRepo::TYPE_ADOPTION_REJECTED]  = $adoptionTokens;
-$kimTokens = ['{kim_name}', '{kim_email}', '{kim_url}', '{kim_password}', '{kim_update_url}', '{listing_title}', '{listing_subject}', '{listing_type}', '{listing_url}', '{site_name}', '{owner_name}', '{owner_email}'];
-$typeTokens[EmailTemplateRepo::TYPE_KIM_SIGNUP]   = array_merge(['{reset_url}'], $kimTokens);
+$kimTokens = ['{kim_name}', '{kim_email}', '{kim_url}', '{kim_update_url}', '{listing_title}', '{listing_subject}', '{listing_type}', '{listing_url}', '{site_name}', '{owner_name}', '{owner_email}'];
+$typeTokens[EmailTemplateRepo::TYPE_KIM_SIGNUP]   = array_merge(['{reset_url}'], $kimTokens, ['{kim_password}']);
 $typeTokens[EmailTemplateRepo::TYPE_KIM_APPLIED]  = $kimTokens;
 $typeTokens[EmailTemplateRepo::TYPE_KIM_APPROVED] = array_merge(['{reset_url}'], $kimTokens);
 $typeTokens[EmailTemplateRepo::TYPE_KIM_UPDATE]   = $kimTokens;
@@ -166,7 +168,7 @@ $typeTokens[EmailTemplateRepo::TYPE_NOTIFY_COLL_UPDATE] = ['{fan_name}', '{fan_e
 $typeTokens[EmailTemplateRepo::TYPE_COLLECTIVE_UPDATE_CONFIRM] = ['{membership_list}', '{site_name}', '{site_url}', '{owner_name}', '{owner_email}'];
 
 $typeExtraHints = [
-    EmailTemplateRepo::TYPE_JOIN  => '{fan_password} is always populated (user-chosen or auto-generated). Include {reset_url} so fans can reset their password later.',
+    EmailTemplateRepo::TYPE_JOIN  => 'Include {reset_url} so fans can reset their password later. {fan_password} still works, but it isn\'t recommended, because an emailed password stays in someone\'s inbox.',
     EmailTemplateRepo::TYPE_APPROVE => '{reset_url} is a link the fan can use once, for 3 days, to set or change their password. It needs a Reset page set under Form URLs. Without one, it\'s just a plain address, and Luster\'s own email leaves the password part out.',
     EmailTemplateRepo::TYPE_RESET => 'This email needs {reset_url}. Without it, the fan will not have a password reset link to click.',
     EmailTemplateRepo::TYPE_AFFILIATE_APPLIED => 'Affiliate emails use {aff_*} tokens instead of {fan_*} tokens because the person is applying with a website, not joining as a member.',
@@ -176,7 +178,7 @@ $typeExtraHints = [
     EmailTemplateRepo::TYPE_ADOPTION_APPLIED  => 'Adoption emails use {applicant_*} tokens instead of {fan_*} tokens. This notification goes to the listing admin email when an application arrives.',
     EmailTemplateRepo::TYPE_ADOPTION_APPROVED => 'Adoption emails use {applicant_*} tokens instead of {fan_*} tokens. This email is sent to the applicant when you approve their application.',
     EmailTemplateRepo::TYPE_ADOPTION_REJECTED => 'Adoption emails use {applicant_*} tokens instead of {fan_*} tokens. This email is sent to the applicant when you reject their application.',
-    EmailTemplateRepo::TYPE_KIM_SIGNUP   => 'KIM emails use {kim_*} tokens. This email is sent to the fan who just signed up. {kim_password} is always populated (user-chosen or auto-generated). Include {reset_url} so they can reset their password later.',
+    EmailTemplateRepo::TYPE_KIM_SIGNUP   => 'KIM emails use {kim_*} tokens. This email is sent to the fan who just signed up. Include {reset_url} so they can reset their password later. {kim_password} still works, but it isn\'t recommended, because an emailed password stays in someone\'s inbox.',
     EmailTemplateRepo::TYPE_KIM_APPLIED  => 'KIM emails use {kim_*} tokens instead of {fan_*} tokens. This notification goes to the listing admin email when someone signs up to the KIM List.',
     EmailTemplateRepo::TYPE_KIM_APPROVED => 'KIM emails use {kim_*} tokens instead of {fan_*} tokens. This email is sent to the KIM member when you approve their sign-up. {reset_url} is a link they can use once, for 3 days, to set or change their password. It needs a KIM Reset page set in Collective Settings. Without one, Luster\'s own email leaves the password part out.',
     EmailTemplateRepo::TYPE_KIM_UPDATE   => 'KIM emails use {kim_*} tokens. This email is sent to the KIM member after their entry details are changed.',
@@ -226,6 +228,15 @@ $resetConfirm = ($isGlobal || $isCollective)
     ? 'Reset this template to the built-in default? Your edits will be lost.'
     : 'Reset this template to the global version? Your per-listing customisation will be removed.';
 
+// A link from the password reminder can open one email directly.
+$openType = in_array($open_type ?? '', $visibleTypes, true) ? $open_type : ($visibleTypes[0] ?? '');
+
+$notRecommendedTokens = ['{fan_password}', '{kim_password}'];
+
+$passwordEmailCount = count($password_items ?? []);
+$editEmailUrl = static fn(int $listingId, string $type): string =>
+    $b . '/admin/emails?tab=templates&listing=' . View::e(EmailPasswordController::scopeName($listingId)) . '&type=' . View::e(urlencode($type));
+
 //  Bulk email tab helpers 
 $oldSubjectE = View::e($old_subject ?? '');
 $oldBodyE    = htmlspecialchars($old_body ?? '', ENT_QUOTES, 'UTF-8');
@@ -237,6 +248,22 @@ $oldBodyE    = htmlspecialchars($old_body ?? '', ENT_QUOTES, 'UTF-8');
 <?php endif; ?>
 <?php if ($error !== ''): ?>
   <div class="alert alert-error"><?= View::e($error) ?></div>
+<?php endif; ?>
+
+<!-- ──── PASSWORD TOKEN REMINDER ─────────────────────────────────────── -->
+<?php if ($passwordEmailCount > 0): ?>
+<div class="reminder-banner">
+  <div class="actions-row reminder-banner-left">
+    <span class="reminder-banner-icon"><?= View::icon('caution') ?></span>
+    <div>
+      <span class="reminder-banner-title"><?= $passwordEmailCount === 1 ? 'One of your saved emails uses a password token' : $passwordEmailCount . ' of your saved emails use a password token' ?></span>
+      <span class="reminder-banner-msg">
+        A password sent by email stays in someone's inbox for good, so a link is safer. This goes away once none of your saved emails use one.
+        <a href="<?= $b ?>/admin/emails?tab=templates#password-emails" class="link">See which ones &rarr;</a>
+      </span>
+    </div>
+  </div>
+</div>
 <?php endif; ?>
 
 <!-- ──── TAB BAR ────────────────────────────────────────────────────── -->
@@ -259,6 +286,131 @@ $oldBodyE    = htmlspecialchars($old_body ?? '', ENT_QUOTES, 'UTF-8');
 </div>
 
 <div id="tab-templates" class="tabs-panel<?= $active_tab === 'templates' ? ' active' : '' ?>">
+
+  <?php if ($passwordEmailCount > 0): ?>
+  <details class="card chevron email-password-list" id="password-emails" open>
+    <summary class="chevron-head">Emails that use a password token</summary>
+    <div class="chevron-body">
+      <div class="table-wrap">
+        <table class="data-table mem-table">
+          <thead>
+            <tr>
+              <th>Email</th>
+              <th>Where</th>
+              <th>What's going on</th>
+              <th class="actions-col">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            <?php foreach ($password_items as $item): ?>
+            <tr>
+              <td class="text-strong" data-label="Email"><?= View::e($typeLabels[$item['type']] ?? $item['type']) ?></td>
+              <td class="text-muted" data-label="Where"><?= View::e($item['where']) ?></td>
+              <td class="text-muted" data-label="What's going on">
+                <div>
+                <?php if ($item['kind'] === EmailPasswordReminder::SENDS_PASSWORD): ?>
+                  Sends the password to the fan.
+                <?php elseif ($item['kind'] === EmailPasswordReminder::NOTHING_TO_FILL): ?>
+                  <b>Always empty here.</b> This email never has a password to fill in, so the token can't show one.
+                <?php else: ?>
+                  An old copy that nothing reads.
+                <?php endif; ?>
+                </div>
+              </td>
+              <td class="actions-col" data-label="">
+                <div class="actions-row">
+                  <?php if ($item['kind'] === EmailPasswordReminder::SENDS_PASSWORD): ?>
+                    <a href="<?= $b ?>/admin/email-templates/password-switch?listing_id=<?= (int) $item['listing_id'] ?>&amp;type=<?= View::e(urlencode($item['type'])) ?>" class="btn btn-primary btn-xs nowrap">Review the switch</a>
+                  <?php elseif ($item['kind'] === EmailPasswordReminder::NOTHING_TO_FILL): ?>
+                    <a href="<?= $editEmailUrl($item['listing_id'], $item['type']) ?>" class="btn btn-secondary btn-xs nowrap">Edit this email</a>
+                  <?php else: ?>
+                    <form method="POST" action="<?= $b ?>/admin/email-templates/password-remove-stale" class="action-form-inline">
+                      <input type="hidden" name="_csrf"       value="<?= View::e($csrf_token) ?>">
+                      <input type="hidden" name="listing_id"  value="<?= (int) $item['listing_id'] ?>">
+                      <input type="hidden" name="type"        value="<?= View::e($item['type']) ?>">
+                      <input type="hidden" name="fingerprint" value="<?= View::e($item['fingerprint']) ?>">
+                      <button type="submit" class="btn btn-danger btn-xs nowrap">Remove stale copy</button>
+                    </form>
+                  <?php endif; ?>
+                </div>
+              </td>
+            </tr>
+            <?php endforeach; ?>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </details>
+  <?php endif; ?>
+
+  <?php if (!empty($password_notes)): ?>
+  <div class="callout callout-info">
+    <?= View::icon('notes') ?>
+    <div>
+      <strong>Setting a password after approval</strong>
+      <ul style="margin:.35rem 0 0;padding-left:1.1rem">
+        <?php foreach ($password_notes as $note): ?>
+          <li>
+            <?php if ($note['kind'] === 'members_have_no_page'): ?>
+              <?= $note['count'] === 1 ? '1 listing has' : (int) $note['count'] . ' listings have' ?> no Reset page, so approved fans there have no way to set a password now that Luster's own emails don't send one.
+              <a href="<?= $b ?>/admin/listings/settings" class="link">Set one in Owned Settings</a>.
+            <?php elseif ($note['kind'] === 'kim_has_no_page'): ?>
+              There's no KIM Reset page, so approved KIM members can't get a link to set a password.
+              <a href="<?= $b ?>/admin/collective/settings#collective-kim-urls" class="link">Set one in Collective Settings</a>.
+            <?php else: ?>
+              <a href="<?= $editEmailUrl($note['listing_id'], $note['type']) ?>" class="link"><?= View::e($typeLabels[$note['type']] ?? $note['type']) ?> (<?= View::e($note['where']) ?>)</a>
+              doesn't have <code>{reset_url}</code>.
+              <?php if ($note['has_page']): ?>
+                Fans can still use your Reset page once they're approved.
+              <?php elseif ($note['type'] === EmailTemplateRepo::TYPE_KIM_APPROVED): ?>
+                There's no KIM Reset page either, so <a href="<?= $b ?>/admin/collective/settings#collective-kim-urls" class="link">set one in Collective Settings</a>.
+              <?php else: ?>
+                There's no Reset page either, so <a href="<?= $b ?>/admin/listings/settings" class="link">set one in Owned Settings</a>.
+              <?php endif; ?>
+            <?php endif; ?>
+          </li>
+        <?php endforeach; ?>
+      </ul>
+    </div>
+  </div>
+  <?php endif; ?>
+
+  <?php if (!empty($password_undoable)): ?>
+  <details class="card chevron">
+    <summary class="chevron-head">Undo a change</summary>
+    <div class="chevron-body">
+      <div class="table-wrap">
+        <table class="data-table mem-table">
+          <thead>
+            <tr>
+              <th>Email</th>
+              <th>Where</th>
+              <th>Changed</th>
+              <th class="actions-col">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            <?php foreach ($password_undoable as $change): ?>
+            <tr>
+              <td class="text-strong" data-label="Email"><?= View::e($typeLabels[$change['type']] ?? $change['type']) ?></td>
+              <td class="text-muted" data-label="Where"><?= View::e($change['where']) ?></td>
+              <td class="text-muted nowrap" data-label="Changed"><?= View::e(date($admin_date_format, strtotime($change['created_at']))) ?></td>
+              <td class="actions-col" data-label="">
+                <form method="POST" action="<?= $b ?>/admin/email-templates/password-undo" class="action-form-inline">
+                  <input type="hidden" name="_csrf"       value="<?= View::e($csrf_token) ?>">
+                  <input type="hidden" name="revision_id" value="<?= (int) $change['id'] ?>">
+                  <button type="submit" class="btn btn-tertiary btn-xs">Undo</button>
+                </form>
+              </td>
+            </tr>
+            <?php endforeach; ?>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </details>
+  <?php endif; ?>
+
   <div class="filter-panel is-open">
     <form method="GET" action="<?= $b ?>/admin/emails" class="filter-row">
       <input type="hidden" name="tab" value="templates">
@@ -327,7 +479,7 @@ $oldBodyE    = htmlspecialchars($old_body ?? '', ENT_QUOTES, 'UTF-8');
           </div>
           <?php foreach ($visibleTypes as $i => $type): ?>
             <button type="button"
-                    class="mini-nav-item<?= $i === 0 ? ' active' : '' ?>"
+                    class="mini-nav-item<?= $type === $openType ? ' active' : '' ?>"
                     data-et-tab="<?= View::e($type) ?>"
                     data-et-nav-label="<?= View::e(strtolower($navLabels[$type])) ?>">
               <?= View::e($navLabels[$type]) ?>
@@ -350,7 +502,7 @@ $oldBodyE    = htmlspecialchars($old_body ?? '', ENT_QUOTES, 'UTF-8');
           </div>
           <p id="et-token-empty" class="form-hint is-hidden">No tokens found.</p>
           <?php foreach ($visibleTypes as $i => $type): ?>
-            <table class="et-token-table et-token-table--compact et-token-group<?= $i === 0 ? '' : ' is-hidden' ?>"
+            <table class="et-token-table et-token-table--compact et-token-group<?= $type === $openType ? '' : ' is-hidden' ?>"
                    data-et-tokens="<?= View::e($type) ?>">
               <tbody>
                 <?php foreach ($typeTokens[$type] as $token):
@@ -361,7 +513,7 @@ $oldBodyE    = htmlspecialchars($old_body ?? '', ENT_QUOTES, 'UTF-8');
                       aria-label="Insert <?= View::e($token) ?>. <?= View::e($desc) ?>"
                       data-textarea="et-body-<?= View::e($type) ?>"
                       data-token="<?= View::e($token) ?>">
-                    <td class="token-cell" data-desc="<?= View::e($desc) ?>"><code><?= View::e($token) ?></code></td>
+                    <td class="token-cell" data-desc="<?= View::e($desc) ?>"><code><?= View::e($token) ?></code><?php if (in_array($token, $notRecommendedTokens, true)): ?> <span class="text-dim">not recommended</span><?php endif; ?></td>
                   </tr>
                 <?php endforeach; ?>
               </tbody>
@@ -374,7 +526,7 @@ $oldBodyE    = htmlspecialchars($old_body ?? '', ENT_QUOTES, 'UTF-8');
         <?php foreach ($visibleTypes as $i => $type):
           $card = $cards[$type];
         ?>
-        <div class="et-panel<?= $i === 0 ? ' active' : '' ?>"
+        <div class="et-panel<?= $type === $openType ? ' active' : '' ?>"
              id="et-tab-<?= View::e($type) ?>">
 
           <div class="card card--gradient<?= !$card['isEnabled'] ? ' et-card-disabled' : '' ?>">

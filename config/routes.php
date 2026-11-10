@@ -25,6 +25,7 @@ use Luster\Controllers\Admin\AdminUsersController;
 use Luster\Controllers\Admin\AdminUpdateController;
 use Luster\Controllers\Admin\BlacklistController;
 use Luster\Controllers\Admin\RateLimitsController;
+use Luster\Controllers\Admin\EmailPasswordController;
 use Luster\Controllers\Admin\EmailTemplatesController;
 use Luster\Controllers\Admin\AffiliateController;
 use Luster\Controllers\Admin\CodesController;
@@ -384,6 +385,14 @@ return [
             EmailTemplatesController::class, 'reset');
         $router->post('/admin/email-templates/toggle',
             EmailTemplatesController::class, 'toggleEnabled');
+        $router->get('/admin/email-templates/password-switch',
+            EmailPasswordController::class, 'review');
+        $router->post('/admin/email-templates/password-switch',
+            EmailPasswordController::class, 'apply');
+        $router->post('/admin/email-templates/password-remove-stale',
+            EmailPasswordController::class, 'removeStale');
+        $router->post('/admin/email-templates/password-undo',
+            EmailPasswordController::class, 'undo');
 
         // --- Settings
         $router->get('/admin/settings',

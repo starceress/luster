@@ -303,7 +303,6 @@ final class KimSignupController
             $siteUrlOrBase,
         );
 
-        $sep = str_contains($baseResetUrl, '?') ? '&' : '?';
-        return $baseResetUrl . $sep . 'token=' . urlencode($rawToken);
+        return \Luster\Support\ResetLink::withToken($baseResetUrl, $rawToken);
     }
 }

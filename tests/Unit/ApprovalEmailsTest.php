@@ -260,6 +260,26 @@ final class ApprovalEmailsTest extends TestCase
         }
     }
 
+    public function testTheOlderLinksPutTheTokenBeforeAnAnchorToo(): void
+    {
+        $member = ['do' => 'site_setting', 'key' => 'global_form_url_reset', 'value' => 'https://fans.test/reset.php#password'];
+        $kim    = ['do' => 'site_setting', 'key' => 'kim_url_reset', 'value' => 'https://fans.test/reset.php#password'];
+
+        $results = $this->runScenarios([
+            'a fan asks for a reset'  => self::memberScenario([$member, ['do' => 'reset_request'], ['do' => 'use_mailed_link'], ['do' => 'reset_confirm', 'password' => 'a-new-password-1']], 'approved'),
+            'a KIM reset'             => self::kimScenario([$kim, ['do' => 'kim_entry', 'as' => 'one', 'password' => 'a-password-1', 'pending' => false, 'email' => self::FAN], ['do' => 'kim_reset_request', 'email' => self::FAN], ['do' => 'use_mailed_link'], ['do' => 'kim_reset_confirm', 'password' => 'a-new-password-1']]),
+            'a KIM sign-up'           => self::kimScenario([$kim, ['do' => 'kim_signup', 'email' => 'signed@x.test'], ['do' => 'use_mailed_link'], ['do' => 'kim_reset_confirm', 'password' => 'a-new-password-1']]),
+        ]);
+
+        foreach ($results as $label => $r) {
+            self::assertNull($r['error'], $label);
+            self::assertMatchesRegularExpression('#https://fans\.test/reset\.php\?token=[0-9a-f]{64}\#password[\s.]#', self::mailText($r), $label);
+        }
+        self::assertTrue(password_verify('a-new-password-1', (string) $results['a fan asks for a reset']['members'][1][0]['password']), 'the member link really worked');
+        self::assertTrue(password_verify('a-new-password-1', (string) array_values($results['a KIM reset']['kim'])[0]['password']), 'the KIM link really worked');
+        self::assertTrue(password_verify('a-new-password-1', (string) array_values($results['a KIM sign-up']['kim'])[0]['password']), 'the sign-up link really worked');
+    }
+
     public function testAListingsOwnResetPageIsUsed(): void
     {
         $r = $this->runOne(self::memberScenario([

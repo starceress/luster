@@ -179,7 +179,7 @@ final class ApprovalEmails
             $resets->deleteByEmail($listing->id, $email);
             $resets->create($listing->id, $email, hash('sha256', $rawToken), $db->expiresIn(self::LINK_SECONDS));
 
-            return self::withToken($page, $rawToken);
+            return ResetLink::withToken($page, $rawToken);
         } catch (\Throwable $e) {
             error_log('[Luster] Approval: making a password link for ' . $email . ' failed: ' . $e->getMessage());
             return '';
@@ -199,7 +199,7 @@ final class ApprovalEmails
             return '';
         }
 
-        return self::withToken($page, (new KimPasswordResetRepo($db))->issueWithinTransaction($entry->id, self::LINK_SECONDS));
+        return ResetLink::withToken($page, (new KimPasswordResetRepo($db))->issueWithinTransaction($entry->id, self::LINK_SECONDS));
     }
 
     /** @param array{subject: string, body: string, builtIn: bool} $template */
@@ -243,15 +243,6 @@ final class ApprovalEmails
     private static function usable(string $address): string
     {
         return preg_match('#^https?://[^/\s]#i', $address) === 1 ? $address : '';
-    }
-
-    /** Ahead of any #anchor, because a browser never sends what's after the # to the server. */
-    private static function withToken(string $page, string $rawToken): string
-    {
-        [$address, $anchor] = explode('#', $page, 2) + [1 => null];
-
-        return $address . (str_contains($address, '?') ? '&' : '?') . 'token=' . urlencode($rawToken)
-            . ($anchor === null ? '' : '#' . $anchor);
     }
 
     private function mailMember(Listing $listing, Member $member, string $link): string

@@ -98,6 +98,9 @@ $pdo->exec("CREATE TABLE lstr_blacklist (id INTEGER PRIMARY KEY AUTOINCREMENT, p
 $pdo->exec("CREATE TABLE lstr_email_templates (
     id INTEGER PRIMARY KEY AUTOINCREMENT, fanlisting_id INTEGER NOT NULL, type TEXT NOT NULL,
     enabled INTEGER NOT NULL DEFAULT 1, subject TEXT NOT NULL DEFAULT '', body TEXT NOT NULL DEFAULT '')");
+if (($argv[3] ?? '') === 'owners_template') {
+    $pdo->exec("INSERT INTO lstr_email_templates (fanlisting_id, type, enabled, subject, body) VALUES (0, 'join', 1, 'Thank you for joining', 'Password: {fan_password}')");
+}
 
 $_SESSION = ['captcha_join_answer' => 7];
 

@@ -113,8 +113,7 @@ final class KimResetController
                     continue;
                 }
 
-                $sep      = str_contains($kimResetPage, '?') ? '&' : '?';
-                $resetUrl = $kimResetPage . $sep . 'token=' . urlencode($rawToken);
+                $resetUrl = \Luster\Support\ResetLink::withToken($kimResetPage, $rawToken);
 
                 $listing     = $listingRepo->getById($member->fanlistingId);
                 $listingName = $listing !== null ? ($listing->subject ?: $listing->title) : 'Listing #' . $member->fanlistingId;
@@ -202,7 +201,7 @@ final class KimResetController
 
         $confirmReturnUrl = $fallbackUrl;
         if ($rawToken !== '') {
-            $confirmReturnUrl .= (str_contains($confirmReturnUrl, '?') ? '&' : '?') . 'token=' . urlencode($rawToken);
+            $confirmReturnUrl = \Luster\Support\ResetLink::withToken($confirmReturnUrl, $rawToken);
         }
 
         if ($rateLimit->isBlocked($ip, 'kim_reset')) {

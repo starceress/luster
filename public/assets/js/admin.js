@@ -3073,6 +3073,51 @@ document.addEventListener('click', function (e) {
   if (ta) { ta.value = def; ta.focus(); }
 });
 
+// ── Tokens the email composers can't fill in ─────────────────────────────────
+// A saved or hand-written email can hold a password or reset token, and none of the
+// composers have one to put there, so it would go out as plain text.
+
+(function () {
+  var bodies = document.querySelectorAll('textarea.email, #new-tpl-body, #ct-edit-body');
+  if (!bodies.length) return;
+
+  var unfilled = ['{fan_password}', '{kim_password}', '{reset_url}'];
+  var checks   = [];
+
+  bodies.forEach(function (body) {
+    var form    = body.closest('form');
+    var subject = form ? form.querySelector('[name="subject"], [name="subject_suffix"], [name="tpl_subject"]') : null;
+
+    var note = document.createElement('div');
+    note.className = 'callout callout-warn is-hidden';
+    body.parentNode.insertBefore(note, body);
+
+    checks.push(function () {
+      var text  = (subject ? subject.value : '') + ' ' + body.value;
+      var found = unfilled.filter(function (token) { return text.indexOf(token) !== -1; });
+      note.classList.toggle('is-hidden', found.length === 0);
+      note.textContent = found.length === 1
+        ? found[0] + " can't be filled in here, so it would go out as plain text."
+        : found.join(', ') + " can't be filled in here, so they would go out as plain text.";
+    });
+  });
+
+  function checkAll() {
+    checks.forEach(function (check) { check(); });
+  }
+
+  // Loading a saved template sets the fields from script, which fires no input
+  // event, so this also looks again just after any click or dropdown change.
+  function checkSoon() {
+    setTimeout(checkAll, 0);
+  }
+
+  document.addEventListener('input', checkAll);
+  document.addEventListener('change', checkSoon);
+  document.addEventListener('click', checkSoon);
+  checkAll();
+}());
+
 // ── Bulk email compose page ───────────────────────────────────────────────────
 
 (function () {

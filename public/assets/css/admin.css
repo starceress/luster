@@ -1394,6 +1394,8 @@ body:not(:has(:target)) .mini-nav-item[href="#panel-general"], body:has(#panel-g
 
 /* ---- EMAIL TEMPLATES ---------------------------------- */
 
+.email-password-list { scroll-margin-top: 118px; }
+
 .email-scope-select { min-width: 0; }
 
 .email-preview-panel { margin-top: 1rem; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
@@ -2023,7 +2025,7 @@ body.sidebar-open { overflow: hidden; }
 .mini-nav-layout--tokens { grid-template-columns: 1fr; }
 .mini-nav-layout--tokens > .settings-content,
 .mini-nav-layout--tokens > .mini-nav-tokens { grid-column: 1; grid-row: auto; }
-.mini-nav-panel { scroll-margin-top: 160px; }
+.mini-nav-panel, .email-password-list { scroll-margin-top: 160px; }
 }
 
 @media (max-width: 800px) {

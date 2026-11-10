@@ -166,7 +166,7 @@ final class MemberControllerAddTest extends TestCase
         }
     }
 
-    public function testPendingWithEmailOnSendsTheJoinEmailWithAPasswordThatWorks(): void
+    public function testPendingWithEmailOnSendsLustersJoinEmailWithoutThePassword(): void
     {
         foreach ($this->runScenarios(self::onBothSchemas(['post' => self::post(['status' => 'pending', 'email_fan' => '1'])])) as $schema => $r) {
             self::assertSame('Member added and emailed.', $r['flash_success'], $schema);
@@ -175,7 +175,16 @@ final class MemberControllerAddTest extends TestCase
             self::assertStringContainsString('Subject: Thank you for joining Moon FL!', $mail, $schema);
             self::assertStringContainsString('in queue for approval', $mail, $schema);
             self::assertStringContainsString('https://fans.test/moon/reset.php', $mail, $schema);
-            self::assertSame(1, preg_match('/Password:\s*(\S+)/', $mail, $pw), $schema . ': the join email shows the password');
+            self::assertStringNotContainsString('Password:', $mail, $schema . ": Luster's own email doesn't send it");
+        }
+    }
+
+    public function testAnOwnersOwnJoinEmailStillGetsAPasswordThatWorks(): void
+    {
+        $template = ['fanlisting_id' => 1, 'type' => 'join', 'enabled' => 1, 'subject' => 'Welcome', 'body' => 'Password: {fan_password}'];
+
+        foreach ($this->runScenarios(self::onBothSchemas(['post' => self::post(['status' => 'pending', 'email_fan' => '1']), 'templates' => [$template]])) as $schema => $r) {
+            self::assertSame(1, preg_match('/Password:\s*(\S+)/', $r['mails'][0], $pw), $schema . ': a saved email that asks for it gets it');
             self::assertTrue(password_verify($pw[1], (string) $r['members'][1][0]['password']), $schema . ': the emailed password is the saved one');
         }
     }
