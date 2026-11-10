@@ -36,7 +36,16 @@ use Luster\Support\JoinedCategories;
  */
 final class JoinedListingRepo
 {
-    public function __construct(private readonly Database $db) {}
+    /** @param ImportRecordRepo|null $importRecords Defaults to one on $db; tests can pass their own. */
+    public function __construct(
+        private readonly Database $db,
+        private readonly ?ImportRecordRepo $importRecords = null,
+    ) {}
+
+    private function importRecords(): ImportRecordRepo
+    {
+        return $this->importRecords ?? ImportRecordRepo::for($this->db);
+    }
 
     // -----------------------------------------------------------------------
     // Category filter
@@ -689,15 +698,14 @@ final class JoinedListingRepo
     }
 
     /**
-     * Deletes a joined listing by primary key.
+     * Deletes a joined listing by primary key. Its import records go with it, so a
+     * new joined listing given the same ID can't be taken for an imported one; a
+     * delete that fails keeps them.
      */
     public function delete(int $id): bool
     {
-        $stmt = $this->db->prepare(
-            'DELETE FROM lstr_joined WHERE id = :id'
-        );
-
-        return $stmt->execute(['id' => $id]);
+        return $this->importRecords()->deleteWithRecords(ImportRecordRepo::JOINED, [$id],
+            fn(): bool => $this->db->prepare('DELETE FROM lstr_joined WHERE id = :id')->execute(['id' => $id]));
     }
 
     /**

@@ -19,6 +19,7 @@ use Luster\Core\Response;
 use Luster\Core\Validator;
 use Luster\Repositories\ActivityRepo;
 use Luster\Repositories\CategoryRepo;
+use Luster\Repositories\ImportRecordRepo;
 use Luster\Repositories\JoinedListingRepo;
 use Luster\Support\JoinedCategories;
 
@@ -642,11 +643,20 @@ final class JoinedController extends AdminController
             }
         } else {
             // delete
-            $uploadDir = dirname(__DIR__, 3) . '/public/uploads/joined';
-            $delStmt   = $db->prepare('DELETE FROM lstr_joined WHERE id = :id');
+            $uploadDir     = dirname(__DIR__, 3) . '/public/uploads/joined';
+            $delStmt       = $db->prepare('DELETE FROM lstr_joined WHERE id = :id');
+            $importRecords = ImportRecordRepo::for($db);
             foreach ($ids as $id) {
                 $joined = $repo->getById($id);
                 if ($joined === null) {
+                    continue;
+                }
+                // Its import records go with it, so a new joined listing given the same
+                // ID can't be taken for an imported one; a delete that fails keeps them,
+                // and its image.
+                $deleted = $importRecords->deleteWithRecords(ImportRecordRepo::JOINED, [(int) $id],
+                    static fn(): bool => $delStmt->execute(['id' => $id]));
+                if ($deleted === false) {
                     continue;
                 }
                 if ($joined->image !== null && $joined->image !== '') {
@@ -655,7 +665,6 @@ final class JoinedController extends AdminController
                         unlink($oldPath);
                     }
                 }
-                $delStmt->execute(['id' => $id]);
                 ++$count;
             }
         }

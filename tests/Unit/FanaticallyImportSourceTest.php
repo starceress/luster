@@ -203,7 +203,7 @@ final class FanaticallyImportSourceTest extends TestCase
                 email                 TEXT    NOT NULL DEFAULT \'\',
                 image                 TEXT    NULL,
                 pending               INTEGER NOT NULL DEFAULT 0,
-                added_at              TEXT    NULL,
+                created_at            TEXT    NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 sort_order            INTEGER NOT NULL DEFAULT 0,
                 active                INTEGER NOT NULL DEFAULT 1,
                 status                TEXT    NOT NULL DEFAULT \'approved\',
@@ -260,6 +260,13 @@ final class FanaticallyImportSourceTest extends TestCase
                 category_id   INTEGER NOT NULL,
                 PRIMARY KEY (fanlisting_id, category_id)
             )'
+        );
+        $pdo->exec(
+            "CREATE TABLE IF NOT EXISTS lstr_import_records (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, source TEXT NOT NULL, entity TEXT NOT NULL, external_id TEXT NOT NULL,
+                placement TEXT NOT NULL DEFAULT '', target_id INTEGER NOT NULL, fingerprint TEXT NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NULL,
+                UNIQUE (source, entity, external_id, placement))"
         );
         $pdo->exec(
             'CREATE TABLE IF NOT EXISTS lstr_listing_external_refs (
@@ -1470,7 +1477,7 @@ final class FanaticallyImportSourceTest extends TestCase
         $src->exec(
             "CREATE TABLE IF NOT EXISTS affiliates (
                 id           INTEGER PRIMARY KEY AUTOINCREMENT,
-                name         TEXT    NOT NULL DEFAULT '',
+                subject      TEXT    NOT NULL DEFAULT '',
                 url          TEXT    NOT NULL DEFAULT '',
                 image_file   TEXT    NOT NULL DEFAULT '',
                 listing_ids  TEXT    NOT NULL DEFAULT '[]',
@@ -1479,7 +1486,7 @@ final class FanaticallyImportSourceTest extends TestCase
             )"
         );
         $src->prepare(
-            "INSERT INTO affiliates (name, url, listing_ids, is_approved)
+            "INSERT INTO affiliates (subject, url, listing_ids, is_approved)
              VALUES ('Aff One', 'https://aff.example.com', :lids, 1)"
         )->execute(['lids' => json_encode([$listingId])]);
 
@@ -1488,6 +1495,7 @@ final class FanaticallyImportSourceTest extends TestCase
 
         $count = (int) $tgt->query('SELECT COUNT(*) FROM lstr_affiliates WHERE fanlisting_id IS NOT NULL')->fetchColumn();
         self::assertSame(1, $count, 'Affiliate tied to a blank-URL listing must still be imported with its fanlisting_id link, not dropped');
+        self::assertSame('Aff One', $tgt->query('SELECT name FROM lstr_affiliates')->fetchColumn(), "Fanatically's subject is Luster's name");
     }
 
     // -----------------------------------------------------------------------
@@ -2247,7 +2255,7 @@ final class FanaticallyImportSourceTest extends TestCase
                 email                 TEXT    NOT NULL DEFAULT \'\',
                 image                 TEXT    NULL,
                 pending               INTEGER NOT NULL DEFAULT 0,
-                added_at              TEXT    NULL,
+                created_at            TEXT    NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 sort_order            INTEGER NOT NULL DEFAULT 0,
                 active                INTEGER NOT NULL DEFAULT 1,
                 status                TEXT    NOT NULL DEFAULT \'approved\',
@@ -2304,6 +2312,13 @@ final class FanaticallyImportSourceTest extends TestCase
                 category_id   INTEGER NOT NULL,
                 PRIMARY KEY (fanlisting_id, category_id)
             )'
+        );
+        $pdo->exec(
+            "CREATE TABLE IF NOT EXISTS lstr_import_records (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, source TEXT NOT NULL, entity TEXT NOT NULL, external_id TEXT NOT NULL,
+                placement TEXT NOT NULL DEFAULT '', target_id INTEGER NOT NULL, fingerprint TEXT NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NULL,
+                UNIQUE (source, entity, external_id, placement))"
         );
         $pdo->exec(
             'CREATE TABLE IF NOT EXISTS lstr_listing_external_refs (

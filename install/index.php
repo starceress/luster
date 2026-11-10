@@ -972,9 +972,11 @@ function installTables(PDO $pdo): void
             `changes`       TEXT          NOT NULL,
             `submitted_at`  DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
             `review_state`  VARCHAR(32)   NULL,
+            `import_ref`    VARCHAR(100)  NULL,
             PRIMARY KEY (`id`),
             INDEX `idx_fanlisting` (`fanlisting_id`),
-            INDEX `idx_email`      (`member_email`)
+            INDEX `idx_email`      (`member_email`),
+            UNIQUE KEY `uq_pending_updates_import_ref` (`import_ref`)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
 
         // ------------------------------------------------------------------
@@ -1017,6 +1019,24 @@ function installTables(PDO $pdo): void
             PRIMARY KEY (`id`),
             UNIQUE KEY `uq_ext_refs` (`source`, `external_id`),
             KEY `idx_listing_id` (`listing_id`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+
+        // Which source row became which Luster row, per import source (Migration 115):
+        // categories, joined listings, wishes, affiliate placements, adoption
+        // applications and queued updates, so importing again updates instead of copying.
+        "CREATE TABLE IF NOT EXISTS `lstr_import_records` (
+            `id`          INT UNSIGNED  NOT NULL AUTO_INCREMENT,
+            `source`      VARCHAR(50)   NOT NULL,
+            `entity`      VARCHAR(20)   NOT NULL,
+            `external_id` VARCHAR(100)  NOT NULL,
+            `placement`   VARCHAR(20)   NOT NULL DEFAULT '',
+            `target_id`   INT UNSIGNED  NOT NULL,
+            `fingerprint` CHAR(64)      NULL,
+            `created_at`  DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            `updated_at`  DATETIME      NULL,
+            PRIMARY KEY (`id`),
+            UNIQUE KEY `uq_import_records` (`source`, `entity`, `external_id`, `placement`),
+            KEY `idx_import_records_target` (`entity`, `target_id`)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
 
         // Listing lifecycle current-state (Closed / Adopted Out), layered on top of the
@@ -1201,7 +1221,7 @@ function installTables(PDO $pdo): void
          (58),(59),(60),(61),(62),(63),(64),(65),(66),(67),(68),
          (69),(70),(71),(72),(73),(74),(75),(76),(77),(78),
          (79),(80),(81),(82),(83),(84),(85),(86),(87),(88),(89),(90),(91),(92),(93),
-         (94),(95),(96),(97),(98),(99),(100),(101),(102),(103),(104),(105),(106),(107),(108),(109),(110),(111),(112),(113),(114)'
+         (94),(95),(96),(97),(98),(99),(100),(101),(102),(103),(104),(105),(106),(107),(108),(109),(110),(111),(112),(113),(114),(115)'
     );
 }
 

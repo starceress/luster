@@ -14,11 +14,21 @@ declare(strict_types=1);
 namespace Luster\Addons\Wishlist;
 
 use Luster\Core\Database;
+use Luster\Repositories\ImportRecordRepo;
 
 /** Data-access layer for lstr_wishlist. */
 final class WishlistRepo
 {
-    public function __construct(private readonly Database $db) {}
+    /** @param ImportRecordRepo|null $importRecords Defaults to one on $db; tests can pass their own. */
+    public function __construct(
+        private readonly Database $db,
+        private readonly ?ImportRecordRepo $importRecords = null,
+    ) {}
+
+    private function importRecords(): ImportRecordRepo
+    {
+        return $this->importRecords ?? ImportRecordRepo::for($this->db);
+    }
 
     /**
      * Returns wishlist entries ordered by sort_order ASC, id ASC.
@@ -316,10 +326,15 @@ final class WishlistRepo
             ->execute(['image' => $image, 'id' => $id]);
     }
 
-    /** Deletes a wishlist entry by primary key. */
+    /**
+     * Deletes a wishlist entry by primary key. Its import records go with it, so a
+     * new entry given the same ID can't be taken for an imported one; a delete that
+     * fails keeps them.
+     */
     public function delete(int $id): void
     {
-        $this->db->prepare('DELETE FROM lstr_wishlist WHERE id = :id')->execute(['id' => $id]);
+        $this->importRecords()->deleteWithRecords(ImportRecordRepo::WISHLIST, [$id],
+            fn(): bool => $this->db->prepare('DELETE FROM lstr_wishlist WHERE id = :id')->execute(['id' => $id]));
     }
 
     /** Changes the type of a single entry without touching other fields. */

@@ -3669,6 +3669,55 @@ try {
     $errors[] = 'Migration 114 &mdash; ' . htmlspecialchars($e->getMessage(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
 
+// --- Migration 115: imports remember which source row became which Luster row.
+// lstr_import_records: one row per imported category, joined listing, wish, affiliate
+// placement, adoption application and queued update, keyed by where it came from, so a
+// second import updates it instead of adding a copy, and two Fanatically sites never
+// share one. lstr_pending_updates.import_ref marks a queued update an import made, on
+// the request itself, so it goes when the request goes. Luster's own requests leave it
+// NULL, which the unique key allows any number of. Each part is checked first, and the
+// number goes in last. Safe to run again.
+try {
+    $pdo->exec(
+        "CREATE TABLE IF NOT EXISTS `lstr_import_records` (
+            `id`          INT UNSIGNED  NOT NULL AUTO_INCREMENT,
+            `source`      VARCHAR(50)   NOT NULL,
+            `entity`      VARCHAR(20)   NOT NULL,
+            `external_id` VARCHAR(100)  NOT NULL,
+            `placement`   VARCHAR(20)   NOT NULL DEFAULT '',
+            `target_id`   INT UNSIGNED  NOT NULL,
+            `fingerprint` CHAR(64)      NULL,
+            `created_at`  DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            `updated_at`  DATETIME      NULL,
+            PRIMARY KEY (`id`),
+            UNIQUE KEY `uq_import_records` (`source`, `entity`, `external_id`, `placement`),
+            KEY `idx_import_records_target` (`entity`, `target_id`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+    );
+
+    $chkImportRef = $pdo->query(
+        "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+          WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'lstr_pending_updates' AND COLUMN_NAME = 'import_ref'"
+    );
+    if ($chkImportRef !== false && (int) $chkImportRef->fetchColumn() === 0) {
+        $pdo->exec('ALTER TABLE `lstr_pending_updates` ADD COLUMN `import_ref` VARCHAR(100) NULL');
+    }
+    $chkImportRefKey = $pdo->query(
+        "SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS
+          WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'lstr_pending_updates' AND INDEX_NAME = 'uq_pending_updates_import_ref'"
+    );
+    if ($chkImportRefKey !== false && (int) $chkImportRefKey->fetchColumn() === 0) {
+        $pdo->exec('ALTER TABLE `lstr_pending_updates` ADD UNIQUE KEY `uq_pending_updates_import_ref` (`import_ref`)');
+    }
+
+    if (!(int) $pdo->query('SELECT COUNT(*) FROM `lstr_migrations` WHERE migration_number = 115')->fetchColumn()) {
+        $pdo->exec('INSERT IGNORE INTO `lstr_migrations` (migration_number) VALUES (115)');
+        $done[] = 'Migration 115: imports remember which of your old records became which Luster record, so importing again updates them instead of adding copies.';
+    }
+} catch (PDOException $e) {
+    $errors[] = 'Migration 115 &mdash; ' . htmlspecialchars($e->getMessage(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+}
+
 // Build results HTML
 
 echo mig_page('Migration Results', 'Migration Results', 'All migrations have been processed.', mig_render_results($done, $errors), false, $migSelectedSkin);

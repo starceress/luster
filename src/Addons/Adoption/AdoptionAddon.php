@@ -17,6 +17,7 @@ use Luster\Addons\Adoption\Controllers\AdoptionAdminController;
 use Luster\Addons\Adoption\Controllers\AdoptPublicController;
 use Luster\Core\AddonInterface;
 use Luster\Core\Router;
+use Luster\Repositories\ImportRecordRepo;
 use PDO;
 
 /**
@@ -119,10 +120,17 @@ final class AdoptionAddon implements AddonInterface
         }
     }
 
-    /** Drops lstr_adoption_applications and removes the for_adoption column. */
+    /**
+     * Drops lstr_adoption_applications and removes the for_adoption column.
+     * Applications' import records go with the table: a reinstalled table starts
+     * its IDs again, and its new application #1 must never look like an old
+     * import's #1. If they can't be removed, nothing is dropped; if the table can't
+     * be dropped, they're put back.
+     */
     public function uninstall(PDO $pdo): void
     {
-        $pdo->exec('DROP TABLE IF EXISTS `lstr_adoption_applications`');
+        (new ImportRecordRepo($pdo))->dropWithRecords(ImportRecordRepo::ADOPTION,
+            static fn(): int|false => $pdo->exec('DROP TABLE IF EXISTS `lstr_adoption_applications`'));
 
         $colCheck = $pdo->query("SHOW COLUMNS FROM `lstr_fanlisting_settings` LIKE 'for_adoption'")->fetchAll();
         if (!empty($colCheck)) {

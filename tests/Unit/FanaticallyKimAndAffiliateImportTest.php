@@ -145,7 +145,7 @@ final class FanaticallyKimAndAffiliateImportTest extends TestCase
 
     private function addAffiliate(PDO $src, string $url, ?string $listingIds): void
     {
-        $src->prepare('INSERT INTO affiliates (name, url, listing_ids, is_approved) VALUES (:n, :u, :l, 1)')
+        $src->prepare('INSERT INTO affiliates (subject, url, listing_ids, is_approved) VALUES (:n, :u, :l, 1)')
             ->execute(['n' => parse_url($url, PHP_URL_HOST), 'u' => $url, 'l' => $listingIds]);
     }
 
@@ -182,6 +182,18 @@ final class FanaticallyKimAndAffiliateImportTest extends TestCase
         $repo = new AffiliateRepo($this->database($tgt));
         self::assertSame(0, $repo->getCollective()['total'], 'No broken affiliate may become site-wide');
         self::assertSame(1, $repo->getByListing(1)['total']);
+        self::assertSame(['listing.test'], array_column($tgt->query('SELECT name FROM lstr_affiliates')->fetchAll(PDO::FETCH_ASSOC), 'name'), "Fanatically's subject is Luster's name");
+    }
+
+    public function testAnUnreadableAffiliateWithNoAddressIsCalledByItsName(): void
+    {
+        $src = $this->makeSource();
+        $src->exec("INSERT INTO affiliates (subject, url, listing_ids) VALUES ('Old Friend', '', '[1,')");
+        $tgt = $this->makeOwnedTarget();
+
+        $row = $this->resultRow($this->runImport($src, $tgt, $this->options(['import_affiliates' => '1'])), 'Affiliates');
+
+        self::assertSame('Old Friend', $row['skipped_items'][0]['label']);
     }
 
     /** @return array<string, array{0: ?string}> */

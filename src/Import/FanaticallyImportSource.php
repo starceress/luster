@@ -20,6 +20,7 @@ use Luster\Addons\Adoption\AdoptionAddon;
 use Luster\Addons\Kim\KimAddon;
 use Luster\Addons\Wishlist\WishlistAddon;
 use Luster\Models\AdditionalField;
+use Luster\Repositories\ImportRecordRepo;
 use Luster\Support\RequiredColumns;
 use PDO;
 
@@ -127,6 +128,14 @@ final class FanaticallyImportSource implements ImportSourceInterface
      */
     private const SITE_URL_UNREADABLE =
         "Luster couldn't read this Fanatically site's settings to find its Installation URL, which is how it tells one Fanatically site from another. Check the connection details and try again, or type a Source ID on the Options step.";
+
+    /**
+     * Shown when a ticked step keeps import records (lstr_import_records) but
+     * Migration 115 hasn't made the table yet. Without them, a second import
+     * would add copies, so nothing is written first.
+     */
+    private const RECORDS_NEED_MIGRATION =
+        "Luster needs a database update before it can keep track of what it imports from Fanatically, so importing again updates things instead of adding copies. Run the migration page first (Luster needs Migration 115), then import again.";
 
     /** Shown when the Fanatically listings themselves couldn't be read. */
     private const SOURCE_LISTINGS_UNREADABLE =
@@ -261,6 +270,13 @@ final class FanaticallyImportSource implements ImportSourceInterface
             return new ImportPreview([[
                 'type' => 'Source ID', 'found' => 0, 'import' => 0, 'skip' => 0,
                 'warnings' => ["Can't import — " . $keyRefusal],
+            ]], 'fanatically_1x', false);
+        }
+        $recordsRefusal = $this->importRecordsRefusal($target, $options, $caps);
+        if ($recordsRefusal !== null) {
+            return new ImportPreview([[
+                'type' => 'Database update', 'found' => 0, 'import' => 0, 'skip' => 0,
+                'warnings' => ["Can't import — " . $recordsRefusal],
             ]], 'fanatically_1x', false);
         }
 
@@ -599,8 +615,10 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 [$fieldPlans, $fieldNotes, $fieldError, $listingMatches] = $this->readCustomFieldPlans($source, $target, $p, $options, $listingState['index']);
             }
         }
+        $recordsRefusal = $keyRefusal === null ? $this->importRecordsRefusal($target, $options, $caps) : null;
         $refusal = match (true) {
             $keyRefusal !== null                               => ['Source ID', $keyRefusal],
+            $recordsRefusal !== null                           => ['Database update', $recordsRefusal],
             $options->importListings && $listingState === null => ['Database', self::TARGET_UNREADABLE],
             $fieldError !== null                               => ['Custom fields', $fieldError],
             $this->fieldNamesCantBeKept($target, $fieldPlans)  => ['Database update', self::FIELD_NAMES_NEED_MIGRATION],
@@ -641,6 +659,10 @@ final class FanaticallyImportSource implements ImportSourceInterface
             $rows[] = $catRow;
         }
 
+        if ($this->transactionLeftOpen) {
+            return $this->importStopped($rows, $imgRows, $start, $options);
+        }
+
         // ── Phase 3: Owned Listings + per-listing settings ────────────────
         $listingIdMap    = []; // fanatic listing_id → Luster registry pk
         $memberStorage   = []; // fanatic listing_id → member table, its columns, field plan
@@ -658,10 +680,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 if ($ownersRow !== null && self::hasSomethingToReport($ownersRow)) {
                     $rows[] = $ownersRow;
                 }
-                $rows[] = ['type' => 'Import stopped', 'imported' => 0, 'skipped' => 0, 'warnings' => [],
-                           'errors' => [self::TRANSACTION_LEFT_OPEN], 'skipped_items' => []];
-                $this->closeActiveZip($options);
-                return new ImportResult($rows, $imgRows, microtime(true) - $start, 'fanatically_1x');
+                return $this->importStopped($rows, $imgRows, $start, $options);
             }
 
             // Member table + field definitions for every imported listing, even one
@@ -680,14 +699,26 @@ final class FanaticallyImportSource implements ImportSourceInterface
             }
         }
 
+        if ($this->transactionLeftOpen) {
+            return $this->importStopped($rows, $imgRows, $start, $options);
+        }
+
         // ── Phase 4: Members ──────────────────────────────────────────────
         if ($options->importMembers && !empty($listingIdMap)) {
             $rows[] = $this->runMembers($source, $target, $targetSchema, $options, $p, $caps, $listingIdMap, $memberStorage);
         }
 
+        if ($this->transactionLeftOpen) {
+            return $this->importStopped($rows, $imgRows, $start, $options);
+        }
+
         // ── Phase 11: Pending Member Updates ─────────────────────────────
         if ($options->importMembers && $caps['has_pending_update'] && !empty($listingIdMap)) {
             $rows[] = $this->runPendingUpdates($source, $target, $targetSchema, $p, $listingIdMap, $memberStorage, $options);
+        }
+
+        if ($this->transactionLeftOpen) {
+            return $this->importStopped($rows, $imgRows, $start, $options);
         }
 
         // ── Phase 5: Affiliates ───────────────────────────────────────────
@@ -699,6 +730,10 @@ final class FanaticallyImportSource implements ImportSourceInterface
             }
         }
 
+        if ($this->transactionLeftOpen) {
+            return $this->importStopped($rows, $imgRows, $start, $options);
+        }
+
         // ── Phase 6: Codes ────────────────────────────────────────────────
         if ($options->importCodes) {
             [$codeRow, $imgCodes] = $this->runCodes($source, $target, $options, $p, $listingIdMap, $migrator);
@@ -708,6 +743,10 @@ final class FanaticallyImportSource implements ImportSourceInterface
             }
         }
 
+        if ($this->transactionLeftOpen) {
+            return $this->importStopped($rows, $imgRows, $start, $options);
+        }
+
         // ── Phase 7: Joined listings ──────────────────────────────────────
         if ($options->importJoined) {
             [$joinRow, $imgJoin] = $this->runJoined($source, $target, $options, $p, $caps, $categoryIdMap, $migrator);
@@ -715,6 +754,10 @@ final class FanaticallyImportSource implements ImportSourceInterface
             if ($imgJoin['copied'] + $imgJoin['skipped'] > 0) {
                 $imgRows[] = array_merge(['type' => 'Images (joined)'], $imgJoin);
             }
+        }
+
+        if ($this->transactionLeftOpen) {
+            return $this->importStopped($rows, $imgRows, $start, $options);
         }
 
         // ── Phase 8: Wishlist (conditional) ───────────────────────────────
@@ -732,6 +775,10 @@ final class FanaticallyImportSource implements ImportSourceInterface
             }
         }
 
+        if ($this->transactionLeftOpen) {
+            return $this->importStopped($rows, $imgRows, $start, $options);
+        }
+
         // ── Phase 9: KIM (conditional) ────────────────────────────────────
         if ($options->importKim && $caps['has_kim']) {
             if (AddonAutoInstaller::ensureInstalled($target, KimAddon::class) || $this->kimAddonInstalled($target)) {
@@ -743,6 +790,10 @@ final class FanaticallyImportSource implements ImportSourceInterface
             }
         }
 
+        if ($this->transactionLeftOpen) {
+            return $this->importStopped($rows, $imgRows, $start, $options);
+        }
+
         // ── Phase 10: Adoption applications (conditional) ─────────────────
         if ($options->fnImportAdoption && $caps['has_adoption']) {
             if (AddonAutoInstaller::ensureInstalled($target, AdoptionAddon::class) || $this->adoptionAddonInstalled($target)) {
@@ -752,6 +803,10 @@ final class FanaticallyImportSource implements ImportSourceInterface
                            'warnings' => ['Adoption add-on could not be installed automatically — adoption applications were skipped.'],
                            'errors' => [], 'skipped_items' => []];
             }
+        }
+
+        if ($this->transactionLeftOpen) {
+            return $this->importStopped($rows, $imgRows, $start, $options);
         }
 
         // ── Phase 12: Site settings (optional) ────────────────────────────
@@ -782,6 +837,22 @@ final class FanaticallyImportSource implements ImportSourceInterface
         }
     }
 
+    /**
+     * The results when a save left a transaction open (transactionLeftOpen): what
+     * ran so far, then an "Import stopped" row. Nothing after it runs, because its
+     * first write would commit the half-undone save.
+     *
+     * @param list<array<string,mixed>> $rows
+     * @param list<array<string,mixed>> $imgRows
+     */
+    private function importStopped(array $rows, array $imgRows, float $start, ImportOptions $options): ImportResult
+    {
+        $rows[] = ['type' => 'Import stopped', 'imported' => 0, 'skipped' => 0, 'warnings' => [],
+                   'errors' => [self::TRANSACTION_LEFT_OPEN], 'skipped_items' => []];
+        $this->closeActiveZip($options);
+        return new ImportResult($rows, $imgRows, microtime(true) - $start, 'fanatically_1x');
+    }
+
     // -----------------------------------------------------------------------
     // Phase 2 — Categories
     // -----------------------------------------------------------------------
@@ -798,132 +869,378 @@ final class FanaticallyImportSource implements ImportSourceInterface
         $errors       = [];
         $skippedItems = [];
         $srcIdToNewId = [];
+        $stopped      = static fn(string $error): array => [
+            ['type' => 'Categories', 'imported' => 0, 'skipped' => 0, 'warnings' => [], 'errors' => [$error], 'skipped_items' => []],
+            [],
+        ];
 
         try {
-            $orderBy = $caps['no_parent_id'] ? 'ORDER BY id ASC' : 'ORDER BY parent_id ASC, id ASC';
-            $rows    = $source->query("SELECT * FROM `{$p}categories` {$orderBy}")->fetchAll();
+            $rows = self::strictRows($source, "SELECT * FROM `{$p}categories` ORDER BY id ASC");
         } catch (\Throwable $e) {
-            return [
-                ['type' => 'Categories', 'imported' => 0, 'skipped' => 0, 'warnings' => [],
-                 'errors' => ['Could not read source categories: ' . $e->getMessage()], 'skipped_items' => []],
-                [],
-            ];
+            return $stopped('Could not read source categories: ' . $e->getMessage());
         }
 
-        // Build map of which listing approved_by values use each category (for seed matching)
+        // Which networks the listings in each category belong to (for seed matching)
         $catApprovedBy = $this->buildCategoryApprovedByMap($source, $p, $caps);
 
-        // Load existing Luster categories
-        $existStmt = $target->prepare('SELECT id, name, source FROM lstr_categories');
-        $existStmt->execute();
-        $existing = [];
-        foreach ($existStmt->fetchAll() as $row) {
-            $existing[(string) $row['source'] . ':' . strtolower((string) $row['name'])] = (int) $row['id'];
-            $existing['any:' . strtolower((string) $row['name'])]                        = (int) $row['id'];
-        }
-
-        $insStmt = $target->prepare(
-            'INSERT INTO lstr_categories (name, slug, source, parent_id) VALUES (:name, :slug, :source, :parent_id)'
-        );
-
-        // Track slugs already in the DB + newly created in this batch to avoid collisions.
-        $seenSlugs = [];
+        // Luster's categories, and which of them earlier imports brought in. Read
+        // strictly: taken as "nothing there", every category would be added again.
+        $info         = []; // id => [name, source, parent]
+        $existing     = []; // "source:name" and "any:name" => id, for resolveSeedId()
+        $customByName = []; // lowercased custom name => id
+        $seenSlugs    = []; // source => slug => true
         try {
-            foreach ($target->query("SELECT source, slug FROM lstr_categories WHERE slug != ''")->fetchAll() as $sr) {
-                $seenSlugs[(string) $sr['source']][(string) $sr['slug']] = true;
+            foreach (self::strictRows($target, 'SELECT id, name, slug, source, parent_id FROM lstr_categories') as $row) {
+                $id        = (int) $row['id'];
+                $nameLower = strtolower((string) $row['name']);
+                $info[$id] = [
+                    'name'   => (string) $row['name'],
+                    'source' => (string) $row['source'],
+                    'parent' => $row['parent_id'] !== null ? (int) $row['parent_id'] : null,
+                ];
+                $existing[$row['source'] . ':' . $nameLower] = $id;
+                $existing['any:' . $nameLower]               = $id;
+                if ((string) $row['source'] === 'custom') {
+                    $customByName[$nameLower] = $id;
+                }
+                if ((string) $row['slug'] !== '') {
+                    $seenSlugs[(string) $row['source']][(string) $row['slug']] = true;
+                }
             }
-        } catch (\Throwable) {}
+            $records = new ImportRecordRepo($target);
+            $mine    = $records->forSource($this->listingRefSource(), ImportRecordRepo::CATEGORY);
+            $held    = $records->heldTargets(ImportRecordRepo::CATEGORY);
+        } catch (\Throwable $e) {
+            return $stopped("Luster couldn't read its categories or what earlier imports brought in (" . $e->getMessage() . '), so no categories were imported. Try the import again.');
+        }
+        $writer    = new RecordedRowWriter($target, $records);
+        $overwrite = $options->conflictStrategy !== 'skip';
+        $managed   = []; // source category ids whose parent this import sets (pass 2)
 
-        // Tracks Luster category IDs inserted during THIS run. When a second source
-        // category tries to reuse the same name, we know it was just created and must
-        // get its own distinct entry (suffixed) rather than silently collapsing.
-        $newlyCreated = []; // luster_id → true
-
+        // Pass 1: which Luster category each one is.
         foreach ($rows as $cat) {
-            $srcId    = (int) $cat['id'];
-            $name     = trim((string) $cat['name']);
-            $parentId = $caps['no_parent_id'] ? 0 : (int) ($cat['parent_id'] ?? 0);
+            $srcId     = (int) $cat['id'];
+            $name      = trim((string) $cat['name']);
+            $nameLower = strtolower($name);
 
             if ($name === '') {
                 $skippedItems[] = ['label' => "Category #{$srcId}", 'reason' => 'Empty name'];
                 $skipped++;
                 continue;
             }
+            $label  = "Category '{$name}'";
+            $record = $this->importRecord(ImportRecordRepo::CATEGORY, (string) $srcId);
 
-            $lusterParentId = null;
-            if ($parentId > 0 && isset($srcIdToNewId[$parentId])) {
-                $lusterParentId = $srcIdToNewId[$parentId];
-            }
-
-            // Try to match to an official TFL/TAFL seed
-            $nameLower  = strtolower($name);
-            $resolvedId = null;
-
-            if (isset($seedNames[$nameLower])) {
-                $seedInfo    = $seedNames[$nameLower];
-                $approvedBys = $catApprovedBy[$srcId] ?? [];
-                $resolvedId  = $this->resolveSeedId($seedInfo, $approvedBys, $existing, $nameLower);
-            }
-
-            if ($resolvedId === null) {
-                // Custom category resolution.
-                // Reuse a pre-existing Luster category with the same name, unless that
-                // entry was created during THIS run (meaning a different source category
-                // already claimed it). In that case, suffix the name to preserve both.
-                $key = 'custom:' . $nameLower;
-
-                if (isset($existing[$key]) && !isset($newlyCreated[$existing[$key]])) {
-                    // Safe to reuse — the match is pre-existing in Luster, not a collision
-                    $resolvedId = $existing[$key];
-                } else {
-                    // Either the name is new, or it was just created this run; build a unique name
-                    $finalName = $name;
-                    $finalKey  = $key;
-                    $suffix    = 2;
-                    while (isset($existing[$finalKey])) {
-                        $finalName = $name . ' (' . $suffix . ')';
-                        $finalKey  = 'custom:' . strtolower($finalName);
-                        $suffix++;
-                    }
-                    $baseSlug  = \Luster\Repositories\CategoryRepo::slugify($finalName);
-                    $slug      = $baseSlug;
-                    $sn = 2;
-                    while (isset($seenSlugs['custom'][$slug])) {
-                        $slug = $baseSlug . '-' . $sn++;
-                    }
-                    $seenSlugs['custom'][$slug] = true;
-
-                    try {
-                        $insStmt->execute([
-                            'name'      => $finalName,
-                            'slug'      => $slug,
-                            'source'    => 'custom',
-                            'parent_id' => $lusterParentId,
-                        ]);
-                        $resolvedId = (int) $target->lastInsertId();
-                        $existing[$finalKey]                         = $resolvedId;
-                        $existing['any:' . strtolower($finalName)]   = $resolvedId;
-                        $newlyCreated[$resolvedId]                   = true;
-                        $imported++;
-                    } catch (\Throwable $e) {
-                        $errors[] = "Category '{$name}': " . $e->getMessage();
-                        continue;
-                    }
+            // 1. Its record.
+            $recorded = $mine[ImportRecordRepo::key((string) $srcId)]['target_id'] ?? null;
+            if ($recorded !== null && isset($info[$recorded])) {
+                $srcIdToNewId[$srcId] = $recorded;
+                if ($info[$recorded]['source'] === 'custom' && $overwrite) {
+                    $managed[$srcId] = true;
                 }
-            } else {
-                if ($options->conflictStrategy === 'skip') {
+                if (!$overwrite) {
                     $skipped++;
                 }
+                continue;
             }
 
-            $srcIdToNewId[$srcId] = $resolvedId;
+            // 2. An official TFL/TAFL category. Those are shared: any number of
+            //    records can point at one, and one never blocks another.
+            $seedId = isset($seedNames[$nameLower])
+                ? $this->resolveSeedId($seedNames[$nameLower], $catApprovedBy[$srcId] ?? [], $existing, $nameLower)
+                : null;
+            if ($seedId !== null && isset($info[$seedId]) && $info[$seedId]['source'] !== 'custom') {
+                $result = $writer->save('lstr_categories', $seedId, null, $record);
+                if ($result['outcome'] === RecordedRowWriter::SAVED) {
+                    $srcIdToNewId[$srcId] = $seedId;
+                    if (!$overwrite) {
+                        $skipped++;
+                    }
+                    continue;
+                }
+                $failure  = $this->failedSave($label, $result);
+                $errors[] = $failure['error'];
+                if ($failure['stop']) {
+                    break;
+                }
+                continue;
+            }
+
+            // 3. A custom category with this name that no other record holds. Two
+            //    with one name from one site stay two, and so do two from two sites.
+            [$claimId] = self::claimable(isset($customByName[$nameLower]) ? [$customByName[$nameLower]] : [], $held);
+            if ($claimId !== null) {
+                $result = $writer->save('lstr_categories', $claimId, null, $record);
+                if ($result['outcome'] === RecordedRowWriter::SAVED) {
+                    $srcIdToNewId[$srcId] = $claimId;
+                    $held[$claimId]       = true;
+                    if ($overwrite) {
+                        $managed[$srcId] = true;
+                    } else {
+                        $skipped++;
+                    }
+                    continue;
+                }
+                $failure  = $this->failedSave($label, $result);
+                $errors[] = $failure['error'];
+                if ($failure['stop']) {
+                    break;
+                }
+                continue;
+            }
+
+            // 4. A new custom category, numbered when its name is taken.
+            $finalName = $name;
+            $suffix    = 2;
+            while (isset($customByName[strtolower($finalName)])) {
+                $finalName = $name . ' (' . $suffix++ . ')';
+            }
+            $baseSlug = \Luster\Repositories\CategoryRepo::slugify($finalName);
+            $slug     = $baseSlug;
+            $sn       = 2;
+            while (isset($seenSlugs['custom'][$slug])) {
+                $slug = $baseSlug . '-' . $sn++;
+            }
+
+            $result = $writer->save('lstr_categories', null, ['name' => $finalName, 'slug' => $slug, 'source' => 'custom', 'parent_id' => null], $record);
+            if ($result['outcome'] === RecordedRowWriter::SAVED) {
+                $id                                     = $result['id'];
+                $srcIdToNewId[$srcId]                   = $id;
+                $info[$id]                              = ['name' => $finalName, 'source' => 'custom', 'parent' => null];
+                $customByName[strtolower($finalName)]   = $id;
+                $existing['custom:' . strtolower($finalName)] = $id;
+                $existing['any:' . strtolower($finalName)]    = $id;
+                $seenSlugs['custom'][$slug]             = true;
+                $held[$id]                              = true;
+                $managed[$srcId]                        = true;
+                $imported++;
+                continue;
+            }
+            $failure  = $this->failedSave($label, $result);
+            $errors[] = $failure['error'];
+            if ($failure['stop']) {
+                break;
+            }
+        }
+
+        // Pass 2: where each one goes, once every category is known.
+        $warnings = [];
+        if (!$caps['no_parent_id'] && !$this->transactionLeftOpen) {
+            [$warnings, $parentErrors] = $this->placeCategories($target, $rows, $srcIdToNewId, $managed, $info);
+            $errors = array_merge($errors, $parentErrors);
         }
 
         return [
             ['type' => 'Categories', 'imported' => $imported, 'skipped' => $skipped,
-             'warnings' => [], 'errors' => $errors, 'skipped_items' => $skippedItems],
+             'warnings' => $warnings, 'errors' => $errors, 'skipped_items' => $skippedItems],
             $srcIdToNewId,
         ];
+    }
+
+    /**
+     * Pass 2 of the Categories step: each custom category this import placed gets
+     * its Fanatically parent, by the rules the admin form uses (CategoryRepo): one
+     * level only, and a parent has to be a top-level custom category.
+     *
+     *  - Only categories in $managed move: one this import created, and under
+     *    Overwrite one with a record or claimed by name. Skip never moves a
+     *    category Luster already had, and official TFL/TAFL categories never move.
+     *  - Deeper than one level in Fanatically: it goes under its top-level
+     *    ancestor and keeps its own name.
+     *  - A loop, a parent that's gone or wasn't imported, an official parent, or a
+     *    parent that would make two levels in Luster: it's top-level.
+     *
+     * Each of those is noted. The parents are saved as one batch
+     * (saveCategoryParents()); when that fails, it's an error, every category stays
+     * where it was, and the notes are left out, since they say where things went.
+     *
+     * @param list<array<string,mixed>>                                   $rows    Fanatically's categories
+     * @param array<int,int>                                              $map     Fanatically id => Luster id
+     * @param array<int,true>                                             $managed Fanatically ids this import places
+     * @param array<int, array{name: string, source: string, parent: ?int}> $info    Luster's categories, this import's included
+     * @return array{0: list<string>, 1: list<string>} notes, errors
+     */
+    private function placeCategories(PDO $target, array $rows, array $map, array $managed, array $info): array
+    {
+        $srcParent = [];
+        $srcName   = [];
+        foreach ($rows as $row) {
+            $srcParent[(int) $row['id']] = (int) ($row['parent_id'] ?? 0);
+            $srcName[(int) $row['id']]   = trim((string) $row['name']);
+        }
+
+        $notes = [];
+        $want  = []; // Luster id => the parent it should have (null = top level)
+        foreach (array_keys($managed) as $srcId) {
+            $lid = $map[$srcId] ?? null;
+            if ($lid === null || isset($want[$lid])) {
+                continue;
+            }
+            $name  = $info[$lid]['name'];
+            $up    = $srcParent[$srcId] ?? 0;
+            $seen  = [$srcId => true];
+            $deep  = false;
+            $issue = null;
+            while ($up !== 0) {
+                if (isset($seen[$up])) {
+                    $issue = "{$name}: its parent categories in Fanatically go round in a circle, so it's a top-level category in Luster.";
+                    break;
+                }
+                if (!isset($srcParent[$up])) {
+                    $issue = "{$name}: its parent category isn't in Fanatically anymore, so it's a top-level category in Luster.";
+                    break;
+                }
+                $seen[$up] = true;
+                if ($srcParent[$up] === 0) {
+                    break;
+                }
+                $deep = true;
+                $up   = $srcParent[$up];
+            }
+            if ($up === 0 || $issue !== null) {
+                $want[$lid] = null;
+                if ($issue !== null) {
+                    $notes[] = $issue;
+                }
+                continue;
+            }
+
+            $parentId = $map[$up] ?? null;
+            if ($parentId === null) {
+                $want[$lid] = null;
+                $notes[]    = "{$name}: its parent category, {$srcName[$up]}, wasn't imported, so it's a top-level category in Luster.";
+                continue;
+            }
+            if ($info[$parentId]['source'] !== 'custom') {
+                $want[$lid] = null;
+                $notes[]    = "{$name}: its parent, {$info[$parentId]['name']}, is an official TFL/TAFL category, and custom categories can't go under those in Luster, so it's a top-level category.";
+                continue;
+            }
+            if ($parentId === $lid) {
+                $want[$lid] = null;
+                continue;
+            }
+            $want[$lid] = $parentId;
+            if ($deep) {
+                $notes[] = "{$name}: it's more than one level deep in Fanatically, and Luster allows one, so it's under {$info[$parentId]['name']}.";
+            }
+        }
+
+        // One level only, checked against Luster as it will be: the parent has to be
+        // top-level, and a category with children of its own can't go under another.
+        $parentOf = [];
+        foreach ($info as $id => $category) {
+            $parentOf[$id] = array_key_exists($id, $want) ? $want[$id] : $category['parent'];
+        }
+        $hasChildren = [];
+        foreach ($parentOf as $id => $parentId) {
+            if ($parentId !== null) {
+                $hasChildren[$parentId] = true;
+            }
+        }
+        foreach ($want as $lid => $parentId) {
+            if ($parentId !== null && ($parentOf[$parentId] !== null || isset($hasChildren[$lid]))) {
+                $want[$lid] = null;
+                $notes[]    = "{$info[$lid]['name']}: Luster allows one level of categories, and putting it under {$info[$parentId]['name']} would make two, so it's a top-level category.";
+            }
+        }
+
+        $changes = []; // Luster id => its new parent
+        foreach ($want as $lid => $parentId) {
+            if ($parentId !== $info[$lid]['parent']) {
+                $changes[$lid] = $parentId;
+            }
+        }
+        $error = $changes === [] ? null : $this->saveCategoryParents($target, $changes, $info);
+
+        // The notes say where categories went, so they only stand when they did.
+        return $error === null ? [array_values(array_unique($notes)), []] : [[], [$error]];
+    }
+
+    /**
+     * Saves pass 2's parent changes as one batch: all of them or none, because only
+     * some of them could leave two levels where Luster allows one (C under A, then
+     * A under B). The parents they replace are read first, in the same transaction.
+     * A table that can't roll back (MyISAM) keeps what it did, so after a failure
+     * each one is read back, put back by hand if it needs it, and read again.
+     *
+     * @param array<int, ?int> $changes Luster id => the parent it gets (null = top level)
+     * @param array<int, array{name: string, source: string, parent: ?int}> $info
+     * @return string|null The error, or null when they're all saved.
+     */
+    private function saveCategoryParents(PDO $target, array $changes, array $info): ?string
+    {
+        $name     = static fn(int $id): string => $info[$id]['name'] ?? "#{$id}";
+        $parentOf = static function (int $id) use ($target, $name): ?int {
+            $st = $target->prepare('SELECT parent_id FROM lstr_categories WHERE id = :id');
+            if ($st === false || !$st->execute(['id' => $id])) {
+                throw new \RuntimeException("the database didn't answer");
+            }
+            $row = $st->fetch(PDO::FETCH_ASSOC);
+            $st->closeCursor();
+            if ($row === false) {
+                throw new \RuntimeException("{$name($id)} isn't in Luster anymore");
+            }
+            return $row['parent_id'] !== null ? (int) $row['parent_id'] : null;
+        };
+        $setParent = static function (int $id, ?int $parentId) use ($target): void {
+            $st = $target->prepare('UPDATE lstr_categories SET parent_id = :pid WHERE id = :id');
+            if ($st === false || !$st->execute(['pid' => $parentId, 'id' => $id])) {
+                throw new \RuntimeException("the database didn't accept it");
+            }
+        };
+
+        $before = []; // Luster id => its parent before this batch
+        try {
+            $target->beginTransaction();
+            foreach (array_keys($changes) as $id) {
+                $before[$id] = $parentOf($id);
+            }
+            foreach ($changes as $id => $parentId) {
+                $setParent($id, $parentId);
+            }
+            $target->commit();
+            return null;
+        } catch (\Throwable $e) {
+            $error = $e->getMessage();
+        }
+
+        if ($target->inTransaction()) {
+            try {
+                $target->rollBack();
+            } catch (\Throwable) {}
+            if ($target->inTransaction()) {
+                $this->transactionLeftOpen = true;
+                return "Categories: Luster couldn't set their parent categories ({$error}), and couldn't finish undoing it.";
+            }
+        }
+
+        foreach ($before as $id => $parentId) {
+            try {
+                if ($parentOf($id) !== $parentId) {
+                    $setParent($id, $parentId);
+                }
+            } catch (\Throwable) {
+                // Read again below, with the rest.
+            }
+        }
+        $left = [];
+        foreach ($before as $id => $parentId) {
+            try {
+                $now = $parentOf($id);
+            } catch (\Throwable $e) {
+                $left[] = "Luster couldn't check where {$name($id)} is (" . $e->getMessage() . ')';
+                continue;
+            }
+            if ($now !== $parentId) {
+                $left[] = $now === null ? "{$name($id)} is a top-level category now" : "{$name($id)} is under {$name($now)} now";
+            }
+        }
+
+        return $left === []
+            ? "Categories: Luster couldn't set their parent categories ({$error}), so they're all where they were. Import again to place them."
+            : "Categories: Luster couldn't set their parent categories ({$error}), and couldn't put them all back: " . implode('; ', $left)
+                . '. Check your categories in Luster, then import again.';
     }
 
     // -----------------------------------------------------------------------
@@ -1504,56 +1821,59 @@ final class FanaticallyImportSource implements ImportSourceInterface
         ImportOptions $options, string $p,
         array $listingIdMap, ?ImageMigrator $migrator
     ): array {
-        $imported     = 0;
-        $skipped      = 0;
-        $errors       = [];
+        $imported       = 0;
+        $skipped        = 0;
+        $errors         = [];
         $skippedItems   = [];
         $imgCopied      = 0;
         $imgSkipped     = 0;
         $imgErrors      = [];
         $malformedCount = 0;
-
-        // Build existing (fanlisting_id, url) → id map for dedup / overwrite
-        $existingSet = []; // key → affiliate id
-        try {
-            $st = $target->query('SELECT id, fanlisting_id, url FROM lstr_affiliates');
-            foreach ($st ? $st->fetchAll() : [] as $row) {
-                $key = ((int) ($row['fanlisting_id'] ?? 0)) . ':' . strtolower(rtrim((string) $row['url'], '/'));
-                $existingSet[$key] = (int) $row['id'];
-            }
-        } catch (\Throwable) {}
-
-        $insStmt = $target->prepare(
-            'INSERT INTO lstr_affiliates
-               (fanlisting_id, name, email, url, image, pending, added_at,
-                link_status, link_checked_at, link_redirect_url,
-                reciprocal_status, reciprocal_checked_at)
-             VALUES
-               (:fid, :name, :email, :url, :image, :pending, :added_at,
-                :link_status, :link_checked_at, :link_redirect_url,
-                :reciprocal_status, :reciprocal_checked_at)'
-        );
+        $stopped        = static fn(string $error): array => [
+            ['type' => 'Affiliates', 'imported' => 0, 'skipped' => 0, 'warnings' => [], 'errors' => [$error], 'skipped_items' => []],
+            ['copied' => 0, 'skipped' => 0, 'errors' => []],
+        ];
 
         try {
             $st   = $source->query("SELECT * FROM `{$p}affiliates` ORDER BY id ASC");
             $rows = $st ? $st->fetchAll() : [];
         } catch (\Throwable $e) {
-            return [
-                ['type' => 'Affiliates', 'imported' => 0, 'skipped' => 0, 'warnings' => [],
-                 'errors' => ['Could not read affiliates: ' . $e->getMessage()], 'skipped_items' => []],
-                ['copied' => 0, 'skipped' => 0, 'errors' => []],
-            ];
+            return $stopped('Could not read affiliates: ' . $e->getMessage());
         }
 
+        // Luster's affiliates, and which of them earlier imports brought in. Read
+        // strictly: taken as "nothing there", every affiliate would be added again.
+        $listingOf = []; // affiliate id => its listing (0 = collective)
+        $byUrl     = []; // "listing:address" => affiliate ids
+        try {
+            foreach (self::strictRows($target, 'SELECT id, fanlisting_id, url FROM lstr_affiliates') as $row) {
+                $id  = (int) $row['id'];
+                $fid = (int) ($row['fanlisting_id'] ?? 0);
+                $key = self::rowAddressKey((string) $row['url']);
+                $listingOf[$id] = $fid;
+                if ($key !== '') {
+                    $byUrl[$fid . ':' . $key][] = $id;
+                }
+            }
+            $records = new ImportRecordRepo($target);
+            $mine    = $records->forSource($this->listingRefSource(), ImportRecordRepo::AFFILIATE);
+            $held    = $records->heldTargets(ImportRecordRepo::AFFILIATE);
+        } catch (\Throwable $e) {
+            return $stopped("Luster couldn't read its affiliates or what earlier imports brought in (" . $e->getMessage() . '), so no affiliates were imported. Try the import again.');
+        }
+        $writer = new RecordedRowWriter($target, $records);
+
         foreach ($rows as $aff) {
-            $url  = rtrim(trim((string) ($aff['url'] ?? '')), '/');
+            $affId = (int) ($aff['id'] ?? 0);
+            $url   = rtrim(trim((string) ($aff['url'] ?? '')), '/');
+            $key   = self::rowAddressKey($url);
 
             // Which fanlistings this affiliate belongs to. A list Luster can't read
             // is skipped and reported, never turned into a site-wide affiliate.
             [$scope, $decoded] = $this->parseAffiliateListingIds($aff['listing_ids'] ?? null);
             if ($scope === 'malformed') {
                 $skippedItems[] = [
-                    'label'  => $url !== '' ? $url : (string) ($aff['name'] ?? '?'),
+                    'label'  => $url !== '' ? $url : (string) ($aff['subject'] ?? '?'),
                     'reason' => "Its list of fanlistings (listing_ids) couldn't be read, so it wasn't imported: "
                         . mb_substr(trim((string) ($aff['listing_ids'] ?? '')), 0, 80),
                 ];
@@ -1562,20 +1882,25 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 continue;
             }
 
-            $targets = [];
+            // One placement per listing it's on, or 'collective' (R3). A listing that
+            // wasn't imported, or was refused, costs that placement only.
+            $placements = []; // placement => Luster listing (0 = collective)
             if ($scope === 'collective') {
-                $targets[] = null; // fanlisting_id = NULL
+                $placements['collective'] = 0;
             } else {
                 foreach ($decoded as $lid) {
                     if ($lid === 0) {
-                        $targets[] = null;
+                        $placements['collective'] = 0;
                     } elseif (isset($listingIdMap[$lid])) {
-                        $targets[] = $listingIdMap[$lid];
+                        $placements["listing:{$lid}"] = (int) $listingIdMap[$lid];
                     } else {
                         $skippedItems[] = ['label' => $url, 'reason' => "Fanatically listing_id {$lid} not imported"];
                         $skipped++;
                     }
                 }
+            }
+            if ($placements === []) {
+                continue;
             }
 
             // Migrate image once
@@ -1591,74 +1916,89 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 }
             }
 
-            $name    = (string) ($aff['subject'] ?? '');
-            $email   = (string) ($aff['email']   ?? '');
-            $pending = (int) ($aff['is_approved'] ?? 1) === 0 ? 1 : 0;
-            $addedAt = (string) ($aff['added_at'] ?? date('Y-m-d'));
+            $values = [
+                'name'                  => (string) ($aff['subject'] ?? ''),
+                'email'                 => (string) ($aff['email']   ?? ''),
+                'image'                 => $newImage,
+                'pending'               => (int) ($aff['is_approved'] ?? 1) === 0 ? 1 : 0,
+                'link_status'           => $this->mapLinkStatus((string) ($aff['link_status'] ?? 'unchecked')),
+                'link_checked_at'       => ($aff['link_checked_at'] ?? null) ?: null,
+                'link_redirect_url'     => (string) ($aff['link_redirect_url'] ?? ''),
+                'reciprocal_status'     => $this->mapReciprocalStatus((string) ($aff['reciprocal_status'] ?? 'unchecked')),
+                'reciprocal_checked_at' => ($aff['reciprocal_checked_at'] ?? null) ?: null,
+            ];
+            $label = "Affiliate '" . ($url !== '' ? $url : (string) ($aff['subject'] ?? "#{$affId}")) . "'";
 
-            foreach ($targets as $fid) {
-                $key = (($fid ?? 0)) . ':' . strtolower($url);
-                if (isset($existingSet[$key])) {
-                    if ($options->conflictStrategy === 'skip') {
+            // Placements that land on one Luster listing (two Fanatically listings
+            // sharing it) share that listing's row.
+            $rowForListing = []; // Luster listing => this affiliate's row there
+            foreach ($placements as $placement => $fid) {
+                $recorded = $mine[ImportRecordRepo::key((string) $affId, $placement)]['target_id'] ?? null;
+                $rowId    = $recorded !== null && ($listingOf[$recorded] ?? null) === $fid ? $recorded : null;
+                $claimed  = false;
+                if ($rowId === null && isset($rowForListing[$fid])) {
+                    $rowId   = $rowForListing[$fid];
+                    $claimed = true;
+                } elseif ($rowId === null && $key !== '') {
+                    [$rowId, $could] = self::claimable($byUrl[$fid . ':' . $key] ?? [], $held);
+                    if ($could > 1) {
+                        $skippedItems[] = ['label' => $url, 'reason' => "Luster already has {$could} affiliates at this address " . ($fid === 0 ? 'for the collective' : 'on this listing') . ", so it wasn't imported there: it can't tell which one this is."];
                         $skipped++;
                         continue;
                     }
-                    // overwrite: update the existing row
-                    try {
-                        $target->prepare(
-                            'UPDATE lstr_affiliates
-                             SET name=:name, email=:email, image=:image, pending=:pending,
-                                 link_status=:link_status, link_checked_at=:link_checked_at,
-                                 link_redirect_url=:link_redirect_url,
-                                 reciprocal_status=:reciprocal_status,
-                                 reciprocal_checked_at=:reciprocal_checked_at
-                             WHERE id=:id'
-                        )->execute([
-                            'name'                  => $name,
-                            'email'                 => $email,
-                            'image'                 => $newImage,
-                            'pending'               => $pending,
-                            'link_status'           => $this->mapLinkStatus((string) ($aff['link_status'] ?? 'unchecked')),
-                            'link_checked_at'       => ($aff['link_checked_at'] ?? null) ?: null,
-                            'link_redirect_url'     => (string) ($aff['link_redirect_url'] ?? ''),
-                            'reciprocal_status'     => $this->mapReciprocalStatus((string) ($aff['reciprocal_status'] ?? 'unchecked')),
-                            'reciprocal_checked_at' => ($aff['reciprocal_checked_at'] ?? null) ?: null,
-                            'id'                    => $existingSet[$key],
-                        ]);
+                    $claimed = $rowId !== null;
+                }
+
+                $record = $this->importRecord(ImportRecordRepo::AFFILIATE, (string) $affId, $placement);
+                if ($rowId !== null && ($options->conflictStrategy === 'skip' || isset($rowForListing[$fid]))) {
+                    // Left as it is (Skip, or this run already wrote it for another
+                    // placement). A row claimed for this placement gets its record.
+                    $result = $claimed ? $writer->save('lstr_affiliates', $rowId, null, $record) : null;
+                    if (!isset($rowForListing[$fid])) {
+                        $skipped++;
+                    }
+                } else {
+                    $columns = $rowId !== null
+                        // The address too: an affiliate found by its record may have moved since.
+                        ? ['url' => $url] + $values
+                        // Fanatically's added_at is Luster's created_at (lstr_affiliates
+                        // has no added_at column).
+                        : ['fanlisting_id' => $fid === 0 ? null : $fid, 'url' => $url,
+                           'created_at' => (string) (($aff['added_at'] ?? null) ?: date('Y-m-d H:i:s'))] + $values;
+                    $result = $writer->save('lstr_affiliates', $rowId, $columns, $record);
+                    if ($result['outcome'] === RecordedRowWriter::SAVED) {
                         $imported++;
-                    } catch (\Throwable $e) {
-                        $errors[] = "Affiliate '{$url}': " . $e->getMessage();
+                    }
+                }
+
+                if ($result === null || $result['outcome'] === RecordedRowWriter::SAVED) {
+                    $id                  = $result['id'] ?? (int) $rowId;
+                    $held[$id]           = true;
+                    $rowForListing[$fid] = $id;
+                    if ($rowId === null) {
+                        $listingOf[$id] = $fid;
+                        if ($key !== '') {
+                            $byUrl[$fid . ':' . $key][] = $id;
+                        }
                     }
                     continue;
                 }
-
-                try {
-                    $insStmt->execute([
-                        'fid'                   => $fid,
-                        'name'                  => $name,
-                        'email'                 => $email,
-                        'url'                   => $url,
-                        'image'                 => $newImage,
-                        'pending'               => $pending,
-                        'added_at'              => $addedAt,
-                        'link_status'           => $this->mapLinkStatus((string) ($aff['link_status'] ?? 'unchecked')),
-                        'link_checked_at'       => ($aff['link_checked_at'] ?? null) ?: null,
-                        'link_redirect_url'     => (string) ($aff['link_redirect_url'] ?? ''),
-                        'reciprocal_status'     => $this->mapReciprocalStatus((string) ($aff['reciprocal_status'] ?? 'unchecked')),
-                        'reciprocal_checked_at' => ($aff['reciprocal_checked_at'] ?? null) ?: null,
-                    ]);
-                    $existingSet[$key] = (int) $target->lastInsertId();
-                    $imported++;
-                } catch (\Throwable $e) {
-                    $errors[] = "Affiliate '{$url}': " . $e->getMessage();
+                $failure  = $this->failedSave($label, $result);
+                $errors[] = $failure['error'];
+                if ($failure['stop']) {
+                    break 2;
                 }
             }
         }
 
+        $warnings = [];
+        if ($malformedCount > 0) {
+            $warnings[] = $this->malformedAffiliatesNote($malformedCount, false);
+        }
+
         return [
             ['type' => 'Affiliates', 'imported' => $imported, 'skipped' => $skipped,
-             'warnings' => $malformedCount > 0 ? [$this->malformedAffiliatesNote($malformedCount, false)] : [],
-             'errors' => $errors, 'skipped_items' => $skippedItems],
+             'warnings' => $warnings, 'errors' => $errors, 'skipped_items' => $skippedItems],
             ['copied' => $imgCopied, 'skipped' => $imgSkipped, 'errors' => $imgErrors],
         ];
     }
@@ -2511,69 +2851,99 @@ final class FanaticallyImportSource implements ImportSourceInterface
         $imgCopied    = 0;
         $imgSkipped   = 0;
         $imgErrors    = [];
-
-        $existingUrls = [];
-        try {
-            $st = $target->query('SELECT id, url FROM lstr_joined');
-            foreach ($st ? $st->fetchAll() : [] as $row) {
-                $existingUrls[strtolower(rtrim((string) $row['url'], '/'))] = (int) $row['id'];
-            }
-        } catch (\Throwable) {}
-
-        // Load joined categories junction
-        $joinedCatJunction = []; // joined_id → [category_id, ...]
-        if ($caps['has_joined_categories']) {
-            try {
-                $st = $source->query("SELECT joined_id, category_id FROM `{$p}joined_categories`");
-                foreach ($st ? $st->fetchAll() : [] as $row) {
-                    $joinedCatJunction[(int) $row['joined_id']][] = (int) $row['category_id'];
-                }
-            } catch (\Throwable) {}
-        }
-
-        // Pre-load category source values for categories_json building
-        $catSourceMap = []; // lstr_categories.id → source ('tfl'|'tafl'|'custom')
-        $catNameMap   = []; // lstr_categories.id → name
-        try {
-            $st = $target->query('SELECT id, name, source FROM lstr_categories');
-            foreach ($st ? $st->fetchAll() : [] as $row) {
-                $catSourceMap[(int) $row['id']] = (string) $row['source'];
-                $catNameMap[(int) $row['id']]   = (string) $row['name'];
-            }
-        } catch (\Throwable) {}
-
-        $insStmt = $target->prepare(
-            'INSERT INTO lstr_joined
-               (name, url, image, category, category_id, date_joined, active, status, categories_json, sort_order,
-                link_status, link_checked_at, link_redirect_url)
-             VALUES
-               (:name, :url, :image, :category, :category_id, :date_joined, :active, :status, :categories_json, 0,
-                :link_status, :link_checked_at, :link_redirect_url)'
-        );
+        $stopped      = static fn(string $error): array => [
+            ['type' => 'Joined Listings', 'imported' => 0, 'skipped' => 0, 'warnings' => [], 'errors' => [$error], 'skipped_items' => []],
+            ['copied' => 0, 'skipped' => 0, 'errors' => []],
+        ];
 
         try {
             $st   = $source->query("SELECT * FROM `{$p}joined` ORDER BY id ASC");
             $rows = $st ? $st->fetchAll() : [];
         } catch (\Throwable $e) {
-            return [
-                ['type' => 'Joined Listings', 'imported' => 0, 'skipped' => 0, 'warnings' => [],
-                 'errors' => ['Could not read joined listings: ' . $e->getMessage()], 'skipped_items' => []],
-                ['copied' => 0, 'skipped' => 0, 'errors' => []],
-            ];
+            return $stopped('Could not read joined listings: ' . $e->getMessage());
         }
+
+        // Each joined listing's categories, when Fanatically has the table. Read
+        // strictly: taken as "none", every listing would lose its categories.
+        $joinedCatJunction = []; // joined_id → [category_id, ...]
+        if ($caps['has_joined_categories']) {
+            try {
+                foreach (self::strictRows($source, "SELECT joined_id, category_id FROM `{$p}joined_categories`") as $row) {
+                    $joinedCatJunction[(int) $row['joined_id']][] = (int) $row['category_id'];
+                }
+            } catch (\Throwable $e) {
+                return $stopped("Couldn't read which categories your joined listings are in (" . $e->getMessage() . '), so no joined listings were imported. Try the import again.');
+            }
+        }
+
+        // Luster's joined listings, its categories, and which joined listings earlier
+        // imports brought in. Read strictly: taken as "nothing there", every joined
+        // listing would be added again.
+        $existing     = []; // joined id => true
+        $byUrl        = []; // address => joined ids
+        $catSourceMap = []; // lstr_categories.id → source ('tfl'|'tafl'|'custom')
+        $catNameMap   = []; // lstr_categories.id → name
+        try {
+            foreach (self::strictRows($target, 'SELECT id, url FROM lstr_joined') as $row) {
+                $existing[(int) $row['id']] = true;
+                $key = self::rowAddressKey((string) $row['url']);
+                if ($key !== '') {
+                    $byUrl[$key][] = (int) $row['id'];
+                }
+            }
+            foreach (self::strictRows($target, 'SELECT id, name, source FROM lstr_categories') as $row) {
+                $catSourceMap[(int) $row['id']] = (string) $row['source'];
+                $catNameMap[(int) $row['id']]   = (string) $row['name'];
+            }
+            $records = new ImportRecordRepo($target);
+            $mine    = $records->forSource($this->listingRefSource(), ImportRecordRepo::JOINED);
+            $held    = $records->heldTargets(ImportRecordRepo::JOINED);
+        } catch (\Throwable $e) {
+            return $stopped("Luster couldn't read its joined listings, its categories or what earlier imports brought in (" . $e->getMessage() . '), so no joined listings were imported. Try the import again.');
+        }
+        $writer = new RecordedRowWriter($target, $records);
 
         foreach ($rows as $jl) {
             $srcId = (int) $jl['id'];
             $url   = rtrim(trim((string) ($jl['url'] ?? '')), '/');
-            $key   = strtolower($url);
+            $key   = self::rowAddressKey($url);
 
+            // Luster needs an address for every joined listing.
             if ($url === '') {
+                $skippedItems[] = ['label' => trim((string) ($jl['subject'] ?? '')) ?: "Joined listing #{$srcId}", 'reason' => 'It has no address, and Luster needs one'];
                 $skipped++;
                 continue;
             }
 
-            if (isset($existingUrls[$key]) && $options->conflictStrategy === 'skip') {
+            // Which joined listing it is: its record, or else the one at its address
+            // no other record holds.
+            $recorded = $mine[ImportRecordRepo::key((string) $srcId)]['target_id'] ?? null;
+            $rowId    = $recorded !== null && isset($existing[$recorded]) ? $recorded : null;
+            $claimed  = false;
+            if ($rowId === null) {
+                [$rowId, $could] = self::claimable($byUrl[$key] ?? [], $held);
+                if ($could > 1) {
+                    $skippedItems[] = ['label' => $url, 'reason' => "Luster already has {$could} joined listings at this address, so it wasn't imported: it can't tell which one this is."];
+                    $skipped++;
+                    continue;
+                }
+                $claimed = $rowId !== null;
+            }
+
+            $record = $this->importRecord(ImportRecordRepo::JOINED, (string) $srcId);
+            $label  = "Joined listing '{$url}'";
+            if ($rowId !== null && $options->conflictStrategy === 'skip') {
+                $result = $claimed ? $writer->save('lstr_joined', $rowId, null, $record) : null;
                 $skipped++;
+                if ($result !== null && $result['outcome'] !== RecordedRowWriter::SAVED) {
+                    $failure  = $this->failedSave($label, $result);
+                    $errors[] = $failure['error'];
+                    if ($failure['stop']) {
+                        break;
+                    }
+                } else {
+                    $held[$rowId] = true;
+                }
                 continue;
             }
 
@@ -2583,49 +2953,33 @@ final class FanaticallyImportSource implements ImportSourceInterface
             // Random/Latest Joined embeds only read 'approved' rows.
             $lstrStatus = ($status === 'pending' || $status === 'inactive') ? 'pending' : 'approved';
 
-            // Category resolution — build primary (legacy) fields + categories_json
-            $catIds        = $joinedCatJunction[$srcId] ?? [];
-            $catName       = '';
-            $catId         = null;
-            $categoriesJson = null;
-
-            if (!empty($catIds)) {
-                // Multi-category: resolve all, build JSON array for categories_json
-                $jsonEntries = [];
-                foreach ($catIds as $i => $srcCatId) {
-                    $lusterCatId = $categoryIdMap[$srcCatId] ?? null;
-                    if ($lusterCatId === null) {
-                        continue;
-                    }
-                    $resolvedName   = $catNameMap[$lusterCatId]   ?? '';
-                    $resolvedSource = $catSourceMap[$lusterCatId] ?? 'custom';
-                    // Category sources are lowercase ('tfl'); the joined edit form
-                    // only recognises its own labels ('TFL'), see networkLabel().
-                    $jsonEntries[]  = [
-                        'name'    => $resolvedName,
-                        'network' => \Luster\Support\JoinedCategories::networkLabel($resolvedSource),
-                    ];
-                    if ($i === 0) {
-                        $catId   = $lusterCatId;
-                        $catName = $resolvedName;
-                    }
+            // Categories: the row's own junction rows when it has any, otherwise its old
+            // category_id (decided per row, not by whether the table exists).
+            $catIds = $joinedCatJunction[$srcId] ?? [];
+            if ($catIds === [] && (int) ($jl['category_id'] ?? 0) > 0) {
+                $catIds = [(int) $jl['category_id']];
+            }
+            $catName     = '';
+            $catId       = null;
+            $jsonEntries = [];
+            foreach ($catIds as $srcCatId) {
+                $lusterCatId = $categoryIdMap[$srcCatId] ?? null;
+                if ($lusterCatId === null) {
+                    continue;
                 }
-                $categoriesJson = \Luster\Support\JoinedCategories::encode($jsonEntries);
-            } elseif ($caps['has_joined_categories'] === false) {
-                // No junction table — fall back to legacy category_id column
-                $legacyCatId = (int) ($jl['category_id'] ?? 0);
-                if ($legacyCatId > 0) {
-                    $lusterCatId = $categoryIdMap[$legacyCatId] ?? null;
-                    if ($lusterCatId !== null) {
-                        $catId   = $lusterCatId;
-                        $catName = $catNameMap[$lusterCatId] ?? '';
-                        $source2 = $catSourceMap[$lusterCatId] ?? 'custom';
-                        $categoriesJson = \Luster\Support\JoinedCategories::encode(
-                            [['name' => $catName, 'network' => \Luster\Support\JoinedCategories::networkLabel($source2)]]
-                        );
-                    }
+                $resolvedName = $catNameMap[$lusterCatId] ?? '';
+                // Category sources are lowercase ('tfl'); the joined edit form
+                // only recognises its own labels ('TFL'), see networkLabel().
+                $jsonEntries[] = [
+                    'name'    => $resolvedName,
+                    'network' => \Luster\Support\JoinedCategories::networkLabel($catSourceMap[$lusterCatId] ?? 'custom'),
+                ];
+                if ($catId === null) {
+                    $catId   = $lusterCatId;
+                    $catName = $resolvedName;
                 }
             }
+            $categoriesJson = $jsonEntries !== [] ? \Luster\Support\JoinedCategories::encode($jsonEntries) : null;
 
             // Migrate image
             $imgFile  = (string) ($jl['image_file'] ?? '');
@@ -2640,56 +2994,39 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 }
             }
 
-            $name            = (string) ($jl['subject'] ?? '');
-            $dateJoined      = (string) ($jl['added_at'] ?? date('Y-m-d'));
-            $linkStatus      = $this->mapLinkStatus((string) ($jl['link_status'] ?? 'unchecked'));
-            $linkCheckedAt   = ($jl['link_checked_at'] ?? null) ?: null;
-            $linkRedirectUrl = (string) ($jl['link_redirect_url'] ?? '');
+            // The address too: a joined listing found by its record may have moved since.
+            $columns = [
+                'name'              => (string) ($jl['subject'] ?? ''),
+                'url'               => $url,
+                'image'             => $newImage,
+                'category'          => $catName,
+                'category_id'       => $catId,
+                'date_joined'       => (string) ($jl['added_at'] ?? date('Y-m-d')),
+                'active'            => $active,
+                'status'            => $lstrStatus,
+                'categories_json'   => $categoriesJson,
+                'link_status'       => $this->mapLinkStatus((string) ($jl['link_status'] ?? 'unchecked')),
+                'link_checked_at'   => ($jl['link_checked_at'] ?? null) ?: null,
+                'link_redirect_url' => (string) ($jl['link_redirect_url'] ?? ''),
+            ];
+            if ($rowId === null) {
+                $columns += ['sort_order' => 0];
+            }
 
-            try {
-                if (isset($existingUrls[$key])) {
-                    $target->prepare(
-                        'UPDATE lstr_joined SET name=:name, image=:image, category=:category,
-                         category_id=:cid, date_joined=:dj, active=:active, status=:status,
-                         categories_json=:cjson, link_status=:link_status,
-                         link_checked_at=:link_checked_at, link_redirect_url=:link_redirect_url
-                         WHERE id=:id'
-                    )->execute([
-                        'name'            => $name,
-                        'image'           => $newImage,
-                        'category'        => $catName,
-                        'cid'             => $catId,
-                        'dj'              => $dateJoined,
-                        'active'          => $active,
-                        'status'          => $lstrStatus,
-                        'cjson'           => $categoriesJson,
-                        'link_status'     => $linkStatus,
-                        'link_checked_at' => $linkCheckedAt,
-                        'link_redirect_url' => $linkRedirectUrl,
-                        'id'              => $existingUrls[$key],
-                    ]);
-                    $newId = $existingUrls[$key];
-                } else {
-                    $insStmt->execute([
-                        'name'             => $name,
-                        'url'              => $url,
-                        'image'            => $newImage,
-                        'category'         => $catName,
-                        'category_id'      => $catId,
-                        'date_joined'      => $dateJoined,
-                        'active'           => $active,
-                        'status'           => $lstrStatus,
-                        'categories_json'  => $categoriesJson,
-                        'link_status'      => $linkStatus,
-                        'link_checked_at'  => $linkCheckedAt,
-                        'link_redirect_url' => $linkRedirectUrl,
-                    ]);
-                    $newId = (int) $target->lastInsertId();
-                    $existingUrls[$key] = $newId;
+            $result = $writer->save('lstr_joined', $rowId, $columns, $record);
+            if ($result['outcome'] === RecordedRowWriter::SAVED) {
+                $held[$result['id']] = true;
+                if ($rowId === null) {
+                    $existing[$result['id']] = true;
+                    $byUrl[$key][]           = $result['id'];
                     $imported++;
                 }
-            } catch (\Throwable $e) {
-                $errors[] = "Joined listing '{$url}': " . $e->getMessage();
+                continue;
+            }
+            $failure  = $this->failedSave($label, $result);
+            $errors[] = $failure['error'];
+            if ($failure['stop']) {
+                break;
             }
         }
 
@@ -2717,21 +3054,6 @@ final class FanaticallyImportSource implements ImportSourceInterface
         $imgSkipped   = 0;
         $imgErrors    = [];
 
-        $existingUrls = []; // key → wishlist id
-        try {
-            $st = $target->query('SELECT id, url FROM lstr_wishlist');
-            foreach ($st ? $st->fetchAll() : [] as $row) {
-                $existingUrls[strtolower(rtrim((string) $row['url'], '/'))] = (int) $row['id'];
-            }
-        } catch (\Throwable) {}
-
-        $typeMap = ['wanted' => 'wanted', 'granted' => 'granted', 'top' => 'top', 'pending' => 'wanted'];
-
-        $insStmt = $target->prepare(
-            'INSERT INTO lstr_wishlist (subject, url, image, category, description, type)
-             VALUES (:subject, :url, :image, :category, :description, :type)'
-        );
-
         try {
             $st   = $source->query("SELECT * FROM `{$p}wishlist` ORDER BY id ASC");
             $rows = $st ? $st->fetchAll() : [];
@@ -2743,15 +3065,59 @@ final class FanaticallyImportSource implements ImportSourceInterface
             ];
         }
 
-        foreach ($rows as $wl) {
-            $url = rtrim(trim((string) ($wl['url'] ?? '')), '/');
-            $key = strtolower($url);
+        // Luster's wishes, and which of them earlier imports brought in. Read strictly:
+        // taken as "nothing there", every wish would be added again.
+        $existing = []; // wish id => true
+        $byUrl    = []; // address => wish ids
+        try {
+            foreach (self::strictRows($target, 'SELECT id, url FROM lstr_wishlist') as $row) {
+                $existing[(int) $row['id']] = true;
+                $key = self::rowAddressKey((string) $row['url']);
+                if ($key !== '') {
+                    $byUrl[$key][] = (int) $row['id'];
+                }
+            }
+            $records = new ImportRecordRepo($target);
+            $mine    = $records->forSource($this->listingRefSource(), ImportRecordRepo::WISHLIST);
+            $held    = $records->heldTargets(ImportRecordRepo::WISHLIST);
+        } catch (\Throwable $e) {
+            return [
+                ['type' => 'Wishlist', 'imported' => 0, 'skipped' => 0, 'warnings' => [],
+                 'errors' => ["Luster couldn't read its wishlist or what earlier imports brought in (" . $e->getMessage() . '), so no wishes were imported. Try the import again.'],
+                 'skipped_items' => []],
+                ['copied' => 0, 'skipped' => 0, 'errors' => []],
+            ];
+        }
+        $writer = new RecordedRowWriter($target, $records);
 
-            $srcType    = (string) ($wl['type'] ?? 'wanted');
-            $lusterType = $typeMap[$srcType] ?? 'wanted';
-            $subject    = (string) ($wl['subject']     ?? '');
-            $category   = (string) ($wl['category']    ?? '');
+        $typeMap = ['wanted' => 'wanted', 'granted' => 'granted', 'top' => 'top', 'pending' => 'wanted'];
+
+        foreach ($rows as $wl) {
+            $srcId = (int) ($wl['id'] ?? 0);
+            $url   = rtrim(trim((string) ($wl['url'] ?? '')), '/');
+            $key   = self::rowAddressKey($url);
+
+            $srcType     = (string) ($wl['type'] ?? 'wanted');
+            $lusterType  = $typeMap[$srcType] ?? 'wanted';
+            $subject     = (string) ($wl['subject']     ?? '');
+            $category    = (string) ($wl['category']    ?? '');
             $description = (string) ($wl['description'] ?? '');
+            $label       = "Wish '" . ($url !== '' ? $url : ($subject !== '' ? $subject : "#{$srcId}")) . "'";
+
+            // Which wish it is: its record, or else the one wish at its address no
+            // other record holds. A wish with no address is always its own.
+            $recorded = $mine[ImportRecordRepo::key((string) $srcId)]['target_id'] ?? null;
+            $rowId    = $recorded !== null && isset($existing[$recorded]) ? $recorded : null;
+            $claimed  = false;
+            if ($rowId === null && $key !== '') {
+                [$rowId, $could] = self::claimable($byUrl[$key] ?? [], $held);
+                if ($could > 1) {
+                    $skippedItems[] = ['label' => $url, 'reason' => "Luster already has {$could} wishes at this address, so it wasn't imported: it can't tell which one this is."];
+                    $skipped++;
+                    continue;
+                }
+                $claimed = $rowId !== null;
+            }
 
             $imgFile  = (string) ($wl['image_file'] ?? '');
             $newImage = null;
@@ -2765,41 +3131,35 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 }
             }
 
-            if (isset($existingUrls[$key])) {
-                if ($options->conflictStrategy === 'skip') {
-                    $skipped++;
-                    continue;
-                }
-                // overwrite
-                try {
-                    $target->prepare(
-                        'UPDATE lstr_wishlist SET subject=:subject, image=:image,
-                         category=:category, description=:description, type=:type WHERE id=:id'
-                    )->execute([
-                        'subject' => $subject, 'image' => $newImage,
-                        'category' => $category, 'description' => $description,
-                        'type' => $lusterType, 'id' => $existingUrls[$key],
-                    ]);
+            $record = $this->importRecord(ImportRecordRepo::WISHLIST, (string) $srcId);
+            if ($rowId !== null && $options->conflictStrategy === 'skip') {
+                // Left as it is. A wish claimed for the first time gets its record.
+                $result = $claimed ? $writer->save('lstr_wishlist', $rowId, null, $record) : null;
+                $skipped++;
+            } else {
+                // The address too: a wish found by its record may have moved since.
+                $columns = ['subject' => $subject, 'url' => $url, 'image' => $newImage, 'category' => $category, 'description' => $description, 'type' => $lusterType];
+                $result  = $writer->save('lstr_wishlist', $rowId, $columns, $record);
+                if ($result['outcome'] === RecordedRowWriter::SAVED) {
                     $imported++;
-                } catch (\Throwable $e) {
-                    $errors[] = "Wishlist '{$url}': " . $e->getMessage();
+                }
+            }
+
+            if ($result === null || $result['outcome'] === RecordedRowWriter::SAVED) {
+                $id = $result['id'] ?? (int) $rowId;
+                $held[$id] = true;
+                if ($rowId === null) {
+                    $existing[$id] = true;
+                    if ($key !== '') {
+                        $byUrl[$key][] = $id;
+                    }
                 }
                 continue;
             }
-
-            try {
-                $insStmt->execute([
-                    'subject'     => $subject,
-                    'url'         => $url,
-                    'image'       => $newImage,
-                    'category'    => $category,
-                    'description' => $description,
-                    'type'        => $lusterType,
-                ]);
-                $existingUrls[$key] = (int) $target->lastInsertId();
-                $imported++;
-            } catch (\Throwable $e) {
-                $errors[] = "Wishlist '{$url}': " . $e->getMessage();
+            $failure  = $this->failedSave($label, $result);
+            $errors[] = $failure['error'];
+            if ($failure['stop']) {
+                break;
             }
         }
 
@@ -2994,21 +3354,6 @@ final class FanaticallyImportSource implements ImportSourceInterface
         $errors       = [];
         $skippedItems = [];
 
-        // Build existing (fanlisting_id, email) → id map for dedup / overwrite
-        $existingSet = []; // key → adoption application id
-        try {
-            $st = $target->query('SELECT id, fanlisting_id, email FROM lstr_adoption_applications');
-            foreach ($st ? $st->fetchAll() : [] as $row) {
-                $key = ((int) $row['fanlisting_id']) . ':' . strtolower((string) $row['email']);
-                $existingSet[$key] = (int) $row['id'];
-            }
-        } catch (\Throwable) {}
-
-        $insStmt = $target->prepare(
-            'INSERT INTO lstr_adoption_applications (fanlisting_id, name, email, url, message, status, applied_at)
-             VALUES (:fid, :name, :email, :url, :message, :status, :applied_at)'
-        );
-
         try {
             $st   = $source->query("SELECT * FROM `{$p}adoption_applications` ORDER BY id ASC");
             $rows = $st ? $st->fetchAll() : [];
@@ -3019,7 +3364,33 @@ final class FanaticallyImportSource implements ImportSourceInterface
             ];
         }
 
+        // Luster's applications, and which of them earlier imports brought in. Read
+        // strictly: taken as "nothing there", every application would be added again.
+        $listingOf = []; // application id => its listing
+        $byEmail   = []; // "listing:email" => application ids
+        try {
+            foreach (self::strictRows($target, 'SELECT id, fanlisting_id, email FROM lstr_adoption_applications') as $row) {
+                $id    = (int) $row['id'];
+                $email = strtolower(trim((string) $row['email']));
+                $listingOf[$id] = (int) $row['fanlisting_id'];
+                if ($email !== '') {
+                    $byEmail[$listingOf[$id] . ':' . $email][] = $id;
+                }
+            }
+            $records = new ImportRecordRepo($target);
+            $mine    = $records->forSource($this->listingRefSource(), ImportRecordRepo::ADOPTION);
+            $held    = $records->heldTargets(ImportRecordRepo::ADOPTION);
+        } catch (\Throwable $e) {
+            return [
+                'type' => 'Adoption Applications', 'imported' => 0, 'skipped' => 0, 'warnings' => [],
+                'errors' => ["Luster couldn't read its adoption applications or what earlier imports brought in (" . $e->getMessage() . '), so none were imported. Try the import again.'],
+                'skipped_items' => [],
+            ];
+        }
+        $writer = new RecordedRowWriter($target, $records);
+
         foreach ($rows as $app) {
+            $srcId        = (int) ($app['id'] ?? 0);
             $srcListingId = (int) ($app['listing_id'] ?? 0);
             $newListingId = $listingIdMap[$srcListingId] ?? null;
             if ($newListingId === null) {
@@ -3028,44 +3399,63 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 continue;
             }
 
-            $email    = strtolower(trim((string) ($app['email'] ?? '')));
-            $key      = $newListingId . ':' . $email;
-            $appName  = (string) ($app['name']       ?? '');
-            $appUrl   = (string) ($app['url']        ?? '');
-            $appMsg   = (string) ($app['message']    ?? '');
-            $appAt    = (string) ($app['applied_at'] ?? date('Y-m-d H:i:s'));
+            $email   = strtolower(trim((string) ($app['email'] ?? '')));
+            $appName = (string) ($app['name']       ?? '');
+            $appUrl  = (string) ($app['url']        ?? '');
+            $appMsg  = (string) ($app['message']    ?? '');
+            $appAt   = (string) ($app['applied_at'] ?? date('Y-m-d H:i:s'));
+            $label   = "Adoption '" . ($email !== '' ? $email : "#{$srcId}") . "'";
 
-            if (isset($existingSet[$key])) {
-                if ($options->conflictStrategy === 'skip') {
+            // Which application it is: its record, while that application is still on
+            // this listing, or else the one there from this address no other record holds.
+            $recorded = $mine[ImportRecordRepo::key((string) $srcId)]['target_id'] ?? null;
+            $rowId    = $recorded !== null && ($listingOf[$recorded] ?? null) === $newListingId ? $recorded : null;
+            $claimed  = false;
+            if ($rowId === null && $email !== '') {
+                [$rowId, $could] = self::claimable($byEmail[$newListingId . ':' . $email] ?? [], $held);
+                if ($could > 1) {
+                    $skippedItems[] = ['label' => $email, 'reason' => "Luster already has {$could} applications from this address for this listing, so it wasn't imported: it can't tell which one this is."];
                     $skipped++;
                     continue;
                 }
-                // overwrite
-                try {
-                    $target->prepare(
-                        'UPDATE lstr_adoption_applications SET name=:name, url=:url, message=:message WHERE id=:id'
-                    )->execute(['name' => $appName, 'url' => $appUrl, 'message' => $appMsg, 'id' => $existingSet[$key]]);
+                $claimed = $rowId !== null;
+            }
+
+            $record = $this->importRecord(ImportRecordRepo::ADOPTION, (string) $srcId);
+            if ($rowId !== null && $options->conflictStrategy === 'skip') {
+                $result = $claimed ? $writer->save('lstr_adoption_applications', $rowId, null, $record) : null;
+                $skipped++;
+            } else {
+                $columns = $rowId !== null
+                    // The email too: an application found by its record may have a new one.
+                    ? ['name' => $appName, 'email' => $email, 'url' => $appUrl, 'message' => $appMsg]
+                    // 'pending', not the old 'new': the status column only allows
+                    // pending, approved, rejected and granted, and a strict server
+                    // refuses anything else (the add-on turned old 'new' rows into
+                    // 'pending' when it was updated).
+                    : ['fanlisting_id' => $newListingId, 'name' => $appName, 'email' => $email, 'url' => $appUrl,
+                       'message' => $appMsg, 'status' => 'pending', 'applied_at' => $appAt];
+                $result = $writer->save('lstr_adoption_applications', $rowId, $columns, $record);
+                if ($result['outcome'] === RecordedRowWriter::SAVED) {
                     $imported++;
-                } catch (\Throwable $e) {
-                    $errors[] = "Adoption '{$email}': " . $e->getMessage();
+                }
+            }
+
+            if ($result === null || $result['outcome'] === RecordedRowWriter::SAVED) {
+                $id = $result['id'] ?? (int) $rowId;
+                $held[$id] = true;
+                if ($rowId === null) {
+                    $listingOf[$id] = $newListingId;
+                    if ($email !== '') {
+                        $byEmail[$newListingId . ':' . $email][] = $id;
+                    }
                 }
                 continue;
             }
-
-            try {
-                $insStmt->execute([
-                    'fid'        => $newListingId,
-                    'name'       => $appName,
-                    'email'      => $email,
-                    'url'        => $appUrl,
-                    'message'    => $appMsg,
-                    'status'     => 'new',
-                    'applied_at' => $appAt,
-                ]);
-                $existingSet[$key] = (int) $target->lastInsertId();
-                $imported++;
-            } catch (\Throwable $e) {
-                $errors[] = "Adoption '{$email}': " . $e->getMessage();
+            $failure  = $this->failedSave($label, $result);
+            $errors[] = $failure['error'];
+            if ($failure['stop']) {
+                break;
             }
         }
 
@@ -5952,13 +6342,21 @@ final class FanaticallyImportSource implements ImportSourceInterface
     }
 
     /**
-     * Whether the import keeps records under the source key. Listings do: their
-     * import records are 'fanatically:<key>'. Members, codes, KIM and adoption
-     * applications all follow a listing, so they can't run without one anyway.
+     * Whether the import keeps records under the source key ('fanatically:<key>'):
+     * listings, categories, joined listings, wishes, affiliates and adoption
+     * applications (lstr_import_records), and codes (import_ref). Categories,
+     * wishes, joined listings, collective affiliates and collective codes can run
+     * without Listings, so each counts on its own. Members and KIM don't.
      */
     private static function usesSourceKey(ImportOptions $options): bool
     {
-        return $options->importListings;
+        return $options->importListings
+            || $options->importCategories
+            || $options->importJoined
+            || $options->importWishlist
+            || $options->importAffiliates
+            || $options->importCodes
+            || $options->fnImportAdoption;
     }
 
     /**
@@ -5981,6 +6379,121 @@ final class FanaticallyImportSource implements ImportSourceInterface
             ? "Listings will be saved under the Source ID you entered: {$this->sourceKey}."
             : "Listings will be saved under Source ID {$this->sourceKey}, worked out from this Fanatically site's Installation URL. "
                 . 'Running the import again finds them by it.';
+    }
+
+    // -----------------------------------------------------------------------
+    // Import records (lstr_import_records, Migration 115)
+    // -----------------------------------------------------------------------
+
+    /**
+     * Whether a ticked step keeps import records: categories, joined listings,
+     * wishes, affiliates and adoption applications.
+     *
+     * @param array<string,bool> $caps
+     */
+    private static function usesImportRecords(ImportOptions $options, array $caps): bool
+    {
+        return $options->importCategories
+            || $options->importJoined
+            || $options->importAffiliates
+            || ($options->importWishlist && ($caps['has_wishlist'] ?? false))
+            || ($options->fnImportAdoption && ($caps['has_adoption'] ?? false));
+    }
+
+    /**
+     * Why the import can't keep its records, or null when it can or doesn't need
+     * to. Worked out before anything is written.
+     *
+     * @param array<string,bool> $caps
+     */
+    private function importRecordsRefusal(PDO $target, ImportOptions $options, array $caps): ?string
+    {
+        if (!self::usesImportRecords($options, $caps)) {
+            return null;
+        }
+        try {
+            return (new ImportRecordRepo($target))->isAvailable() ? null : self::RECORDS_NEED_MIGRATION;
+        } catch (\Throwable) {
+            return self::TARGET_UNREADABLE;
+        }
+    }
+
+    /**
+     * The import record a save writes for one row from this site.
+     *
+     * @return array{source: string, entity: string, external_id: string, placement: string, fingerprint: ?string}
+     */
+    private function importRecord(string $entity, string $externalId, string $placement = '', ?string $fingerprint = null): array
+    {
+        return [
+            'source'      => $this->listingRefSource(),
+            'entity'      => $entity,
+            'external_id' => $externalId,
+            'placement'   => $placement,
+            'fingerprint' => $fingerprint,
+        ];
+    }
+
+    /**
+     * The one Luster row a source row with no record can claim (R4): of the rows
+     * it naturally matches, the ones no other record holds and this run hasn't
+     * claimed. One left is that row. None means a new row. More than one means it
+     * isn't imported, because picking one could pick the wrong one.
+     *
+     * @param list<int>       $candidates
+     * @param array<int,true> $held       Rows a record points at, plus ones this run claimed or added.
+     * @return array{0: ?int, 1: int} The row, and how many rows it could be.
+     */
+    private static function claimable(array $candidates, array $held): array
+    {
+        $free = array_values(array_filter(array_unique($candidates), static fn(int $id): bool => !isset($held[$id])));
+        return count($free) === 1 ? [$free[0], 1] : [null, count($free)];
+    }
+
+    /**
+     * What a save that didn't work means for its step (RecordedRowWriter's outcome):
+     * the error to show, and whether the step stops. Everything put back: that row
+     * isn't imported and the step goes on. Something that couldn't be put back or
+     * checked: the step stops, so a retry can't add a copy or lose a row. A
+     * transaction left open stops the import.
+     *
+     * @param array{outcome: string, id: int, error: string, left: list<string>} $result
+     * @return array{error: string, stop: bool}
+     */
+    private function failedSave(string $label, array $result): array
+    {
+        if ($result['outcome'] === RecordedRowWriter::LEFT_OPEN) {
+            $this->transactionLeftOpen = true;
+            return ['error' => "{$label}: {$result['error']}, and Luster couldn't finish undoing it.", 'stop' => true];
+        }
+        if ($result['outcome'] === RecordedRowWriter::STOP) {
+            return [
+                'error' => "{$label}: {$result['error']}, and " . implode('; ', $result['left'])
+                    . ". The rest of this step wasn't imported, so nothing gets copied or lost. Check that in Luster, then import again.",
+                'stop'  => true,
+            ];
+        }
+        return ['error' => "{$label}: {$result['error']}, so it wasn't imported.", 'stop' => false];
+    }
+
+    /**
+     * The rows of a read that has to work: a failure throws, never comes back empty.
+     *
+     * @return list<array<string,mixed>>
+     */
+    private static function strictRows(PDO $pdo, string $sql): array
+    {
+        $st = $pdo->query($sql);
+        if ($st === false) {
+            throw new \RuntimeException("the database didn't answer");
+        }
+        return $st->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    /** How a joined listing, wish or affiliate address is compared: lowercase, no trailing slash. */
+    private static function rowAddressKey(string $url): string
+    {
+        return strtolower(rtrim(trim($url), '/'));
     }
 
     /** The results' note on the Owned Listings row: the Source ID, and where the bridge needs it. */

@@ -34,7 +34,16 @@ use Luster\Models\Affiliate;
  */
 final class AffiliateRepo
 {
-    public function __construct(private readonly Database $db) {}
+    /** @param ImportRecordRepo|null $importRecords Defaults to one on $db; tests can pass their own. */
+    public function __construct(
+        private readonly Database $db,
+        private readonly ?ImportRecordRepo $importRecords = null,
+    ) {}
+
+    private function importRecords(): ImportRecordRepo
+    {
+        return $this->importRecords ?? ImportRecordRepo::for($this->db);
+    }
 
     // -----------------------------------------------------------------------
     // Reads
@@ -539,15 +548,14 @@ final class AffiliateRepo
     }
 
     /**
-     * Deletes an affiliate by primary key.
+     * Deletes an affiliate by primary key. Its import records go with it, so a new
+     * affiliate given the same ID can't be taken for an imported one; a delete that
+     * fails keeps them.
      */
     public function delete(int $id): bool
     {
-        $stmt = $this->db->prepare(
-            'DELETE FROM lstr_affiliates WHERE id = :id'
-        );
-
-        return $stmt->execute(['id' => $id]);
+        return $this->importRecords()->deleteWithRecords(ImportRecordRepo::AFFILIATE, [$id],
+            fn(): bool => $this->db->prepare('DELETE FROM lstr_affiliates WHERE id = :id')->execute(['id' => $id]));
     }
 
     /**
@@ -567,7 +575,7 @@ final class AffiliateRepo
     }
 
     /**
-     * Deletes multiple affiliates by ID.
+     * Deletes multiple affiliates by ID, with their import records (see delete()).
      */
     public function bulkDelete(array $ids): int
     {
@@ -575,11 +583,14 @@ final class AffiliateRepo
             return 0;
         }
         $placeholders = implode(',', array_fill(0, count($ids), '?'));
-        $stmt = $this->db->prepare(
-            "DELETE FROM lstr_affiliates WHERE id IN ({$placeholders})"
+        return (int) $this->importRecords()->deleteWithRecords(
+            ImportRecordRepo::AFFILIATE,
+            array_map('intval', array_values($ids)),
+            function () use ($ids, $placeholders): int|false {
+                $stmt = $this->db->prepare("DELETE FROM lstr_affiliates WHERE id IN ({$placeholders})");
+                return $stmt->execute(array_values($ids)) ? $stmt->rowCount() : false;
+            }
         );
-        $stmt->execute(array_values($ids));
-        return $stmt->rowCount();
     }
 
     /**

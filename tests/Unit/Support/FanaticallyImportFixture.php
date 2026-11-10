@@ -59,7 +59,7 @@ trait FanaticallyImportFixture
             email TEXT NOT NULL DEFAULT '', url TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '',
             is_approved INTEGER NOT NULL DEFAULT 1, added_at TEXT NULL)");
         $pdo->exec("CREATE TABLE affiliates (
-            id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL DEFAULT '', email TEXT NOT NULL DEFAULT '',
+            id INTEGER PRIMARY KEY AUTOINCREMENT, subject TEXT NOT NULL DEFAULT '', email TEXT NOT NULL DEFAULT '',
             url TEXT NOT NULL DEFAULT '', image_file TEXT NOT NULL DEFAULT '', listing_ids TEXT NULL,
             is_approved INTEGER NOT NULL DEFAULT 1, added_at TEXT NULL, link_status TEXT NOT NULL DEFAULT 'unchecked',
             link_checked_at TEXT NULL, link_redirect_url TEXT NOT NULL DEFAULT '',
@@ -138,7 +138,7 @@ trait FanaticallyImportFixture
         $pdo->exec("CREATE TABLE lstr_affiliates (
             id INTEGER PRIMARY KEY AUTOINCREMENT, fanlisting_id INTEGER NULL, name TEXT NOT NULL DEFAULT '',
             url TEXT NOT NULL DEFAULT '', email TEXT NOT NULL DEFAULT '', image TEXT NULL, pending INTEGER NOT NULL DEFAULT 0,
-            added_at TEXT NULL, sort_order INTEGER NOT NULL DEFAULT 0, link_status TEXT NOT NULL DEFAULT 'unchecked',
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, sort_order INTEGER NOT NULL DEFAULT 0, link_status TEXT NOT NULL DEFAULT 'unchecked',
             link_checked_at TEXT NULL, link_redirect_url TEXT NOT NULL DEFAULT '',
             reciprocal_status TEXT NOT NULL DEFAULT 'unchecked', reciprocal_checked_at TEXT NULL)");
         $pdo->exec("CREATE TABLE lstr_kim_members (
@@ -146,6 +146,11 @@ trait FanaticallyImportFixture
             url TEXT NOT NULL DEFAULT '', password TEXT NOT NULL, pending INTEGER NOT NULL DEFAULT 1,
             granted INTEGER NOT NULL DEFAULT 0, added_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
             UNIQUE (email, fanlisting_id))");
+        $pdo->exec("CREATE TABLE lstr_import_records (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, source TEXT NOT NULL, entity TEXT NOT NULL, external_id TEXT NOT NULL,
+            placement TEXT NOT NULL DEFAULT '', target_id INTEGER NOT NULL, fingerprint TEXT NULL,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NULL,
+            UNIQUE (source, entity, external_id, placement))");
         $pdo->exec("CREATE TABLE lstr_addons (addon_key TEXT PRIMARY KEY, version TEXT NOT NULL DEFAULT '1.0.0', installed_at TEXT NULL)");
         $pdo->exec("INSERT INTO lstr_addons (addon_key) VALUES ('kim')");
     }

@@ -4,12 +4,16 @@ declare(strict_types=1);
 
 namespace Luster\Tests\RealDatabase;
 
+use Luster\Addons\Wishlist\WishlistRepo;
 use Luster\Import\EnthusiastImportSource;
+use Luster\Import\FanaticallyImportSource;
+use Luster\Import\FanaticallySourceKey;
 use Luster\Import\ImportOptions;
 use Luster\Import\ImportResult;
 use Luster\Import\ImportSourceInterface;
 use Luster\Import\ListingAdminImportSource;
 use Luster\Import\SqlDumpLoader;
+use Luster\Repositories\ImportRecordRepo;
 use Luster\Support\FanaticallyBridgeResolver;
 
 /** Runs the real importers from a separate database into a fresh Luster. */
@@ -29,6 +33,7 @@ final class ImportCheck
         self::enthusiast($report, $server, $site);
         self::listingAdmin($report, $server, $site);
         self::sqlDumps($report, $site);
+        self::fanatically($report, $server, $site);
         self::fanaticallyBridge($report, $site);
 
         FreshInstallCheck::checkNothingWasLogged($report, $site);
@@ -186,6 +191,135 @@ final class ImportCheck
         $table = (string) $row['dbtable'];
         $count = (int) $site->value("SELECT COUNT(*) FROM `{$table}`");
         $report->check("Listing Admin: its members arrive in {$table}", $count === 2, "found {$count}");
+    }
+
+    /**
+     * Two Fanatically sites imported into one Luster, each twice (Skip, then
+     * Overwrite), on a real server: each site's listing #1 stays its own, and the
+     * categories, joined listings, wishes, affiliate placements and adoption
+     * applications each site brings are kept apart and never copied, through
+     * Migration 115's lstr_import_records and the real ENUMs and unique keys.
+     */
+    private static function fanatically(Report $report, DatabaseServer $server, LusterSite $site): void
+    {
+        $sources = [];
+        foreach (['a', 'b'] as $name) {
+            $sources[$name] = $server->connect($server->createDatabase('fnsource' . $name));
+            LegacyTables::fanatically($sources[$name], $name);
+        }
+        $choices = static fn(string $strategy): array => [
+            'source'             => 'fanatically',
+            'conflict_strategy'  => $strategy,
+            'fn_table_prefix'    => 'fanatic_',
+            'import_categories'  => '1',
+            'import_listings'    => '1',
+            'import_members'     => '1',
+            'import_joined'      => '1',
+            'import_wishlist'    => '1',
+            'import_affiliates'  => '1',
+            'fn_import_adoption' => '1',
+        ];
+
+        $adapter = new FanaticallyImportSource();
+        $target  = $site->luster()->pdo();
+        foreach ([['a', 'skip'], ['b', 'skip'], ['a', 'overwrite'], ['b', 'overwrite']] as [$name, $strategy]) {
+            $label = 'Fanatically site ' . strtoupper($name) . ", {$strategy}";
+            try {
+                $result = $adapter->run($sources[$name], $target, ImportOptions::fromPost($choices($strategy)));
+            } catch (\Throwable $e) {
+                $report->fail("{$label}: the import ran", get_class($e) . ': ' . $e->getMessage());
+                return;
+            }
+            $report->check("{$label}: the import has no errors", !$result->hasErrors(), $result->toText());
+        }
+
+        $listingOf = static function (string $name) use ($site): int {
+            $key = (string) FanaticallySourceKey::resolve('', "https://{$name}.example.com/fanatically", 'fanatic_')['key'];
+            return (int) $site->value(
+                "SELECT listing_id FROM lstr_listing_external_refs WHERE source = ? AND external_id = '1'",
+                [FanaticallySourceKey::refSource($key)]
+            );
+        };
+        $moon = $listingOf('a');
+        $sun  = $listingOf('b');
+        $report->check('Fanatically: each site\'s listing #1 is its own listing', $moon > 0 && $sun > 0 && $moon !== $sun, "site A: {$moon}, site B: {$sun}");
+        $report->check(
+            'Fanatically: they keep their own titles',
+            [$site->value('SELECT title FROM owned WHERE listingid = ?', [$moon]), $site->value('SELECT title FROM owned WHERE listingid = ?', [$sun])] === ['FN Moon', 'FN Sun']
+        );
+        foreach (['a' => $moon, 'b' => $sun] as $name => $listingId) {
+            $table  = (string) $site->value('SELECT dbtable FROM owned WHERE listingid = ?', [$listingId]);
+            $emails = $table !== '' ? array_column($site->rows("SELECT email FROM `{$table}`"), 'email') : [];
+            $report->check("Fanatically: site " . strtoupper($name) . "'s members are only in its own listing", $emails === ["fan-{$name}@example.com"], implode(', ', $emails));
+        }
+
+        $names = array_column($site->rows("SELECT name FROM lstr_categories WHERE source = 'custom' AND name LIKE 'FN Anime%' ORDER BY id"), 'name');
+        $report->check('Fanatically: two sites\' categories with one name stay two', $names === ['FN Anime', 'FN Anime (2)'], implode(', ', $names));
+        $counts = [
+            'wishes with no address'  => (int) $site->value("SELECT COUNT(*) FROM lstr_wishlist WHERE subject = 'FN Dream'"),
+            'joined listings'         => (int) $site->value("SELECT COUNT(*) FROM lstr_joined WHERE url = 'https://example.com/fn-joined'"),
+            'affiliate placements'    => (int) $site->value("SELECT COUNT(*) FROM lstr_affiliates WHERE url = 'https://example.com/fn-friend' AND name = 'FN Friend'"),
+        ];
+        $report->check('Fanatically: one of each per site, never copied', $counts === ['wishes with no address' => 2, 'joined listings' => 2, 'affiliate placements' => 4], json_encode($counts));
+        $statuses = array_column($site->rows("SELECT status FROM lstr_adoption_applications WHERE email = 'adopter@example.com'"), 'status');
+        $report->check('Fanatically: adoption applications come in as pending', $statuses === ['pending', 'pending'], implode(', ', $statuses));
+        $records = (int) $site->value("SELECT COUNT(*) FROM lstr_import_records WHERE source LIKE 'fanatically:%'");
+        $report->check('Fanatically: every one of them is recorded once', $records === 12, "found {$records}");
+
+        // Overwrite follows a joined listing that moved in Fanatically.
+        $sources['a']->exec("UPDATE `fanatic_joined` SET url = 'https://example.com/fn-joined-moved/' WHERE id = 1");
+        $result = $adapter->run($sources['a'], $target, ImportOptions::fromPost($choices('overwrite')));
+        $report->check('Fanatically: an overwrite after a move has no errors', !$result->hasErrors(), $result->toText());
+        $moved = [
+            'moved'  => (int) $site->value("SELECT COUNT(*) FROM lstr_joined WHERE url = 'https://example.com/fn-joined-moved'"),
+            'stayed' => (int) $site->value("SELECT COUNT(*) FROM lstr_joined WHERE url = 'https://example.com/fn-joined'"),
+        ];
+        $report->check('Fanatically: a joined listing that moved there moves here, never copied', $moved === ['moved' => 1, 'stayed' => 1], json_encode($moved));
+
+        self::fanaticallyDeletes($report, $site);
+    }
+
+    /**
+     * Deleting imported rows on a real server: a delete that fails partway takes
+     * nothing with it (InnoDB takes back the row and its import record together),
+     * an uninstall whose table can't be dropped puts its records back (a drop can't
+     * be inside a transaction), and a delete that works takes both.
+     */
+    private static function fanaticallyDeletes(Report $report, LusterSite $site): void
+    {
+        $db      = $site->luster();
+        $pdo     = $db->pdo();
+        $records = ImportRecordRepo::for($db);
+        $before  = (int) $site->value('SELECT COUNT(*) FROM lstr_import_records');
+        $wish    = (int) $site->value("SELECT MIN(id) FROM lstr_wishlist WHERE subject = 'FN Dream'");
+        $left    = static fn(): array => [
+            'wish'   => (int) $site->value('SELECT COUNT(*) FROM lstr_wishlist WHERE id = ?', [$wish]),
+            'record' => (int) $site->value("SELECT COUNT(*) FROM lstr_import_records WHERE entity = 'wishlist' AND target_id = ?", [$wish]),
+        ];
+
+        try {
+            $records->deleteWithRecords(ImportRecordRepo::WISHLIST, [$wish], static function () use ($pdo, $wish): void {
+                $pdo->prepare('DELETE FROM lstr_wishlist WHERE id = ?')->execute([$wish]);
+                throw new \RuntimeException('Stopped on purpose');
+            });
+            $report->fail('Fanatically deletes: a delete that fails is reported', 'it went through');
+        } catch (\RuntimeException $e) {
+            $report->check('Fanatically deletes: a delete that fails is reported', $e->getMessage() === 'Stopped on purpose', $e->getMessage());
+        }
+        $report->check('Fanatically deletes: a delete that fails keeps the row and its import record', $left() === ['wish' => 1, 'record' => 1], json_encode($left()));
+
+        try {
+            $records->dropWithRecords(ImportRecordRepo::ADOPTION, static fn(): int|false => $pdo->exec('DROP TABLE `lstr_no_such_table`'));
+            $report->fail('Fanatically deletes: a drop that fails is reported', 'it went through');
+        } catch (\PDOException) {
+            $report->check('Fanatically deletes: a drop that fails is reported', true);
+        }
+        $adoption = (int) $site->value("SELECT COUNT(*) FROM lstr_import_records WHERE entity = 'adoption'");
+        $report->check('Fanatically deletes: an uninstall whose table can\'t be dropped keeps its import records', $adoption === 2, "found {$adoption}");
+
+        (new WishlistRepo($db))->delete($wish);
+        $after = (int) $site->value('SELECT COUNT(*) FROM lstr_import_records');
+        $report->check('Fanatically deletes: a delete that works takes the row and its import record', $left() === ['wish' => 0, 'record' => 0] && $after === $before - 1, json_encode($left()) . ", {$after} of {$before} records left");
     }
 
     /**

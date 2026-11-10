@@ -230,7 +230,7 @@ final class FanaticallySourceIdentityTest extends TestCase
     {
         $src  = $this->makeSource();
         $tgt  = $this->makeOwnedTarget();
-        $opts = $this->options(['import_codes' => '1', 'fn_source_id' => 'Old Site!']);
+        $opts = $this->options(['import_kim' => '1', 'fn_source_id' => 'Old Site!']);
 
         self::assertSame(["Can't import — " . ListingAdminSourceKey::INVALID_ID_MESSAGE],
             $this->previewRow($src, $tgt, $opts, 'Source ID')['warnings']);
@@ -238,13 +238,39 @@ final class FanaticallySourceIdentityTest extends TestCase
             $this->resultRow($this->runImport($src, $tgt, $opts), 'Source ID')['errors']);
     }
 
-    public function testNoSourceIdIsNeededWhenListingsArentImported(): void
+    public function testNoSourceIdIsNeededWhenNothingKeepsRecords(): void
     {
-        $src = $this->makeSource();
-        $src->exec("INSERT INTO codes (listing_id, size_label, file_name) VALUES (0, '88x31', 'button.png')");
-        $result = $this->runImport($src, $this->makeOwnedTarget(), $this->options(['import_codes' => '1', 'fn_source_id' => '']));
+        $result = $this->runImport($this->makeSource(), $this->makeOwnedTarget(), $this->options(['import_kim' => '1', 'fn_source_id' => '']));
 
         self::assertNotContains('Source ID', array_column($result->rows, 'type'));
+    }
+
+    /** @return array<string, array{0: string}> */
+    public static function keyedStepProvider(): array
+    {
+        return [
+            'categories'       => ['import_categories'],
+            'joined listings'  => ['import_joined'],
+            'wishes'           => ['import_wishlist'],
+            'affiliates'       => ['import_affiliates'],
+            'codes'            => ['import_codes'],
+            'adoption'         => ['fn_import_adoption'],
+        ];
+    }
+
+    /**
+     * Each of these keeps records under the Source ID, and can run without
+     * Listings (collective affiliates and codes, categories, wishes, joined).
+     *
+     * @dataProvider keyedStepProvider
+     */
+    public function testEveryStepThatKeepsRecordsNeedsASourceId(string $step): void
+    {
+        $tgt    = $this->makeOwnedTarget();
+        $result = $this->runImport($this->makeSource(), $tgt, $this->options([$step => '1', 'fn_source_id' => '']));
+
+        self::assertSame([FanaticallySourceKey::NO_ADDRESS_MESSAGE . ' Nothing was imported.'], $this->resultRow($result, 'Source ID')['errors']);
+        self::assertCount(1, $result->rows);
     }
 
     // -----------------------------------------------------------------------
@@ -267,7 +293,7 @@ final class FanaticallySourceIdentityTest extends TestCase
         $this->addSourceMember($src, 1, 'fan@example.com', true, null, json_encode(['name' => 'New Name']));
         $src->exec("INSERT INTO codes (listing_id, size_label, file_name) VALUES (1, '88x31', 'moon.png')");
         $src->exec("INSERT INTO kim (listing_id, name, email) VALUES (1, 'Kim', 'kim@example.com')");
-        $src->exec("INSERT INTO affiliates (name, url, listing_ids) VALUES ('Friend', 'https://friend.test', '[1]')");
+        $src->exec("INSERT INTO affiliates (subject, url, listing_ids) VALUES ('Friend', 'https://friend.test', '[1]')");
     }
 
     /** @return array<string,string> */

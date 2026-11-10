@@ -31,6 +31,7 @@ use Luster\Repositories\CodeDonorsRepo;
 use Luster\Repositories\CodesRepo;
 use Luster\Repositories\FieldRepo;
 use Luster\Repositories\EmailTemplateRepo;
+use Luster\Repositories\ImportRecordRepo;
 use Luster\Repositories\ListingLifecycleRepo;
 use Luster\Repositories\ListingRepo;
 use Luster\Support\MemberTableRemoval;
@@ -1547,8 +1548,14 @@ final class ListingController extends AdminController
             $db->prepare('DELETE FROM lstr_listing_lifecycle WHERE fanlisting_id = :id')
                ->execute(['id' => $id]);
         } catch (\Throwable) {}
-        $db->prepare('DELETE FROM lstr_affiliates WHERE fanlisting_id = :id')
-           ->execute(['id' => $id]);
+        // Import records go with the rows they point at, so a new affiliate or
+        // application given the same ID can't be taken for an imported one; a delete
+        // that fails keeps them.
+        $importRecords = ImportRecordRepo::for($db);
+        $affiliateIds  = $db->prepare('SELECT id FROM lstr_affiliates WHERE fanlisting_id = :id');
+        $affiliateIds->execute(['id' => $id]);
+        $importRecords->deleteWithRecords(ImportRecordRepo::AFFILIATE, array_map('intval', $affiliateIds->fetchAll(\PDO::FETCH_COLUMN)),
+            static fn(): bool => $db->prepare('DELETE FROM lstr_affiliates WHERE fanlisting_id = :id')->execute(['id' => $id]));
         $db->prepare('DELETE FROM lstr_pending_updates WHERE fanlisting_id = :id')
            ->execute(['id' => $id]);
         $db->prepare('DELETE FROM lstr_email_templates WHERE fanlisting_id = :id')
@@ -1600,10 +1607,13 @@ final class ListingController extends AdminController
                ->execute(['id' => $id]);
         } catch (\Throwable) {}
 
-        // Adoption addon — silent if not installed
+        // Adoption addon — silent if not installed. Its import records go with the
+        // applications: both go, or both stay.
         try {
-            $db->prepare('DELETE FROM lstr_adoption_applications WHERE fanlisting_id = :id')
-               ->execute(['id' => $id]);
+            $adoptionIds = $db->prepare('SELECT id FROM lstr_adoption_applications WHERE fanlisting_id = :id');
+            $adoptionIds->execute(['id' => $id]);
+            $importRecords->deleteWithRecords(ImportRecordRepo::ADOPTION, array_map('intval', $adoptionIds->fetchAll(\PDO::FETCH_COLUMN)),
+                static fn(): bool => $db->prepare('DELETE FROM lstr_adoption_applications WHERE fanlisting_id = :id')->execute(['id' => $id]));
         } catch (\Throwable) {}
 
         // Join Rules addon — silent if not installed

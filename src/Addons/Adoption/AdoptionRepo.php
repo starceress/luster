@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Luster\Addons\Adoption;
 
 use Luster\Core\Database;
+use Luster\Repositories\ImportRecordRepo;
 
 /**
  * Data access for lstr_adoption_applications.
@@ -24,7 +25,16 @@ final class AdoptionRepo
 {
     private const TABLE = 'lstr_adoption_applications';
 
-    public function __construct(private readonly Database $db) {}
+    /** @param ImportRecordRepo|null $importRecords Defaults to one on $db; tests can pass their own. */
+    public function __construct(
+        private readonly Database $db,
+        private readonly ?ImportRecordRepo $importRecords = null,
+    ) {}
+
+    private function importRecords(): ImportRecordRepo
+    {
+        return $this->importRecords ?? ImportRecordRepo::for($this->db);
+    }
 
     /**
      * Returns all applications for a listing, optionally filtered by status.
@@ -298,14 +308,14 @@ final class AdoptionRepo
     }
 
     /**
-     * Deletes an application by ID.
+     * Deletes an application by ID. Its import records go with it, so a new
+     * application given the same ID can't be taken for an imported one; a delete
+     * that fails keeps them.
      */
     public function delete(int $id): void
     {
-        $stmt = $this->db->prepare(
-            'DELETE FROM `' . self::TABLE . '` WHERE id = :id'
-        );
-        $stmt->execute(['id' => $id]);
+        $this->importRecords()->deleteWithRecords(ImportRecordRepo::ADOPTION, [$id],
+            fn(): bool => $this->db->prepare('DELETE FROM `' . self::TABLE . '` WHERE id = :id')->execute(['id' => $id]));
     }
 
     /**

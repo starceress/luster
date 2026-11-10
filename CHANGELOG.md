@@ -142,6 +142,23 @@ release page.
   second site landed in listing #1 from your first: its members went onto the wrong fanlisting,
   or with "Update matching records" it replaced the first site's listing. Now each site gets its
   own Source ID, worked out from its Installation URL, and they stay apart.
+- **Importing from Fanatically again doesn't add copies.** Categories, joined listings, wishes,
+  affiliates and adoption applications remember which Fanatically row they came from, so the next
+  import updates them instead of adding them again. Two wishes with no address stay two, two
+  categories called the same thing stay two, and an affiliate on three of your listings comes over
+  as three. If Luster already has two things it could be (say, two wishes at one address), that one
+  is left out and the results say why, instead of guessing. And if something got a new address (or
+  an adoption application a new email) in Fanatically, "Update matching records" gives it the new
+  one in Luster too.
+- **Deleting something you imported can't make the next import copy it.** If a delete fails
+  halfway, Luster keeps its note of where that thing came from, so importing again still knows it.
+- **Categories keep their place when you import from Fanatically.** A category that's under another
+  one in Fanatically goes under it in Luster too, one level deep like Luster allows. "Keep existing"
+  never moves a category you already had.
+- **Fanatically affiliates import on a real server.** They were saved with a date in a column
+  Luster's affiliates table doesn't have, so every one of them failed.
+- **Fanatically adoption applications import on stricter servers.** They were saved with a status
+  Luster doesn't use, which MySQL 8 refuses. They come in waiting for you now, as pending.
 
 **Changed:**
 - **The Fanatically import asks for a Source ID when it can't tell your sites apart.** If your
@@ -155,6 +172,9 @@ release page.
   either listing. Fix the address and import again. While matching, `http://` and `https://`
   count as the same address, and so do capitals in the domain, but `/Moon` and `/moon` are
   different folders.
+- **Run the migration step before importing from Fanatically again.** Importing categories, joined
+  listings, wishes, affiliates or adoption applications needs Migration 115, and the import says so
+  before it writes anything.
 - **Imported from Fanatically before this update?** Tick "Earlier Fanatically imports came from
   this site" once, so Luster picks those listings up again. Only tick it if they all came from
   the site you're importing now.

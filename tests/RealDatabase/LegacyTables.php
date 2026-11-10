@@ -134,4 +134,80 @@ final class LegacyTables
         $pdo->exec("INSERT INTO `affiliates` (fNiq, aSubject, aURL, aEmail) VALUES ('1', 'A Friend', 'https://example.com/a/', 'a@example.com')");
         $pdo->exec("INSERT INTO `joined` (jSubject, jURL, jCategory, jStatus, jAdd) VALUES ('Somewhere Joined', 'https://example.com/j/', '1', 0, '2014-04-04')");
     }
+
+    /**
+     * One Fanatically site, prefix fanatic_, shaped after the importer's own test
+     * fixture. Every site numbers its listings from 1, and these share the things
+     * that used to get mixed up between two sites: listing #1, a category called
+     * Anime, a wish with no address, and an affiliate at the same address. Only the
+     * listing's address, its member and the site's own address differ.
+     */
+    public static function fanatically(PDO $pdo, string $site): void
+    {
+        $p = 'fanatic_';
+        $pdo->exec(
+            "CREATE TABLE `{$p}listings` (
+                `id` INT NOT NULL AUTO_INCREMENT PRIMARY KEY, `title` VARCHAR(255) NOT NULL DEFAULT '', `subject` VARCHAR(255) NOT NULL DEFAULT '',
+                `url` VARCHAR(255) NOT NULL DEFAULT '', `status` VARCHAR(20) NOT NULL DEFAULT 'current', `approved_by` VARCHAR(10) NOT NULL DEFAULT '',
+                `last_updated` DATE NULL, `for_adoption` TINYINT NOT NULL DEFAULT 0, `opened_date` DATE NULL,
+                `image_file` VARCHAR(255) NOT NULL DEFAULT '', `description` TEXT NULL, `custom_fields` TEXT NULL
+            ) ENGINE=InnoDB"
+        );
+        $pdo->exec(
+            "CREATE TABLE `{$p}members` (
+                `id` INT NOT NULL AUTO_INCREMENT PRIMARY KEY, `listing_id` INT NOT NULL, `name` VARCHAR(255) NOT NULL DEFAULT '',
+                `email` VARCHAR(255) NOT NULL DEFAULT '', `url` VARCHAR(255) NOT NULL DEFAULT '', `country` VARCHAR(100) NOT NULL DEFAULT '',
+                `password_hash` VARCHAR(255) NOT NULL DEFAULT '', `custom_field_values` TEXT NULL, `is_approved` TINYINT NOT NULL DEFAULT 1,
+                `joined_at` DATETIME NULL, `pending_update` TEXT NULL
+            ) ENGINE=InnoDB"
+        );
+        $pdo->exec("CREATE TABLE `{$p}settings` (`setting_key` VARCHAR(100) NOT NULL PRIMARY KEY, `setting_value` TEXT NOT NULL) ENGINE=InnoDB");
+        $pdo->exec("CREATE TABLE `{$p}categories` (`id` INT NOT NULL AUTO_INCREMENT PRIMARY KEY, `name` VARCHAR(255) NOT NULL DEFAULT '', `parent_id` INT NULL) ENGINE=InnoDB");
+        $pdo->exec("CREATE TABLE `{$p}listing_categories` (`listing_id` INT NOT NULL, `category_id` INT NOT NULL) ENGINE=InnoDB");
+        $pdo->exec(
+            "CREATE TABLE `{$p}joined` (
+                `id` INT NOT NULL AUTO_INCREMENT PRIMARY KEY, `subject` VARCHAR(255) NOT NULL DEFAULT '', `url` VARCHAR(255) NOT NULL DEFAULT '',
+                `status` VARCHAR(20) NOT NULL DEFAULT 'current', `image_file` VARCHAR(255) NOT NULL DEFAULT '', `added_at` DATE NULL,
+                `link_status` VARCHAR(20) NOT NULL DEFAULT 'unchecked', `link_checked_at` DATETIME NULL, `link_redirect_url` VARCHAR(255) NOT NULL DEFAULT ''
+            ) ENGINE=InnoDB"
+        );
+        $pdo->exec("CREATE TABLE `{$p}joined_categories` (`joined_id` INT NOT NULL, `category_id` INT NOT NULL) ENGINE=InnoDB");
+        $pdo->exec(
+            "CREATE TABLE `{$p}wishlist` (
+                `id` INT NOT NULL AUTO_INCREMENT PRIMARY KEY, `subject` VARCHAR(255) NOT NULL DEFAULT '', `url` VARCHAR(255) NOT NULL DEFAULT '',
+                `category` VARCHAR(255) NOT NULL DEFAULT '', `description` TEXT NULL, `type` VARCHAR(20) NOT NULL DEFAULT 'wanted',
+                `image_file` VARCHAR(255) NOT NULL DEFAULT ''
+            ) ENGINE=InnoDB"
+        );
+        $pdo->exec(
+            "CREATE TABLE `{$p}affiliates` (
+                `id` INT NOT NULL AUTO_INCREMENT PRIMARY KEY, `subject` VARCHAR(255) NOT NULL DEFAULT '', `email` VARCHAR(255) NOT NULL DEFAULT '',
+                `url` VARCHAR(255) NOT NULL DEFAULT '', `image_file` VARCHAR(255) NOT NULL DEFAULT '', `listing_ids` TEXT NULL,
+                `is_approved` TINYINT NOT NULL DEFAULT 1, `added_at` DATE NULL, `link_status` VARCHAR(20) NOT NULL DEFAULT 'unchecked',
+                `link_checked_at` DATETIME NULL, `link_redirect_url` VARCHAR(255) NOT NULL DEFAULT '',
+                `reciprocal_status` VARCHAR(20) NOT NULL DEFAULT 'unchecked', `reciprocal_checked_at` DATETIME NULL
+            ) ENGINE=InnoDB"
+        );
+        $pdo->exec(
+            "CREATE TABLE `{$p}adoption_applications` (
+                `id` INT NOT NULL AUTO_INCREMENT PRIMARY KEY, `listing_id` INT NOT NULL, `name` VARCHAR(255) NOT NULL DEFAULT '',
+                `email` VARCHAR(255) NOT NULL DEFAULT '', `url` VARCHAR(255) NOT NULL DEFAULT '', `message` TEXT NULL, `applied_at` DATETIME NULL
+            ) ENGINE=InnoDB"
+        );
+
+        [$title, $address] = $site === 'a' ? ['FN Moon', 'https://a.example.com/moon/'] : ['FN Sun', 'https://b.example.com/sun/'];
+        $stmt = $pdo->prepare("INSERT INTO `{$p}settings` (setting_key, setting_value) VALUES ('site_url', ?)");
+        $stmt->execute(["https://{$site}.example.com/fanatically"]);
+        $stmt = $pdo->prepare("INSERT INTO `{$p}listings` (id, title, subject, url, opened_date, description) VALUES (1, ?, ?, ?, '2015-05-05', '')");
+        $stmt->execute([$title, $title, $address]);
+        $stmt = $pdo->prepare("INSERT INTO `{$p}members` (listing_id, name, email, country, joined_at) VALUES (1, 'Fan', ?, 'Canada', '2016-06-06 00:00:00')");
+        $stmt->execute(["fan-{$site}@example.com"]);
+        $pdo->exec("INSERT INTO `{$p}categories` (id, name) VALUES (1, 'FN Anime')");
+        $pdo->exec("INSERT INTO `{$p}listing_categories` (listing_id, category_id) VALUES (1, 1)");
+        $pdo->exec("INSERT INTO `{$p}joined` (id, subject, url, added_at) VALUES (1, 'FN Joined', 'https://example.com/fn-joined/', '2017-07-07')");
+        $pdo->exec("INSERT INTO `{$p}joined_categories` (joined_id, category_id) VALUES (1, 1)");
+        $pdo->exec("INSERT INTO `{$p}wishlist` (id, subject, url) VALUES (1, 'FN Dream', '')");
+        $pdo->exec("INSERT INTO `{$p}affiliates` (id, subject, url, listing_ids, added_at) VALUES (1, 'FN Friend', 'https://example.com/fn-friend/', '[1,0]', '2018-08-08')");
+        $pdo->exec("INSERT INTO `{$p}adoption_applications` (id, listing_id, name, email, applied_at) VALUES (1, 1, 'Adopter', 'adopter@example.com', '2019-09-09 00:00:00')");
+    }
 }

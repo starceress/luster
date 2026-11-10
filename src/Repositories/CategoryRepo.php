@@ -33,7 +33,16 @@ final class CategoryRepo
     /** lstr_categories.name is VARCHAR(150). */
     public const NAME_MAX_LENGTH = 150;
 
-    public function __construct(private readonly Database $db) {}
+    /** @param ImportRecordRepo|null $importRecords Defaults to one on $db; tests can pass their own. */
+    public function __construct(
+        private readonly Database $db,
+        private readonly ?ImportRecordRepo $importRecords = null,
+    ) {}
+
+    private function importRecords(): ImportRecordRepo
+    {
+        return $this->importRecords ?? ImportRecordRepo::for($this->db);
+    }
 
     // -----------------------------------------------------------------------
     // Reads
@@ -411,19 +420,25 @@ final class CategoryRepo
     /**
      * Deletes a category by id.
      *
-     * Any lstr_joined rows that reference the deleted category are also nulled.
+     * Any lstr_joined rows that reference the deleted category are also nulled, in
+     * the same transaction. Its import records go with it, so a new category given
+     * the same ID can't be taken for an imported one; a delete that fails keeps them.
      */
     public function delete(int $id): void
     {
-        $stmtNull = $this->db->prepare(
-            'UPDATE lstr_joined SET category_id = NULL WHERE category_id = :id'
-        );
-        $stmtNull->execute(['id' => $id]);
+        $this->importRecords()->deleteWithRecords(ImportRecordRepo::CATEGORY, [$id], function () use ($id): bool {
+            $stmtNull = $this->db->prepare(
+                'UPDATE lstr_joined SET category_id = NULL WHERE category_id = :id'
+            );
+            if (!$stmtNull->execute(['id' => $id])) {
+                return false;
+            }
 
-        $stmtDel = $this->db->prepare(
-            'DELETE FROM lstr_categories WHERE id = :id'
-        );
-        $stmtDel->execute(['id' => $id]);
+            $stmtDel = $this->db->prepare(
+                'DELETE FROM lstr_categories WHERE id = :id'
+            );
+            return $stmtDel->execute(['id' => $id]);
+        });
     }
 
     /**

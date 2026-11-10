@@ -17,6 +17,7 @@ namespace Luster\Addons\Wishlist;
 use Luster\Addons\Wishlist\Controllers\WishlistAdminController;
 use Luster\Core\AddonInterface;
 use Luster\Core\Router;
+use Luster\Repositories\ImportRecordRepo;
 use PDO;
 
 /**
@@ -68,10 +69,16 @@ final class WishlistAddon implements AddonInterface
         );
     }
 
-    /** Drops lstr_wishlist. */
+    /**
+     * Drops lstr_wishlist. Wishes' import records go with it: a reinstalled table
+     * starts its IDs again, and its new wish #1 must never look like an old
+     * import's #1. If they can't be removed, nothing is dropped; if the table can't
+     * be dropped, they're put back.
+     */
     public function uninstall(PDO $pdo): void
     {
-        $pdo->exec('DROP TABLE IF EXISTS `lstr_wishlist`');
+        (new ImportRecordRepo($pdo))->dropWithRecords(ImportRecordRepo::WISHLIST,
+            static fn(): int|false => $pdo->exec('DROP TABLE IF EXISTS `lstr_wishlist`'));
     }
 
     /** Registers admin (/admin/wishlist/*) routes. No public routes — output is embed-only. */
