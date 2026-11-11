@@ -304,6 +304,20 @@ final class FanaticallyImportRecordsTest extends TestCase
         self::assertSame(['fanatically:site-a/5/' => 1, 'fanatically:site-b/5/' => 1], self::records($tgt, 'category'));
     }
 
+    public function testAnOfficialCategoryComesBeforeACustomOneWithItsName(): void
+    {
+        $tgt = $this->luster();
+        $tgt->exec("INSERT INTO lstr_categories (id, name, slug, source) VALUES (1, 'Actors', 'actors', 'tfl'), (2, 'Actors', 'actors', 'custom')");
+        $src = $this->site();
+        $src->exec("INSERT INTO listings (id, title, url, approved_by) VALUES (1, 'Moon', 'https://site-a.test/moon', 'tfl')");
+        $src->exec("INSERT INTO categories (id, name) VALUES (5, 'Actors')");
+        $src->exec('INSERT INTO listing_categories (listing_id, category_id) VALUES (1, 5)');
+
+        $this->import($src, $tgt, 'site-a', 'skip', ['import_categories' => '1']);
+
+        self::assertSame(['fanatically:site-a/5/' => 1], self::records($tgt, 'category'), 'The TFL one, and the custom one is left for others');
+    }
+
     public function testCategoriesFollowTheirParentsOneLevelDeep(): void
     {
         $src = $this->site();

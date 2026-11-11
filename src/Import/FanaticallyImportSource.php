@@ -559,6 +559,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 [,, $isOwnedTarget]  = $this->targetRegistryInfo($this->detectTargetSchema($target));
                 $listRow['warnings'] = array_merge($listRow['warnings'], $this->previewSkipFills($target, $isOwnedTarget, $listingMatches, $listingRows));
             }
+            $listRow['warnings'] = array_merge($listRow['warnings'], $this->previewListingCategories($source, $target, $options, $p, $caps, $listingMatches, $listingRows));
             $rows[] = $listRow;
             $ownersRow = $this->previewPreviousOwners($options, $state ?? [], $fieldPlans);
             if ($ownersRow !== null) {
@@ -729,10 +730,12 @@ final class FanaticallyImportSource implements ImportSourceInterface
         $seedNames = $this->buildSeedNameMap($target);
 
         // ── Phase 2: Categories ───────────────────────────────────────────
-        $categoryIdMap = []; // fanatic category_id → lstr_categories.id
+        $categoryIdMap  = []; // fanatic category_id → lstr_categories.id
+        $categoryStep   = ['hold' => 'unticked', 'read' => []]; // for listing categories (R7)
         if ($options->importCategories) {
-            [$catRow, $categoryIdMap] = $this->runCategories($source, $target, $options, $p, $caps, $seedNames);
+            [$catRow, $categoryIdMap, $categoriesRead] = $this->runCategories($source, $target, $options, $p, $caps, $seedNames);
             $rows[] = $catRow;
+            $categoryStep = ['hold' => $catRow['errors'] === [] ? null : 'failed', 'read' => $categoriesRead];
         }
 
         if ($this->mustStop()) {
@@ -744,7 +747,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
         $memberStorage   = []; // fanatic listing_id → member table, its columns, field plan
         if ($options->importListings) {
             [$listRow, $listingIdMap, $listingDbtables, $imgList, $listingOutcomes] =
-                $this->runListings($source, $target, $targetSchema, $options, $p, $caps, $categoryIdMap, $migrator, $listingState, $listingMatches);
+                $this->runListings($source, $target, $targetSchema, $options, $p, $caps, $categoryIdMap, $migrator, $listingState, $listingMatches, $categoryStep);
 
             // Previous owners next, while every listing's save is finished and
             // before any member-table DDL, which would commit an open transaction.
@@ -956,7 +959,8 @@ final class FanaticallyImportSource implements ImportSourceInterface
     /**
      * @param array<string,bool>               $caps
      * @param array<string,array{id:int,network:string}> $seedNames
-     * @return array{0:array,1:array<int,int>}
+     * @return array{0:array,1:array<int,int>,2:list<int>} The result row, Fanatically
+     *         category id => Luster category id, and every Fanatically category id read
      */
     private function runCategories(PDO $source, PDO $target, ImportOptions $options, string $p, array $caps, array $seedNames): array
     {
@@ -967,6 +971,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
         $srcIdToNewId = [];
         $stopped      = static fn(string $error): array => [
             ['type' => 'Categories', 'imported' => 0, 'skipped' => 0, 'warnings' => [], 'errors' => [$error], 'skipped_items' => []],
+            [],
             [],
         ];
 
@@ -1026,12 +1031,14 @@ final class FanaticallyImportSource implements ImportSourceInterface
             }
             $label  = "Category '{$name}'";
             $record = $this->importRecord(ImportRecordRepo::CATEGORY, (string) $srcId);
+            [$goesTo, $targetId] = $this->categoryTarget(
+                $srcId, $nameLower, $mine, $info, $seedNames, $catApprovedBy[$srcId] ?? [], $existing, $customByName, $held
+            );
 
             // 1. Its record.
-            $recorded = $mine[ImportRecordRepo::key((string) $srcId)]['target_id'] ?? null;
-            if ($recorded !== null && isset($info[$recorded])) {
-                $srcIdToNewId[$srcId] = $recorded;
-                if ($info[$recorded]['source'] === 'custom' && $overwrite) {
+            if ($goesTo === 'record') {
+                $srcIdToNewId[$srcId] = $targetId;
+                if ($info[$targetId]['source'] === 'custom' && $overwrite) {
                     $managed[$srcId] = true;
                 }
                 if (!$overwrite) {
@@ -1040,12 +1047,9 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 continue;
             }
 
-            // 2. An official TFL/TAFL category. Those are shared: any number of
-            //    records can point at one, and one never blocks another.
-            $seedId = isset($seedNames[$nameLower])
-                ? $this->resolveSeedId($seedNames[$nameLower], $catApprovedBy[$srcId] ?? [], $existing, $nameLower)
-                : null;
-            if ($seedId !== null && isset($info[$seedId]) && $info[$seedId]['source'] !== 'custom') {
+            // 2. An official TFL/TAFL category.
+            if ($goesTo === 'seed') {
+                $seedId = $targetId;
                 $result = $writer->save('lstr_categories', $seedId, null, $record);
                 if ($result['outcome'] === RecordedRowWriter::SAVED) {
                     $srcIdToNewId[$srcId] = $seedId;
@@ -1062,11 +1066,10 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 continue;
             }
 
-            // 3. A custom category with this name that no other record holds. Two
-            //    with one name from one site stay two, and so do two from two sites.
-            [$claimId] = self::claimable(isset($customByName[$nameLower]) ? [$customByName[$nameLower]] : [], $held);
-            if ($claimId !== null) {
-                $result = $writer->save('lstr_categories', $claimId, null, $record);
+            // 3. A custom category with this name that no other record holds.
+            if ($goesTo === 'claim') {
+                $claimId = $targetId;
+                $result  = $writer->save('lstr_categories', $claimId, null, $record);
                 if ($result['outcome'] === RecordedRowWriter::SAVED) {
                     $srcIdToNewId[$srcId] = $claimId;
                     $held[$claimId]       = true;
@@ -1130,6 +1133,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
             ['type' => 'Categories', 'imported' => $imported, 'skipped' => $skipped,
              'warnings' => $warnings, 'errors' => $errors, 'skipped_items' => $skippedItems],
             $srcIdToNewId,
+            array_map(static fn(array $cat): int => (int) $cat['id'], $rows),
         ];
     }
 
@@ -1344,20 +1348,22 @@ final class FanaticallyImportSource implements ImportSourceInterface
     // -----------------------------------------------------------------------
 
     /**
-     * @param array<int,int>    $categoryIdMap
-     * @return array{0:array,1:array<int,int>,2:array<int,string>,3:array}
-     */
-    /**
+     * @param array<int,int>      $categoryIdMap Fanatically category id => Luster category id
      * @param array<string,mixed> $state From readListingTargetState(): the same reads the field plans used.
      * @param array<int, array{dest: ?int, via: string, refusal: ?string, address: string, claimMap?: array<string,string>}> $listingMatches
      *        planListingMatches(), via readCustomFieldPlans(): where each Fanatically
      *        listing goes. A destination below 0 is a listing this step creates;
      *        null is a listing that isn't imported.
+     * @param array{hold: ?string, read: list<int>} $categoryStep How the Categories step went:
+     *        'hold' is why listing categories can't change ('unticked', 'failed') or
+     *        null, 'read' every Fanatically category id it read (R7).
+     * @return array{0:array,1:array<int,int>,2:array<int,string>,3:array,4:array<int,string>}
      */
     private function runListings(
         PDO $source, PDO $target, string $targetSchema,
         ImportOptions $options, string $p, array $caps,
-        array $categoryIdMap, ?ImageMigrator $migrator, array $state, array $listingMatches
+        array $categoryIdMap, ?ImageMigrator $migrator, array $state, array $listingMatches,
+        array $categoryStep = ['hold' => 'unticked', 'read' => []]
     ): array {
         $imported     = 0;
         $skipped      = 0;
@@ -1426,15 +1432,23 @@ final class FanaticallyImportSource implements ImportSourceInterface
         $globalSettings = $this->readGlobalSettings($source, $p);
         $joinNotes      = array_values(array_filter([$this->joinApprovalNote($globalSettings), $this->joinEmailNote($globalSettings)]));
 
-        // Build category assignment junction for all listings at once
-        $lcJunction = []; // listing_id → [category_id, ...]
-        if ($caps['has_listing_categories']) {
+        // Every listing's Fanatically categories, read in full or not at all: a
+        // listing whose choices came back short would lose the rest (R7). Read
+        // even when they can't change, so the results only explain why when
+        // there were some (null: unknown).
+        $lcJunction   = []; // listing_id → [category_id, ...]
+        $categoryHold = $categoryStep['hold'];
+        if (!$caps['has_listing_categories']) {
+            $categoryHold ??= 'no_table';
+        } else {
             try {
-                $st = $source->query("SELECT listing_id, category_id FROM `{$p}listing_categories`");
-                foreach ($st ? $st->fetchAll() : [] as $row) {
+                foreach (self::strictRows($source, "SELECT listing_id, category_id FROM `{$p}listing_categories`") as $row) {
                     $lcJunction[(int) $row['listing_id']][] = (int) $row['category_id'];
                 }
-            } catch (\Throwable) {}
+            } catch (\Throwable $e) {
+                $lcJunction     = null;
+                $categoryHold ??= 'unread: ' . $e->getMessage();
+            }
         }
 
         foreach (array_values($srcListings) as $position => $lst) {
@@ -1526,25 +1540,14 @@ final class FanaticallyImportSource implements ImportSourceInterface
             }
             $refMeta = $refMeta !== [] ? $refMeta : null;
 
-            // Every source category Luster has, in order, saved the way the listing
-            // edit page saves them: catid '|1|2|' ('' for none) plus the first one
-            // in category_id.
-            $mappedCatIds = [];
-            foreach ($lcJunction[$srcId] ?? [] as $srcCatId) {
-                $lusterCatId = $categoryIdMap[$srcCatId] ?? null;
-                if ($lusterCatId !== null && !in_array($lusterCatId, $mappedCatIds, true)) {
-                    $mappedCatIds[] = $lusterCatId;
-                }
-            }
-
             $isLead = ($leads[$planned] ?? $srcId) === $srcId;
             if ($existingId !== null && ($options->conflictStrategy === 'skip' || !$isLead)) {
                 // Left as it is: Skip on a listing Luster already has, or a listing
                 // whose own fields come from a Fanatically listing with a lower ID
                 // (C9), under either strategy. Skip only fills in what the lead
-                // leaves blank in Luster (S3). Under Overwrite, a listing that isn't
-                // the lead still adds its categories, and its members, codes and so
-                // on follow in their own steps.
+                // leaves blank in Luster (S3). Its categories are combined with the
+                // others' after this loop (applyListingCategories()), and its
+                // members, codes and so on follow in their own steps.
                 $skip                    = $options->conflictStrategy === 'skip';
                 $listingIdMap[$srcId]    = $existingId;
                 $listingOutcomes[$srcId] = $skip ? 'kept' : 'updated';
@@ -1565,15 +1568,9 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 }
                 if ($skip) {
                     $skipped++;
-                } else {
+                } elseif (isset($index['dbtables'][$existingId])) {
                     // Its members go into the table the listing has.
-                    if (isset($index['dbtables'][$existingId])) {
-                        $listingDbtables[$srcId] = $index['dbtables'][$existingId];
-                    }
-                    $categoryError = $this->addListingCategories($target, $existingId, $mappedCatIds);
-                    if ($categoryError !== '') {
-                        $errors[] = "Listing '{$label}': {$categoryError}";
-                    }
+                    $listingDbtables[$srcId] = $index['dbtables'][$existingId];
                 }
                 continue;
             }
@@ -1591,9 +1588,6 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 $dbtable = $this->generateDbtable($subject ?: $title, $usedDbtables);
                 $usedDbtables[$dbtable] = true;
             }
-            $primaryCatId = $mappedCatIds[0] ?? null;
-            [$catidList, $inCatidList] = self::legacyCatidList($mappedCatIds);
-
             $registryWritten = false; // saved for good (committed)
             $registryTouched = false; // the registry statement ran, so it may need undoing
             $before          = null;  // an overwritten row's old values, for undoRegistryWrite()
@@ -1611,13 +1605,13 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 }
                 if ($isOwned) {
                     if ($existingId !== null) {
+                        // Categories are saved after this loop (applyListingCategories()).
                         $target->prepare(
                             "UPDATE `owned` SET title=:title, subject=:subject, url=:url,
-                             catid=:catid, category_id=:category_id, status=:status, opened=:opened
+                             status=:status, opened=:opened
                              WHERE listingid=:id"
                         )->execute([
                             'title' => $title, 'subject' => $subject, 'url' => $url,
-                            'catid' => $catidList, 'category_id' => $primaryCatId,
                             'status' => ($upcoming ? 1 : ($trouble ? 0 : 2)),
                             'opened' => $openedDate ?: null,
                             'id' => $existingId,
@@ -1629,7 +1623,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
                              VALUES (:dbtable, :title, :subject, :url, :catid, :category_id, :status, :opened, ''{$state['ownedFill']['values']})"
                         )->execute([
                             'dbtable' => $dbtable, 'title' => $title, 'subject' => $subject,
-                            'url' => $url, 'catid' => $catidList, 'category_id' => $primaryCatId,
+                            'url' => $url, 'catid' => '', 'category_id' => null,
                             'status' => ($upcoming ? 1 : ($trouble ? 0 : 2)),
                             'opened' => $openedDate ?: null,
                         ]);
@@ -1639,11 +1633,11 @@ final class FanaticallyImportSource implements ImportSourceInterface
                     if ($existingId !== null) {
                         $target->prepare(
                             "UPDATE `enth_fanlistings` SET name=:name, subject=:subject, url=:url,
-                             catid=:catid, upcoming=:upcoming, trouble=:trouble, opened=:opened
+                             upcoming=:upcoming, trouble=:trouble, opened=:opened
                              WHERE id=:id"
                         )->execute([
                             'name' => $title, 'subject' => $subject, 'url' => $url,
-                            'catid' => $primaryCatId, 'upcoming' => $upcoming, 'trouble' => $trouble,
+                            'upcoming' => $upcoming, 'trouble' => $trouble,
                             'opened' => $openedDate ?: null,
                             'id' => $existingId,
                         ]);
@@ -1654,7 +1648,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
                              VALUES (:dbprefix, :name, :subject, :url, :catid, :upcoming, :trouble, :opened)"
                         )->execute([
                             'dbprefix' => $dbtable, 'name' => $title, 'subject' => $subject,
-                            'url' => $url, 'catid' => $primaryCatId,
+                            'url' => $url, 'catid' => null,
                             'upcoming' => $upcoming, 'trouble' => $trouble, 'opened' => $openedDate ?: null,
                         ]);
                         $newId = (int) $target->lastInsertId();
@@ -1701,18 +1695,6 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 $fansFansId = trim((string) ($lst['fansfansfans_id'] ?? ''));
                 if ($fansFansId !== '') {
                     $this->upsertExternalRef($target, $newId, 'fansfansfans', $fansFansId);
-                }
-
-                // lstr_listing_categories is where Luster reads a listing's categories,
-                // and the only place that has all of them once catid is full.
-                $categoryError = $this->addListingCategories($target, (int) $newId, $mappedCatIds);
-                if ($categoryError !== '') {
-                    $errors[] = "Listing '{$title}': {$categoryError}";
-                }
-                if ($inCatidList < count($mappedCatIds)) {
-                    $listingNotes[] = "{$title}: has " . count($mappedCatIds) . ' categories. '
-                        . ($categoryError === '' ? 'All of them are saved, but the' : 'The')
-                        . " older category field that Enthusiast-style pages read only has room for the first {$inCatidList}.";
                 }
 
                 // Insert/update lstr_fanlisting_settings
@@ -1766,6 +1748,18 @@ final class FanaticallyImportSource implements ImportSourceInterface
                     break;
                 }
             }
+        }
+
+        // Categories last, once every listing going into a Luster listing is
+        // known, so they're combined and saved once (R7). Nothing more runs while
+        // a failed save is still open, or once the import has lost its lock.
+        if (!$this->transactionLeftOpen && !$this->mustStop()) {
+            [$categoryNotes, $categoryErrors] = $this->applyListingCategories(
+                $source, $p, $target, $regTable, $pkCol, $isOwned, $options->conflictStrategy === 'skip', $srcListings, $labels,
+                $listingMatches, $listingIdMap, $listingOutcomes, $lcJunction, $categoryIdMap, $categoryStep['read'], $categoryHold
+            );
+            $listingNotes = array_merge($listingNotes, $categoryNotes);
+            $errors       = array_merge($errors, $categoryErrors);
         }
 
         return [
@@ -4718,6 +4712,46 @@ final class FanaticallyImportSource implements ImportSourceInterface
         return $existing[$altKey] ?? null;
     }
 
+    /**
+     * Which Luster category a Fanatically category goes into, before anything is
+     * written. runCategories() acts on it, and the preview guesses with it, so
+     * the two can't drift apart:
+     *
+     *  1. 'record': the one this site's import record points at, if it's there.
+     *  2. 'seed': an official TFL/TAFL category. Those are shared: any number of
+     *     records can point at one, and one never blocks another.
+     *  3. 'claim': a custom category with this name that no record holds (R4).
+     *     Two with one name from one site stay two, and so do two from two
+     *     sites. The caller marks it held once it's claimed.
+     *  4. 'new': a new custom category.
+     *
+     * @param array<string, array{target_id: int}>        $mine         this site's category records
+     * @param array<int, array{source: string}>           $info         Luster's categories
+     * @param array<string, array{id:int, network:string}> $seedNames
+     * @param list<string>                                $approvedBys  approved_by of the listings in it
+     * @param array<string,int>                           $existing     "source:name" and "any:name" => id
+     * @param array<string,int>                           $customByName lowercased custom name => id
+     * @param array<int,true>                             $held         categories a record holds
+     * @return array{0: 'record'|'seed'|'claim'|'new', 1: ?int}
+     */
+    private function categoryTarget(
+        int $srcId, string $nameLower, array $mine, array $info, array $seedNames, array $approvedBys,
+        array $existing, array $customByName, array $held
+    ): array {
+        $recorded = $mine[ImportRecordRepo::key((string) $srcId)]['target_id'] ?? null;
+        if ($recorded !== null && isset($info[$recorded])) {
+            return ['record', $recorded];
+        }
+        $seedId = isset($seedNames[$nameLower])
+            ? $this->resolveSeedId($seedNames[$nameLower], $approvedBys, $existing, $nameLower)
+            : null;
+        if ($seedId !== null && isset($info[$seedId]) && $info[$seedId]['source'] !== 'custom') {
+            return ['seed', $seedId];
+        }
+        [$claimId] = self::claimable(isset($customByName[$nameLower]) ? [$customByName[$nameLower]] : [], $held);
+        return $claimId !== null ? ['claim', $claimId] : ['new', null];
+    }
+
     // -----------------------------------------------------------------------
     // DDL helpers (shared with ListingAdminImportSource pattern)
     // -----------------------------------------------------------------------
@@ -6270,12 +6304,17 @@ final class FanaticallyImportSource implements ImportSourceInterface
         return [$list, $held];
     }
 
-    /** @return list<string> The registry columns a Fanatically import writes on Overwrite */
+    /**
+     * The registry columns a Fanatically listing save writes on Overwrite.
+     * Categories are saved on their own (applyListingCategories()).
+     *
+     * @return list<string>
+     */
     private function registryColumns(bool $isOwned): array
     {
         return $isOwned
-            ? ['title', 'subject', 'url', 'catid', 'category_id', 'status', 'opened']
-            : ['name', 'subject', 'url', 'catid', 'upcoming', 'trouble', 'opened'];
+            ? ['title', 'subject', 'url', 'status', 'opened']
+            : ['name', 'subject', 'url', 'upcoming', 'trouble', 'opened'];
     }
 
     /**
@@ -6455,48 +6494,303 @@ final class FanaticallyImportSource implements ImportSourceInterface
     }
 
     /**
-     * Adds a listing's categories to lstr_listing_categories, keeping the ones it
-     * already has (an import never takes one away). Plain inserts of only the
-     * missing ones, so a failure is a failure, not a skipped duplicate.
+     * Saves each Luster listing's categories once, after every Fanatically
+     * listing going into it has been written (R7). The way the listing edit page
+     * saves them: every one in lstr_listing_categories (where Luster reads them),
+     * plus the old fields Enthusiast-style pages read (registry catid '|1|2|' and
+     * the first one in category_id; enth_fanlistings.catid holds the first one).
      *
-     * @param list<int> $categoryIds
-     * @return string '' when every one is there, or what went wrong
+     * - Several Fanatically listings going into one Luster listing are combined,
+     *   lowest id first, so the lead's first category is the main one.
+     * - A new listing gets that set. Overwrite replaces an existing listing's
+     *   categories with it, so ones Fanatically dropped come off. Skip only gives
+     *   it to a listing that has none at all.
+     * - Nothing changes when the Categories step didn't run cleanly ($hold), when
+     *   a Fanatically listing going into it wasn't imported this time, or when one
+     *   of its categories wasn't brought over. A category id the Categories step
+     *   didn't read ($categoriesRead) is left out only once Fanatically is asked
+     *   and doesn't have it: one added after that read wasn't brought over either,
+     *   and leaving it out would take the listing's categories off.
+     *
+     * @param list<array<string,mixed>> $srcListings    runListings()' read, ORDER BY id
+     * @param array<int,string>         $labels         listingLabels()
+     * @param array<int, array{dest: ?int}> $listingMatches planListingMatches()
+     * @param array<int,int>            $listingIdMap   Fanatically listing id => Luster listing, for the ones written
+     * @param array<int,string>         $listingOutcomes 'created' | 'updated' | 'kept'
+     * @param array<int, list<int>>|null $lcJunction    Fanatically listing id => its category ids (null: unreadable)
+     * @param array<int,int>            $categoryIdMap  Fanatically category id => Luster category id
+     * @param list<int>                 $categoriesRead every Fanatically category id the Categories step read
+     * @return array{0: list<string>, 1: list<string>} notes, errors
      */
-    private function addListingCategories(PDO $target, int $listingId, array $categoryIds): string
-    {
-        if ($categoryIds === []) {
-            return '';
-        }
-        $total = count($categoryIds);
-        try {
-            $st = $target->prepare('SELECT category_id FROM lstr_listing_categories WHERE fanlisting_id = :id');
-            if ($st === false || !$st->execute(['id' => $listingId])) {
-                throw new \RuntimeException("the database didn't answer");
-            }
-            $have = array_map('intval', $st->fetchAll(PDO::FETCH_COLUMN));
-        } catch (\Throwable $e) {
-            return "Luster couldn't check which categories it already has (" . $e->getMessage() . "), so none of its {$total} categories were added. Import again with Overwrite to add them.";
-        }
+    private function applyListingCategories(
+        PDO $source, string $p, PDO $target, string $regTable, string $pkCol, bool $isOwned, bool $skip,
+        array $srcListings, array $labels, array $listingMatches, array $listingIdMap, array $listingOutcomes,
+        ?array $lcJunction, array $categoryIdMap, array $categoriesRead, ?string $hold
+    ): array {
+        $notes  = [];
+        $errors = [];
 
-        $failed = 0;
-        $first  = '';
-        foreach ($categoryIds as $categoryId) {
-            if (in_array($categoryId, $have, true)) {
+        $groups = []; // planned destination => Fanatically listings in this read going there
+        foreach ($srcListings as $lst) {
+            $srcId = (int) $lst['id'];
+            $dest  = $listingMatches[$srcId]['dest'] ?? null;
+            if ($dest !== null) {
+                $groups[$dest][] = $srcId;
+            }
+        }
+        $read       = array_fill_keys($categoriesRead, true);
+        $anyChoices = $lcJunction === null; // a written listing has categories in Fanatically, or it can't be told
+        $lcJunction ??= [];
+        $fanaticallyNow = null; // Fanatically's category ids now, read once one turns up that $read hasn't got
+        $nowUnread      = null; // why that read failed
+
+        foreach ($groups as $srcIds) {
+            sort($srcIds);
+            $written = array_values(array_filter($srcIds, static fn(int $id): bool => isset($listingIdMap[$id])));
+            if ($written === []) {
                 continue;
             }
+            foreach ($srcIds as $srcId) {
+                $anyChoices = $anyChoices || ($lcJunction[$srcId] ?? []) !== [];
+            }
+            $listingId = $listingIdMap[$written[0]];
+            $name      = $labels[$written[0]] ?? "Fanatically listing #{$written[0]}";
+            if ($hold !== null) {
+                continue;
+            }
+            if (count($written) < count($srcIds)) {
+                $notes[] = "{$name}: its categories weren't changed, because not every Fanatically listing that goes into it was imported this time. Import again to update them.";
+                continue;
+            }
+
+            $ids       = [];
+            $short     = false; // one the Categories step read but didn't bring over
+            $added     = false; // one added in Fanatically after that read
+            $unchecked = false; // one Luster couldn't look up
+            foreach ($srcIds as $srcId) {
+                foreach ($lcJunction[$srcId] ?? [] as $srcCatId) {
+                    $lusterCatId = $categoryIdMap[$srcCatId] ?? null;
+                    if ($lusterCatId !== null) {
+                        if (!in_array($lusterCatId, $ids, true)) {
+                            $ids[] = $lusterCatId;
+                        }
+                        continue;
+                    }
+                    if (isset($read[$srcCatId])) {
+                        $short = true;
+                        continue;
+                    }
+                    if ($fanaticallyNow === null && $nowUnread === null) {
+                        try {
+                            $fanaticallyNow = [];
+                            foreach (self::strictRows($source, "SELECT id FROM `{$p}categories`") as $row) {
+                                $fanaticallyNow[(int) $row['id']] = true;
+                            }
+                        } catch (\Throwable $e) {
+                            $fanaticallyNow = null;
+                            $nowUnread      = $e->getMessage();
+                        }
+                    }
+                    if ($nowUnread !== null) {
+                        $unchecked = true;
+                    } elseif (isset($fanaticallyNow[$srcCatId])) {
+                        $added = true;
+                    }
+                }
+            }
+            if ($unchecked) {
+                $errors[] = "Listing '{$name}': Luster couldn't check one of its categories in Fanatically ({$nowUnread}), so they weren't changed. Import again to update them.";
+                continue;
+            }
+            if ($added) {
+                $notes[] = "{$name}: its categories weren't changed, because one of them was added in Fanatically while this import was running. Import again to bring it over.";
+                continue;
+            }
+            if ($short) {
+                $notes[] = "{$name}: its categories weren't changed, because Luster didn't bring over every one of them (see Categories). Import again once they're all there.";
+                continue;
+            }
+
             try {
+                $before = $this->listingCategoriesNow($target, $regTable, $pkCol, $isOwned, $listingId);
+            } catch (\Throwable $e) {
+                $errors[] = "Listing '{$name}': Luster couldn't read its categories (" . $e->getMessage() . "), so they weren't changed. Import again to update them.";
+                continue;
+            }
+            $replace = !$skip && ($listingOutcomes[$written[0]] ?? '') === 'updated';
+            if (!$replace && !self::hasNoCategories($before)) {
+                continue; // Skip, or a new listing: only one with none gets them
+            }
+            $after = ['junction' => self::sortedIds($ids), 'registry' => self::categoryRegistryValues($isOwned, $ids)];
+            if ($after === $before) {
+                continue;
+            }
+
+            $error = $this->saveListingCategories($target, $regTable, $pkCol, $isOwned, $listingId, $ids, $before);
+            if ($error !== '') {
+                $errors[] = "Listing '{$name}': {$error}";
+                if ($this->transactionLeftOpen) {
+                    break;
+                }
+                continue;
+            }
+            [, $held] = self::legacyCatidList($ids);
+            if ($isOwned && $held < count($ids)) {
+                $notes[] = "{$name}: has " . count($ids) . ' categories. All of them are saved, but the older category field '
+                    . "that Enthusiast-style pages read only has room for the first {$held}.";
+            }
+        }
+
+        if ($hold !== null && str_starts_with($hold, 'unread: ')) {
+            $errors[] = "Luster couldn't read which categories your Fanatically listings are in (" . substr($hold, strlen('unread: '))
+                . "), so no listing's categories were changed. Import again to update them.";
+        } elseif ($hold !== null && $anyChoices) {
+            if ($hold === 'unticked') {
+                $notes[] = "Categories wasn't ticked, so no listing's categories were changed, and new listings don't have any yet. Tick it and import again to bring them over.";
+            } else {
+                $notes[] = "Categories didn't import cleanly (see above), so no listing's categories were changed. Fix that and import again to update them.";
+            }
+        }
+        return [$notes, $errors];
+    }
+
+    /**
+     * Where a listing's categories are kept, and what those hold for $ids:
+     * the registry's old fields, as listing saves write them.
+     *
+     * @param list<int> $ids
+     * @return array<string, ?string>
+     */
+    private static function categoryRegistryValues(bool $isOwned, array $ids): array
+    {
+        $first = isset($ids[0]) ? (string) $ids[0] : null;
+        return $isOwned
+            ? ['catid' => self::legacyCatidList($ids)[0], 'category_id' => $first]
+            : ['catid' => $first];
+    }
+
+    /**
+     * A listing's categories as they are now: its lstr_listing_categories rows
+     * (sorted) and the registry's old fields, as strings. Throws when either
+     * can't be read, or the listing isn't there.
+     *
+     * @return array{junction: list<int>, registry: array<string, ?string>}
+     */
+    private function listingCategoriesNow(PDO $target, string $regTable, string $pkCol, bool $isOwned, int $listingId): array
+    {
+        $st = $target->prepare('SELECT category_id FROM lstr_listing_categories WHERE fanlisting_id = :id');
+        if ($st === false || !$st->execute(['id' => $listingId])) {
+            throw new \RuntimeException("the database didn't answer");
+        }
+        $junction = self::sortedIds(array_map('intval', $st->fetchAll(PDO::FETCH_COLUMN)));
+
+        $columns = array_keys(self::categoryRegistryValues($isOwned, []));
+        $cols    = implode(', ', array_map(static fn(string $c): string => "`{$c}`", $columns));
+        $st      = $target->prepare("SELECT {$cols} FROM `{$regTable}` WHERE `{$pkCol}` = :id");
+        if ($st === false || !$st->execute(['id' => $listingId])) {
+            throw new \RuntimeException("the database didn't answer");
+        }
+        $row = $st->fetch(PDO::FETCH_ASSOC);
+        $st->closeCursor();
+        if ($row === false) {
+            throw new \RuntimeException("the listing isn't in Luster anymore");
+        }
+        $registry = [];
+        foreach ($columns as $column) {
+            $registry[$column] = $row[$column] === null ? null : (string) $row[$column];
+        }
+        return ['junction' => $junction, 'registry' => $registry];
+    }
+
+    /** @param array{junction: list<int>, registry: array<string, ?string>} $now */
+    private static function hasNoCategories(array $now): bool
+    {
+        if ($now['junction'] !== []) {
+            return false;
+        }
+        foreach ($now['registry'] as $value) {
+            if ($value !== null && $value !== '' && $value !== '0') {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * @param list<int> $ids
+     * @return list<int>
+     */
+    private static function sortedIds(array $ids): array
+    {
+        $ids = array_values(array_unique($ids));
+        sort($ids);
+        return $ids;
+    }
+
+    /**
+     * Gives a listing exactly these categories, in one save: its
+     * lstr_listing_categories rows, then the registry's old fields. If that
+     * fails, the save is rolled back, and both are checked and put back by hand
+     * where needed (a MyISAM `owned` can't roll back).
+     *
+     * @param list<int> $ids
+     * @param array{junction: list<int>, registry: array<string, ?string>} $before listingCategoriesNow(), read just before
+     * @return string '' when saved, or what went wrong and where it left them
+     */
+    private function saveListingCategories(
+        PDO $target, string $regTable, string $pkCol, bool $isOwned, int $listingId, array $ids, array $before
+    ): string {
+        $write = function (array $junction, array $registry) use ($target, $regTable, $pkCol, $listingId): void {
+            $st = $target->prepare('DELETE FROM lstr_listing_categories WHERE fanlisting_id = :id');
+            if ($st === false || !$st->execute(['id' => $listingId])) {
+                throw new \RuntimeException("the database didn't accept it");
+            }
+            foreach ($junction as $categoryId) {
                 $st = $target->prepare('INSERT INTO lstr_listing_categories (fanlisting_id, category_id) VALUES (:fid, :cid)');
                 if ($st === false || !$st->execute(['fid' => $listingId, 'cid' => $categoryId])) {
                     throw new \RuntimeException("the database didn't accept it");
                 }
-            } catch (\Throwable $e) {
-                $failed++;
-                $first = $first !== '' ? $first : $e->getMessage();
             }
+            $set    = [];
+            $params = ['id' => $listingId];
+            foreach (array_keys($registry) as $i => $column) {
+                $set[]           = "`{$column}` = :c{$i}";
+                $params["c{$i}"] = $registry[$column];
+            }
+            $st = $target->prepare("UPDATE `{$regTable}` SET " . implode(', ', $set) . " WHERE `{$pkCol}` = :id");
+            if ($st === false || !$st->execute($params)) {
+                throw new \RuntimeException("the database didn't accept it");
+            }
+        };
+
+        try {
+            $target->beginTransaction();
+            $write($ids, self::categoryRegistryValues($isOwned, $ids));
+            $target->commit();
+            return '';
+        } catch (\Throwable $e) {
+            $error = $e->getMessage();
         }
-        return $failed === 0
-            ? ''
-            : "Luster couldn't save {$failed} of its {$total} categories ({$first}). Import again with Overwrite to add them.";
+
+        if (!$this->finishFailedTransaction($target)) {
+            return "Luster couldn't save its categories ({$error}), and couldn't finish undoing it.";
+        }
+        try {
+            if ($this->listingCategoriesNow($target, $regTable, $pkCol, $isOwned, $listingId) !== $before) {
+                try {
+                    $write($before['junction'], $before['registry']);
+                } catch (\Throwable) {
+                    // Read again below.
+                }
+            }
+            $back = $this->listingCategoriesNow($target, $regTable, $pkCol, $isOwned, $listingId) === $before;
+        } catch (\Throwable $e) {
+            return "Luster couldn't save its categories ({$error}), and couldn't check they're as they were (" . $e->getMessage()
+                . '). Check its categories in Luster, then import again.';
+        }
+        return $back
+            ? "Luster couldn't save its categories ({$error}), so they're as they were. Import again to update them."
+            : "Luster couldn't save its categories ({$error}), and couldn't put them back as they were. Check its categories in Luster, then import again.";
     }
 
     /**
@@ -7343,6 +7637,139 @@ final class FanaticallyImportSource implements ImportSourceInterface
             return ["Skip leaves listings Luster already has as they are, apart from filling in an opened date or description that's blank there. Luster couldn't check which ones those are."];
         }
         return $notes;
+    }
+
+    /**
+     * For the preview: what the import does to the categories of listings Luster
+     * already has (R7). Overwrite names the ones whose categories change (one
+     * with none in Fanatically loses all of its own), Skip the ones that get some
+     * because they have none. Without Categories ticked, it says nothing changes,
+     * when a listing has categories in Fanatically. Where each Fanatically
+     * category goes is worked out the way the Categories step does it
+     * (categoryTarget()). It's still advice: a save that fails changes that, and
+     * a failed read leaves the notes out.
+     *
+     * @param array<string,bool>            $caps
+     * @param array<int, array{dest: ?int}> $listingMatches planListingMatches()
+     * @param list<array<string,mixed>>     $rows           Fanatically listings
+     * @return list<string>
+     */
+    private function previewListingCategories(
+        PDO $source, PDO $target, ImportOptions $options, string $p, array $caps, array $listingMatches, array $rows
+    ): array {
+        if (!$caps['has_listing_categories']) {
+            return [];
+        }
+        $groups = []; // planned destination => Fanatically listings going there
+        foreach ($rows as $row) {
+            $srcId = (int) ($row['id'] ?? 0);
+            $dest  = $listingMatches[$srcId]['dest'] ?? null;
+            if ($dest !== null) {
+                $groups[$dest][] = $srcId;
+            }
+        }
+        try {
+            $junction = [];
+            foreach (self::strictRows($source, "SELECT listing_id, category_id FROM `{$p}listing_categories`") as $r) {
+                $junction[(int) $r['listing_id']][] = (int) $r['category_id'];
+            }
+            if (!$options->importCategories) {
+                // Only worth saying when a listing has categories in Fanatically.
+                return array_intersect_key($junction, array_flip(array_merge([], ...array_values($groups)))) === []
+                    ? []
+                    : ["Categories isn't ticked, so listings Luster already has keep their categories, and new ones won't have any yet."];
+            }
+            // Ticked: a listing with none in Fanatically is still checked, as
+            // Overwrite takes off the ones it has in Luster.
+
+            // Where each Fanatically category goes, worked out the way the
+            // Categories step does (categoryTarget()): in id order, each claim
+            // held from the ones after it, so a category another site's import
+            // holds isn't mistaken for this one.
+            $info         = []; // id => [source]
+            $existing     = []; // "source:name" and "any:name" => id
+            $customByName = []; // lowercased custom name => id
+            foreach (self::strictRows($target, 'SELECT id, name, source FROM lstr_categories ORDER BY id ASC') as $r) {
+                $lusterCatId = (int) $r['id'];
+                $nameLower   = strtolower((string) $r['name']);
+                $info[$lusterCatId]                        = ['source' => (string) $r['source']];
+                $existing[$r['source'] . ':' . $nameLower] = $lusterCatId;
+                $existing['any:' . $nameLower]             = $lusterCatId;
+                if ((string) $r['source'] === 'custom') {
+                    $customByName[$nameLower] = $lusterCatId;
+                }
+            }
+            $records       = new ImportRecordRepo($target);
+            $mine          = $records->forSource($this->listingRefSource(), ImportRecordRepo::CATEGORY);
+            $held          = $records->heldTargets(ImportRecordRepo::CATEGORY);
+            $seedNames     = $this->buildSeedNameMap($target);
+            $catApprovedBy = $this->buildCategoryApprovedByMap($source, $p, $caps);
+            $goesTo        = []; // Fanatically category id => Luster category id, "new N", or null: not brought over
+            foreach (self::strictRows($source, "SELECT id, name FROM `{$p}categories` ORDER BY id ASC") as $r) {
+                $srcCatId  = (int) $r['id'];
+                $nameLower = strtolower(trim((string) $r['name']));
+                if ($nameLower === '') {
+                    $goesTo[$srcCatId] = null;
+                    continue;
+                }
+                [$kind, $lusterCatId] = $this->categoryTarget(
+                    $srcCatId, $nameLower, $mine, $info, $seedNames, $catApprovedBy[$srcCatId] ?? [], $existing, $customByName, $held
+                );
+                if ($kind === 'claim') {
+                    $held[$lusterCatId] = true;
+                }
+                $goesTo[$srcCatId] = $lusterCatId ?? "new {$srcCatId}";
+            }
+            [$regTable, $pkCol, $isOwned] = $this->targetRegistryInfo($this->detectTargetSchema($target));
+
+            $labels    = self::listingLabels($rows);
+            $overwrite = $options->conflictStrategy !== 'skip';
+            $named     = [];
+            foreach ($groups as $dest => $srcIds) {
+                if ($dest <= 0) {
+                    continue; // a new listing
+                }
+                sort($srcIds);
+                $guess = []; // Luster category id, or "new N" for one the import would add
+                foreach ($srcIds as $srcId) {
+                    foreach ($junction[$srcId] ?? [] as $srcCatId) {
+                        if (!array_key_exists($srcCatId, $goesTo)) {
+                            continue; // not a category Fanatically has
+                        }
+                        if ($goesTo[$srcCatId] === null) {
+                            continue 3; // not brought over, so its categories are left alone
+                        }
+                        $id = $goesTo[$srcCatId];
+                        if (!in_array($id, $guess, true)) {
+                            $guess[] = $id;
+                        }
+                    }
+                }
+                $now   = $this->listingCategoriesNow($target, $regTable, $pkCol, $isOwned, $dest);
+                $known = array_values(array_filter($guess, 'is_int'));
+                if ($overwrite) {
+                    $changes = count($known) < count($guess)
+                        || self::sortedIds($known) !== $now['junction']
+                        || self::categoryRegistryValues($isOwned, $known) !== $now['registry'];
+                } else {
+                    $changes = $guess !== [] && self::hasNoCategories($now);
+                }
+                if ($changes) {
+                    $named[] = '"' . $labels[$srcIds[0]] . '"';
+                }
+            }
+        } catch (\Throwable) {
+            return [];
+        }
+
+        if ($named === []) {
+            return [];
+        }
+        $last = array_pop($named);
+        $list = $named === [] ? $last : implode(', ', $named) . " and {$last}";
+        return [$overwrite
+            ? "These listings' categories change to match Fanatically, which takes off any they only have in Luster: {$list}."
+            : "Skip adds categories to these listings, which have none in Luster yet: {$list}."];
     }
 
     // -----------------------------------------------------------------------

@@ -207,6 +207,14 @@ release page.
   Luster listing. Its title, description, dates, picture and settings now always come from the one
   with the lowest number in Fanatically, not whichever was imported last, and the preview and
   results say which one that is.
+- **A Fanatically listing's categories match Fanatically, but only when that's safe.** With
+  "Update matching records", a listing gets exactly the categories it has in Fanatically, so one
+  it only has in Luster comes off. Two Fanatically listings that go into one Luster listing give
+  it all their categories together. "Keep existing" only gives categories to a listing that has
+  none yet. If Categories isn't ticked, or doesn't import cleanly, no listing's categories change
+  at all, and the results say why. (Before, leaving Categories unticked emptied the older
+  category field Enthusiast-style pages read.) The preview names the listings whose categories
+  will change.
 - **Imported from Fanatically before this update?** Tick "Earlier Fanatically imports came from
   this site" once, so Luster picks those listings up again. Only tick it if they all came from
   the site you're importing now.

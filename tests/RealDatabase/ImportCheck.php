@@ -330,6 +330,42 @@ final class ImportCheck
             json_encode($settings()) . ' ' . $result->toText()
         );
 
+        // Listing categories (R7) on a real server's columns: Overwrite gives the
+        // listing exactly its Fanatically categories, taking off one only Luster
+        // has; Skip leaves a listing that has some alone; none at all empties both.
+        $target->exec("INSERT INTO lstr_categories (name, slug, source) VALUES ('RealDB Mine', 'realdb-mine', 'custom')");
+        $mine = (int) $target->lastInsertId();
+        $target->prepare('INSERT INTO lstr_listing_categories (fanlisting_id, category_id) VALUES (?, ?)')->execute([$moon, $mine]);
+        $sources['a']->exec("INSERT INTO `fanatic_categories` (id, name) VALUES (2, 'FN Music')");
+        $sources['a']->exec('INSERT INTO `fanatic_listing_categories` (listing_id, category_id) VALUES (1, 2)');
+        $categories = static function () use ($site, $moon): array {
+            $old = $site->rows('SELECT catid, category_id FROM owned WHERE listingid = ?', [$moon])[0];
+            return [
+                'all'         => array_map('intval', array_column($site->rows('SELECT category_id FROM lstr_listing_categories WHERE fanlisting_id = ? ORDER BY category_id', [$moon]), 'category_id')),
+                'catid'       => (string) $old['catid'],
+                'category_id' => $old['category_id'] === null ? null : (int) $old['category_id'],
+            ];
+        };
+        $result = $import($sources['a'], 'overwrite');
+        $anime  = (int) $site->value("SELECT id FROM lstr_categories WHERE source = 'custom' AND name = 'FN Anime'");
+        $music  = (int) $site->value("SELECT id FROM lstr_categories WHERE source = 'custom' AND name = 'FN Music'");
+        $both   = ['all' => [min($anime, $music), max($anime, $music)], 'catid' => "|{$anime}|{$music}|", 'category_id' => $anime];
+        $report->check(
+            'Fanatically Overwrite: a listing gets exactly its Fanatically categories, and one only Luster had comes off',
+            !$result->hasErrors() && $categories() === $both,
+            json_encode($categories()) . ' ' . $result->toText()
+        );
+        $sources['a']->exec('DELETE FROM `fanatic_listing_categories` WHERE listing_id = 1 AND category_id = 1');
+        $result = $import($sources['a'], 'skip');
+        $report->check('Fanatically Skip: a listing that has categories keeps them', !$result->hasErrors() && $categories() === $both, json_encode($categories()));
+        $sources['a']->exec('DELETE FROM `fanatic_listing_categories` WHERE listing_id = 1');
+        $result = $import($sources['a'], 'overwrite');
+        $report->check(
+            'Fanatically Overwrite: a listing with no categories in Fanatically has none',
+            !$result->hasErrors() && $categories() === ['all' => [], 'catid' => '', 'category_id' => null],
+            json_encode($categories()) . ' ' . $result->toText()
+        );
+
         self::fanaticallyAddressLock($report, $site, $sources['a'], $import, $addressLock->nameFor($moon, 'fan-a@example.com'));
         self::fanaticallyDeletes($report, $site);
     }

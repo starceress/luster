@@ -1295,17 +1295,19 @@ final class FanaticallyImportSourceTest extends TestCase
         return $config;
     }
 
-    /** @return array<string, array{0: string, 1: string}> */
+    /** @return array<string, array{0: string, 1: string, 2: string}> */
     public static function failedCategoryLinkProvider(): array
     {
         return [
-            'one link fails'               => ['/INSERT INTO lstr_listing_categories/', "Listing 'Test Listing': Luster couldn't save 1 of its 100 categories ("],
-            'its links can\'t be checked'  => ['/SELECT category_id FROM lstr_listing_categories/', "Listing 'Test Listing': Luster couldn't check which categories it already has ("],
+            'one link fails'               => ['/INSERT INTO lstr_listing_categories/', "Listing 'Test Listing': Luster couldn't save its categories (",
+                                               "so they're as they were. Import again to update them."],
+            'its links can\'t be checked'  => ['/SELECT category_id FROM lstr_listing_categories/', "Listing 'Test Listing': Luster couldn't read its categories (",
+                                               "so they weren't changed. Import again to update them."],
         ];
     }
 
     /** @dataProvider failedCategoryLinkProvider */
-    public function testAFailedCategoryLinkIsReportedAndOverwriteAddsIt(string $failOn, string $error): void
+    public function testAFailedCategorySaveLeavesThemAsTheyWereAndTheNextImportSavesThem(string $failOn, string $error, string $end): void
     {
         $src = $this->makePdo();
         $tgt = \Luster\Tests\Unit\Support\TracingPdo::memory();
@@ -1334,11 +1336,10 @@ final class FanaticallyImportSourceTest extends TestCase
 
         self::assertCount(1, $row['errors']);
         self::assertStringStartsWith($error, $row['errors'][0]);
-        self::assertStringEndsWith('Import again with Overwrite to add them.', $row['errors'][0]);
-        $joined = implode("\n", $row['warnings']);
-        self::assertStringNotContainsString('All of them are saved', $joined, 'Not when some of them are not');
-        self::assertStringContainsString('Test Listing: has 100 categories. The older category field that Enthusiast-style pages read only has room for the first 87.', $joined);
-        self::assertLessThan(100, (int) $tgt->query('SELECT COUNT(*) FROM lstr_listing_categories')->fetchColumn());
+        self::assertStringEndsWith($end, $row['errors'][0]);
+        self::assertStringNotContainsString('All of them are saved', implode("\n", $row['warnings']), 'Not when they are not');
+        self::assertSame(0, (int) $tgt->query('SELECT COUNT(*) FROM lstr_listing_categories')->fetchColumn(), 'None or all, never some');
+        self::assertSame(['', null], $this->ownedCategories($tgt));
 
         $row = $listingsRow();
         self::assertSame([], $row['errors']);
