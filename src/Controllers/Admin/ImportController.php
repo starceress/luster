@@ -888,6 +888,13 @@ final class ImportController extends AdminController
             // nothing else can make or record one until it's done.
             $claims = MemberTableClaims::for($this->app->getDatabase(), $this->app->getConfig());
 
+            // The Fanatically import saves each queued request holding that member's
+            // address lock, and checks it still holds this one after each attempt.
+            // Both are on Luster's own connection, which is the import's target.
+            if ($adapter instanceof FanaticallyImportSource) {
+                $adapter->useLocks($claims, $this->app->getMemberAddressLock());
+            }
+
             if ($source === 'bellabuffs') {
                 $targetPdo = $this->app->getDatabase()->pdo();
                 $result    = $claims->run(static fn() => $adapter->run($targetPdo, $targetPdo, $options));

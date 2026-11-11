@@ -141,7 +141,8 @@ final class LegacyTables
      * that used to get mixed up between two sites: listing #1, a category called
      * Anime, a wish with no address, an affiliate at the same address, and a code
      * called fn-button.png in the listing and in the collective. Only the listing's
-     * address, its member, the codes' donor and the site's own address differ.
+     * address, its member (who has a queued update), the codes' donor and the site's
+     * own address differ.
      */
     public static function fanatically(PDO $pdo, string $site): void
     {
@@ -208,8 +209,8 @@ final class LegacyTables
         $stmt->execute(["https://{$site}.example.com/fanatically"]);
         $stmt = $pdo->prepare("INSERT INTO `{$p}listings` (id, title, subject, url, opened_date, description) VALUES (1, ?, ?, ?, '2015-05-05', '')");
         $stmt->execute([$title, $title, $address]);
-        $stmt = $pdo->prepare("INSERT INTO `{$p}members` (listing_id, name, email, country, joined_at) VALUES (1, 'Fan', ?, 'Canada', '2016-06-06 00:00:00')");
-        $stmt->execute(["fan-{$site}@example.com"]);
+        $stmt = $pdo->prepare("INSERT INTO `{$p}members` (listing_id, name, email, country, joined_at, pending_update) VALUES (1, 'Fan', ?, 'Canada', '2016-06-06 00:00:00', ?)");
+        $stmt->execute(["fan-{$site}@example.com", '{"name":"Fan Renamed"}']);
         $pdo->exec("INSERT INTO `{$p}categories` (id, name) VALUES (1, 'FN Anime')");
         $pdo->exec("INSERT INTO `{$p}listing_categories` (listing_id, category_id) VALUES (1, 1)");
         $pdo->exec("INSERT INTO `{$p}joined` (id, subject, url, added_at) VALUES (1, 'FN Joined', 'https://example.com/fn-joined/', '2017-07-07')");

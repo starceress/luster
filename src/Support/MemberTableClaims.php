@@ -66,6 +66,24 @@ final class MemberTableClaims
         return 'lstr_t_' . substr(hash('sha256', $this->installId), 0, 40);
     }
 
+    /**
+     * Whether this connection still holds the lock. Older MySQL silently drops a
+     * named lock when the same connection takes another one, so work that takes more
+     * locks while holding this one (an import taking address locks) checks it again
+     * after each attempt.
+     *
+     * @throws \Throwable when it can't be checked, which must never count as held.
+     */
+    public function stillHeld(): bool
+    {
+        $stmt = $this->db->prepare('SELECT IS_USED_LOCK(?) = CONNECTION_ID()');
+        $stmt->execute([$this->lockName()]);
+        $answer = $stmt->fetchColumn();
+        $stmt->closeCursor();
+
+        return $answer !== null && $answer !== false && (int) $answer === 1;
+    }
+
     private function acquire(): void
     {
         try {

@@ -747,7 +747,9 @@ final class FanaticallyPreviousOwnersImportTest extends TestCase
         self::assertStringEndsWith(' Reload the page and do what the errors above say, then import again with Overwrite.',
             $this->resultRow($result, 'Import stopped')['errors'][0]);
         $failed = max(array_keys(array_filter($tgt->statements, static fn(string $sql): bool => str_contains($sql, 'INSERT INTO `lstr_listing_lifecycle`'))));
-        self::assertSame([], array_slice($tgt->statements, $failed + 1), 'Nothing ran after it: no check, no undo, no import record');
+        // Only the caller's run lock is released after it.
+        $after = array_values(array_filter(array_slice($tgt->statements, $failed + 1), static fn(string $sql): bool => !str_contains($sql, 'RELEASE_LOCK(')));
+        self::assertSame([], $after, 'Nothing ran after it: no check, no undo, no import record');
 
         $this->rollBackKeepingOwned($tgt);
         self::assertSame(1, (int) $tgt->query('SELECT COUNT(*) FROM owned')->fetchColumn(), 'The listing stayed behind');

@@ -15,6 +15,8 @@ use Luster\Import\ListingAdminImportSource;
 use Luster\Import\SqlDumpLoader;
 use Luster\Repositories\ImportRecordRepo;
 use Luster\Support\FanaticallyBridgeResolver;
+use Luster\Support\MemberAddressLock;
+use Luster\Support\MemberTableClaims;
 
 /** Runs the real importers from a separate database into a fresh Luster. */
 final class ImportCheck
@@ -221,12 +223,21 @@ final class ImportCheck
             'fn_import_adoption' => '1',
         ];
 
-        $adapter = new FanaticallyImportSource();
-        $target  = $site->luster()->pdo();
+        // As the import page runs it: holding the run lock, with the address lock for
+        // queued updates, both on the import's own connection.
+        $db          = $site->luster();
+        $target      = $db->pdo();
+        $runLock     = new MemberTableClaims($db, 'realdb-check');
+        $addressLock = new MemberAddressLock($db, 'realdb-check');
+        $import      = static function (\PDO $source, string $strategy) use ($target, $runLock, $addressLock, $choices): ImportResult {
+            $adapter = new FanaticallyImportSource();
+            $adapter->useLocks($runLock, $addressLock);
+            return $runLock->run(static fn(): ImportResult => $adapter->run($source, $target, ImportOptions::fromPost($choices($strategy))));
+        };
         foreach ([['a', 'skip'], ['b', 'skip'], ['a', 'overwrite'], ['b', 'overwrite']] as [$name, $strategy]) {
             $label = 'Fanatically site ' . strtoupper($name) . ", {$strategy}";
             try {
-                $result = $adapter->run($sources[$name], $target, ImportOptions::fromPost($choices($strategy)));
+                $result = $import($sources[$name], $strategy);
             } catch (\Throwable $e) {
                 $report->fail("{$label}: the import ran", get_class($e) . ': ' . $e->getMessage());
                 return;
@@ -264,8 +275,10 @@ final class ImportCheck
         $report->check('Fanatically: one of each per site, never copied', $counts === ['wishes with no address' => 2, 'joined listings' => 2, 'affiliate placements' => 4], json_encode($counts));
         $statuses = array_column($site->rows("SELECT status FROM lstr_adoption_applications WHERE email = 'adopter@example.com'"), 'status');
         $report->check('Fanatically: adoption applications come in as pending', $statuses === ['pending', 'pending'], implode(', ', $statuses));
+        $requests = array_column($site->rows("SELECT member_email FROM lstr_pending_updates WHERE import_ref LIKE 'fanatically:%' ORDER BY id"), 'member_email');
+        $report->check("Fanatically: each site's queued update is queued once", $requests === ['fan-a@example.com', 'fan-b@example.com'], implode(', ', $requests));
         $records = (int) $site->value("SELECT COUNT(*) FROM lstr_import_records WHERE source LIKE 'fanatically:%'");
-        $report->check('Fanatically: every one of them is recorded once', $records === 12, "found {$records}");
+        $report->check('Fanatically: every one of them is recorded once', $records === 14, "found {$records}");
 
         // Codes remember their site and Fanatically ID in import_ref instead.
         $codes = array_map(
@@ -285,7 +298,7 @@ final class ImportCheck
 
         // Overwrite follows a joined listing that moved in Fanatically.
         $sources['a']->exec("UPDATE `fanatic_joined` SET url = 'https://example.com/fn-joined-moved/' WHERE id = 1");
-        $result = $adapter->run($sources['a'], $target, ImportOptions::fromPost($choices('overwrite')));
+        $result = $import($sources['a'], 'overwrite');
         $report->check('Fanatically: an overwrite after a move has no errors', !$result->hasErrors(), $result->toText());
         $moved = [
             'moved'  => (int) $site->value("SELECT COUNT(*) FROM lstr_joined WHERE url = 'https://example.com/fn-joined-moved'"),
@@ -293,7 +306,52 @@ final class ImportCheck
         ];
         $report->check('Fanatically: a joined listing that moved there moves here, never copied', $moved === ['moved' => 1, 'stayed' => 1], json_encode($moved));
 
+        self::fanaticallyAddressLock($report, $site, $sources['a'], $import, $addressLock->nameFor($moon, 'fan-a@example.com'));
         self::fanaticallyDeletes($report, $site);
+    }
+
+    /**
+     * A queued update on a real server while another connection holds that member's
+     * address lock, as a fan's own update or an approval would: nothing is written
+     * for them, and once it's free the next import updates the request, once.
+     *
+     * @param \Closure(\PDO, string): ImportResult $import
+     */
+    private static function fanaticallyAddressLock(Report $report, LusterSite $site, \PDO $source, \Closure $import, string $lockName): void
+    {
+        $source->exec("UPDATE `fanatic_members` SET pending_update = '{\"name\":\"Fan A Again\"}'");
+        $state = static fn(): string => json_encode([
+            $site->rows("SELECT changes FROM lstr_pending_updates WHERE member_email = 'fan-a@example.com'"),
+            $site->rows("SELECT fingerprint FROM lstr_import_records WHERE entity = 'queued_update' ORDER BY id"),
+        ]);
+        $before = $state();
+
+        $other = $site->pdo();
+        $held  = $other->prepare('SELECT GET_LOCK(?, 5)');
+        $held->execute([$lockName]);
+        $report->check('Fanatically queue: another connection holds the address lock', (string) $held->fetchColumn() === '1');
+        try {
+            $busy = $import($source, 'overwrite');
+        } finally {
+            $other->prepare('SELECT RELEASE_LOCK(?)')->execute([$lockName]);
+        }
+        $row = [];
+        foreach ($busy->rows as $candidate) {
+            if ($candidate['type'] === 'Pending Member Updates') {
+                $row = $candidate;
+            }
+        }
+        $reasons = implode(' ', array_column($row['skipped_items'] ?? [], 'reason'));
+        $report->check('Fanatically queue: a busy address is reported', str_contains($reasons, "Someone was using this member's address"), $reasons);
+        $report->check('Fanatically queue: a busy address changes neither the request nor its history', $state() === $before, $state());
+
+        $free = $import($source, 'overwrite');
+        $requests = array_column($site->rows("SELECT changes FROM lstr_pending_updates WHERE member_email = 'fan-a@example.com'"), 'changes');
+        $report->check(
+            'Fanatically queue: once it\'s free, the request is updated, once',
+            !$free->hasErrors() && $requests === ['{"name":"Fan A Again"}'],
+            json_encode($requests) . ' ' . $free->toText()
+        );
     }
 
     /**

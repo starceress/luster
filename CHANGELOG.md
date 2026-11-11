@@ -156,6 +156,14 @@ release page.
   that got a new file name in Fanatically is still the same code, and a code another import
   brought over is never mistaken for a Fanatically one. The preview counts collective codes
   "Keep existing" leaves alone as skipped now, like the import does.
+- **Members' update requests from Fanatically come over once.** Importing again used to add every
+  waiting request again, and "Update matching records" did it every time. Now Luster remembers which
+  requests it brought over. One you've approved or rejected isn't queued again, one you edited or
+  that's on hold is left for you, and it never adds a second request on top of one already waiting.
+  If a fan changed their request in Fanatically, "Update matching records" updates the one waiting
+  in Luster. If that member was in the middle of something on your site right then, their request
+  waits for the next import. Requests that only change a password aren't imported, since Luster
+  never queues a password change, and the results say how many there were.
 - **Deleting something you imported can't make the next import copy it.** If a delete fails
   halfway, Luster keeps its note of where that thing came from, so importing again still knows it.
 - **Categories keep their place when you import from Fanatically.** A category that's under another
@@ -179,8 +187,9 @@ release page.
   count as the same address, and so do capitals in the domain, but `/Moon` and `/moon` are
   different folders.
 - **Run the migration step before importing from Fanatically again.** Importing categories, joined
-  listings, wishes, affiliates or adoption applications needs Migration 115, and the import says so
-  before it writes anything. Codes need Migration 104, and without it they're skipped, with a note.
+  listings, wishes, affiliates, adoption applications or members' update requests needs Migration
+  115, and the import says so before it writes anything. Codes need Migration 104, and without it
+  they're skipped, with a note.
 - **The same code twice in Fanatically is two codes in Luster.** Luster used to fold them into
   one. If an earlier import already folded them, the next one keeps that code for the first of
   them and adds the second.

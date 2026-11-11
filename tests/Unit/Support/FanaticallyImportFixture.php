@@ -9,6 +9,8 @@ use Luster\Core\Database;
 use Luster\Import\FanaticallyImportSource;
 use Luster\Import\ImportOptions;
 use Luster\Import\ImportResult;
+use Luster\Support\MemberAddressLock;
+use Luster\Support\MemberTableClaims;
 use PDO;
 
 /**
@@ -28,7 +30,30 @@ trait FanaticallyImportFixture
         $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
         $pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
         $pdo->sqliteCreateFunction('NOW', static fn(): string => date('Y-m-d H:i:s'));
+        self::addLockFunctions($pdo);
         return $pdo;
+    }
+
+    /**
+     * MySQL's named locks on a plain SQLite connection, always granted, so an import
+     * can run under its locks (runImport()). TracingPdo has its own, scriptable ones.
+     */
+    private static function addLockFunctions(PDO $pdo): void
+    {
+        $held = new \ArrayObject();
+        $pdo->sqliteCreateFunction('GET_LOCK', static function (string $name, mixed $timeout) use ($held): int {
+            $held[$name] = true;
+            return 1;
+        });
+        $pdo->sqliteCreateFunction('RELEASE_LOCK', static function (string $name) use ($held): ?int {
+            if (!isset($held[$name])) {
+                return null;
+            }
+            unset($held[$name]);
+            return 1;
+        });
+        $pdo->sqliteCreateFunction('IS_USED_LOCK', static fn(string $name): ?int => isset($held[$name]) ? 1 : null);
+        $pdo->sqliteCreateFunction('CONNECTION_ID', static fn(): int => 1);
     }
 
     /**
@@ -117,9 +142,11 @@ trait FanaticallyImportFixture
             owner_name TEXT NOT NULL DEFAULT '' CHECK (length(owner_name) <= 255),
             owner_url TEXT NOT NULL DEFAULT '' CHECK (length(owner_url) <= 500),
             sort_order INTEGER NOT NULL DEFAULT 0)");
+        // The installer's shape, with Migration 110's review_state and 115's import_ref.
         $pdo->exec('CREATE TABLE lstr_pending_updates (
-            id INTEGER PRIMARY KEY AUTOINCREMENT, fanlisting_id INTEGER NOT NULL, member_email TEXT NOT NULL,
-            changes TEXT NOT NULL)');
+            id INTEGER PRIMARY KEY AUTOINCREMENT, fanlisting_id INTEGER NOT NULL, member_email TEXT NOT NULL COLLATE NOCASE,
+            changes TEXT NOT NULL, submitted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, review_state TEXT NULL,
+            import_ref TEXT NULL UNIQUE)');
         // Real collective-capable shape: nullable fanlisting_id, submitter_* credit.
         // name and import_source_file ignore case when compared, like production's
         // utf8mb4_unicode_ci (for ASCII letters; MySQL also folds accents).
@@ -216,9 +243,29 @@ trait FanaticallyImportFixture
         return 'fanatically:' . self::fixtureSourceId();
     }
 
+    /**
+     * Runs an import the way the import page does: holding the run lock, with the
+     * locks handed to the importer (FanaticallyImportSource::useLocks()).
+     */
     private function runImport(PDO $src, PDO $tgt, ImportOptions $options): ImportResult
     {
-        return (new FanaticallyImportSource())->run($src, $tgt, $options);
+        $adapter = new FanaticallyImportSource();
+        [$runLock, $addressLock] = $this->importLocks($tgt);
+        $adapter->useLocks($runLock, $addressLock);
+
+        return $runLock->run(static fn(): ImportResult => $adapter->run($src, $tgt, $options));
+    }
+
+    /**
+     * The locks the import page gives an import, on the target's connection.
+     *
+     * @return array{0: MemberTableClaims, 1: MemberAddressLock}
+     */
+    private function importLocks(PDO $tgt): array
+    {
+        $db = $this->database($tgt);
+
+        return [new MemberTableClaims($db, 'fixture'), new MemberAddressLock($db, 'fixture')];
     }
 
     /** @return array<string,mixed> The result row for one import step */

@@ -21,6 +21,10 @@ use Luster\Addons\Kim\KimAddon;
 use Luster\Addons\Wishlist\WishlistAddon;
 use Luster\Models\AdditionalField;
 use Luster\Repositories\ImportRecordRepo;
+use Luster\Repositories\PendingUpdateRepo;
+use Luster\Support\MemberAddressBusy;
+use Luster\Support\MemberAddressLock;
+use Luster\Support\MemberTableClaims;
 use Luster\Support\RequiredColumns;
 use PDO;
 
@@ -111,6 +115,22 @@ final class FanaticallyImportSource implements ImportSourceInterface
     private const TRANSACTION_LEFT_OPEN =
         "Luster couldn't finish undoing a save that failed, so the import stopped right there, before changing anything else. Nothing after that point was imported. Reload the page and do what the errors above say, then import again with Overwrite.";
 
+    /** Shown when the queued-update step wasn't given its locks (useLocks()). */
+    private const QUEUE_NEEDS_LOCKS =
+        "Luster couldn't lock members' addresses for this step, so no queued updates were imported, to keep them from crossing with a fan's own update. Try the import again from the import page.";
+
+    /** Shown when lstr_pending_updates has no import_ref yet (Migration 115). */
+    private const QUEUE_NEEDS_MIGRATION =
+        "Queued updates can't be imported yet: run the migration page first (Luster needs Migration 115), then import again.";
+
+    /** Why a member's request wasn't queued: their address lock was busy. */
+    private const QUEUE_ADDRESS_BUSY =
+        "Someone was using this member's address in Luster at the time, so their request wasn't queued. Run the import again.";
+
+    /** Shown when the queued-update step found the run lock gone, or couldn't check it. */
+    private const RUN_LOCK_LOST =
+        "The import lost its hold on Luster's database while it was queuing member updates, so another import could have started. It stopped right there, before changing anything else. The rows above show what was saved before that. Import again.";
+
     /**
      * Shown when some Fanatically listings are Closed or Adopted Out but Luster's
      * lifecycle table can't hold an unknown date yet (Migration 108, or the table
@@ -184,6 +204,18 @@ final class FanaticallyImportSource implements ImportSourceInterface
 
     /** Set by finishFailedTransaction() when a rollback left a transaction open; run() stops. */
     private bool $transactionLeftOpen = false;
+
+    /**
+     * Set when the queued-update step finds the run lock gone, or can't check it;
+     * run() stops. Another import could have started by then.
+     */
+    private bool $runLockLost = false;
+
+    /** The lock the caller holds around run() (see useLocks()). Null when none was given. */
+    private ?MemberTableClaims $runLock = null;
+
+    /** The lock each queued request is saved under (see useLocks()). Null when none was given. */
+    private ?MemberAddressLock $addressLock = null;
 
     /**
      * This Fanatically site's source key (FanaticallySourceKey), worked out at the
@@ -522,7 +554,10 @@ final class FanaticallyImportSource implements ImportSourceInterface
                     'found'    => $pendingUpdateCount,
                     'import'   => $pendingUpdateCount,
                     'skip'     => 0,
-                    'warnings' => ['Queued update requests will be migrated to the pending updates queue.'],
+                    'warnings' => [
+                        'Queued update requests will be migrated to the pending updates queue.',
+                        "Each one is queued once: a request Luster already approved or rejected isn't queued again, and one that only changes a password isn't imported, because Luster never queues a password change.",
+                    ],
                 ];
             }
         }
@@ -600,6 +635,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
         $rows   = [];
         $imgRows = [];
         $this->transactionLeftOpen = false;
+        $this->runLockLost         = false;
         $caps   = $this->detectCapabilities($source, $p);
 
         $targetSchema = $this->detectTargetSchema($target);
@@ -678,7 +714,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
             $rows[] = $catRow;
         }
 
-        if ($this->transactionLeftOpen) {
+        if ($this->mustStop()) {
             return $this->importStopped($rows, $imgRows, $start, $options);
         }
 
@@ -694,7 +730,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
             $ownersRow = $this->transactionLeftOpen
                 ? null
                 : $this->importPreviousOwners($target, $options, $listingState, $fieldPlans, $listingIdMap, $listingOutcomes);
-            if ($this->transactionLeftOpen) {
+            if ($this->mustStop()) {
                 $rows[] = $listRow;
                 if ($ownersRow !== null && self::hasSomethingToReport($ownersRow)) {
                     $rows[] = $ownersRow;
@@ -718,7 +754,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
             }
         }
 
-        if ($this->transactionLeftOpen) {
+        if ($this->mustStop()) {
             return $this->importStopped($rows, $imgRows, $start, $options);
         }
 
@@ -727,7 +763,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
             $rows[] = $this->runMembers($source, $target, $targetSchema, $options, $p, $caps, $listingIdMap, $memberStorage);
         }
 
-        if ($this->transactionLeftOpen) {
+        if ($this->mustStop()) {
             return $this->importStopped($rows, $imgRows, $start, $options);
         }
 
@@ -736,7 +772,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
             $rows[] = $this->runPendingUpdates($source, $target, $targetSchema, $p, $listingIdMap, $memberStorage, $options);
         }
 
-        if ($this->transactionLeftOpen) {
+        if ($this->mustStop()) {
             return $this->importStopped($rows, $imgRows, $start, $options);
         }
 
@@ -749,7 +785,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
             }
         }
 
-        if ($this->transactionLeftOpen) {
+        if ($this->mustStop()) {
             return $this->importStopped($rows, $imgRows, $start, $options);
         }
 
@@ -762,7 +798,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
             }
         }
 
-        if ($this->transactionLeftOpen) {
+        if ($this->mustStop()) {
             return $this->importStopped($rows, $imgRows, $start, $options);
         }
 
@@ -775,7 +811,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
             }
         }
 
-        if ($this->transactionLeftOpen) {
+        if ($this->mustStop()) {
             return $this->importStopped($rows, $imgRows, $start, $options);
         }
 
@@ -794,7 +830,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
             }
         }
 
-        if ($this->transactionLeftOpen) {
+        if ($this->mustStop()) {
             return $this->importStopped($rows, $imgRows, $start, $options);
         }
 
@@ -809,7 +845,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
             }
         }
 
-        if ($this->transactionLeftOpen) {
+        if ($this->mustStop()) {
             return $this->importStopped($rows, $imgRows, $start, $options);
         }
 
@@ -824,7 +860,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
             }
         }
 
-        if ($this->transactionLeftOpen) {
+        if ($this->mustStop()) {
             return $this->importStopped($rows, $imgRows, $start, $options);
         }
 
@@ -836,6 +872,24 @@ final class FanaticallyImportSource implements ImportSourceInterface
         $this->closeActiveZip($options);
 
         return new ImportResult($rows, $imgRows, microtime(true) - $start, 'fanatically_1x');
+    }
+
+    /**
+     * The locks the queued-update step works under. $runLock is the one the caller
+     * holds around run(); $addressLock is taken for each member before their
+     * request is read or saved. Both must be on the target connection. Without
+     * them that step writes nothing.
+     */
+    public function useLocks(MemberTableClaims $runLock, MemberAddressLock $addressLock): void
+    {
+        $this->runLock     = $runLock;
+        $this->addressLock = $addressLock;
+    }
+
+    /** Whether run() has to stop where it is: see importStopped(). */
+    private function mustStop(): bool
+    {
+        return $this->transactionLeftOpen || $this->runLockLost;
     }
 
     /** Whether a result row has anything to show (it did something, or has a note or error). @param array<string,mixed> $row */
@@ -857,9 +911,11 @@ final class FanaticallyImportSource implements ImportSourceInterface
     }
 
     /**
-     * The results when a save left a transaction open (transactionLeftOpen): what
-     * ran so far, then an "Import stopped" row. Nothing after it runs, because its
-     * first write would commit the half-undone save.
+     * The results when the import has to stop (mustStop()): what ran so far, then
+     * an "Import stopped" row. When a save left a transaction open
+     * (transactionLeftOpen), nothing after it runs, because its first write would
+     * commit the half-undone save. When the run lock was lost (runLockLost), nothing
+     * after it runs, because another import could be writing too.
      *
      * @param list<array<string,mixed>> $rows
      * @param list<array<string,mixed>> $imgRows
@@ -867,7 +923,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
     private function importStopped(array $rows, array $imgRows, float $start, ImportOptions $options): ImportResult
     {
         $rows[] = ['type' => 'Import stopped', 'imported' => 0, 'skipped' => 0, 'warnings' => [],
-                   'errors' => [self::TRANSACTION_LEFT_OPEN], 'skipped_items' => []];
+                   'errors' => [$this->transactionLeftOpen ? self::TRANSACTION_LEFT_OPEN : self::RUN_LOCK_LOST], 'skipped_items' => []];
         $this->closeActiveZip($options);
         return new ImportResult($rows, $imgRows, microtime(true) - $start, 'fanatically_1x');
     }
@@ -3718,155 +3774,341 @@ final class FanaticallyImportSource implements ImportSourceInterface
     // -----------------------------------------------------------------------
 
     /**
-     * Migrates Fanatically pending_update JSON into lstr_pending_updates rows.
+     * Brings Fanatically's queued update requests (members.pending_update) over to
+     * lstr_pending_updates.
      *
-     * Fanatically stores a JSON blob on the member row when a fan submits an update
-     * that requires admin approval. The blob contains the proposed name/email/url/
-     * country values plus a 'custom_field_values' JSON string for additional fields.
-     * Password hashes in the blob are skipped — Luster never queues password changes.
+     * Fanatically keeps one request on the member row, as JSON: the proposed name,
+     * email, url and country, custom field answers as a JSON string in
+     * 'custom_field_values', and a new password as 'password_hash'. Luster never
+     * queues a password, so that part is left out, and a request that only changes
+     * the password isn't imported (queuedChanges()).
      *
-     * @param array<int,int> $listingIdMap fanatic listing_id → Luster registry pk
-     */
-    /**
-     * @param array<int,int>                 $listingIdMap
+     * Two things remember a request, kept apart on purpose:
+     *  - Ownership is on the request row: import_ref = 'fanatically:<key>:<member id>'
+     *    (FanaticallySourceKey::requestRef()). It goes when the row goes, whoever
+     *    deletes it, and a reused ID never has it.
+     *  - History is the import record (entity queued_update, external_id the member's
+     *    Fanatically ID). Its fingerprint (requestFingerprint()) is what this import
+     *    last queued. It outlives the request, which is how a request Luster already
+     *    approved or rejected is remembered and not queued again.
+     *
+     * Each member's request is decided and saved holding the address lock for their
+     * address and the one the request asks for, as QueuedUpdateApplier does
+     * (queueOneRequest()). A busy address writes nothing for that member. The run
+     * lock is checked after every address-lock attempt, failed ones included,
+     * because older MySQL drops it when another named lock is taken. If it's gone,
+     * or can't be checked, the whole import stops (runLockLost). Without the locks
+     * (useLocks()), nothing is written.
+     *
+     * @param array<int,int>                 $listingIdMap  fanatic listing_id → Luster registry pk
      * @param array<int,array<string,mixed>> $memberStorage From provisionMemberStorage(), keyed by source listing id
      */
     private function runPendingUpdates(
         PDO $source, PDO $target, string $targetSchema,
         string $p, array $listingIdMap, array $memberStorage, ImportOptions $options
     ): array {
-        $imported     = 0;
-        $skipped      = 0;
-        $errors       = [];
-        $skippedItems = [];
+        $row = [
+            'type' => 'Pending Member Updates', 'imported' => 0, 'skipped' => 0,
+            'warnings' => [], 'errors' => [], 'skipped_items' => [],
+        ];
+        $stopped = static function (array $row, string $error): array {
+            $row['errors'][] = $error;
+            return $row;
+        };
 
         [,, $isOwned] = $this->targetRegistryInfo($targetSchema);
 
-        $insertStmt = $target->prepare(
-            'INSERT INTO lstr_pending_updates (fanlisting_id, member_email, changes)
-             VALUES (:fid, :email, :changes)'
-        );
-
-        $existsStmt = null;
-        if ($options->conflictStrategy === 'skip') {
-            $existsStmt = $target->prepare(
-                'SELECT COUNT(*) FROM lstr_pending_updates
-                 WHERE fanlisting_id = :fid AND member_email = :email'
+        // Every request is read first, so one that can't be read stops the step
+        // before anything is written.
+        try {
+            $st = $source->query(
+                "SELECT id, listing_id, email, pending_update FROM `{$p}members`
+                  WHERE pending_update IS NOT NULL AND pending_update != '' ORDER BY id ASC"
             );
+            if ($st === false) {
+                throw new \RuntimeException("the database didn't answer");
+            }
+            $requests = $st->fetchAll(PDO::FETCH_ASSOC);
+        } catch (\Throwable $e) {
+            return $stopped($row, 'Could not read queued updates: ' . $e->getMessage());
+        }
+        if ($requests === []) {
+            return $row;
         }
 
-        $offset = 0;
-        while (true) {
+        if ($this->runLock === null || $this->addressLock === null) {
+            return $stopped($row, self::QUEUE_NEEDS_LOCKS);
+        }
+        try {
+            $hasRef = $this->tableHasColumn($target, 'lstr_pending_updates', 'import_ref', true);
+        } catch (\Throwable $e) {
+            return $stopped($row, "Luster couldn't check how it keeps track of imported requests (" . $e->getMessage() . '), so no queued updates were imported. Try the import again.');
+        }
+        if (!$hasRef) {
+            return $stopped($row, self::QUEUE_NEEDS_MIGRATION);
+        }
+
+        $records = new ImportRecordRepo($target);
+        $writer  = new RecordedRowWriter($target, $records);
+        $notes   = ['handled' => 0, 'password' => 0, 'unreadable' => 0, 'empty' => 0];
+        $skip    = static function (array &$row, string $label, string $reason): void {
+            $row['skipped_items'][] = ['label' => $label, 'reason' => $reason];
+            $row['skipped']++;
+        };
+
+        foreach ($requests as $mem) {
+            $memberId     = (int) ($mem['id'] ?? 0);
+            $email        = strtolower(trim((string) ($mem['email'] ?? '')));
+            $label        = $email !== '' ? $email : "Member #{$memberId}";
+            $srcListingId = (int) ($mem['listing_id'] ?? 0);
+            $listingId    = $listingIdMap[$srcListingId] ?? null;
+            $storage      = $memberStorage[$srcListingId] ?? null;
+
+            if ($listingId === null) {
+                $skip($row, $label, 'Listing not imported');
+                continue;
+            }
+            if ($storage === null || !$storage['usable']) {
+                $skip($row, $label, (string) ($storage['reason'] ?? 'The listing has no member table'));
+                continue;
+            }
+            if ($memberId <= 0) {
+                $skip($row, $label, "It has no member ID in Fanatically, so Luster can't keep track of the request between imports.");
+                continue;
+            }
+            if ($email === '') {
+                $skip($row, $label, 'The member has no email address.');
+                continue;
+            }
+
+            [$changes, $why] = $this->queuedChanges((string) $mem['pending_update'], $storage, $isOwned);
+            if ($changes === null) {
+                $notes[(string) $why]++;
+                $row['skipped']++;
+                continue;
+            }
+
+            $changesJson = (string) json_encode($changes, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            $request     = [
+                'listing'     => $listingId,
+                'email'       => $email,
+                'changes'     => $changesJson,
+                'fingerprint' => self::requestFingerprint($listingId, $email, $changesJson),
+                'ref'         => FanaticallySourceKey::requestRef($this->knownSourceKey(), $memberId),
+                'memberId'    => $memberId,
+                'table'       => (string) $storage['table'],
+            ];
+            // The member's address, and the one the request asks for.
+            $addresses = [[$listingId, $email]];
+            $asked     = $changes['email'] ?? '';
+            if (trim($asked) !== '') {
+                $addresses[] = [$listingId, trim($asked)];
+            }
+
             try {
-                $st = $source->prepare(
-                    "SELECT listing_id, email, pending_update
-                     FROM `{$p}members`
-                     WHERE pending_update IS NOT NULL AND pending_update != ''
-                     ORDER BY id ASC
-                     LIMIT :limit OFFSET :offset"
+                $outcome = $this->addressLock->run(
+                    $addresses,
+                    fn(): array => $this->runLockStillHeld()
+                        ? $this->queueOneRequest($target, $records, $writer, $request, $options)
+                        : ['lost' => true],
                 );
-                $st->bindValue(':limit',  self::CHUNK, PDO::PARAM_INT);
-                $st->bindValue(':offset', $offset,     PDO::PARAM_INT);
-                $st->execute();
-                $chunk = $st->fetchAll();
+            } catch (MemberAddressBusy) {
+                // The attempt that failed may be the one that dropped the run lock.
+                $outcome = $this->runLockStillHeld() ? ['skip' => self::QUEUE_ADDRESS_BUSY] : ['lost' => true];
             } catch (\Throwable $e) {
-                $errors[] = $e->getMessage();
+                // A read under the lock failed. Nothing was written for this member,
+                // and nothing more is in this step.
+                $row['errors'][] = "Queued update for {$label}: Luster couldn't read what it needed (" . $e->getMessage()
+                    . "), so it wasn't imported, and neither were the requests after it. Try the import again.";
                 break;
             }
 
-            if (empty($chunk)) {
+            if (isset($outcome['lost'])) {
+                $this->runLockLost = true;
                 break;
             }
-
-            foreach ($chunk as $mem) {
-                $srcListingId = (int) ($mem['listing_id'] ?? 0);
-                $newListingId = $listingIdMap[$srcListingId] ?? null;
-                if ($newListingId === null) {
-                    $skippedItems[] = ['label' => (string) ($mem['email'] ?? '?'), 'reason' => 'Listing not imported'];
-                    $skipped++;
-                    continue;
+            if (isset($outcome['skip'])) {
+                $skip($row, $label, $outcome['skip']);
+                continue;
+            }
+            if (isset($outcome['failed'])) {
+                $failure         = $this->failedSave("Queued update for {$label}", $outcome['failed']);
+                $row['errors'][] = $failure['error'];
+                if ($failure['stop']) {
+                    break;
                 }
-
-                $storage = $memberStorage[$srcListingId] ?? null;
-                if ($storage === null || !$storage['usable']) {
-                    $skippedItems[] = [
-                        'label'  => (string) ($mem['email'] ?? '?'),
-                        'reason' => (string) ($storage['reason'] ?? 'The listing has no member table'),
-                    ];
-                    $skipped++;
-                    continue;
-                }
-
-                $raw = json_decode((string) ($mem['pending_update'] ?? ''), true);
-                if (!is_array($raw)) {
-                    $skipped++;
-                    continue;
-                }
-
-                // Standard fields — map directly
-                $changes = [];
-                foreach (['name', 'email', 'url', 'country'] as $f) {
-                    if (array_key_exists($f, $raw)) {
-                        $changes[$f] = (string) $raw[$f];
-                    }
-                }
-
-                // Custom fields: stored as a JSON-encoded string inside the blob.
-                // Keys use the same field plan as member import, so they name real
-                // columns; a field the member table doesn't have is left out.
-                $cfJson = $raw['custom_field_values'] ?? '';
-                if (is_string($cfJson) && $cfJson !== '') {
-                    $cfValues = json_decode($cfJson, true);
-                    if (is_array($cfValues)) {
-                        foreach ($cfValues as $fieldName => $value) {
-                            $key = $this->plannedFieldColumn($storage['plan'], (string) $fieldName, $isOwned);
-                            if ($key === null || !isset($storage['columns'][$key])) {
-                                continue;
-                            }
-                            $changes[$key] = is_scalar($value) ? (string) $value : '';
-                        }
-                    }
-                }
-
-                // Password hashes are never queued in Luster — skip them
-                if (empty($changes)) {
-                    $skipped++;
-                    continue;
-                }
-
-                $email = (string) ($mem['email'] ?? '');
-
-                try {
-                    if ($existsStmt !== null) {
-                        $existsStmt->execute(['fid' => $newListingId, 'email' => $email]);
-                        if ((int) $existsStmt->fetchColumn() > 0) {
-                            $skipped++;
-                            continue;
-                        }
-                    }
-
-                    $insertStmt->execute([
-                        'fid'     => $newListingId,
-                        'email'   => $email,
-                        'changes' => json_encode($changes, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-                    ]);
-                    $imported++;
-                } catch (\Throwable $e) {
-                    $errors[] = $e->getMessage();
+                continue;
+            }
+            if ($outcome['result'] === 'queued' || $outcome['result'] === 'updated') {
+                $row['imported']++;
+            } else {
+                $row['skipped']++;
+                if ($outcome['result'] === 'handled') {
+                    $notes['handled']++;
                 }
             }
-
-            $offset += self::CHUNK;
         }
 
-        return [
-            'type'         => 'Pending Member Updates',
-            'imported'     => $imported,
-            'skipped'      => $skipped,
-            'warnings'     => [],
-            'errors'       => $errors,
-            'skipped_items' => $skippedItems,
+        $notesText = [
+            'handled'    => "%d request(s) were already approved or rejected in Luster, so they weren't queued again.",
+            'password'   => "%d request(s) only changed a password. Luster never queues a password change, so they weren't imported.",
+            'unreadable' => "%d request(s) couldn't be read, so they weren't imported.",
+            'empty'      => "%d request(s) had no changes Luster can keep, so they weren't imported.",
         ];
+        foreach ($notes as $kind => $count) {
+            if ($count > 0) {
+                $row['warnings'][] = sprintf($notesText[$kind], $count);
+            }
+        }
+
+        return $row;
+    }
+
+    /**
+     * Decides and saves one member's request, holding their address lock and with
+     * the run lock just checked. See runPendingUpdates().
+     *
+     * "Ours" is the request with this member's import_ref. It's "untouched" when its
+     * own listing, address and changes still give the history's fingerprint; no
+     * history means it can't be shown untouched.
+     *
+     *  - The source request gives the history's fingerprint: nothing to do. With
+     *    nothing of ours left, Luster already handled it.
+     *  - Ours, untouched, not held, at this listing and address: Overwrite updates
+     *    its changes and the history; Skip leaves it.
+     *  - Ours but edited, held, or at another listing or address: left alone and
+     *    reported, under both.
+     *  - None of ours, but another request is waiting for that member: not queued,
+     *    reported, under both. A request the import didn't make is never replaced
+     *    or stacked on.
+     *  - Nothing waiting: queued, with its history.
+     *
+     * @param array{listing: int, email: string, changes: string, fingerprint: string, ref: string, memberId: int, table: string} $request
+     * @return array{result?: string, skip?: string, failed?: array{outcome: string, id: int, error: string, left: list<string>}}
+     * @throws \Throwable When something it reads to decide can't be read.
+     */
+    private function queueOneRequest(PDO $target, ImportRecordRepo $records, RecordedRowWriter $writer, array $request, ImportOptions $options): array
+    {
+        // The member has to really be at that address in that listing.
+        $st = $target->prepare("SELECT COUNT(*) FROM `{$request['table']}` WHERE email = :email");
+        $st->execute(['email' => $request['email']]);
+        if ((int) $st->fetchColumn() === 0) {
+            return ['skip' => "The member isn't in this listing in Luster, so their request wasn't queued."];
+        }
+
+        $st = $target->prepare('SELECT * FROM lstr_pending_updates WHERE import_ref = :ref');
+        $st->execute(['ref' => $request['ref']]);
+        $ours = $st->fetch(PDO::FETCH_ASSOC) ?: null;
+
+        $st = $target->prepare(
+            'SELECT COUNT(*) FROM lstr_pending_updates
+              WHERE fanlisting_id = :fid AND member_email = :email AND (import_ref IS NULL OR import_ref <> :ref)'
+        );
+        $st->execute(['fid' => $request['listing'], 'email' => $request['email'], 'ref' => $request['ref']]);
+        $othersWaiting = (int) $st->fetchColumn();
+
+        $history = $records->find($this->listingRefSource(), ImportRecordRepo::QUEUED_UPDATE, (string) $request['memberId']);
+        $last    = $history['fingerprint'] ?? null;
+
+        if ($last !== null && hash_equals($last, $request['fingerprint'])) {
+            return ['result' => $ours !== null ? 'unchanged' : 'handled'];
+        }
+
+        $record = $this->importRecord(ImportRecordRepo::QUEUED_UPDATE, (string) $request['memberId'], '', $request['fingerprint']);
+
+        if ($ours !== null) {
+            $oursEmail = strtolower(trim((string) $ours['member_email']));
+            $oursAt    = (int) $ours['fanlisting_id'];
+            if (in_array($ours['review_state'] ?? null, PendingUpdateRepo::HOLDS, true)) {
+                return ['skip' => 'The request this import queued before is held for you to look at in Luster, so it was left alone.'];
+            }
+            if ($oursAt !== $request['listing'] || $oursEmail !== $request['email']) {
+                return ['skip' => 'The request this import queued before is at another address in Luster now, so it was left alone. Approve or reject it there.'];
+            }
+            if ($last === null || !hash_equals($last, self::requestFingerprint($oursAt, $oursEmail, (string) $ours['changes']))) {
+                return ['skip' => 'The request this import queued before was changed in Luster since, so it was left alone. Approve or reject it there.'];
+            }
+            if ($options->conflictStrategy === 'skip') {
+                return ['result' => 'unchanged'];
+            }
+            $saved = $writer->save('lstr_pending_updates', (int) $ours['id'], ['changes' => $request['changes']], $record);
+            return $saved['outcome'] === RecordedRowWriter::SAVED ? ['result' => 'updated'] : ['failed' => $saved];
+        }
+
+        if ($othersWaiting > 0) {
+            return ['skip' => "Another request for this member is already waiting in Luster, so this one wasn't queued. Approve or reject that one, then import again."];
+        }
+
+        $saved = $writer->save(
+            'lstr_pending_updates',
+            null,
+            ['fanlisting_id' => $request['listing'], 'member_email' => $request['email'], 'changes' => $request['changes'], 'import_ref' => $request['ref']],
+            $record,
+        );
+        return $saved['outcome'] === RecordedRowWriter::SAVED ? ['result' => 'queued'] : ['failed' => $saved];
+    }
+
+    /**
+     * What a Fanatically request asks Luster to queue: the core fields, and custom
+     * field answers through the same field plan the members step uses, so keys name
+     * real columns. A field the member table doesn't have, and the password, are
+     * left out.
+     *
+     * @param array<string,mixed> $storage From provisionMemberStorage().
+     * @return array{0: array<string,string>|null, 1: string|null} The changes, or null and why:
+     *         'unreadable', 'password' (it only changed the password) or 'empty'.
+     */
+    private function queuedChanges(string $json, array $storage, bool $isOwned): array
+    {
+        $raw = json_decode($json, true);
+        if (!is_array($raw)) {
+            return [null, 'unreadable'];
+        }
+
+        $changes = [];
+        foreach (['name', 'email', 'url', 'country'] as $field) {
+            if (array_key_exists($field, $raw)) {
+                $changes[$field] = is_scalar($raw[$field]) ? (string) $raw[$field] : '';
+            }
+        }
+
+        $cfJson = $raw['custom_field_values'] ?? '';
+        if (is_string($cfJson) && $cfJson !== '') {
+            $cfValues = json_decode($cfJson, true);
+            if (is_array($cfValues)) {
+                foreach ($cfValues as $fieldName => $value) {
+                    $key = $this->plannedFieldColumn($storage['plan'], (string) $fieldName, $isOwned);
+                    if ($key === null || !isset($storage['columns'][$key])) {
+                        continue;
+                    }
+                    $changes[$key] = is_scalar($value) ? (string) $value : '';
+                }
+            }
+        }
+
+        if ($changes === []) {
+            return [null, array_key_exists('password_hash', $raw) ? 'password' : 'empty'];
+        }
+        return [$changes, null];
+    }
+
+    /**
+     * What a queued request is, for its history: the Luster listing, the address
+     * (trimmed, lowercased) and the changes as saved.
+     */
+    private static function requestFingerprint(int $listingId, string $email, string $changesJson): string
+    {
+        return hash('sha256', $listingId . "\0" . strtolower(trim($email)) . "\0" . $changesJson);
+    }
+
+    /** Whether the caller's run lock is still held. A check that fails counts as not held. */
+    private function runLockStillHeld(): bool
+    {
+        try {
+            return $this->runLock !== null && $this->runLock->stillHeld();
+        } catch (\Throwable) {
+            return false;
+        }
     }
 
     // -----------------------------------------------------------------------
@@ -6641,7 +6883,8 @@ final class FanaticallyImportSource implements ImportSourceInterface
 
     /**
      * Whether a ticked step keeps import records: categories, joined listings,
-     * wishes, affiliates and adoption applications.
+     * wishes, affiliates, adoption applications and queued updates (which also need
+     * Migration 115's lstr_pending_updates.import_ref).
      *
      * @param array<string,bool> $caps
      */
@@ -6651,7 +6894,8 @@ final class FanaticallyImportSource implements ImportSourceInterface
             || $options->importJoined
             || $options->importAffiliates
             || ($options->importWishlist && ($caps['has_wishlist'] ?? false))
-            || ($options->fnImportAdoption && ($caps['has_adoption'] ?? false));
+            || ($options->fnImportAdoption && ($caps['has_adoption'] ?? false))
+            || ($options->importMembers && $options->importListings && ($caps['has_pending_update'] ?? false));
     }
 
     /**

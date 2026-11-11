@@ -59,6 +59,15 @@ final class FanaticallySourceKey
         return self::codeRefPrefix($key) . $codeId;
     }
 
+    /**
+     * One member's queued request's lstr_pending_updates.import_ref, by the member's
+     * Fanatically ID: at most 59 characters (column: 100).
+     */
+    public static function requestRef(string $key, int $memberId): string
+    {
+        return self::refSource($key) . ':' . $memberId;
+    }
+
     /** The start every code from one site shares in lstr_codes.import_ref ('fanatically:<key>:'). */
     public static function codeRefPrefix(string $key): string
     {
