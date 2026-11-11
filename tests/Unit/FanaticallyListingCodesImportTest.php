@@ -11,8 +11,10 @@ use PHPUnit\Framework\TestCase;
 
 /**
  * Fanatically import, listing codes. lstr_codes.name holds 150 characters and an admin
- * can rename or clear it, so a code is tracked by its full source filename. A re-run
- * finds it again and adds nothing, and the preview says what the run will do.
+ * can rename or clear it, so a code is saved with its import_ref and its full source
+ * filename. A re-run finds it again and adds nothing, a code with no import_ref yet is
+ * matched by its file among codes no import owns (FanaticallyCodeRefsTest), and the
+ * preview says what the run will do.
  */
 final class FanaticallyListingCodesImportTest extends TestCase
 {
@@ -276,29 +278,31 @@ final class FanaticallyListingCodesImportTest extends TestCase
         self::assertSame([null, null], array_column($this->codes($tgt), 'donor_id'));
     }
 
-    public function testOneUntaggedRowIsAdoptedByOverwriteAndLeftByKeep(): void
+    public function testOneUntaggedRowIsClaimedByKeepAndOnlyOverwriteChangesIt(): void
     {
         $src = $this->sourceWithListing();
         $this->addCode($src, 'code.png', '88x31', 'Jane');
-        $tgt  = $this->targetWithListing($src);
-        $code = $this->storedCode($tgt, $this->sizeRow($tgt), 'code.png');
+        $tgt    = $this->targetWithListing($src);
+        $code   = $this->storedCode($tgt, $this->sizeRow($tgt), 'code.png');
+        $before = $this->codes($tgt)[0];
 
         $skip = $this->import($src, $tgt, self::SKIP);
         self::assertSame([0, 1], [$skip['imported'], $skip['skipped']]);
-        self::assertNull($this->codes($tgt)[0]['import_source_file'], 'Skip changes nothing');
+        self::assertSame(array_replace($before, ['import_ref' => self::fixtureRefSource() . ':1']), $this->codes($tgt)[0], 'Skip only remembers which code it is');
 
         self::assertSame(1, $this->import($src, $tgt, self::OVERWRITE)['imported']);
         self::assertCount(1, $this->codes($tgt));
         self::assertSame($code, (int) $this->codes($tgt)[0]['id']);
         self::assertSame('code.png', $this->codes($tgt)[0]['import_source_file']);
+        self::assertNotNull($this->codes($tgt)[0]['donor_id']);
 
-        // Tagged now, so an admin can rename it without losing track of it.
+        // Remembered now, so an admin can rename it without losing track of it.
         $tgt->exec("UPDATE lstr_codes SET name = 'Renamed'");
         self::assertSame(1, $this->import($src, $tgt, self::OVERWRITE)['imported']);
         self::assertCount(1, $this->codes($tgt));
     }
 
-    public function testARepeatedFileInOneImportFindsTheRowItJustAdded(): void
+    public function testTheSameFileTwiceInFanaticallyIsTwoCodesEachFoundAgain(): void
     {
         $src = $this->sourceWithListing();
         $this->addCode($src, self::longName());
@@ -307,8 +311,13 @@ final class FanaticallyListingCodesImportTest extends TestCase
 
         $row = $this->import($src, $tgt, self::SKIP);
 
-        self::assertSame([1, 1], [$row['imported'], $row['skipped']]);
-        self::assertCount(1, $this->codes($tgt));
+        self::assertSame([2, 0], [$row['imported'], $row['skipped']]);
+        self::assertSame([self::fixtureRefSource() . ':1', self::fixtureRefSource() . ':2'], array_column($this->codes($tgt), 'import_ref'));
+
+        $skip = $this->import($src, $tgt, self::SKIP);
+        self::assertSame([0, 2], [$skip['imported'], $skip['skipped']]);
+        self::assertSame(2, $this->import($src, $tgt, self::OVERWRITE)['imported']);
+        self::assertCount(2, $this->codes($tgt));
     }
 
     public function testFilesDifferingOnlyInCapitalsAreTwoCodes(): void
@@ -385,44 +394,53 @@ final class FanaticallyListingCodesImportTest extends TestCase
     // Without Migration 104
     // ------------------------------------------------------------------
 
-    public function testWithoutMigration104LongNamesAreReportedAndShortNamesMatchAsBefore(): void
+    /** @return array<string, array{0: string}> */
+    public static function migration104ColumnProvider(): array
     {
-        $src = $this->sourceWithListing();
-        $this->addCode($src, self::longName());
-        $this->addCode($src, 'short.png', '88x31', 'Jane');
-        $tgt = $this->targetWithListing($src);
-        $tgt->exec('ALTER TABLE lstr_codes DROP COLUMN import_source_file');
-        $short = $this->storedCodeWithoutTheColumn($tgt, $this->sizeRow($tgt), 'short.png');
-
-        $row = $this->import($src, $tgt, self::OVERWRITE);
-
-        self::assertSame([1, 1], [$row['imported'], $row['skipped']]);
-        self::assertStringContainsString('Migration 104', self::reasons($row));
-        self::assertSame([self::longName()], array_column($row['skipped_items'], 'label'));
-        self::assertCount(1, $this->codes($tgt), 'Never merged, never added');
-        self::assertSame($short, (int) $this->codes($tgt)[0]['id']);
-        self::assertNotNull($this->codes($tgt)[0]['donor_id']);
+        return ['import_ref' => ['import_ref'], 'import_source_file' => ['import_source_file']];
     }
 
-    public function testWithoutMigration104ANewShortNameIsStillAdded(): void
+    /**
+     * Every code is saved with both, so without either one nothing would be found
+     * again, and every repeat import would add copies.
+     *
+     * @dataProvider migration104ColumnProvider
+     */
+    public function testWithoutMigration104TheStepStopsBeforeWritingAnything(string $column): void
     {
         $src = $this->sourceWithListing();
-        $this->addCode($src, 'short.png');
+        $this->addCode($src, 'short.png', 'small');
+        $this->addCode($src, 'collective.png', '88x31', '', 0);
         $tgt = $this->targetWithListing($src);
-        $tgt->exec('ALTER TABLE lstr_codes DROP COLUMN import_source_file');
+        self::dropCodeColumn($tgt, $column);
+        $opts = $this->options(self::SKIP);
 
-        self::assertSame(1, $this->import($src, $tgt, self::SKIP)['imported']);
-        $skip = $this->import($src, $tgt, self::SKIP);
+        $preview = $this->previewRow($src, $tgt, $opts, 'Codes');
+        self::assertSame([0, 2], [$preview['import'], $preview['skip']]);
+        self::assertSomeWarningContains($preview['warnings'], 'Luster needs Migration 104');
 
-        self::assertSame([0, 1], [$skip['imported'], $skip['skipped']]);
-        self::assertCount(1, $this->codes($tgt));
+        $row = $this->resultRow($this->runImport($src, $tgt, $opts), 'Codes');
+        self::assertSame(0, $row['imported']);
+        self::assertStringContainsString('Luster needs Migration 104', implode(' ', $row['errors']));
+        self::assertSame([], $this->codes($tgt));
+        self::assertSame(0, (int) $tgt->query('SELECT COUNT(*) FROM lstr_code_sizes')->fetchColumn());
     }
 
-    private function storedCodeWithoutTheColumn(PDO $tgt, int $sizeId, string $name): int
+    /** Luster's codes table as it was before Migration 104 added one of its columns. */
+    private static function dropCodeColumn(PDO $tgt, string $column): void
     {
-        $tgt->prepare("INSERT INTO lstr_codes (fanlisting_id, size_id, name, filename, status, width, height) VALUES (1, :s, :n, 'existing.png', 'approved', 88, 31)")
-            ->execute(['s' => $sizeId, 'n' => $name]);
-        return (int) $tgt->lastInsertId();
+        $columns = [
+            'id INTEGER PRIMARY KEY AUTOINCREMENT', 'fanlisting_id INTEGER NULL', 'filename TEXT NOT NULL',
+            'name TEXT NULL COLLATE NOCASE', 'width INTEGER NOT NULL DEFAULT 0', 'height INTEGER NOT NULL DEFAULT 0',
+            'size_id INTEGER NULL', 'donor_id INTEGER NULL', "status TEXT NOT NULL DEFAULT 'approved'",
+            'submitter_name TEXT NULL', 'submitter_email TEXT NULL', 'submitter_url TEXT NULL',
+            'sort_order INTEGER NOT NULL DEFAULT 0', 'created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP',
+            'import_ref TEXT NULL UNIQUE', 'import_source_file TEXT NULL COLLATE NOCASE',
+        ];
+        $kept = array_filter($columns, static fn(string $definition): bool => !str_starts_with($definition, $column . ' '));
+        self::assertCount(count($columns) - 1, $kept);
+        $tgt->exec('DROP TABLE lstr_codes');
+        $tgt->exec('CREATE TABLE lstr_codes (' . implode(', ', $kept) . ')');
     }
 
     // ------------------------------------------------------------------
@@ -466,7 +484,7 @@ final class FanaticallyListingCodesImportTest extends TestCase
         $this->addSourceListing($src, 1, 'Moon FL', 'https://fans.test/moon');
         $this->addCode($src, 'code.png');
         $tgt = $this->makeOwnedTarget();
-        $src->failOn = '/SELECT listing_id, file_name, size_label FROM/';
+        $src->failOn = '/SELECT id, listing_id, file_name, size_label FROM/';
 
         self::assertSomeWarningContains($this->previewWarnings($src, $tgt, $this->options(self::SKIP)), "Couldn't read");
 
@@ -483,7 +501,7 @@ final class FanaticallyListingCodesImportTest extends TestCase
         $this->addCode($src, 'first.png');
         $this->addCode($src, 'second.png');
         $tgt = $this->tracingTarget($src);
-        $tgt->failOn    = '/FROM lstr_codes WHERE fanlisting_id = :fid/';
+        $tgt->failOn    = '/FROM lstr_codes\s+WHERE fanlisting_id = :fid/';
         $tgt->failTimes = 1;
 
         $row = $this->resultRow($this->runImport($src, $tgt, $this->options(self::SKIP)), 'Codes');
@@ -592,9 +610,9 @@ final class FanaticallyListingCodesImportTest extends TestCase
 
         $row = $this->import($src, $tgt, self::SKIP);
 
-        self::assertSame([1, 1], [$row['imported'], $row['skipped']]);
+        self::assertSame([2, 0], [$row['imported'], $row['skipped']], 'Two codes in Fanatically are two codes here');
         self::assertSame(1, (int) $tgt->query('SELECT COUNT(*) FROM lstr_code_sizes')->fetchColumn());
-        self::assertCount(1, $this->codes($tgt));
+        self::assertCount(1, array_unique(array_column($this->codes($tgt), 'size_id')));
     }
 
     public function testABlankLabelMeansNoSizeAndIsFoundAgain(): void
@@ -684,41 +702,47 @@ final class FanaticallyListingCodesImportTest extends TestCase
     // Different labels for one stored size
     // ------------------------------------------------------------------
 
-    public function testTwoLabelsForOneStoredSizeShareItsCodes(): void
+    public function testTwoLabelsForOneStoredSizeShareIt(): void
     {
         $src = $this->sourceWithListing();
         $this->addCode($src, 'A.png', 'Small');
         $this->addCode($src, 'B.png', '88x31');
         $this->addCode($src, 'B.png', 'Small');
-        $tgt = $this->targetWithListing($src);
-        $this->sizeRow($tgt, 'Small', 88, 31);
+        $tgt   = $this->targetWithListing($src);
+        $small = $this->sizeRow($tgt, 'Small', 88, 31);
 
         $row = $this->import($src, $tgt, self::SKIP);
 
-        self::assertSame([2, 1], [$row['imported'], $row['skipped']]);
-        self::assertSame(['A.png', 'B.png'], array_column($this->codes($tgt), 'name'), 'B.png under either label is one code');
+        self::assertSame([3, 0], [$row['imported'], $row['skipped']]);
+        self::assertSame(['A.png', 'B.png', 'B.png'], array_column($this->codes($tgt), 'name'), 'Two codes in Fanatically are two codes here');
+        self::assertSame([$small, $small, $small], array_map('intval', array_column($this->codes($tgt), 'size_id')));
         self::assertSame(1, (int) $tgt->query('SELECT COUNT(*) FROM lstr_code_sizes')->fetchColumn());
 
         $skip = $this->import($src, $tgt, self::SKIP);
         self::assertSame([0, 3], [$skip['imported'], $skip['skipped']]);
 
         self::assertSame(3, $this->import($src, $tgt, self::OVERWRITE)['imported']);
-        self::assertCount(2, $this->codes($tgt));
+        self::assertCount(3, $this->codes($tgt));
     }
 
-    public function testThePreviewCountsACodeUnderTwoLabelsForOneSizeOnce(): void
+    public function testOnlyTheFirstOfAFileUnderTwoLabelsForOneSizeClaimsTheCodeThere(): void
     {
         foreach ([['Small', '88x31'], ['88x31', 'Small']] as [$first, $second]) {
             $src = $this->sourceWithListing();
             $this->addCode($src, 'same.png', $first);
             $this->addCode($src, 'same.png', $second);
-            $tgt = $this->targetWithListing($src);
-            $this->sizeRow($tgt, 'Small', 88, 31);
+            $tgt   = $this->targetWithListing($src);
+            $small = $this->sizeRow($tgt, 'Small', 88, 31);
+            $there = $this->storedCode($tgt, $small, 'same.png');
 
+            // import() checks the preview counts it the same way.
             $row = $this->import($src, $tgt, self::SKIP);
 
             self::assertSame([1, 1], [$row['imported'], $row['skipped']]);
-            self::assertCount(1, $this->codes($tgt));
+            $refs = array_column($this->codes($tgt), 'import_ref', 'id');
+            self::assertSame([$there => self::fixtureRefSource() . ':1'], array_slice($refs, 0, 1, true));
+            self::assertSame(self::fixtureRefSource() . ':2', end($refs));
+            self::assertCount(1, array_unique(array_column($this->codes($tgt), 'size_id')));
         }
     }
 

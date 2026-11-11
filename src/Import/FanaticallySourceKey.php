@@ -56,7 +56,13 @@ final class FanaticallySourceKey
     /** One code's lstr_codes.import_ref: at most 12 + 36 + 1 + 10 = 59 characters (column: 100). */
     public static function codeRef(string $key, int $codeId): string
     {
-        return self::refSource($key) . ':' . $codeId;
+        return self::codeRefPrefix($key) . $codeId;
+    }
+
+    /** The start every code from one site shares in lstr_codes.import_ref ('fanatically:<key>:'). */
+    public static function codeRefPrefix(string $key): string
+    {
+        return self::refSource($key) . ':';
     }
 
     /**

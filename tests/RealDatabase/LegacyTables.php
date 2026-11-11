@@ -139,8 +139,9 @@ final class LegacyTables
      * One Fanatically site, prefix fanatic_, shaped after the importer's own test
      * fixture. Every site numbers its listings from 1, and these share the things
      * that used to get mixed up between two sites: listing #1, a category called
-     * Anime, a wish with no address, and an affiliate at the same address. Only the
-     * listing's address, its member and the site's own address differ.
+     * Anime, a wish with no address, an affiliate at the same address, and a code
+     * called fn-button.png in the listing and in the collective. Only the listing's
+     * address, its member, the codes' donor and the site's own address differ.
      */
     public static function fanatically(PDO $pdo, string $site): void
     {
@@ -194,6 +195,13 @@ final class LegacyTables
                 `email` VARCHAR(255) NOT NULL DEFAULT '', `url` VARCHAR(255) NOT NULL DEFAULT '', `message` TEXT NULL, `applied_at` DATETIME NULL
             ) ENGINE=InnoDB"
         );
+        $pdo->exec(
+            "CREATE TABLE `{$p}codes` (
+                `id` INT NOT NULL AUTO_INCREMENT PRIMARY KEY, `listing_id` INT NOT NULL, `file_name` VARCHAR(255) NOT NULL DEFAULT '',
+                `size_label` VARCHAR(50) NOT NULL DEFAULT '', `donor_name` VARCHAR(255) NOT NULL DEFAULT '', `donor_url` VARCHAR(255) NOT NULL DEFAULT '',
+                `donor_email` VARCHAR(255) NOT NULL DEFAULT '', `is_approved` TINYINT NOT NULL DEFAULT 1
+            ) ENGINE=InnoDB"
+        );
 
         [$title, $address] = $site === 'a' ? ['FN Moon', 'https://a.example.com/moon/'] : ['FN Sun', 'https://b.example.com/sun/'];
         $stmt = $pdo->prepare("INSERT INTO `{$p}settings` (setting_key, setting_value) VALUES ('site_url', ?)");
@@ -209,5 +217,7 @@ final class LegacyTables
         $pdo->exec("INSERT INTO `{$p}wishlist` (id, subject, url) VALUES (1, 'FN Dream', '')");
         $pdo->exec("INSERT INTO `{$p}affiliates` (id, subject, url, listing_ids, added_at) VALUES (1, 'FN Friend', 'https://example.com/fn-friend/', '[1,0]', '2018-08-08')");
         $pdo->exec("INSERT INTO `{$p}adoption_applications` (id, listing_id, name, email, applied_at) VALUES (1, 1, 'Adopter', 'adopter@example.com', '2019-09-09 00:00:00')");
+        $stmt = $pdo->prepare("INSERT INTO `{$p}codes` (id, listing_id, file_name, size_label, donor_name) VALUES (1, 1, 'fn-button.png', '88x31', ?), (2, 0, 'fn-button.png', '88x31', ?)");
+        $stmt->execute(["Donor {$site}", "Donor {$site}"]);
     }
 }

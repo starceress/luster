@@ -15,7 +15,8 @@ use PHPUnit\Framework\TestCase;
  * listing 0; it becomes a Luster collective code (fanlisting_id NULL) with no
  * size or donor row, the real width/height, and the donor credited on the code
  * (submitter_*), matching the Listing Admin import. A repeat import finds it
- * by name + width + height. It imports without Listings, while an unknown
+ * by its import_ref, and one with none yet by name + width + height among codes
+ * no import owns (FanaticallyCodeRefsTest). It imports without Listings, while an unknown
  * positive listing is still skipped. Read back through CodesRepo, which the
  * public collective codes embed and the admin codes pages use.
  */
@@ -137,27 +138,59 @@ final class FanaticallyCollectiveCodesImportTest extends TestCase
         self::assertCount(1, $this->codes($tgt)->getByListing(null));
     }
 
-    public function testSizesLusterCantReadImportOnceAndAreSkippedOnARepeat(): void
+    /** @return array<string, string> import_ref => the donor on that code */
+    private function donorsByRef(PDO $tgt): array
+    {
+        return $tgt->query('SELECT import_ref, submitter_name FROM lstr_codes ORDER BY id')->fetchAll(PDO::FETCH_KEY_PAIR);
+    }
+
+    public function testCopiesUnderSizesLusterCantReadAreEachFoundAgainByTheirOwnId(): void
     {
         $src = $this->makeSource();
-        $this->addCode($src, 0, 'small', 'code.png');
-        $this->addCode($src, 0, 'big', 'code.png');
+        $this->addCode($src, 0, 'small', 'code.png', true, 'Small donor');
+        $this->addCode($src, 0, 'big', 'code.png', true, 'Big donor');
         $tgt  = $this->makeOwnedTarget();
         $opts = $this->options(['import_codes' => '1']);
 
-        self::assertSomeWarningContains($this->previewWarnings($src, $tgt, $opts), 'importing again later will skip those copies');
         $first = $this->resultRow($this->runImport($src, $tgt, $opts), 'Codes');
         self::assertSame(2, $first['imported'], 'A first import keeps every copy');
 
-        self::assertSomeWarningContains($this->previewWarnings($src, $tgt, $opts), 'is already in Luster, so those copies will be skipped');
+        foreach ($this->previewWarnings($src, $tgt, $opts) as $warning) {
+            self::assertStringNotContainsString("sizes Luster can't read", $warning, 'Each copy is found by its own ID now');
+        }
+        $src->exec("UPDATE codes SET donor_name = donor_name || ' again'");
         $again = $this->resultRow($this->runImport($src, $tgt, $this->options(['import_codes' => '1', 'conflict_strategy' => 'overwrite'])), 'Codes');
-        self::assertSame(0, $again['imported']);
-        self::assertSame(2, $again['skipped']);
-        self::assertStringContainsString("can't tell which copy already in Luster is which", $again['skipped_items'][0]['reason']);
-        self::assertCount(2, $this->codes($tgt)->getByListing(null), 'Neither stored copy is overwritten or duplicated');
+        self::assertSame([2, 0], [$again['imported'], $again['skipped']]);
+        self::assertSame(
+            [self::fixtureRefSource() . ':1' => 'Small donor again', self::fixtureRefSource() . ':2' => 'Big donor again'],
+            $this->donorsByRef($tgt),
+            'Each copy updates from its own code',
+        );
     }
 
-    public function testAReadableSizeStillUpdatesWhenOtherCopiesHaveUnreadableSizes(): void
+    public function testCopiesUnderSizesLusterCantReadSkipOnesLusterAlreadyHadWithoutAnId(): void
+    {
+        $src = $this->makeSource();
+        $this->addCode($src, 0, 'small', 'code.png', true, 'Jane');
+        $this->addCode($src, 0, 'big', 'code.png', true, 'Jane');
+        $tgt = $this->makeOwnedTarget();
+        // A copy from an import before codes had IDs, which could be either one.
+        $tgt->exec("INSERT INTO lstr_codes (fanlisting_id, name, filename, width, height, import_source_file)
+            VALUES (NULL, 'code.png', 'old.png', 0, 0, 'code.png')");
+        $before = $tgt->query('SELECT * FROM lstr_codes')->fetchAll();
+        $opts   = $this->options(['import_codes' => '1', 'conflict_strategy' => 'overwrite']);
+
+        $preview = $this->previewRow($src, $tgt, $opts, 'Codes');
+        self::assertSame([0, 2], [$preview['import'], $preview['skip']]);
+        self::assertSomeWarningContains($preview['warnings'], 'is already in Luster, so those copies will be skipped');
+
+        $again = $this->resultRow($this->runImport($src, $tgt, $opts), 'Codes');
+        self::assertSame([0, 2], [$again['imported'], $again['skipped']]);
+        self::assertStringContainsString("can't tell which copy already in Luster is which", $again['skipped_items'][0]['reason']);
+        self::assertSame($before, $tgt->query('SELECT * FROM lstr_codes')->fetchAll(), 'The stored copy is left alone, and nothing is added');
+    }
+
+    public function testEveryCopyUpdatesWhateverItsSize(): void
     {
         $src = $this->makeSource();
         $this->addCode($src, 0, 'small', 'code.png');
@@ -170,11 +203,8 @@ final class FanaticallyCollectiveCodesImportTest extends TestCase
 
         $src->exec("UPDATE codes SET donor_name = 'Jane'");
         $again = $this->resultRow($this->runImport($src, $tgt, $this->options(['import_codes' => '1', 'conflict_strategy' => 'overwrite'])), 'Codes');
-        self::assertSame(1, $again['imported'], 'The 88x31 copy can be told apart, so it updates');
-        self::assertSame(2, $again['skipped']);
-
-        $wide = array_values(array_filter($this->codes($tgt)->getByListing(null), static fn($c) => $c->width === 88));
-        self::assertSame('Jane', $wide[0]->submitterName);
+        self::assertSame([3, 0], [$again['imported'], $again['skipped']]);
+        self::assertSame(['Jane', 'Jane', 'Jane'], array_values($this->donorsByRef($tgt)));
         self::assertCount(3, $this->codes($tgt)->getByListing(null));
     }
 
@@ -183,6 +213,7 @@ final class FanaticallyCollectiveCodesImportTest extends TestCase
         $src = $this->makeSource();
         $this->addCode($src, 0, 'small', 'code.png');
         $this->addCode($src, 0, 'big', 'code.png');
+        $this->addCode($src, 0, '88x31', 'button.png');
         $tgt  = $this->makeOwnedTarget();
         $opts = $this->options(['import_codes' => '1']);
         $this->runImport($src, $tgt, $opts);
@@ -190,8 +221,8 @@ final class FanaticallyCollectiveCodesImportTest extends TestCase
         $preview = $this->previewRow($src, $tgt, $opts, 'Codes');
         $run     = $this->resultRow($this->runImport($src, $tgt, $opts), 'Codes');
 
-        self::assertSame([0, 2], [$preview['import'], $preview['skip']]);
-        self::assertSame([0, 2], [$run['imported'], $run['skipped']]);
+        self::assertSame([0, 3], [$preview['import'], $preview['skip']], 'Codes that Skip finds count as skipped in the preview too');
+        self::assertSame([0, 3], [$run['imported'], $run['skipped']]);
     }
 
     public function testLongFilenamesAreFoundAgainAndSharedPrefixesStayApart(): void
@@ -253,15 +284,16 @@ final class FanaticallyCollectiveCodesImportTest extends TestCase
         $opts = $this->options(['import_codes' => '1', 'conflict_strategy' => 'overwrite']);
 
         $preview = $this->previewRow($src, $tgt, $opts, 'Codes');
-        self::assertSame([0, 1], [$preview['import'], $preview['skip']]);
+        self::assertSame([1, 0], [$preview['import'], $preview['skip']]);
 
         $row = $this->resultRow($this->runImport($src, $tgt, $opts), 'Codes');
         self::assertSame([], $row['errors']);
-        self::assertSame([0, 1], [$row['imported'], $row['skipped']]);
-        self::assertStringContainsString('Luster already has 2 copies of this collective code', $row['skipped_items'][0]['reason']);
-        $donors = array_map(static fn($c) => $c->submitterName, $this->codes($tgt)->getByListing(null));
-        sort($donors);
-        self::assertSame(['Big donor', 'Small donor'], $donors, 'Neither stored copy is changed');
+        self::assertSame([1, 0], [$row['imported'], $row['skipped']]);
+        self::assertSame(
+            [self::fixtureRefSource() . ':1' => 'Small donor', self::fixtureRefSource() . ':2' => 'Changed'],
+            $this->donorsByRef($tgt),
+            "Only big's own copy changes; small's is left as it was",
+        );
     }
 
     public function testFilenamesThatDifferOnlyInCaseStayTwoCodes(): void
@@ -315,6 +347,8 @@ final class FanaticallyCollectiveCodesImportTest extends TestCase
         self::assertSame([1, 0], [$row['imported'], $row['skipped']]);
         $donors = $tgt->query('SELECT filename, submitter_name FROM lstr_codes ORDER BY id')->fetchAll(PDO::FETCH_KEY_PAIR);
         self::assertSame(['mine.png' => null, 'imported.png' => 'Jane'], $donors, 'Only the imported copy is updated');
+        $refs = $tgt->query('SELECT filename, import_ref FROM lstr_codes ORDER BY id')->fetchAll(PDO::FETCH_KEY_PAIR);
+        self::assertSame(['mine.png' => null, 'imported.png' => self::fixtureRefSource() . ':1'], $refs, 'and remembered as this one');
     }
 
     public function testListingCodesThatDifferOnlyInCaseStayApart(): void
@@ -349,7 +383,8 @@ final class FanaticallyCollectiveCodesImportTest extends TestCase
         self::assertSomeWarningContains($this->previewWarnings($src, $tgt, $opts), 'Luster needs Migration 104');
         $row = $this->resultRow($this->runImport($src, $tgt, $opts), 'Codes');
         self::assertSame(0, $row['imported']);
-        self::assertStringContainsString('Luster needs Migration 104', $row['skipped_items'][0]['reason']);
+        self::assertStringContainsString('Luster needs Migration 104', implode(' ', $row['errors']));
+        self::assertSame(0, (int) $tgt->query('SELECT COUNT(*) FROM lstr_codes')->fetchColumn());
     }
 
     public function testCollectiveCodeImagesAreFoundUnderFanaticallysListingZeroFolder(): void

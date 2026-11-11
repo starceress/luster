@@ -150,6 +150,12 @@ release page.
   is left out and the results say why, instead of guessing. And if something got a new address (or
   an adoption application a new email) in Fanatically, "Update matching records" gives it the new
   one in Luster too.
+- **Codes from two Fanatically sites stay apart.** Each code remembers which site and which
+  Fanatically code it came from. So a `button.png` from your second site doesn't replace the one
+  from your first, and "Update matching records" only ever changes that code's own copy. A code
+  that got a new file name in Fanatically is still the same code, and a code another import
+  brought over is never mistaken for a Fanatically one. The preview counts collective codes
+  "Keep existing" leaves alone as skipped now, like the import does.
 - **Deleting something you imported can't make the next import copy it.** If a delete fails
   halfway, Luster keeps its note of where that thing came from, so importing again still knows it.
 - **Categories keep their place when you import from Fanatically.** A category that's under another
@@ -174,7 +180,10 @@ release page.
   different folders.
 - **Run the migration step before importing from Fanatically again.** Importing categories, joined
   listings, wishes, affiliates or adoption applications needs Migration 115, and the import says so
-  before it writes anything.
+  before it writes anything. Codes need Migration 104, and without it they're skipped, with a note.
+- **The same code twice in Fanatically is two codes in Luster.** Luster used to fold them into
+  one. If an earlier import already folded them, the next one keeps that code for the first of
+  them and adds the second.
 - **Imported from Fanatically before this update?** Tick "Earlier Fanatically imports came from
   this site" once, so Luster picks those listings up again. Only tick it if they all came from
   the site you're importing now.

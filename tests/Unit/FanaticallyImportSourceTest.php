@@ -233,7 +233,9 @@ final class FanaticallyImportSourceTest extends TestCase
                 height        INTEGER NOT NULL DEFAULT 0,
                 submitter_name  TEXT NULL,
                 submitter_email TEXT NULL,
-                submitter_url   TEXT NULL
+                submitter_url   TEXT NULL,
+                import_ref      TEXT NULL UNIQUE,
+                import_source_file TEXT NULL COLLATE NOCASE
             )'
         );
         $pdo->exec(
@@ -2285,7 +2287,9 @@ final class FanaticallyImportSourceTest extends TestCase
                 height        INTEGER NOT NULL DEFAULT 0,
                 submitter_name  TEXT NULL,
                 submitter_email TEXT NULL,
-                submitter_url   TEXT NULL
+                submitter_url   TEXT NULL,
+                import_ref      TEXT NULL UNIQUE,
+                import_source_file TEXT NULL COLLATE NOCASE
             )'
         );
         $pdo->exec(

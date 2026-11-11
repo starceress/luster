@@ -106,6 +106,7 @@ final class FanaticallySourceKeyTest extends TestCase
         self::assertSame('fanatically:moon-site', FanaticallySourceKey::refSource('moon-site'));
         self::assertSame(48, strlen(FanaticallySourceKey::refSource($longest)), 'lstr_listing_external_refs.source is 50');
         self::assertSame('fanatically:moon-site:42', FanaticallySourceKey::codeRef('moon-site', 42));
+        self::assertSame('fanatically:moon-site:', FanaticallySourceKey::codeRefPrefix('moon-site'));
         self::assertLessThanOrEqual(100, strlen(FanaticallySourceKey::codeRef($longest, PHP_INT_MAX)), 'lstr_codes.import_ref is 100');
     }
 

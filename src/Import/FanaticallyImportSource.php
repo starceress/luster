@@ -144,6 +144,25 @@ final class FanaticallyImportSource implements ImportSourceInterface
     /** Shown when Migration 104's column couldn't be checked, which isn't the same as it being missing. */
     private const CODES_CHECK_FAILED = "Couldn't check how Luster keeps track of imported codes, so no codes were imported.";
 
+    /** Shown when lstr_codes has no import_ref or import_source_file yet (Migration 104). */
+    private const CODES_NEED_MIGRATION =
+        "Codes can't be imported yet: run the migration page first (Luster needs Migration 104), then import again.";
+
+    /** Shown when Luster's own codes couldn't be read, so it can't tell which ones it already has. */
+    private const CODES_UNREADABLE = "Couldn't read the codes Luster already has, so no codes were imported.";
+
+    /** Why a code with no ID can't be imported: its import_ref is made from the ID. */
+    private const CODE_HAS_NO_ID = "It has no ID in Fanatically, so Luster can't keep track of it between imports.";
+
+    /** Why a listing code whose import_ref is on a collective code in Luster is left alone. */
+    private const CODE_IS_COLLECTIVE_HERE = 'It was imported before, and is a collective code in Luster now, so it was left alone.';
+
+    /** Why a collective code whose import_ref is on a listing's code in Luster is left alone. */
+    private const CODE_IS_IN_A_LISTING_HERE = "It was imported before, and belongs to a listing in Luster now, so it was left alone.";
+
+    /** Why a code that was about to be claimed is left alone: something else gave it an import_ref first. */
+    private const CODE_CLAIM_LOST = 'It changed in Luster during the import, so it was left alone. Run the import again.';
+
     /** lstr_code_sizes.label, in characters. */
     private const CODE_SIZE_LABEL_LIMIT = 100;
 
@@ -2056,7 +2075,25 @@ final class FanaticallyImportSource implements ImportSourceInterface
     // Phase 6 — Codes
     // -----------------------------------------------------------------------
 
-    /** @param array<int,int> $listingIdMap */
+    /**
+     * Imports Fanatically's codes, listing and collective.
+     *
+     * Every code is saved with import_ref = 'fanatically:<key>:<code id>'
+     * (FanaticallySourceKey::codeRef()), so a repeat import finds it by that,
+     * whatever its file or name is now, and another site's code is never taken
+     * for it. A code with no import_ref yet is matched the way it was before
+     * (CodeIdentity for listing codes, collectiveCodeMatches() for collective
+     * ones), but only among codes no import owns: a code with any import_ref
+     * belongs to the import that wrote it. A match is claimed: Skip only writes
+     * its import_ref, and Overwrite updates it as well. Nothing found means a new
+     * code, so two Fanatically codes with the same file are two codes here too.
+     *
+     * Skip leaves a code it finds exactly as it is. Overwrite updates its size,
+     * donor, approval and measurements, and its image only when a new one was
+     * copied; an admin's name for it stays.
+     *
+     * @param array<int,int> $listingIdMap
+     */
     private function runCodes(
         PDO $source, PDO $target,
         ImportOptions $options, string $p,
@@ -2074,31 +2111,41 @@ final class FanaticallyImportSource implements ImportSourceInterface
         $codeSizeIdMap  = [];
         $codeDonorIdMap = [];
 
-        // Codes are tracked by their full filename (Migration 104's column). If that
-        // can't be checked, or the source can't be read up front, the step stops rather
-        // than falling back to weaker matching that could add copies.
+        // Codes are tracked by import_ref and their full filename (Migration 104). If
+        // those can't be checked, or the source or Luster's codes can't be read up
+        // front, the step stops rather than falling back to weaker matching that
+        // could add copies.
         try {
-            $hasCodeIdentity = $this->tableHasColumn($target, 'lstr_codes', 'import_source_file', true);
+            $hasColumns = $this->hasCodeRefColumns($target);
         } catch (\Throwable $e) {
             return $this->codesStepStopped(self::CODES_CHECK_FAILED . ' ' . $e->getMessage());
+        }
+        if (!$hasColumns) {
+            return $this->codesStepStopped(self::CODES_NEED_MIGRATION);
         }
         try {
             $codesByDestination = $this->codesByDestination($this->readSourceCodes($source, $p), $listingIdMap);
         } catch (\Throwable $e) {
             return $this->codesStepStopped('Could not read codes: ' . $e->getMessage());
         }
+        try {
+            // This site's codes, by their Fanatically ID.
+            $recorded = $this->recordedCodes($target);
+            // Collective codes no import owns, matched in PHP byte for byte (the
+            // database compares filenames ignoring case). One this import claims
+            // leaves the list.
+            $storedCollective = $this->unownedCollectiveCodes($target);
+        } catch (\Throwable $e) {
+            return $this->codesStepStopped(self::CODES_UNREADABLE . ' ' . $e->getMessage());
+        }
 
         // How each listing's codes line up with its sizes, worked out when first needed.
         $listingPlans = [];
 
-        // Each listing and size's stored codes, read once when first needed, and kept
-        // up to date as this import writes. Keyed [listing][size identity].
+        // Each listing and size's codes no import owns, read once when first needed.
+        // One this import claims leaves the list. Keyed [listing][size identity].
         $knownCodes = [];
 
-        // Luster's collective codes are loaded once and matched in PHP, byte for
-        // byte (the database compares filenames ignoring case); codes this import
-        // adds are appended as it goes.
-        $storedCollective = $hasCodeIdentity ? $this->storedCollectiveCodes($target) : [];
         // Collective codes (Fanatically listing 0) whose name comes under more than
         // one size label that isn't WxH can't be told apart once stored. Worked out
         // before anything is written: name => labels, and whether Luster already had one.
@@ -2107,7 +2154,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
         $offset = 0;
         do {
             try {
-                $st = $source->prepare("SELECT * FROM `{$p}codes` LIMIT :limit OFFSET :offset");
+                $st = $source->prepare("SELECT * FROM `{$p}codes` ORDER BY id LIMIT :limit OFFSET :offset");
                 $st->bindValue(':limit',  self::CHUNK, PDO::PARAM_INT);
                 $st->bindValue(':offset', $offset,     PDO::PARAM_INT);
                 $st->execute();
@@ -2118,6 +2165,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
             }
 
             foreach ($chunk as $code) {
+                $srcCodeId    = (int) ($code['id'] ?? 0);
                 $srcListingId = (int) ($code['listing_id'] ?? 0);
                 $sizeLabel    = trim((string) ($code['size_label'] ?? ''));
                 $fileName     = trim((string) ($code['file_name']  ?? ''));
@@ -2131,8 +2179,8 @@ final class FanaticallyImportSource implements ImportSourceInterface
                         continue;
                     }
                     $outcome = $this->importCollectiveCode(
-                        $target, $options, $code, $sizeLabel, $fileName, $ambiguousCollective, $hasCodeIdentity,
-                        $storedCollective, $migrator, $imgCopied, $imgSkipped,
+                        $target, $options, $code, $srcCodeId, $recorded[$srcCodeId] ?? null, $sizeLabel, $fileName,
+                        $ambiguousCollective, $storedCollective, $migrator, $imgCopied, $imgSkipped,
                     );
                     if ($outcome['imported']) {
                         $imported++;
@@ -2160,9 +2208,23 @@ final class FanaticallyImportSource implements ImportSourceInterface
                     continue;
                 }
 
-                $cantImport = CodeIdentity::cantTrack($fileName, $hasCodeIdentity) ?? $this->codeSizeProblem($sizeLabel);
+                $cantImport = $this->codeIdProblem($srcCodeId)
+                    ?? CodeIdentity::cantTrack($fileName, true)
+                    ?? $this->codeSizeProblem($sizeLabel);
                 if ($cantImport !== null) {
                     $skippedItems[] = ['label' => $fileName, 'reason' => $cantImport];
+                    $skipped++;
+                    continue;
+                }
+
+                // This site's own code, from an earlier import. Skip leaves it as it is.
+                $mine = $recorded[$srcCodeId] ?? null;
+                if ($mine !== null && $mine['listing'] === null) {
+                    $skippedItems[] = ['label' => $fileName, 'reason' => self::CODE_IS_COLLECTIVE_HERE];
+                    $skipped++;
+                    continue;
+                }
+                if ($mine !== null && $options->conflictStrategy === 'skip') {
                     $skipped++;
                     continue;
                 }
@@ -2175,26 +2237,43 @@ final class FanaticallyImportSource implements ImportSourceInterface
                     $sizeKey = $listingPlans[$newListingId]['sizes'][$sizeLabel]
                         ?? throw new \RuntimeException('This code was added to Fanatically during the import.');
                     $sizeId = $this->upsertCodeSize($target, $newListingId, $sizeLabel, $codeSizeIdMap);
-                    $knownCodes[$newListingId][$sizeKey] ??= $this->codesForSize($target, $newListingId, $sizeId, $hasCodeIdentity);
+                    if ($mine === null) {
+                        $knownCodes[$newListingId][$sizeKey] ??= $this->codesForSize($target, $newListingId, $sizeId);
+                    }
                 } catch (\Throwable $e) {
                     $errors[] = "Code '{$fileName}': " . $e->getMessage();
                     continue;
                 }
 
-                $decision = CodeIdentity::decide(
-                    $fileName,
-                    $hasCodeIdentity,
-                    isset($listingPlans[$newListingId]['colliding'][$sizeKey][$fileName]),
-                    $knownCodes[$newListingId][$sizeKey],
-                );
-                if ($decision['action'] === CodeIdentity::SKIP) {
-                    $skippedItems[] = ['label' => $fileName, 'reason' => (string) $decision['reason']];
-                    $skipped++;
-                    continue;
+                // Not this site's yet: one no import owns can be claimed, by its file.
+                if ($mine === null) {
+                    $decision = CodeIdentity::decide(
+                        $fileName,
+                        true,
+                        isset($listingPlans[$newListingId]['colliding'][$sizeKey][$fileName]),
+                        $knownCodes[$newListingId][$sizeKey],
+                    );
+                    if ($decision['action'] === CodeIdentity::SKIP) {
+                        $skippedItems[] = ['label' => $fileName, 'reason' => (string) $decision['reason']];
+                        $skipped++;
+                        continue;
+                    }
+                    $existingCodeId = $decision['id'];
+                } else {
+                    $existingCodeId = $mine['id'];
                 }
+                $claim = $mine === null && $existingCodeId !== null;
+                $ref   = $this->codeRef($srcCodeId);
 
-                $existingCodeId = $decision['id'];
-                if ($existingCodeId !== null && $options->conflictStrategy === 'skip') {
+                if ($claim && $options->conflictStrategy === 'skip') {
+                    // Skip leaves the code as it is, and only remembers which one it is.
+                    try {
+                        $this->updateCode($target, $existingCodeId, [], $ref);
+                    } catch (\Throwable $e) {
+                        $errors[] = "Code '{$fileName}': " . $e->getMessage();
+                        continue;
+                    }
+                    $knownCodes[$newListingId][$sizeKey] = self::withoutCode($knownCodes[$newListingId][$sizeKey], $existingCodeId);
                     $skipped++;
                     continue;
                 }
@@ -2229,36 +2308,36 @@ final class FanaticallyImportSource implements ImportSourceInterface
                     if ($existingCodeId !== null) {
                         // overwrite: update the existing row. Its image file only changes
                         // when a new one was actually copied; otherwise a working, already
-                        // migrated file would be swapped for the bare source name.
+                        // migrated file would be swapped for the bare source name. Its
+                        // file is the one Fanatically has now, and a code of this site's
+                        // that's in another Luster listing goes where Fanatically says.
                         $update = [
                             'size_id' => $sizeId, 'donor_id' => $donorId,
                             'status'  => $codeStatus, 'width' => $codeW, 'height' => $codeH,
+                            'import_source_file' => $fileName,
                         ];
                         if ($copiedFile !== null) {
                             $update['filename'] = $copiedFile;
                         }
-                        // A code that wasn't tracked yet is from now on.
-                        if ($decision['tag']) {
-                            $update['import_source_file'] = $fileName;
+                        if ($mine !== null && $mine['listing'] !== $newListingId) {
+                            $update['fanlisting_id'] = $newListingId;
                         }
-                        $set = implode(', ', array_map(static fn(string $col): string => "{$col}=:{$col}", array_keys($update)));
-                        $target->prepare("UPDATE lstr_codes SET {$set} WHERE id=:id")->execute($update + ['id' => $existingCodeId]);
-                        if ($decision['tag']) {
-                            $knownCodes[$newListingId][$sizeKey] = CodeIdentity::afterTagging($knownCodes[$newListingId][$sizeKey], $existingCodeId, $fileName);
+                        $this->updateCode($target, $existingCodeId, $update, $claim ? $ref : null);
+                        if ($claim) {
+                            $knownCodes[$newListingId][$sizeKey] = self::withoutCode($knownCodes[$newListingId][$sizeKey], $existingCodeId);
                         }
                     } else {
+                        // A new code is this site's from the start, so no other code
+                        // in this import can claim it.
                         $fields = [
                             'fanlisting_id' => $newListingId, 'size_id' => $sizeId, 'donor_id' => $donorId,
                             'name'          => CodeIdentity::cappedName($fileName), 'filename' => $newImageFile,
                             'status'        => $codeStatus, 'width' => $codeW, 'height' => $codeH,
+                            'import_ref'    => $ref, 'import_source_file' => $fileName,
                         ];
-                        if ($hasCodeIdentity) {
-                            $fields['import_source_file'] = $fileName;
-                        }
                         $cols = implode(', ', array_keys($fields));
                         $vals = implode(', ', array_map(static fn(string $col): string => ':' . $col, array_keys($fields)));
                         $target->prepare("INSERT INTO lstr_codes ({$cols}) VALUES ({$vals})")->execute($fields);
-                        $knownCodes[$newListingId][$sizeKey] = CodeIdentity::afterInsert($knownCodes[$newListingId][$sizeKey], (int) $target->lastInsertId(), $fileName, $hasCodeIdentity);
                     }
                     $imported++;
                 } catch (\Throwable $e) {
@@ -2300,25 +2379,53 @@ final class FanaticallyImportSource implements ImportSourceInterface
 
         // A failed check isn't a missing column, so it doesn't get that advice.
         try {
-            $hasCodeIdentity = $this->tableHasColumn($target, 'lstr_codes', 'import_source_file', true);
+            $hasColumns = $this->hasCodeRefColumns($target);
         } catch (\Throwable) {
             $codesRow['warnings'][] = self::CODES_CHECK_FAILED . ' These numbers may be off, and the import will stop at this step.';
             return $codesRow;
         }
+        if (!$hasColumns) {
+            $codesRow['warnings'][] = 'Needs decision — ' . self::CODES_NEED_MIGRATION;
+            $codesRow['skip']  += $codesRow['import'];
+            $codesRow['import'] = 0;
+            return $codesRow;
+        }
+        try {
+            $recorded         = $this->recordedCodes($target);
+            $storedCollective = $this->unownedCollectiveCodes($target);
+        } catch (\Throwable) {
+            $codesRow['warnings'][] = "Couldn't read the codes Luster already has, so these numbers may be off, and the import will stop at this step.";
+            return $codesRow;
+        }
 
-        // Collective codes: counted with the same skip rule the import applies.
-        $storedCollective = $hasCodeIdentity ? $this->storedCollectiveCodes($target) : [];
-        $ambiguous        = $this->ambiguousCollectiveCodes($source, $p, $storedCollective);
+        // Collective codes: each decided the way the import decides it, in the same order.
+        $ambiguous       = $this->ambiguousCollectiveCodes($source, $p, $storedCollective);
         $collectiveCodes = 0;
         $collectiveSkips = 0;
+        $unsortable      = [];
         try {
-            $st = $source->query("SELECT file_name, size_label FROM `{$p}codes` WHERE listing_id = 0");
+            $st = $source->query("SELECT id, file_name, size_label FROM `{$p}codes` WHERE listing_id = 0 ORDER BY id");
             foreach ($st ? $st->fetchAll() : [] as $row) {
                 $collectiveCodes++;
                 $fileName = trim((string) ($row['file_name'] ?? ''));
-                if ($fileName === ''
-                    || $this->collectiveCodeSkipReason($fileName, trim((string) ($row['size_label'] ?? '')), $ambiguous, $hasCodeIdentity, $storedCollective) !== null
-                ) {
+                if ($fileName === '') {
+                    $collectiveSkips++;
+                    continue;
+                }
+                $codeId   = (int) ($row['id'] ?? 0);
+                $mine     = $recorded[$codeId] ?? null;
+                $decision = $this->collectiveCodeDecision($codeId, $mine, $fileName, trim((string) ($row['size_label'] ?? '')), $ambiguous, $storedCollective);
+                if ($decision['reason'] !== null) {
+                    $collectiveSkips++;
+                    if ($decision['unsortable']) {
+                        $unsortable[$fileName] = true;
+                    }
+                    continue;
+                }
+                if ($decision['id'] !== null && $mine === null) {
+                    $storedCollective = self::withoutCode($storedCollective, $decision['id']);
+                }
+                if ($decision['id'] !== null && $options->conflictStrategy === 'skip') {
                     $collectiveSkips++;
                 }
             }
@@ -2328,16 +2435,13 @@ final class FanaticallyImportSource implements ImportSourceInterface
             $codesRow['warnings'][] = "{$collectiveCodes} collective code(s) (Fanatically's \"Collective\") will be imported as collective codes, "
                 . 'with any donor credited on the code itself.';
         }
-        if ($collectiveCodes > 0 && !$hasCodeIdentity) {
-            $codesRow['warnings'][] = "Needs decision — collective codes can't be imported yet: run the migration page first (Luster needs Migration 104).";
-        }
         if (!$options->importListings) {
             // Without Listings only collective codes have somewhere to go.
             $codesRow['skip']   = $codesRow['found'] - $collectiveCodes;
             $codesRow['import'] = $collectiveCodes;
         } else {
             try {
-                $listingCodes = $this->previewListingCodes($source, $target, $p, $options, $fieldPlans, $hasCodeIdentity);
+                $listingCodes = $this->previewListingCodes($source, $target, $p, $options, $fieldPlans, $recorded);
                 $codesRow['import'] -= $listingCodes['skipped'];
                 $codesRow['skip']   += $listingCodes['skipped'];
                 array_push($codesRow['warnings'], ...$listingCodes['warnings']);
@@ -2348,12 +2452,10 @@ final class FanaticallyImportSource implements ImportSourceInterface
         $codesRow['import'] -= $collectiveSkips;
         $codesRow['skip']   += $collectiveSkips;
 
-        foreach ($ambiguous as $name => $info) {
-            $codesRow['warnings'][] = $info['existing']
-                ? "Needs decision — collective code \"{$name}\" comes in sizes Luster can't read as width x height ("
-                    . implode(', ', $info['labels']) . ') and is already in Luster, so those copies will be skipped. Update them on the collective codes page.'
-                : "Collective code \"{$name}\" comes in sizes Luster can't read as width x height (" . implode(', ', $info['labels'])
-                    . '). Every copy is imported now, but importing again later will skip those copies, because Luster can\'t tell them apart.';
+        foreach (array_keys($unsortable) as $name) {
+            $name = (string) $name;
+            $codesRow['warnings'][] = "Needs decision — collective code \"{$name}\" comes in sizes Luster can't read as width x height ("
+                . implode(', ', $ambiguous[$name]['labels']) . ') and is already in Luster, so those copies will be skipped. Update them on the collective codes page.';
         }
 
         return $codesRow;
@@ -2362,14 +2464,15 @@ final class FanaticallyImportSource implements ImportSourceInterface
     /**
      * How many listing codes the import will skip, walking them the same way runCodes()
      * does but writing nothing. Listings and sizes that don't exist yet have no stored
-     * codes. What an earlier code in this import would add or tag is tracked as it goes,
-     * so a repeated file counts the way the import counts it.
+     * codes. A code an earlier code in this import would claim leaves the list as it
+     * goes, so a repeated file counts the way the import counts it.
      *
-     * @param array<int,array<string,mixed>> $plans From readCustomFieldPlans().
+     * @param array<int,array<string,mixed>>          $plans    From readCustomFieldPlans().
+     * @param array<int,array{id: int, listing: ?int}> $recorded From recordedCodes().
      * @return array{skipped: int, warnings: list<string>}
      * @throws \Throwable If the source or Luster's codes can't be read.
      */
-    private function previewListingCodes(PDO $source, PDO $target, string $p, ImportOptions $options, array $plans, bool $hasCodeIdentity): array
+    private function previewListingCodes(PDO $source, PDO $target, string $p, ImportOptions $options, array $plans, array $recorded): array
     {
         $destinations = [];
         foreach ($plans as $srcId => $plan) {
@@ -2383,7 +2486,6 @@ final class FanaticallyImportSource implements ImportSourceInterface
         $known    = [];
         $skipped  = 0;
         $orphans  = 0;
-        $newId    = 0;
         $warnings = [];
         foreach ($sourceCodes as $code) {
             if ($code['listing'] === 0) {
@@ -2400,27 +2502,41 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 continue;
             }
 
-            $cantImport = CodeIdentity::cantTrack($file, $hasCodeIdentity) ?? $this->codeSizeProblem($code['label']);
+            $cantImport = $this->codeIdProblem($code['id'])
+                ?? CodeIdentity::cantTrack($file, true)
+                ?? $this->codeSizeProblem($code['label']);
             if ($cantImport !== null) {
                 $skipped++;
                 $warnings[] = "Code \"{$file}\" will be skipped. {$cantImport}";
                 continue;
             }
 
+            $mine = $recorded[$code['id']] ?? null;
+            if ($mine !== null && $mine['listing'] === null) {
+                $skipped++;
+                $warnings[] = "Code \"{$file}\" will be skipped. " . self::CODE_IS_COLLECTIVE_HERE;
+                continue;
+            }
+            if ($mine !== null) {
+                if ($options->conflictStrategy === 'skip') {
+                    $skipped++;
+                }
+                continue;
+            }
+
             $plans[$destination] ??= $this->planListingCodes($target, $destination, $byDestination[$destination] ?? []);
             $sizeKey = $plans[$destination]['sizes'][$code['label']];
-            $known[$destination][$sizeKey] ??= $this->storedCodesForPreview($target, $destination, $sizeKey, $hasCodeIdentity);
+            $known[$destination][$sizeKey] ??= $this->storedCodesForPreview($target, $destination, $sizeKey);
 
-            $decision = CodeIdentity::decide($file, $hasCodeIdentity, isset($plans[$destination]['colliding'][$sizeKey][$file]), $known[$destination][$sizeKey]);
+            $decision = CodeIdentity::decide($file, true, isset($plans[$destination]['colliding'][$sizeKey][$file]), $known[$destination][$sizeKey]);
             if ($decision['action'] === CodeIdentity::SKIP) {
                 $skipped++;
                 $warnings[] = "Code \"{$file}\" will be skipped. {$decision['reason']}";
-            } elseif ($decision['action'] === CodeIdentity::INSERT) {
-                $known[$destination][$sizeKey] = CodeIdentity::afterInsert($known[$destination][$sizeKey], --$newId, $file, $hasCodeIdentity);
-            } elseif ($options->conflictStrategy === 'skip') {
-                $skipped++;
-            } elseif ($decision['tag']) {
-                $known[$destination][$sizeKey] = CodeIdentity::afterTagging($known[$destination][$sizeKey], (int) $decision['id'], $file);
+            } elseif ($decision['action'] === CodeIdentity::EXISTING) {
+                $known[$destination][$sizeKey] = self::withoutCode($known[$destination][$sizeKey], (int) $decision['id']);
+                if ($options->conflictStrategy === 'skip') {
+                    $skipped++;
+                }
             }
         }
 
@@ -2433,23 +2549,23 @@ final class FanaticallyImportSource implements ImportSourceInterface
     }
 
     /**
-     * The stored codes for a listing and size identity, without creating anything. A
-     * destination below 0 is a listing this import will create, and a size that doesn't
-     * exist yet has no codes.
+     * The codes no import owns for a listing and size identity, without creating
+     * anything. A destination below 0 is a listing this import will create, and a size
+     * that doesn't exist yet has no codes.
      *
      * @return list<array{id: int, name: ?string, src: ?string}>
      * @throws \Throwable If they can't be read.
      */
-    private function storedCodesForPreview(PDO $target, int $destination, string $sizeKey, bool $hasCodeIdentity): array
+    private function storedCodesForPreview(PDO $target, int $destination, string $sizeKey): array
     {
         if ($destination <= 0) {
             return [];
         }
         if ($sizeKey === self::CODE_NO_SIZE) {
-            return $this->codesForSize($target, $destination, null, $hasCodeIdentity);
+            return $this->codesForSize($target, $destination, null);
         }
         if (str_starts_with($sizeKey, self::CODE_STORED_SIZE)) {
-            return $this->codesForSize($target, $destination, (int) substr($sizeKey, strlen(self::CODE_STORED_SIZE)), $hasCodeIdentity);
+            return $this->codesForSize($target, $destination, (int) substr($sizeKey, strlen(self::CODE_STORED_SIZE)));
         }
 
         return [];
@@ -2458,12 +2574,12 @@ final class FanaticallyImportSource implements ImportSourceInterface
     /**
      * Every code in the source, read up front so a preview and a run see the same list.
      *
-     * @return list<array{listing: int, label: string, file: string}>
+     * @return list<array{id: int, listing: int, label: string, file: string}>
      * @throws \Throwable If it can't be read.
      */
     private function readSourceCodes(PDO $source, string $p): array
     {
-        $st = $source->query("SELECT listing_id, file_name, size_label FROM `{$p}codes`");
+        $st = $source->query("SELECT id, listing_id, file_name, size_label FROM `{$p}codes` ORDER BY id");
         if ($st === false) {
             throw new \RuntimeException("Couldn't read {$p}codes.");
         }
@@ -2471,6 +2587,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
         $codes = [];
         foreach ($st->fetchAll() as $row) {
             $codes[] = [
+                'id'      => (int) ($row['id'] ?? 0),
                 'listing' => (int) ($row['listing_id'] ?? 0),
                 'label'   => trim((string) ($row['size_label'] ?? '')),
                 'file'    => trim((string) ($row['file_name'] ?? '')),
@@ -2484,9 +2601,9 @@ final class FanaticallyImportSource implements ImportSourceInterface
      * The source's listing codes, grouped by the Luster listing they go into. Source
      * listings that share a Luster listing go together, because their codes end up together.
      *
-     * @param list<array{listing: int, label: string, file: string}> $sourceCodes
+     * @param list<array{id: int, listing: int, label: string, file: string}> $sourceCodes
      * @param array<int,int>                                         $destinations Source listing id => Luster listing id.
-     * @return array<int, list<array{listing: int, label: string, file: string}>>
+     * @return array<int, list<array{id: int, listing: int, label: string, file: string}>>
      */
     private function codesByDestination(array $sourceCodes, array $destinations): array
     {
@@ -2507,7 +2624,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
      * and "88x31" by its measurements can both be one row. So everything about a code's
      * size goes by which size it really is, never by the label it arrived with.
      *
-     * @param list<array{listing: int, label: string, file: string}> $codes
+     * @param list<array{id: int, listing: int, label: string, file: string}> $codes
      * @return array{sizes: array<string, string>, colliding: array<string, array<string, true>>}
      *         sizes is label => size identity, and colliding is [size identity][file] => true.
      * @throws \Throwable If the listing's sizes can't be read.
@@ -2578,18 +2695,21 @@ final class FanaticallyImportSource implements ImportSourceInterface
     }
 
     /**
-     * The stored codes for a listing and size. A null size means codes with no size.
+     * The codes no import owns (no import_ref) for a listing and size, the ones a code
+     * this site hasn't imported yet can claim. A null size means codes with no size.
      *
      * @return list<array{id: int, name: ?string, src: ?string}>
      * @throws \Throwable If they can't be read.
      */
-    private function codesForSize(PDO $target, int $listingId, ?int $sizeId, bool $hasCodeIdentity): array
+    private function codesForSize(PDO $target, int $listingId, ?int $sizeId): array
     {
-        $columns = $hasCodeIdentity ? 'id, name, import_source_file' : 'id, name';
-        $size    = $sizeId !== null ? 'size_id = :sid' : 'size_id IS NULL';
-        $params  = ['fid' => $listingId] + ($sizeId !== null ? ['sid' => $sizeId] : []);
+        $size   = $sizeId !== null ? 'size_id = :sid' : 'size_id IS NULL';
+        $params = ['fid' => $listingId] + ($sizeId !== null ? ['sid' => $sizeId] : []);
 
-        $st = $target->prepare("SELECT {$columns} FROM lstr_codes WHERE fanlisting_id = :fid AND {$size} ORDER BY id");
+        $st = $target->prepare(
+            "SELECT id, name, import_source_file FROM lstr_codes
+              WHERE fanlisting_id = :fid AND {$size} AND import_ref IS NULL ORDER BY id"
+        );
         $st->execute($params);
 
         $rows = [];
@@ -2607,12 +2727,13 @@ final class FanaticallyImportSource implements ImportSourceInterface
     /**
      * Collective code names that come under more than one size label that isn't
      * WxH (e.g. "small" and "big"). Collective codes have no size row, only a
-     * width and height, so two such copies look identical once stored. A first
-     * import keeps them all; a repeat import can't tell which stored copy is
-     * which, so it skips those copies. A copy of the same name under a readable
-     * size (e.g. 88x31) isn't affected. 'existing' is whether Luster already had
-     * an unreadable-size copy before this import started; it's worked out once,
-     * from $stored, and doesn't change while the import adds copies.
+     * width and height, so two such copies look identical once stored. Copies
+     * this site imported are found by their import_ref, so this only matters for
+     * copies with none: when Luster already has an unreadable-size copy no import
+     * owns ('existing'), it can't tell which is which, so those copies are
+     * skipped; otherwise each is added. A copy of the same name under a readable
+     * size (e.g. 88x31) isn't affected. 'existing' is worked out once, from
+     * $stored (codes no import owns), before this import writes anything.
      *
      * @param list<array{id: int, name: string, src: ?string, w: int, h: int}> $stored
      * @return array<string, array{labels: list<string>, existing: bool}>
@@ -2648,30 +2769,35 @@ final class FanaticallyImportSource implements ImportSourceInterface
     }
 
     /**
-     * Luster's collective codes (no listing, no size row), for matching a
-     * Fanatically collective code in PHP. The database compares filenames
-     * ignoring case, so it can't be asked which one is "code.png".
+     * Luster's collective codes (no listing, no size row) that no import owns (no
+     * import_ref), the ones a collective code this site hasn't imported yet can
+     * claim, for matching in PHP. The database compares filenames ignoring case,
+     * so it can't be asked which one is "code.png". Read strictly: a failed read
+     * taken as "none" would add copies.
      *
      * @return list<array{id: int, name: string, src: ?string, w: int, h: int}>
+     * @throws \Throwable If they can't be read.
      */
-    private function storedCollectiveCodes(PDO $target): array
+    private function unownedCollectiveCodes(PDO $target): array
     {
+        $st = $target->query(
+            'SELECT id, name, import_source_file, width, height FROM lstr_codes
+              WHERE fanlisting_id IS NULL AND size_id IS NULL AND import_ref IS NULL ORDER BY id'
+        );
+        if ($st === false) {
+            throw new \RuntimeException("Couldn't read Luster's collective codes.");
+        }
+
         $stored = [];
-        try {
-            $st = $target->query(
-                'SELECT id, name, import_source_file, width, height FROM lstr_codes
-                  WHERE fanlisting_id IS NULL AND size_id IS NULL ORDER BY id'
-            );
-            foreach ($st ? $st->fetchAll() : [] as $row) {
-                $stored[] = [
-                    'id'   => (int) $row['id'],
-                    'name' => (string) ($row['name'] ?? ''),
-                    'src'  => $row['import_source_file'] !== null ? (string) $row['import_source_file'] : null,
-                    'w'    => (int) $row['width'],
-                    'h'    => (int) $row['height'],
-                ];
-            }
-        } catch (\Throwable) {}
+        foreach ($st->fetchAll() as $row) {
+            $stored[] = [
+                'id'   => (int) $row['id'],
+                'name' => (string) ($row['name'] ?? ''),
+                'src'  => $row['import_source_file'] !== null ? (string) $row['import_source_file'] : null,
+                'w'    => (int) $row['width'],
+                'h'    => (int) $row['height'],
+            ];
+        }
         return $stored;
     }
 
@@ -2679,7 +2805,8 @@ final class FanaticallyImportSource implements ImportSourceInterface
      * The stored collective codes a Fanatically collective code matches, by id:
      * those imported from exactly this filename at this width and height, or, only
      * when there are none, codes added in Luster (no import_source_file) with
-     * exactly this name and size. Filenames are compared byte for byte.
+     * exactly this name and size. Filenames are compared byte for byte. $stored
+     * only has codes no import owns.
      *
      * @param list<array{id: int, name: string, src: ?string, w: int, h: int}> $stored
      * @return list<int>
@@ -2704,38 +2831,59 @@ final class FanaticallyImportSource implements ImportSourceInterface
     }
 
     /**
-     * Why a Fanatically collective code will be skipped, or null when it can be
-     * imported. The preview counts and the import both use this, so they agree.
+     * Which stored collective code a Fanatically collective code is, or why it's
+     * skipped. The preview and the import both use this, so they agree.
      *
+     *  - Its own code, by import_ref, unless that's a listing's code in Luster now.
+     *  - Otherwise one it can claim among codes no import owns (collectiveCodeMatches()),
+     *    when there's exactly one.
+     *  - Otherwise none, so it's added, except a copy under a size Luster can't read
+     *    whose name Luster already has a copy of under such a size ('unsortable').
+     *
+     * @param array{id: int, listing: ?int}|null                                $mine      Its code with this import_ref.
      * @param array<string, array{labels: list<string>, existing: bool}>         $ambiguous
-     * @param list<array{id: int, name: string, src: ?string, w: int, h: int}> $stored
+     * @param list<array{id: int, name: string, src: ?string, w: int, h: int}> $stored    Codes no import owns.
+     * @return array{id: ?int, reason: ?string, unsortable: bool} id is the code it is, when not skipped.
      */
-    private function collectiveCodeSkipReason(
-        string $fileName, string $sizeLabel, array $ambiguous, bool $hasIdentityColumn, array $stored
-    ): ?string {
-        if (!$hasIdentityColumn) {
-            return "Collective codes can't be imported yet: run the migration page first (Luster needs Migration 104), then import again.";
+    private function collectiveCodeDecision(
+        int $codeId, ?array $mine, string $fileName, string $sizeLabel, array $ambiguous, array $stored
+    ): array {
+        $skip = static fn(string $reason, bool $unsortable = false): array => ['id' => null, 'reason' => $reason, 'unsortable' => $unsortable];
+
+        $idProblem = $this->codeIdProblem($codeId);
+        if ($idProblem !== null) {
+            return $skip($idProblem);
         }
         if (strlen($fileName) > 255) {
-            return "Its filename is longer than 255 characters, so Luster can't keep track of it between imports.";
+            return $skip("Its filename is longer than 255 characters, so Luster can't keep track of it between imports.");
         }
+        if ($mine !== null) {
+            return $mine['listing'] === null
+                ? ['id' => $mine['id'], 'reason' => null, 'unsortable' => false]
+                : $skip(self::CODE_IS_IN_A_LISTING_HERE);
+        }
+
         [$w, $h] = $this->parseSize($sizeLabel);
-        $unreadable = $w === 0 && $h === 0 && isset($ambiguous[$fileName]);
-        if ($unreadable && $ambiguous[$fileName]['existing']) {
-            return "This collective code comes in sizes Luster can't read as width x height ("
-                . implode(', ', array_map(static fn(string $l): string => $l === '' ? '(none)' : $l, $ambiguous[$fileName]['labels']))
-                . "), so it can't tell which copy already in Luster is which. Add or update it on the collective codes page.";
+        if ($w === 0 && $h === 0 && isset($ambiguous[$fileName])) {
+            // Copies under unreadable sizes can't be matched, so each one is added,
+            // unless Luster has one already and can't tell which copy it is.
+            return $ambiguous[$fileName]['existing']
+                ? $skip(
+                    "This collective code comes in sizes Luster can't read as width x height ("
+                        . implode(', ', array_map(static fn(string $l): string => $l === '' ? '(none)' : $l, $ambiguous[$fileName]['labels']))
+                        . "), so it can't tell which copy already in Luster is which. Add or update it on the collective codes page.",
+                    true,
+                )
+                : ['id' => null, 'reason' => null, 'unsortable' => false];
         }
-        // A first import's unreadable-size copies are each added without a lookup.
+
         // Anything else is looked up, and has to find at most one copy.
-        if (!$unreadable) {
-            $copies = count($this->collectiveCodeMatches($stored, $fileName, $w, $h));
-            if ($copies > 1) {
-                return "Luster already has {$copies} copies of this collective code that can't be told apart, "
-                    . 'so it was left alone. Update it on the collective codes page.';
-            }
+        $copies = $this->collectiveCodeMatches($stored, $fileName, $w, $h);
+        if (count($copies) > 1) {
+            return $skip('Luster already has ' . count($copies) . " copies of this collective code that can't be told apart, "
+                . 'so it was left alone. Update it on the collective codes page.');
         }
-        return null;
+        return ['id' => $copies[0] ?? null, 'reason' => null, 'unsortable' => false];
     }
 
     /**
@@ -2745,33 +2893,41 @@ final class FanaticallyImportSource implements ImportSourceInterface
      * the code itself (submitter_*), which is what the collective codes pages
      * read. The image is looked up under Fanatically's own listing-0 folder.
      *
-     * The full source filename is kept in import_source_file (the name column
-     * only holds 150 characters), and a repeat import finds the code by that
-     * plus width + height (collectiveCodeMatches()). A collective code added in
-     * Luster (no import_source_file) with exactly the same name and size also
-     * matches. A code this adds goes into $stored, so later rows find it.
-     * Overwrite keeps the code's current image file unless a new one was copied.
+     * It's saved with its import_ref and its full filename (import_source_file;
+     * the name column only holds 150 characters), and found again by its
+     * import_ref. What it is is decided by collectiveCodeDecision(). A code it
+     * claims leaves $stored, because this import owns it from then on: Skip only
+     * writes its import_ref, and Overwrite updates it too. Overwrite keeps the
+     * code's current image file unless a new one was copied.
      *
      * @param array<string,mixed>                                                $code
+     * @param array{id: int, listing: ?int}|null                                $mine      Its code with this import_ref.
      * @param array<string, array{labels: list<string>, existing: bool}>         $ambiguous
-     * @param list<array{id: int, name: string, src: ?string, w: int, h: int}> $stored
+     * @param list<array{id: int, name: string, src: ?string, w: int, h: int}> $stored    Codes no import owns.
      * @return array{imported: bool, reason: string, error: string}
      */
     private function importCollectiveCode(
-        PDO $target, ImportOptions $options, array $code, string $sizeLabel, string $fileName,
-        array $ambiguous, bool $hasIdentityColumn, array &$stored, ?ImageMigrator $migrator, int &$imgCopied, int &$imgSkipped
+        PDO $target, ImportOptions $options, array $code, int $codeId, ?array $mine, string $sizeLabel, string $fileName,
+        array $ambiguous, array &$stored, ?ImageMigrator $migrator, int &$imgCopied, int &$imgSkipped
     ): array {
-        $reason = $this->collectiveCodeSkipReason($fileName, $sizeLabel, $ambiguous, $hasIdentityColumn, $stored);
-        if ($reason !== null) {
-            return ['imported' => false, 'reason' => $reason, 'error' => ''];
+        $decision = $this->collectiveCodeDecision($codeId, $mine, $fileName, $sizeLabel, $ambiguous, $stored);
+        if ($decision['reason'] !== null) {
+            return ['imported' => false, 'reason' => $decision['reason'], 'error' => ''];
         }
 
-        [$w, $h] = $this->parseSize($sizeLabel);
-        // Copies under unreadable sizes can't be matched, so a first import adds each.
-        $unmatchable    = $w === 0 && $h === 0 && isset($ambiguous[$fileName]);
-        $existingCodeId = $unmatchable ? null : ($this->collectiveCodeMatches($stored, $fileName, $w, $h)[0] ?? null);
+        $existingCodeId = $decision['id'];
+        $claimRef       = $existingCodeId !== null && $mine === null ? $this->codeRef($codeId) : null;
 
         if ($existingCodeId !== null && $options->conflictStrategy === 'skip') {
+            // Skip leaves the code as it is, and only remembers which one it is.
+            if ($claimRef !== null) {
+                try {
+                    $this->updateCode($target, $existingCodeId, [], $claimRef);
+                } catch (\Throwable $e) {
+                    return ['imported' => false, 'reason' => '', 'error' => "Collective code '{$fileName}': " . $e->getMessage()];
+                }
+                $stored = self::withoutCode($stored, $existingCodeId);
+            }
             return ['imported' => false, 'reason' => '', 'error' => ''];
         }
 
@@ -2787,6 +2943,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
             }
         }
 
+        [$w, $h]    = $this->parseSize($sizeLabel);
         $donorName  = trim((string) ($code['donor_name']  ?? ''));
         $donorUrl   = trim((string) ($code['donor_url']   ?? ''));
         $donorEmail = trim((string) ($code['donor_email'] ?? ''));
@@ -2806,30 +2963,121 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 if ($copiedFile !== null) {
                     $fields['filename'] = $copiedFile;
                 }
-                $set = implode(', ', array_map(static fn(string $col): string => "{$col}=:{$col}", array_keys($fields)));
-                $target->prepare("UPDATE lstr_codes SET {$set} WHERE id=:id")->execute($fields + ['id' => $existingCodeId]);
-                // A code added in Luster is now tracked by this filename.
-                foreach ($stored as $i => $storedCode) {
-                    if ($storedCode['id'] === $existingCodeId) {
-                        $stored[$i]['src'] = $fileName;
-                    }
+                $this->updateCode($target, $existingCodeId, $fields, $claimRef);
+                if ($claimRef !== null) {
+                    $stored = self::withoutCode($stored, $existingCodeId);
                 }
             } else {
+                // A new code is this site's from the start, so no other code in this
+                // import can claim it.
                 $fields = [
                     'fanlisting_id' => null, 'size_id' => null, 'donor_id' => null,
                     'name'          => mb_substr($fileName, 0, 150),
                     'filename'      => $copiedFile ?? $fileName,
+                    'import_ref'    => $this->codeRef($codeId),
                 ] + $fields;
                 $cols = implode(', ', array_keys($fields));
                 $vals = implode(', ', array_map(static fn(string $col): string => ':' . $col, array_keys($fields)));
                 $target->prepare("INSERT INTO lstr_codes ({$cols}) VALUES ({$vals})")->execute($fields);
-                $stored[] = ['id' => (int) $target->lastInsertId(), 'name' => $fields['name'], 'src' => $fileName, 'w' => $w, 'h' => $h];
             }
         } catch (\Throwable $e) {
             return ['imported' => false, 'reason' => '', 'error' => "Collective code '{$fileName}': " . $e->getMessage()];
         }
 
         return ['imported' => true, 'reason' => '', 'error' => ''];
+    }
+
+    /**
+     * Whether lstr_codes has Migration 104's import_ref and import_source_file,
+     * which every code is saved with.
+     *
+     * @throws \Throwable If it can't be checked, which isn't the same as them missing.
+     */
+    private function hasCodeRefColumns(PDO $target): bool
+    {
+        return $this->tableHasColumn($target, 'lstr_codes', 'import_ref', true)
+            && $this->tableHasColumn($target, 'lstr_codes', 'import_source_file', true);
+    }
+
+    /**
+     * This site's codes in Luster, by their Fanatically code ID: the codes whose
+     * import_ref this site's imports wrote. Read strictly, because a code that
+     * wasn't found would be added again.
+     *
+     * @return array<int, array{id: int, listing: ?int}> listing is null for a collective code.
+     * @throws \Throwable If they can't be read.
+     */
+    private function recordedCodes(PDO $target): array
+    {
+        $prefix = FanaticallySourceKey::codeRefPrefix($this->knownSourceKey());
+        $st     = $target->prepare('SELECT id, fanlisting_id, import_ref FROM lstr_codes WHERE import_ref LIKE :pattern');
+        $st->execute(['pattern' => $prefix . '%']);
+
+        $codes = [];
+        foreach ($st->fetchAll() as $row) {
+            // LIKE ignores case in MySQL, so the start is checked again here, and the
+            // rest has to be a code ID.
+            $ref    = (string) $row['import_ref'];
+            $codeId = substr($ref, strlen($prefix));
+            if (!str_starts_with($ref, $prefix) || preg_match('/^[1-9][0-9]*$/', $codeId) !== 1) {
+                continue;
+            }
+            $codes[(int) $codeId] = [
+                'id'      => (int) $row['id'],
+                'listing' => $row['fanlisting_id'] !== null ? (int) $row['fanlisting_id'] : null,
+            ];
+        }
+
+        return $codes;
+    }
+
+    /** One of this site's codes' lstr_codes.import_ref. */
+    private function codeRef(int $codeId): string
+    {
+        return FanaticallySourceKey::codeRef($this->knownSourceKey(), $codeId);
+    }
+
+    /** Why a code can't be tracked by its Fanatically ID, or null when it can. */
+    private function codeIdProblem(int $codeId): ?string
+    {
+        return $codeId > 0 ? null : self::CODE_HAS_NO_ID;
+    }
+
+    /**
+     * Writes a code's new values. A claim also writes its import_ref, but only
+     * while no import owns the code yet, so a code something else took in the
+     * meantime is left alone.
+     *
+     * @param array<string,mixed> $columns Column => value, column names from this class only.
+     * @throws \RuntimeException When the code to claim is gone or owned by now.
+     * @throws \Throwable        When the write fails.
+     */
+    private function updateCode(PDO $target, int $id, array $columns, ?string $claimRef): void
+    {
+        if ($claimRef !== null) {
+            $columns['import_ref'] = $claimRef;
+        }
+        $set   = implode(', ', array_map(static fn(string $col): string => "{$col} = :{$col}", array_keys($columns)));
+        $where = $claimRef !== null ? 'id = :id AND import_ref IS NULL' : 'id = :id';
+
+        $st = $target->prepare("UPDATE lstr_codes SET {$set} WHERE {$where}");
+        $st->execute($columns + ['id' => $id]);
+        // A claim always changes import_ref, so the row counts as changed whenever it matched.
+        if ($claimRef !== null && $st->rowCount() !== 1) {
+            throw new \RuntimeException(self::CODE_CLAIM_LOST);
+        }
+    }
+
+    /**
+     * The codes without one of them.
+     *
+     * @template T of array{id: int}
+     * @param list<T> $codes
+     * @return list<T>
+     */
+    private static function withoutCode(array $codes, int $id): array
+    {
+        return array_values(array_filter($codes, static fn(array $code): bool => $code['id'] !== $id));
     }
 
     // -----------------------------------------------------------------------
@@ -6366,10 +6614,16 @@ final class FanaticallyImportSource implements ImportSourceInterface
      */
     private function listingRefSource(): string
     {
+        return FanaticallySourceKey::refSource($this->knownSourceKey());
+    }
+
+    /** This site's source key, for a step that only runs after resolveSourceKey() found it. See listingRefSource(). */
+    private function knownSourceKey(): string
+    {
         if ($this->sourceKey === null) {
             throw new \LogicException('The Fanatically source key was used before it was worked out.');
         }
-        return FanaticallySourceKey::refSource($this->sourceKey);
+        return $this->sourceKey;
     }
 
     /** The preview's note on the Owned Listings row: which Source ID records go under. */

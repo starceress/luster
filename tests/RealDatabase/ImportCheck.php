@@ -217,6 +217,7 @@ final class ImportCheck
             'import_joined'      => '1',
             'import_wishlist'    => '1',
             'import_affiliates'  => '1',
+            'import_codes'       => '1',
             'fn_import_adoption' => '1',
         ];
 
@@ -233,11 +234,11 @@ final class ImportCheck
             $report->check("{$label}: the import has no errors", !$result->hasErrors(), $result->toText());
         }
 
-        $listingOf = static function (string $name) use ($site): int {
-            $key = (string) FanaticallySourceKey::resolve('', "https://{$name}.example.com/fanatically", 'fanatic_')['key'];
+        $keyOf     = static fn(string $name): string => (string) FanaticallySourceKey::resolve('', "https://{$name}.example.com/fanatically", 'fanatic_')['key'];
+        $listingOf = static function (string $name) use ($site, $keyOf): int {
             return (int) $site->value(
                 "SELECT listing_id FROM lstr_listing_external_refs WHERE source = ? AND external_id = '1'",
-                [FanaticallySourceKey::refSource($key)]
+                [FanaticallySourceKey::refSource($keyOf($name))]
             );
         };
         $moon = $listingOf('a');
@@ -265,6 +266,22 @@ final class ImportCheck
         $report->check('Fanatically: adoption applications come in as pending', $statuses === ['pending', 'pending'], implode(', ', $statuses));
         $records = (int) $site->value("SELECT COUNT(*) FROM lstr_import_records WHERE source LIKE 'fanatically:%'");
         $report->check('Fanatically: every one of them is recorded once', $records === 12, "found {$records}");
+
+        // Codes remember their site and Fanatically ID in import_ref instead.
+        $codes = array_map(
+            static fn(array $code): string => $code['import_ref'] . ' ' . ($code['fanlisting_id'] ?? 'collective') . ' ' . $code['donor'],
+            $site->rows(
+                "SELECT c.import_ref, c.fanlisting_id, COALESCE(d.name, c.submitter_name) AS donor
+                   FROM lstr_codes c LEFT JOIN lstr_code_donors d ON d.id = c.donor_id
+                  WHERE c.import_source_file = 'fn-button.png' ORDER BY c.id"
+            )
+        );
+        $expected = [];
+        foreach (['a' => $moon, 'b' => $sun] as $name => $listingId) {
+            $expected[] = FanaticallySourceKey::codeRef($keyOf($name), 1) . " {$listingId} Donor {$name}";
+            $expected[] = FanaticallySourceKey::codeRef($keyOf($name), 2) . " collective Donor {$name}";
+        }
+        $report->check("Fanatically: each site's codes with one file name are its own, never copied", $codes === $expected, implode('; ', $codes));
 
         // Overwrite follows a joined listing that moved in Fanatically.
         $sources['a']->exec("UPDATE `fanatic_joined` SET url = 'https://example.com/fn-joined-moved/' WHERE id = 1");
