@@ -306,6 +306,30 @@ final class ImportCheck
         ];
         $report->check('Fanatically: a joined listing that moved there moves here, never copied', $moved === ['moved' => 1, 'stayed' => 1], json_encode($moved));
 
+        // Skip on a listing Luster already has only fills in what's blank there, and
+        // Overwrite takes Fanatically's description, an empty one included.
+        $sources['a']->exec("UPDATE `fanatic_listings` SET description = 'From Fanatically', last_updated = '2024-02-02' WHERE id = 1");
+        $target->prepare('UPDATE owned SET opened = NULL WHERE listingid = ?')->execute([$moon]);
+        $target->prepare("UPDATE lstr_fanlisting_settings SET description = NULL, last_updated = '2001-01-01' WHERE fanlisting_id = ?")->execute([$moon]);
+        $settings = static fn(): array => $site->rows(
+            'SELECT o.opened, s.description, s.last_updated FROM owned o JOIN lstr_fanlisting_settings s ON s.fanlisting_id = o.listingid WHERE o.listingid = ?',
+            [$moon]
+        );
+        $result = $import($sources['a'], 'skip');
+        $report->check('Fanatically Skip on a listing Luster has: no errors', !$result->hasErrors(), $result->toText());
+        $report->check(
+            'Fanatically Skip on a listing Luster has: only its blank opened date and description are filled in',
+            $settings() === [['opened' => '2015-05-05', 'description' => 'From Fanatically', 'last_updated' => '2001-01-01']],
+            json_encode($settings())
+        );
+        $sources['a']->exec("UPDATE `fanatic_listings` SET description = '' WHERE id = 1");
+        $result = $import($sources['a'], 'overwrite');
+        $report->check(
+            'Fanatically Overwrite: an empty description in Fanatically clears Luster\'s',
+            !$result->hasErrors() && $settings() === [['opened' => '2015-05-05', 'description' => null, 'last_updated' => '2024-02-02']],
+            json_encode($settings()) . ' ' . $result->toText()
+        );
+
         self::fanaticallyAddressLock($report, $site, $sources['a'], $import, $addressLock->nameFor($moon, 'fan-a@example.com'));
         self::fanaticallyDeletes($report, $site);
     }

@@ -247,9 +247,9 @@ trait FanaticallyImportFixture
      * Runs an import the way the import page does: holding the run lock, with the
      * locks handed to the importer (FanaticallyImportSource::useLocks()).
      */
-    private function runImport(PDO $src, PDO $tgt, ImportOptions $options): ImportResult
+    private function runImport(PDO $src, PDO $tgt, ImportOptions $options, ?string $publicDir = null): ImportResult
     {
-        $adapter = new FanaticallyImportSource();
+        $adapter = new FanaticallyImportSource($publicDir);
         [$runLock, $addressLock] = $this->importLocks($tgt);
         $adapter->useLocks($runLock, $addressLock);
 

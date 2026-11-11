@@ -408,17 +408,24 @@ final class FanaticallyPreviousOwnersImportTest extends TestCase
 
     public function testASiblingThatWasntImportedHoldsUpTheReplacement(): void
     {
-        $src = $this->source();
+        $src = $this->makeSource($this->makeTracingPdo());
+        $src->exec('ALTER TABLE listings ADD COLUMN previous_owners TEXT NULL');
         $tgt = $this->makeOwnedTarget($this->makeTracingPdo());
         $id  = $this->moonWithOwners($src, $tgt, '[{"name":"New","url":""}]');
         $this->listing($src, 2, 'Moon Too', self::MOON, '[{"name":"Other","url":""}]');
         $this->runImport($src, $tgt, $this->skip()); // both on record
 
-        $this->failThe($tgt, ['UPDATE `owned` SET title=:title' => 2]);
+        // Moon Too moves after the import planned where it goes, so it isn't imported.
+        $reads = 0;
+        $src->beforeStatement = static function (string $sql) use ($src, &$reads): void {
+            if (str_contains($sql, 'SELECT * FROM `listings` ORDER BY id ASC') && ++$reads === 2) {
+                $src->quiet("UPDATE listings SET url = 'https://fans.test/moon-too' WHERE id = 2");
+            }
+        };
         $result = $this->runImport($src, $tgt, $this->overwrite());
-        $tgt->failWhen = null;
+        $src->beforeStatement = null;
 
-        self::assertStringStartsWith("Listing 'Moon Too': ", $this->resultRow($result, 'Owned Listings')['errors'][0]);
+        self::assertStringStartsWith('Fanatically listing #2 (Moon Too): its address changed', $this->resultRow($result, 'Owned Listings')['errors'][0]);
         self::assertSame([['Kai', 'https://kai.test/'], ['Mo', '']], $this->ownersOf($tgt, $id), "Moon Too's Other must not be lost");
         self::assertContains("Moon / Moon Too: previous owners weren't changed, because \"Moon Too\", which has the same address in Fanatically, wasn't imported. Import again with Overwrite to bring them over.",
             $this->ownersRow($result)['warnings']);

@@ -164,6 +164,14 @@ release page.
   in Luster. If that member was in the middle of something on your site right then, their request
   waits for the next import. Requests that only change a password aren't imported, since Luster
   never queues a password change, and the results say how many there were.
+- **"Keep existing" really keeps your Fanatically listings as they are.** Importing again with it
+  used to change a listing's Last Updated date, approval network, queue setting and adoption flag.
+  Now it only fills in an opened date or description that's blank in Luster, and the preview says
+  which listings that is.
+- **Pictures stay put when a new one can't be copied.** With "Update matching records", an
+  affiliate, joined listing or wish whose picture couldn't be copied (or that has none in
+  Fanatically) used to lose the picture it had in Luster. Now it keeps it. "Keep existing" never
+  copies a picture for something Luster already has, so nothing unused is left in your uploads.
 - **Deleting something you imported can't make the next import copy it.** If a delete fails
   halfway, Luster keeps its note of where that thing came from, so importing again still knows it.
 - **Categories keep their place when you import from Fanatically.** A category that's under another
@@ -193,6 +201,12 @@ release page.
 - **The same code twice in Fanatically is two codes in Luster.** Luster used to fold them into
   one. If an earlier import already folded them, the next one keeps that code for the first of
   them and adds the second.
+- **"Update matching records" clears a description Fanatically doesn't have.** If a listing's
+  description is empty in Fanatically, it's empty in Luster afterwards too, like every other field.
+- **Two Fanatically listings at one address: the lowest number decides.** They still go into one
+  Luster listing. Its title, description, dates, picture and settings now always come from the one
+  with the lowest number in Fanatically, not whichever was imported last, and the preview and
+  results say which one that is.
 - **Imported from Fanatically before this update?** Tick "Earlier Fanatically imports came from
   this site" once, so Luster picks those listings up again. Only tick it if they all came from
   the site you're importing now.

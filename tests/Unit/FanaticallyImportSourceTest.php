@@ -641,7 +641,7 @@ final class FanaticallyImportSourceTest extends TestCase
             'Fanatically listing description should be written to lstr_fanlisting_settings.description');
     }
 
-    public function testBlankDescriptionDoesNotClearExistingOnOverwrite(): void
+    public function testBlankDescriptionClearsExistingOnOverwrite(): void
     {
         $src = $this->makePdo();
         $tgt = $this->makePdo();
@@ -664,8 +664,7 @@ final class FanaticallyImportSourceTest extends TestCase
         $this->adapter()->run($src, $tgt, $opts);
 
         $row = $tgt->query("SELECT description FROM lstr_fanlisting_settings WHERE fanlisting_id={$existingId}")->fetch();
-        self::assertSame('Existing description', $row['description'],
-            'A blank source description must not overwrite an existing Luster description');
+        self::assertNull($row['description'], 'Overwrite takes the description from Fanatically, an empty one included');
     }
 
     public function testNonBlankDescriptionOverwritesExisting(): void
@@ -927,28 +926,54 @@ final class FanaticallyImportSourceTest extends TestCase
             'last_updated should be stored in lstr_fanlisting_settings from Fanatically last_updated');
     }
 
-    public function testSkipModeStillImportsLastUpdatedToSettings(): void
+    public function testSkipLeavesAnExistingListingsSettingsAlone(): void
     {
         $src = $this->makePdo();
         $tgt = $this->makePdo();
         $this->seedFanaticallySource($src);
         $this->seedTarget($tgt);
 
-        $this->insertListing($src, 'https://example.com/fl/', approvedBy: 'tfl', lastUpdated: '2022-06-10 09:00:00');
+        $this->insertListing($src, 'https://example.com/fl/', approvedBy: 'tfl', forAdoption: 1, lastUpdated: '2022-06-10 09:00:00', description: 'From Fanatically');
+        $src->exec("INSERT INTO settings (setting_key, setting_value) VALUES ('hold_update_for_approval', '1')");
 
-        // Pre-seed a listing at the same URL so conflict triggers
+        // A listing at the same address, with its own settings.
         $tgt->exec("INSERT INTO owned (dbtable, title, subject, url) VALUES ('existing_fl', 'Old', 'Subj', 'https://example.com/fl')");
         $existingId = (int) $tgt->lastInsertId();
+        $tgt->exec("INSERT INTO lstr_fanlisting_settings (fanlisting_id, last_updated, approved_by, queue_updates, for_adoption, description)
+                    VALUES ({$existingId}, '2020-01-01', '', 0, 0, 'Mine')");
+        $before = $tgt->query("SELECT * FROM lstr_fanlisting_settings WHERE fanlisting_id={$existingId}")->fetch();
 
         $opts = $this->makeOptions(['import_listings' => '1', 'conflict_strategy' => 'skip']);
         $this->adapter()->run($src, $tgt, $opts);
 
-        $row = $tgt->query("SELECT last_updated, approved_by FROM lstr_fanlisting_settings WHERE fanlisting_id={$existingId}")->fetch();
-        self::assertNotNull($row, 'Settings row should be created even for skipped listings');
-        self::assertStringStartsWith('2022-06-10', (string) $row['last_updated'],
-            'Skip mode should still import last_updated into lstr_fanlisting_settings');
-        self::assertSame('tfl', $row['approved_by'],
-            'Skip mode should still import approved_by into lstr_fanlisting_settings');
+        self::assertSame($before, $tgt->query("SELECT * FROM lstr_fanlisting_settings WHERE fanlisting_id={$existingId}")->fetch(),
+            'Skip changes no Last Updated, approval network, queue setting, adoption flag or description Luster already has');
+    }
+
+    public function testSkipOnlyFillsABlankDescription(): void
+    {
+        $src = $this->makePdo();
+        $tgt = $this->makePdo();
+        $this->seedFanaticallySource($src);
+        $this->seedTarget($tgt);
+        $this->insertListing($src, 'https://example.com/fl/', approvedBy: 'tfl', lastUpdated: '2022-06-10 09:00:00', description: 'From Fanatically');
+        $this->insertListing($src, 'https://example.com/two/', approvedBy: 'tfl', lastUpdated: '2022-06-10 09:00:00', description: 'Second');
+
+        // One with a blank description, one with no settings at all.
+        $tgt->exec("INSERT INTO owned (dbtable, title, subject, url) VALUES ('existing_fl', 'Old', 'Subj', 'https://example.com/fl')");
+        $blankId = (int) $tgt->lastInsertId();
+        $tgt->exec("INSERT INTO lstr_fanlisting_settings (fanlisting_id, last_updated, description) VALUES ({$blankId}, '2020-01-01', '')");
+        $tgt->exec("INSERT INTO owned (dbtable, title, subject, url) VALUES ('existing_two', 'Two', 'Subj', 'https://example.com/two')");
+        $noRowId = (int) $tgt->lastInsertId();
+
+        $this->adapter()->run($src, $tgt, $this->makeOptions(['import_listings' => '1', 'conflict_strategy' => 'skip']));
+
+        self::assertSame(['From Fanatically', '2020-01-01', ''], array_values(
+            $tgt->query("SELECT description, last_updated, approved_by FROM lstr_fanlisting_settings WHERE fanlisting_id={$blankId}")->fetch()
+        ));
+        self::assertSame(['Second', null, ''], array_values(
+            $tgt->query("SELECT description, last_updated, approved_by FROM lstr_fanlisting_settings WHERE fanlisting_id={$noRowId}")->fetch()
+        ), 'Only the description is written, the way Luster adds a settings row');
     }
 
     public function testSkipModeBackfillsOpenedWhenTargetHasNone(): void

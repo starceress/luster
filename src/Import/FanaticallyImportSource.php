@@ -227,6 +227,14 @@ final class FanaticallyImportSource implements ImportSourceInterface
     /** Where $sourceKey came from: 'override' (typed) or 'site_url'. */
     private string $sourceKeyOrigin = '';
 
+    /** Folder that holds uploads/: the real public/ folder unless a test points it elsewhere. */
+    private readonly string $publicDir;
+
+    public function __construct(?string $publicDir = null)
+    {
+        $this->publicDir = rtrim($publicDir ?? dirname(__DIR__, 2) . '/public', '/\\');
+    }
+
     /**
      * Validates a table prefix string against the same pattern as Database::validatePrefix().
      * Only [a-zA-Z0-9_] characters are allowed. An empty string is valid (prefix-less install).
@@ -538,6 +546,19 @@ final class FanaticallyImportSource implements ImportSourceInterface
             }
             $listRow['import'] = max(0, $listRow['import'] - $refused);
             $listRow['skip']  += $refused;
+            // Which listing a shared one takes its fields from (C9), and under Skip
+            // the blanks it fills in (S3). Advice only: a failed read leaves them out.
+            try {
+                $st          = $source->query("SELECT * FROM `{$p}listings` ORDER BY id ASC");
+                $listingRows = $st ? $st->fetchAll(PDO::FETCH_ASSOC) : [];
+            } catch (\Throwable) {
+                $listingRows = [];
+            }
+            $listRow['warnings'] = array_merge($listRow['warnings'], self::sharedListingNotes($listingMatches, self::listingLabels($listingRows)));
+            if ($options->conflictStrategy === 'skip') {
+                [,, $isOwnedTarget]  = $this->targetRegistryInfo($this->detectTargetSchema($target));
+                $listRow['warnings'] = array_merge($listRow['warnings'], $this->previewSkipFills($target, $isOwnedTarget, $listingMatches, $listingRows));
+            }
             $rows[] = $listRow;
             $ownersRow = $this->previewPreviousOwners($options, $state ?? [], $fieldPlans);
             if ($ownersRow !== null) {
@@ -694,7 +715,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
         }
 
         $migrator = $options->imageMode !== ''
-            ? new ImageMigrator(dirname(__DIR__, 2) . '/public')
+            ? new ImageMigrator($this->publicDir)
             : null;
 
         if ($options->imageMode === 'zip' && $options->zipPath !== '' && $migrator !== null) {
@@ -1383,6 +1404,23 @@ final class FanaticallyImportSource implements ImportSourceInterface
             ];
         }
 
+        // A Luster listing several Fanatically listings go into gets its own fields
+        // (title, dates, description, picture, settings) from the one with the
+        // lowest ID, on every import, so the result doesn't depend on order (C9).
+        // The leads are the planned ones. One deleted in Fanatically since the
+        // import was planned doesn't hand over to the next: planListingMatches()
+        // gave its listing its address and matched every later row with that, so
+        // the rows after it stop below, the same way they do after an address
+        // change. A listing that isn't a lead shaped nothing, so losing one is fine.
+        $labels   = self::listingLabels($srcListings);
+        $leads    = self::listingLeads($listingMatches);
+        $goneLead = null;
+        foreach ($leads as $leadId) {
+            if (!isset($labels[$leadId]) && ($goneLead === null || $leadId < $goneLead)) {
+                $goneLead = $leadId;
+            }
+        }
+
         // Load global Fanatically settings that apply to all listings.
         // Fanatically does not store these per-listing; they are site-wide.
         $globalSettings = $this->readGlobalSettings($source, $p);
@@ -1402,6 +1440,17 @@ final class FanaticallyImportSource implements ImportSourceInterface
         foreach (array_values($srcListings) as $position => $lst) {
             $srcId = (int) $lst['id'];
             $url   = rtrim(trim((string) ($lst['url'] ?? '')), '/');
+
+            if ($goneLead !== null && $srcId > $goneLead) {
+                // Where this row and the rest belong was worked out with the deleted
+                // lead still there: the address it gave its listing, or the listing
+                // it would have created. Nothing is written for them.
+                $left = count($srcListings) - $position;
+                $errors[] = "Fanatically listing #{$goneLead} was deleted in Fanatically while this import was running. "
+                    . "The {$left} listing(s) after it weren't imported, because where they belong was worked out with it still there. "
+                    . 'Import again to bring them over.';
+                break;
+            }
 
             // Status mapping — whitelist-only: only 'current' and 'upcoming' get their
             // corresponding Luster states; closed, adopted_out, pending, and any future
@@ -1477,36 +1526,56 @@ final class FanaticallyImportSource implements ImportSourceInterface
             }
             $refMeta = $refMeta !== [] ? $refMeta : null;
 
-            if ($existingId !== null) {
-                if ($options->conflictStrategy === 'skip') {
-                    $listingIdMap[$srcId]    = $existingId;
-                    $listingOutcomes[$srcId] = 'kept';
-                    $this->upsertListingSettings($target, $existingId, $approvedBy, $lst['last_updated'] ?? null, $globalSettings, (int) ($lst['for_adoption'] ?? 0), $description);
-                    // Backfill opened date only if target row currently has none.
-                    // CAST(opened AS CHAR) avoids MySQL strict mode rejecting the ''
-                    // literal as an invalid date when comparing a DATE column.
-                    if ($openedDate !== '') {
-                        $idCol = $isOwned ? 'listingid' : 'id';
-                        $tbl   = $isOwned ? '`owned`' : '`enth_fanlistings`';
-                        try {
-                            $target->prepare(
-                                "UPDATE {$tbl} SET opened=:opened WHERE {$idCol}=:id AND (opened IS NULL OR CAST(opened AS CHAR)='')"
-                            )->execute(['opened' => $openedDate, 'id' => $existingId]);
-                        } catch (\Throwable) {}
-                    }
-                    // Record external ref even in skip mode — ensures a re-run
-                    // backfills the mapping without needing an overwrite pass.
-                    if (!$this->upsertExternalRef($target, $existingId, $this->listingRefSource(), (string) $srcId, $refMeta)) {
-                        $errors[] = "Listing '" . (string) ($lst['title'] ?? '') . "': Luster couldn't update its record of which Fanatically listing it came from.";
-                    }
-                    $fansFansId = trim((string) ($lst['fansfansfans_id'] ?? ''));
-                    if ($fansFansId !== '') {
-                        $this->upsertExternalRef($target, $existingId, 'fansfansfans', $fansFansId);
-                    }
-                    $skipped++;
-                    continue;
+            // Every source category Luster has, in order, saved the way the listing
+            // edit page saves them: catid '|1|2|' ('' for none) plus the first one
+            // in category_id.
+            $mappedCatIds = [];
+            foreach ($lcJunction[$srcId] ?? [] as $srcCatId) {
+                $lusterCatId = $categoryIdMap[$srcCatId] ?? null;
+                if ($lusterCatId !== null && !in_array($lusterCatId, $mappedCatIds, true)) {
+                    $mappedCatIds[] = $lusterCatId;
                 }
-                // overwrite: fall through and update
+            }
+
+            $isLead = ($leads[$planned] ?? $srcId) === $srcId;
+            if ($existingId !== null && ($options->conflictStrategy === 'skip' || !$isLead)) {
+                // Left as it is: Skip on a listing Luster already has, or a listing
+                // whose own fields come from a Fanatically listing with a lower ID
+                // (C9), under either strategy. Skip only fills in what the lead
+                // leaves blank in Luster (S3). Under Overwrite, a listing that isn't
+                // the lead still adds its categories, and its members, codes and so
+                // on follow in their own steps.
+                $skip                    = $options->conflictStrategy === 'skip';
+                $listingIdMap[$srcId]    = $existingId;
+                $listingOutcomes[$srcId] = $skip ? 'kept' : 'updated';
+                if ($skip && $isLead) {
+                    $fillError = $this->fillListingBlanks($target, $isOwned, $existingId, $openedDate, $description);
+                    if ($fillError !== '') {
+                        $errors[] = "Listing '{$label}': {$fillError}";
+                    }
+                }
+                // Its record is written even here, so the next import finds it
+                // without needing an Overwrite pass.
+                if (!$this->upsertExternalRef($target, $existingId, $this->listingRefSource(), (string) $srcId, $refMeta)) {
+                    $errors[] = "Listing '" . (string) ($lst['title'] ?? '') . "': Luster couldn't update its record of which Fanatically listing it came from.";
+                }
+                $fansFansId = trim((string) ($lst['fansfansfans_id'] ?? ''));
+                if ($fansFansId !== '') {
+                    $this->upsertExternalRef($target, $existingId, 'fansfansfans', $fansFansId);
+                }
+                if ($skip) {
+                    $skipped++;
+                } else {
+                    // Its members go into the table the listing has.
+                    if (isset($index['dbtables'][$existingId])) {
+                        $listingDbtables[$srcId] = $index['dbtables'][$existingId];
+                    }
+                    $categoryError = $this->addListingCategories($target, $existingId, $mappedCatIds);
+                    if ($categoryError !== '') {
+                        $errors[] = "Listing '{$label}': {$categoryError}";
+                    }
+                }
+                continue;
             }
 
             $title   = (string) ($lst['title']   ?? '');
@@ -1521,17 +1590,6 @@ final class FanaticallyImportSource implements ImportSourceInterface
             } else {
                 $dbtable = $this->generateDbtable($subject ?: $title, $usedDbtables);
                 $usedDbtables[$dbtable] = true;
-            }
-
-            // Every source category Luster has, in order, saved the way the listing
-            // edit page saves them: catid '|1|2|' ('' for none) plus the first one
-            // in category_id.
-            $mappedCatIds = [];
-            foreach ($lcJunction[$srcId] ?? [] as $srcCatId) {
-                $lusterCatId = $categoryIdMap[$srcCatId] ?? null;
-                if ($lusterCatId !== null && !in_array($lusterCatId, $mappedCatIds, true)) {
-                    $mappedCatIds[] = $lusterCatId;
-                }
             }
             $primaryCatId = $mappedCatIds[0] ?? null;
             [$catidList, $inCatidList] = self::legacyCatidList($mappedCatIds);
@@ -1712,7 +1770,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
 
         return [
             ['type' => 'Owned Listings', 'imported' => $imported, 'skipped' => $skipped,
-             'warnings' => array_merge([$this->sourceIdResultNote()], $refusals, $joinNotes, $listingNotes),
+             'warnings' => array_merge([$this->sourceIdResultNote()], $refusals, self::sharedListingNotes($listingMatches, $labels), $joinNotes, $listingNotes),
              'errors' => $errors, 'skipped_items' => $skippedItems,
              'image_copied' => $imgCopied, 'image_skipped' => $imgSkipped, 'image_errors' => $imgErrors],
             $listingIdMap,
@@ -1978,23 +2036,15 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 continue;
             }
 
-            // Migrate image once
-            $imgFile  = (string) ($aff['image_file'] ?? '');
-            $newImage = null;
-            if ($migrator !== null && $imgFile !== '') {
-                $resolved = $this->resolveAffiliateImagePath($imgFile, $options);
-                $newImage = $this->migrateImage($migrator, $resolved, 'affiliates', $options);
-                if ($newImage !== null) {
-                    $imgCopied++;
-                } else {
-                    $imgSkipped++;
-                }
-            }
+            // Its picture is copied once, and only when a row is about to be written
+            // with it, so Skip never leaves an unused copy in uploads.
+            $imgFile     = (string) ($aff['image_file'] ?? '');
+            $newImage    = null;
+            $imageCopied = false;
 
             $values = [
                 'name'                  => (string) ($aff['subject'] ?? ''),
                 'email'                 => (string) ($aff['email']   ?? ''),
-                'image'                 => $newImage,
                 'pending'               => (int) ($aff['is_approved'] ?? 1) === 0 ? 1 : 0,
                 'link_status'           => $this->mapLinkStatus((string) ($aff['link_status'] ?? 'unchecked')),
                 'link_checked_at'       => ($aff['link_checked_at'] ?? null) ?: null,
@@ -2033,12 +2083,22 @@ final class FanaticallyImportSource implements ImportSourceInterface
                         $skipped++;
                     }
                 } else {
+                    if (!$imageCopied && $migrator !== null && $imgFile !== '') {
+                        $imageCopied = true;
+                        $newImage    = $this->migrateImage($migrator, $this->resolveAffiliateImagePath($imgFile, $options), 'affiliates', $options);
+                        if ($newImage !== null) {
+                            $imgCopied++;
+                        } else {
+                            $imgSkipped++;
+                        }
+                    }
                     $columns = $rowId !== null
                         // The address too: an affiliate found by its record may have moved since.
-                        ? ['url' => $url] + $values
+                        // Its picture only changes when a new one was copied.
+                        ? ['url' => $url] + $values + ($newImage !== null ? ['image' => $newImage] : [])
                         // Fanatically's added_at is Luster's created_at (lstr_affiliates
                         // has no added_at column).
-                        : ['fanlisting_id' => $fid === 0 ? null : $fid, 'url' => $url,
+                        : ['fanlisting_id' => $fid === 0 ? null : $fid, 'url' => $url, 'image' => $newImage,
                            'created_at' => (string) (($aff['added_at'] ?? null) ?: date('Y-m-d H:i:s'))] + $values;
                     $result = $writer->save('lstr_affiliates', $rowId, $columns, $record);
                     if ($result['outcome'] === RecordedRowWriter::SAVED) {
@@ -3315,6 +3375,9 @@ final class FanaticallyImportSource implements ImportSourceInterface
             ];
             if ($rowId === null) {
                 $columns += ['sort_order' => 0];
+            } elseif ($newImage === null) {
+                // Overwrite only changes its picture when a new one was copied.
+                unset($columns['image']);
             }
 
             $result = $writer->save('lstr_joined', $rowId, $columns, $record);
@@ -3423,26 +3486,29 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 $claimed = $rowId !== null;
             }
 
-            $imgFile  = (string) ($wl['image_file'] ?? '');
-            $newImage = null;
-            if ($migrator !== null && $imgFile !== '') {
-                $resolved = $this->resolveWishlistImagePath($imgFile, $options);
-                $newImage = $this->migrateImage($migrator, $resolved, 'wishlist', $options);
-                if ($newImage !== null) {
-                    $imgCopied++;
-                } else {
-                    $imgSkipped++;
-                }
-            }
-
             $record = $this->importRecord(ImportRecordRepo::WISHLIST, (string) $srcId);
             if ($rowId !== null && $options->conflictStrategy === 'skip') {
-                // Left as it is. A wish claimed for the first time gets its record.
+                // Left as it is, picture included, and no picture is copied for it.
+                // A wish claimed for the first time gets its record.
                 $result = $claimed ? $writer->save('lstr_wishlist', $rowId, null, $record) : null;
                 $skipped++;
             } else {
+                $imgFile  = (string) ($wl['image_file'] ?? '');
+                $newImage = null;
+                if ($migrator !== null && $imgFile !== '') {
+                    $newImage = $this->migrateImage($migrator, $this->resolveWishlistImagePath($imgFile, $options), 'wishlist', $options);
+                    if ($newImage !== null) {
+                        $imgCopied++;
+                    } else {
+                        $imgSkipped++;
+                    }
+                }
                 // The address too: a wish found by its record may have moved since.
-                $columns = ['subject' => $subject, 'url' => $url, 'image' => $newImage, 'category' => $category, 'description' => $description, 'type' => $lusterType];
+                // Overwrite only changes its picture when a new one was copied.
+                $columns = ['subject' => $subject, 'url' => $url, 'category' => $category, 'description' => $description, 'type' => $lusterType];
+                if ($rowId === null || $newImage !== null) {
+                    $columns['image'] = $newImage;
+                }
                 $result  = $writer->save('lstr_wishlist', $rowId, $columns, $record);
                 if ($result['outcome'] === RecordedRowWriter::SAVED) {
                     $imported++;
@@ -6455,6 +6521,8 @@ final class FanaticallyImportSource implements ImportSourceInterface
      * an earlier row creates (so a later row at the same address shares it, the
      * one way listings may share), and under Overwrite an existing listing's new
      * address, so a later row can't land in it by the address it had before.
+     * Only the first row going to a listing gives it its address, as in
+     * runListings(), where that row's fields win (C9).
      *
      * @param list<array<string,mixed>> $rows  Fanatically listings, ORDER BY id
      * @param array<string,mixed>       $index existingListingIndex()
@@ -6465,6 +6533,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
     private function planListingMatches(array $rows, array $index, bool $overwrite): array
     {
         $matches = [];
+        $claimed = []; // destinations a row already goes to
         $nextNew = -1;
         foreach ($rows as $row) {
             $srcId   = (int) ($row['id'] ?? 0);
@@ -6503,9 +6572,13 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 $index['titles'][$dest] = $label;
             }
 
-            if ($via === 'new' || $overwrite) {
+            // The listing takes this address when it's new, or under Overwrite, but
+            // only from the first (lowest id) Fanatically listing going there:
+            // runListings() gives it that one's fields, address included (C9).
+            if (!isset($claimed[$dest]) && ($via === 'new' || $overwrite)) {
                 self::moveListingAddress($index['urls'], $dest, $address);
             }
+            $claimed[$dest] = true;
             $matches[$srcId] = ['dest' => $dest, 'via' => $via, 'address' => $address, 'refusal' => null];
         }
         return $matches;
@@ -7069,15 +7142,16 @@ final class FanaticallyImportSource implements ImportSourceInterface
             $exists = $st->fetchColumn() !== false;
 
             if ($exists) {
+                // Overwrite: the description is Fanatically's, so an empty one there
+                // clears Luster's. (Skip never gets here: fillListingBlanks().)
                 $target->prepare(
                     'UPDATE lstr_fanlisting_settings
-                     SET last_updated=:lu, approved_by=:ab, queue_updates=:qu,
-                         description=COALESCE(NULLIF(:description, \'\'), description)
+                     SET last_updated=:lu, approved_by=:ab, queue_updates=:qu, description=:description
                      WHERE fanlisting_id=:id'
                 )->execute([
                     'lu' => $lu,  'ab' => $lstrApprovedBy,
                     'qu' => $queueUpdates, 'id' => $listingId,
-                    'description' => $description,
+                    'description' => $description !== '' ? $description : null,
                 ]);
             } else {
                 $hasAffApply = $this->tableHasColumn($target, 'lstr_fanlisting_settings', 'affiliate_apply_enabled');
@@ -7103,6 +7177,172 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 'UPDATE lstr_fanlisting_settings SET for_adoption=:fa WHERE fanlisting_id=:id'
             )->execute(['fa' => $forAdoption, 'id' => $listingId]);
         } catch (\Throwable) {}
+    }
+
+    /**
+     * Skip, on a listing Luster already has: fills in only what Luster's listing
+     * leaves blank (NULL or ''), its opened date and its description, and changes
+     * nothing else (S3). A listing with no settings row yet gets one holding just
+     * the description, the way Luster's own settings pages add one.
+     *
+     * @return string '' when done, or what couldn't be filled in
+     */
+    private function fillListingBlanks(PDO $target, bool $isOwned, int $listingId, string $openedDate, string $description): string
+    {
+        $failed = [];
+        if ($openedDate !== '') {
+            $idCol = $isOwned ? 'listingid' : 'id';
+            $tbl   = $isOwned ? '`owned`' : '`enth_fanlistings`';
+            try {
+                // CAST(opened AS CHAR) keeps MySQL's strict mode from refusing '' as a date.
+                $target->prepare(
+                    "UPDATE {$tbl} SET opened = :opened WHERE {$idCol} = :id AND (opened IS NULL OR CAST(opened AS CHAR) = '')"
+                )->execute(['opened' => $openedDate, 'id' => $listingId]);
+            } catch (\Throwable $e) {
+                $failed[] = 'its opened date (' . $e->getMessage() . ')';
+            }
+        }
+        if ($description !== '') {
+            try {
+                $st = $target->prepare('SELECT COUNT(*) FROM lstr_fanlisting_settings WHERE fanlisting_id = :id');
+                $st->execute(['id' => $listingId]);
+                if ((int) $st->fetchColumn() === 0) {
+                    $target->prepare('INSERT INTO lstr_fanlisting_settings (fanlisting_id, description) VALUES (:id, :description)')
+                        ->execute(['id' => $listingId, 'description' => $description]);
+                } else {
+                    $target->prepare(
+                        "UPDATE lstr_fanlisting_settings SET description = :description
+                          WHERE fanlisting_id = :id AND (description IS NULL OR description = '')"
+                    )->execute(['id' => $listingId, 'description' => $description]);
+                }
+            } catch (\Throwable $e) {
+                $failed[] = 'its description (' . $e->getMessage() . ')';
+            }
+        }
+        return $failed === []
+            ? ''
+            : 'Skip only fills in what this listing leaves blank in Luster, and Luster couldn\'t do that for '
+                . implode(' or ', $failed) . '. Nothing else was changed. Import again to try once more.';
+    }
+
+    /**
+     * Each Fanatically listing's name for a message, by its id.
+     *
+     * @param list<array<string,mixed>> $rows Fanatically listings
+     * @return array<int,string>
+     */
+    private static function listingLabels(array $rows): array
+    {
+        $labels = [];
+        foreach ($rows as $row) {
+            $labels[(int) ($row['id'] ?? 0)] = trim((string) ($row['title'] ?? '')) ?: trim((string) ($row['subject'] ?? '')) ?: 'Untitled';
+        }
+        return $labels;
+    }
+
+    /**
+     * For each Luster listing the import plans to write, the Fanatically listing
+     * whose own fields it gets: the one with the lowest id going there (C9). The
+     * others going there add only what combines (records, categories, members and
+     * so on), so the result doesn't depend on which was imported last.
+     *
+     * @param array<int, array{dest: ?int}> $listingMatches planListingMatches()
+     * @return array<int,int> planned destination => Fanatically listing id
+     */
+    private static function listingLeads(array $listingMatches): array
+    {
+        $leads = [];
+        foreach ($listingMatches as $srcId => $match) {
+            $dest = $match['dest'];
+            if ($dest !== null && (!isset($leads[$dest]) || (int) $srcId < $leads[$dest])) {
+                $leads[$dest] = (int) $srcId;
+            }
+        }
+        return $leads;
+    }
+
+    /**
+     * One note for each Luster listing several Fanatically listings go into,
+     * naming the one its own fields come from (C9). Preview and results.
+     *
+     * @param array<int, array{dest: ?int}> $listingMatches planListingMatches()
+     * @param array<int,string>             $labels         listingLabels(); listings missing from it are left out
+     * @return list<string>
+     */
+    private static function sharedListingNotes(array $listingMatches, array $labels): array
+    {
+        $groups = [];
+        foreach ($listingMatches as $srcId => $match) {
+            if ($match['dest'] !== null && isset($labels[$srcId])) {
+                $groups[$match['dest']][] = (int) $srcId;
+            }
+        }
+
+        $notes = [];
+        foreach ($groups as $srcIds) {
+            if (count($srcIds) < 2) {
+                continue;
+            }
+            sort($srcIds);
+            $names = array_map(static fn(int $id): string => "\"{$labels[$id]}\" (#{$id})", $srcIds);
+            $lead  = $names[0];
+            $last  = array_pop($names);
+            $notes[] = 'Fanatically listings ' . implode(', ', $names) . " and {$last} go into the same Luster listing. "
+                . "Its title, description, dates, picture and settings come from {$lead}, the one with the lowest ID, every time you import. "
+                . 'Members, codes and everything else from all of them go into it.';
+        }
+        return $notes;
+    }
+
+    /**
+     * For the preview under Skip: which listings Luster already has will get a
+     * blank opened date or description filled in (S3), the only change Skip makes
+     * to them. Only the lead of a shared listing fills anything in.
+     *
+     * @param array<int, array{dest: ?int}> $listingMatches planListingMatches()
+     * @param list<array<string,mixed>>     $rows           Fanatically listings
+     * @return list<string>
+     */
+    private function previewSkipFills(PDO $target, bool $isOwned, array $listingMatches, array $rows): array
+    {
+        $labels = self::listingLabels($rows);
+        $leads  = self::listingLeads($listingMatches); // a lead missing from $rows fills nothing, as in runListings()
+        $notes  = [];
+        $idCol  = $isOwned ? 'listingid' : 'id';
+        $tbl    = $isOwned ? '`owned`' : '`enth_fanlistings`';
+        try {
+            foreach ($rows as $row) {
+                $srcId = (int) ($row['id'] ?? 0);
+                $dest  = $listingMatches[$srcId]['dest'] ?? null;
+                if ($dest === null || $dest <= 0 || ($leads[$dest] ?? null) !== $srcId) {
+                    continue;
+                }
+                $fills = [];
+                if ((string) ($row['opened_date'] ?? '') !== '') {
+                    $st = $target->prepare("SELECT opened FROM {$tbl} WHERE {$idCol} = :id");
+                    $st->execute(['id' => $dest]);
+                    $opened = $st->fetchColumn();
+                    if ($opened === null || (string) $opened === '') {
+                        $fills[] = 'opened date';
+                    }
+                }
+                if ((string) ($row['description'] ?? '') !== '') {
+                    $st = $target->prepare('SELECT description FROM lstr_fanlisting_settings WHERE fanlisting_id = :id');
+                    $st->execute(['id' => $dest]);
+                    $description = $st->fetchColumn();
+                    if ($description === false || $description === null || (string) $description === '') {
+                        $fills[] = 'description';
+                    }
+                }
+                if ($fills !== []) {
+                    $notes[] = "\"{$labels[$srcId]}\" is already in Luster, so Skip leaves it as it is, apart from filling in its "
+                        . implode(' and ', $fills) . ', which ' . (count($fills) > 1 ? 'are' : 'is') . ' blank there.';
+                }
+            }
+        } catch (\Throwable) {
+            return ["Skip leaves listings Luster already has as they are, apart from filling in an opened date or description that's blank there. Luster couldn't check which ones those are."];
+        }
+        return $notes;
     }
 
     // -----------------------------------------------------------------------
