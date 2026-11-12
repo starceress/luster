@@ -152,14 +152,18 @@ $hasErr  = $result->hasErrors();
           $skipItems     = $row['skipped_items'] ?? [];
           $skipCount     = count($skipItems);
           $totalSkipped  = $row['skipped'];
-          $overflow      = $totalSkipped - $skipCount; // items beyond cap not in array
+          // A row split four ways lists every item it skipped with a reason, and its
+          // skipped number counts unchanged rows too, so only its list is counted.
+          $hasFour       = \Luster\Import\ImportResult::hasFourCounts($row);
+          $listedSkipped = $hasFour ? $skipCount : $totalSkipped;
+          $overflow      = $listedSkipped - $skipCount; // items beyond cap not in array
           $showItems     = array_slice($skipItems, 0, 50);
           $moreInArray   = $skipCount - count($showItems);
         ?>
         <tr>
           <td class="<?= $hasSkipDetail ? 'nowrap' : '' ?>" style="font-weight:600"><?= View::e($row['type']) ?></td>
-          <td class="table-num<?= $hasSkipDetail ? ' nowrap' : '' ?>"><?= (int)$row['imported'] === 0 ? '<span class="text-dim">' . number_format($row['imported']) . '</span>' : number_format($row['imported']) ?></td>
-          <td class="table-num<?= $hasSkipDetail ? ' nowrap' : '' ?>"><?= (int)$totalSkipped  === 0 ? '<span class="text-dim">' . number_format($totalSkipped)  . '</span>' : number_format($totalSkipped) ?></td>
+          <td class="table-num<?= $hasSkipDetail ? ' nowrap' : '' ?>"><?= (int)$row['imported'] === 0 ? '<span class="text-dim">' . number_format($row['imported']) . '</span>' : number_format($row['imported']) ?><?php if ($hasFour && (int) $row['imported'] > 0): ?><span class="mem-url"><?= number_format((int) $row['created']) ?> new, <?= number_format((int) $row['updated']) ?> updated</span><?php endif; ?></td>
+          <td class="table-num<?= $hasSkipDetail ? ' nowrap' : '' ?>"><?= (int)$totalSkipped  === 0 ? '<span class="text-dim">' . number_format($totalSkipped)  . '</span>' : number_format($totalSkipped) ?><?php if ($hasFour && (int) $totalSkipped > 0): ?><span class="mem-url"><?= number_format((int) $row['unchanged']) ?> unchanged, <?= number_format((int) $row['not_imported']) ?> not imported</span><?php endif; ?></td>
           <td class="table-cell-notes">
             <?php foreach ($row['warnings'] as $w): ?>
               <span class="text-muted"><?= View::e($w) ?></span><br>
@@ -170,7 +174,7 @@ $hasErr  = $result->hasErrors();
             <?php if ($hasSkipDetail): ?>
               <?php if (!empty($row['warnings']) || !empty($row['errors'])): ?><br><?php endif; ?>
               <button type="button" class="skip-toggle btn btn-xs btn-quaternary" data-target="skip-<?= md5($row['type']) ?>">
-                View <?= number_format($totalSkipped) ?> skipped item<?= $totalSkipped !== 1 ? 's' : '' ?> <span class="skip-toggle-arrow">&#9658;</span>
+                View <?= number_format($listedSkipped) ?> skipped item<?= $listedSkipped !== 1 ? 's' : '' ?> <span class="skip-toggle-arrow">&#9658;</span>
               </button>
             <?php elseif (empty($row['warnings']) && empty($row['errors'])): ?>
               <span class="text-dim">&mdash;</span>
@@ -183,8 +187,8 @@ $hasErr  = $result->hasErrors();
             <div class="skip-detail-inner">
               <div class="skip-detail-head">
                 Skipped <?= View::e($row['type']) ?>
-                <?php if ($totalSkipped > 50 || $overflow > 0): ?>
-                  <span style="font-weight:400;text-transform:none;letter-spacing:0">&mdash; Showing <?= count($showItems) ?> of <?= number_format($totalSkipped) ?><br>
+                <?php if ($listedSkipped > 50 || $overflow > 0): ?>
+                  <span style="font-weight:400;text-transform:none;letter-spacing:0">&mdash; Showing <?= count($showItems) ?> of <?= number_format($listedSkipped) ?><br>
                   <a href="<?= $b ?>/admin/import/<?= $src ?>/report" class="link">Download full report</a> for complete list</span>
                 <?php endif; ?>
               </div>

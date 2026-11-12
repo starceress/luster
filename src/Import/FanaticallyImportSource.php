@@ -667,10 +667,10 @@ final class FanaticallyImportSource implements ImportSourceInterface
             if ($options->zipPath !== '' && is_file($options->zipPath)) {
                 @unlink($options->zipPath);
             }
-            return new ImportResult([[
+            return new ImportResult(self::withZeroCounts([[
                 'type' => 'Database layout', 'imported' => 0, 'skipped' => 0, 'warnings' => [],
                 'errors' => [self::ENTH_LAYOUT_UNSUPPORTED . ' Nothing was imported.'], 'skipped_items' => [],
-            ]], [], microtime(true) - $start, 'fanatically_1x');
+            ]]), [], microtime(true) - $start, 'fanatically_1x');
         }
 
         // Where listings go is read from Luster's own database once, strictly, and
@@ -709,10 +709,10 @@ final class FanaticallyImportSource implements ImportSourceInterface
             if ($options->zipPath !== '' && is_file($options->zipPath)) {
                 @unlink($options->zipPath);
             }
-            return new ImportResult([[
+            return new ImportResult(self::withZeroCounts([[
                 'type' => $refusal[0], 'imported' => 0, 'skipped' => 0, 'warnings' => [],
                 'errors' => [$refusal[1] . ' Nothing was imported.'], 'skipped_items' => [],
-            ]], [], microtime(true) - $start, 'fanatically_1x');
+            ]]), [], microtime(true) - $start, 'fanatically_1x');
         }
 
         $migrator = $options->imageMode !== ''
@@ -895,7 +895,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
 
         $this->closeActiveZip($options);
 
-        return new ImportResult($rows, $imgRows, microtime(true) - $start, 'fanatically_1x');
+        return new ImportResult(self::withZeroCounts($rows), $imgRows, microtime(true) - $start, 'fanatically_1x');
     }
 
     /**
@@ -949,7 +949,43 @@ final class FanaticallyImportSource implements ImportSourceInterface
         $rows[] = ['type' => 'Import stopped', 'imported' => 0, 'skipped' => 0, 'warnings' => [],
                    'errors' => [$this->transactionLeftOpen ? self::TRANSACTION_LEFT_OPEN : self::RUN_LOCK_LOST], 'skipped_items' => []];
         $this->closeActiveZip($options);
-        return new ImportResult($rows, $imgRows, microtime(true) - $start, 'fanatically_1x');
+        return new ImportResult(self::withZeroCounts($rows), $imgRows, microtime(true) - $start, 'fanatically_1x');
+    }
+
+    /**
+     * A step's result row with its four counts (2C). Every Fanatically row a step
+     * read comes out created, updated (Luster's row changed to match), unchanged
+     * (Luster's row left as it is) or not imported, so not imported is what the
+     * other three leave of $read: rows refused, rows that failed, and rows a stop
+     * kept it from reaching. imported and skipped stay the sums ImportResult adds
+     * up (totalImported(), totalSkipped()).
+     *
+     * @param array<string,mixed> $rest warnings, errors, skipped_items and the like
+     * @return array<string,mixed>
+     */
+    private static function countedRow(string $type, int $read, int $created, int $updated, int $unchanged, array $rest): array
+    {
+        $notImported = max(0, $read - $created - $updated - $unchanged);
+        return ['type' => $type, 'imported' => $created + $updated, 'skipped' => $unchanged + $notImported,
+                'created' => $created, 'updated' => $updated, 'unchanged' => $unchanged, 'not_imported' => $notImported] + $rest;
+    }
+
+    /**
+     * Rows that never got as far as counting (a step that couldn't start, an
+     * add-on that isn't installed, "Import stopped") get four zeros, so every
+     * Fanatically row has them. A row with numbers of its own is left alone.
+     *
+     * @param list<array<string,mixed>> $rows
+     * @return list<array<string,mixed>>
+     */
+    private static function withZeroCounts(array $rows): array
+    {
+        foreach ($rows as $i => $row) {
+            if (!isset($row['created']) && (int) ($row['imported'] ?? 0) === 0 && (int) ($row['skipped'] ?? 0) === 0) {
+                $rows[$i] += ['created' => 0, 'updated' => 0, 'unchanged' => 0, 'not_imported' => 0];
+            }
+        }
+        return $rows;
     }
 
     // -----------------------------------------------------------------------
@@ -964,13 +1000,15 @@ final class FanaticallyImportSource implements ImportSourceInterface
      */
     private function runCategories(PDO $source, PDO $target, ImportOptions $options, string $p, array $caps, array $seedNames): array
     {
-        $imported     = 0;
-        $skipped      = 0;
+        $created      = 0;
+        $matched      = []; // Fanatically id => the Luster category it is, for ones Luster already had
         $errors       = [];
         $skippedItems = [];
         $srcIdToNewId = [];
-        $stopped      = static fn(string $error): array => [
-            ['type' => 'Categories', 'imported' => 0, 'skipped' => 0, 'warnings' => [], 'errors' => [$error], 'skipped_items' => []],
+        // A step that can't start: whatever Fanatically rows it had read already
+        // ($read) count as not imported.
+        $stopped      = static fn(string $error, int $read = 0): array => [
+            self::countedRow('Categories', $read, 0, 0, 0, ['warnings' => [], 'errors' => [$error], 'skipped_items' => []]),
             [],
             [],
         ];
@@ -1012,7 +1050,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
             $mine    = $records->forSource($this->listingRefSource(), ImportRecordRepo::CATEGORY);
             $held    = $records->heldTargets(ImportRecordRepo::CATEGORY);
         } catch (\Throwable $e) {
-            return $stopped("Luster couldn't read its categories or what earlier imports brought in (" . $e->getMessage() . '), so no categories were imported. Try the import again.');
+            return $stopped("Luster couldn't read its categories or what earlier imports brought in (" . $e->getMessage() . '), so no categories were imported. Try the import again.', count($rows));
         }
         $writer    = new RecordedRowWriter($target, $records);
         $overwrite = $options->conflictStrategy !== 'skip';
@@ -1026,7 +1064,6 @@ final class FanaticallyImportSource implements ImportSourceInterface
 
             if ($name === '') {
                 $skippedItems[] = ['label' => "Category #{$srcId}", 'reason' => 'Empty name'];
-                $skipped++;
                 continue;
             }
             $label  = "Category '{$name}'";
@@ -1038,11 +1075,9 @@ final class FanaticallyImportSource implements ImportSourceInterface
             // 1. Its record.
             if ($goesTo === 'record') {
                 $srcIdToNewId[$srcId] = $targetId;
+                $matched[$srcId]      = $targetId;
                 if ($info[$targetId]['source'] === 'custom' && $overwrite) {
                     $managed[$srcId] = true;
-                }
-                if (!$overwrite) {
-                    $skipped++;
                 }
                 continue;
             }
@@ -1053,9 +1088,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 $result = $writer->save('lstr_categories', $seedId, null, $record);
                 if ($result['outcome'] === RecordedRowWriter::SAVED) {
                     $srcIdToNewId[$srcId] = $seedId;
-                    if (!$overwrite) {
-                        $skipped++;
-                    }
+                    $matched[$srcId]      = $seedId;
                     continue;
                 }
                 $failure  = $this->failedSave($label, $result);
@@ -1072,11 +1105,10 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 $result  = $writer->save('lstr_categories', $claimId, null, $record);
                 if ($result['outcome'] === RecordedRowWriter::SAVED) {
                     $srcIdToNewId[$srcId] = $claimId;
+                    $matched[$srcId]      = $claimId;
                     $held[$claimId]       = true;
                     if ($overwrite) {
                         $managed[$srcId] = true;
-                    } else {
-                        $skipped++;
                     }
                     continue;
                 }
@@ -1112,7 +1144,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 $seenSlugs['custom'][$slug]             = true;
                 $held[$id]                              = true;
                 $managed[$srcId]                        = true;
-                $imported++;
+                $created++;
                 continue;
             }
             $failure  = $this->failedSave($label, $result);
@@ -1124,14 +1156,22 @@ final class FanaticallyImportSource implements ImportSourceInterface
 
         // Pass 2: where each one goes, once every category is known.
         $warnings = [];
+        $moved    = []; // Luster categories whose parent pass 2 changed
         if (!$caps['no_parent_id'] && !$this->transactionLeftOpen) {
-            [$warnings, $parentErrors] = $this->placeCategories($target, $rows, $srcIdToNewId, $managed, $info);
+            [$warnings, $parentErrors, $moved] = $this->placeCategories($target, $rows, $srcIdToNewId, $managed, $info);
             $errors = array_merge($errors, $parentErrors);
         }
 
+        // One Luster already had only changes when pass 2 moved it: Luster keeps its
+        // own name, and Skip and official categories never move.
+        $updated = 0;
+        foreach ($matched as $lusterId) {
+            $updated += isset($moved[$lusterId]) ? 1 : 0;
+        }
+
         return [
-            ['type' => 'Categories', 'imported' => $imported, 'skipped' => $skipped,
-             'warnings' => $warnings, 'errors' => $errors, 'skipped_items' => $skippedItems],
+            self::countedRow('Categories', count($rows), $created, $updated, count($matched) - $updated,
+                ['warnings' => $warnings, 'errors' => $errors, 'skipped_items' => $skippedItems]),
             $srcIdToNewId,
             array_map(static fn(array $cat): int => (int) $cat['id'], $rows),
         ];
@@ -1158,7 +1198,8 @@ final class FanaticallyImportSource implements ImportSourceInterface
      * @param array<int,int>                                              $map     Fanatically id => Luster id
      * @param array<int,true>                                             $managed Fanatically ids this import places
      * @param array<int, array{name: string, source: string, parent: ?int}> $info    Luster's categories, this import's included
-     * @return array{0: list<string>, 1: list<string>} notes, errors
+     * @return array{0: list<string>, 1: list<string>, 2: array<int,true>} notes, errors, and the
+     *         Luster categories whose parent changed (none when saving failed)
      */
     private function placeCategories(PDO $target, array $rows, array $map, array $managed, array $info): array
     {
@@ -1254,7 +1295,9 @@ final class FanaticallyImportSource implements ImportSourceInterface
         $error = $changes === [] ? null : $this->saveCategoryParents($target, $changes, $info);
 
         // The notes say where categories went, so they only stand when they did.
-        return $error === null ? [array_values(array_unique($notes)), []] : [[], [$error]];
+        return $error === null
+            ? [array_values(array_unique($notes)), [], array_fill_keys(array_keys($changes), true)]
+            : [[], [$error], []];
     }
 
     /**
@@ -1365,8 +1408,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
         array $categoryIdMap, ?ImageMigrator $migrator, array $state, array $listingMatches,
         array $categoryStep = ['hold' => 'unticked', 'read' => []]
     ): array {
-        $imported     = 0;
-        $skipped      = 0;
+        $countAs      = []; // Fanatically listing id => 'created' | 'updated' | 'unchanged' (the 2C counts)
         $errors       = [];
         $skippedItems = [];
         $listingIdMap    = [];
@@ -1509,7 +1551,6 @@ final class FanaticallyImportSource implements ImportSourceInterface
                     ? "Fanatically listing #{$srcId} ({$label}) wasn't there when this import started, so it wasn't imported. Import again to bring it over."
                     : (string) $match['refusal'];
                 $skippedItems[] = ['label' => $label, 'reason' => 'Not imported, see the note above'];
-                $skipped++;
                 continue;
             }
             if (self::addressKey((string) ($lst['url'] ?? '')) !== $match['address']) {
@@ -1521,7 +1562,6 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 // same way they do after a save that fails.
                 $errors[] = "Fanatically listing #{$srcId} ({$label}): its address changed in Fanatically while this import was running, so it wasn't imported and nothing was saved for it. Import again to bring it over.";
                 $skippedItems[] = ['label' => $label, 'reason' => 'Its address changed during the import'];
-                $skipped++;
                 $left = count($srcListings) - $position - 1;
                 if ($left > 0) {
                     $errors[] = "The {$left} listing(s) after it weren't imported either, because where they belong was worked out with its old address. Import again to bring them over.";
@@ -1551,12 +1591,16 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 $skip                    = $options->conflictStrategy === 'skip';
                 $listingIdMap[$srcId]    = $existingId;
                 $listingOutcomes[$srcId] = $skip ? 'kept' : 'updated';
+                $filled                  = false;
                 if ($skip && $isLead) {
-                    $fillError = $this->fillListingBlanks($target, $isOwned, $existingId, $openedDate, $description);
+                    [$fillError, $filled] = $this->fillListingBlanks($target, $isOwned, $existingId, $openedDate, $description);
                     if ($fillError !== '') {
                         $errors[] = "Listing '{$label}': {$fillError}";
                     }
                 }
+                // A blank filled in is a change. Otherwise it's left as it is: Skip,
+                // or a listing whose fields come from the lead (C9).
+                $countAs[$srcId] = $filled ? 'updated' : 'unchanged';
                 // Its record is written even here, so the next import finds it
                 // without needing an Overwrite pass.
                 if (!$this->upsertExternalRef($target, $existingId, $this->listingRefSource(), (string) $srcId, $refMeta)) {
@@ -1566,9 +1610,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 if ($fansFansId !== '') {
                     $this->upsertExternalRef($target, $existingId, 'fansfansfans', $fansFansId);
                 }
-                if ($skip) {
-                    $skipped++;
-                } elseif (isset($index['dbtables'][$existingId])) {
+                if (!$skip && isset($index['dbtables'][$existingId])) {
                     // Its members go into the table the listing has.
                     $listingDbtables[$srcId] = $index['dbtables'][$existingId];
                 }
@@ -1666,9 +1708,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
 
                 // Only now, with both saved, does this listing count and get mapped.
                 $registryWritten = true;
-                if ($existingId === null) {
-                    $imported++;
-                }
+                $countAs[$srcId] = $existingId === null ? 'created' : 'updated';
                 if ($lifecycleNote !== '') {
                     $listingNotes[] = $lifecycleNote;
                 }
@@ -1754,19 +1794,22 @@ final class FanaticallyImportSource implements ImportSourceInterface
         // known, so they're combined and saved once (R7). Nothing more runs while
         // a failed save is still open, or once the import has lost its lock.
         if (!$this->transactionLeftOpen && !$this->mustStop()) {
-            [$categoryNotes, $categoryErrors] = $this->applyListingCategories(
+            [$categoryNotes, $categoryErrors, $categorized] = $this->applyListingCategories(
                 $source, $p, $target, $regTable, $pkCol, $isOwned, $options->conflictStrategy === 'skip', $srcListings, $labels,
                 $listingMatches, $listingIdMap, $listingOutcomes, $lcJunction, $categoryIdMap, $categoryStep['read'], $categoryHold
             );
             $listingNotes = array_merge($listingNotes, $categoryNotes);
             $errors       = array_merge($errors, $categoryErrors);
+            $countAs      = self::countCategorized($countAs, $listingIdMap, $categorized);
         }
+        $tally = array_count_values($countAs);
 
         return [
-            ['type' => 'Owned Listings', 'imported' => $imported, 'skipped' => $skipped,
-             'warnings' => array_merge([$this->sourceIdResultNote()], $refusals, self::sharedListingNotes($listingMatches, $labels), $joinNotes, $listingNotes),
-             'errors' => $errors, 'skipped_items' => $skippedItems,
-             'image_copied' => $imgCopied, 'image_skipped' => $imgSkipped, 'image_errors' => $imgErrors],
+            self::countedRow('Owned Listings', count($srcListings), $tally['created'] ?? 0, $tally['updated'] ?? 0, $tally['unchanged'] ?? 0, [
+                'warnings' => array_merge([$this->sourceIdResultNote()], $refusals, self::sharedListingNotes($listingMatches, $labels), $joinNotes, $listingNotes),
+                'errors' => $errors, 'skipped_items' => $skippedItems,
+                'image_copied' => $imgCopied, 'image_skipped' => $imgSkipped, 'image_errors' => $imgErrors,
+            ]),
             $listingIdMap,
             $listingDbtables,
             ['copied' => $imgCopied, 'skipped' => $imgSkipped, 'errors' => $imgErrors],
@@ -1787,8 +1830,8 @@ final class FanaticallyImportSource implements ImportSourceInterface
         ImportOptions $options, string $p, array $caps,
         array $listingIdMap, array $memberStorage
     ): array {
-        $imported      = 0;
-        $skipped       = 0;
+        $read          = 0; // every Fanatically member this step went through
+        $tally         = ['created' => 0, 'updated' => 0, 'unchanged' => 0];
         $errors        = [];
         $warnings      = [];
         $skippedItems  = [];
@@ -1804,6 +1847,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 $st->bindValue(':offset', $offset,     PDO::PARAM_INT);
                 $st->execute();
                 $chunk = $st->fetchAll();
+                $read += count($chunk);
             } catch (\Throwable $e) {
                 $errors[] = 'Could not read members: ' . $e->getMessage();
                 break;
@@ -1813,7 +1857,6 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 $srcListingId = (int) ($mem['listing_id'] ?? 0);
                 if (!isset($listingIdMap[$srcListingId])) {
                     $skippedItems[] = ['label' => $mem['email'] ?? '?', 'reason' => 'Listing not imported'];
-                    $skipped++;
                     continue;
                 }
 
@@ -1825,7 +1868,6 @@ final class FanaticallyImportSource implements ImportSourceInterface
                         'label'  => $mem['email'] ?? '?',
                         'reason' => (string) ($storage['reason'] ?? 'The listing has no member table'),
                     ];
-                    $skipped++;
                     continue;
                 }
                 $memberTable = (string) $storage['table'];
@@ -1833,7 +1875,6 @@ final class FanaticallyImportSource implements ImportSourceInterface
 
                 $email = strtolower(trim((string) ($mem['email'] ?? '')));
                 if ($email === '') {
-                    $skipped++;
                     continue;
                 }
 
@@ -1847,7 +1888,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 }
 
                 if ($exists && $options->conflictStrategy === 'skip') {
-                    $skipped++;
+                    $tally['unchanged']++;
                     continue;
                 }
 
@@ -1860,7 +1901,6 @@ final class FanaticallyImportSource implements ImportSourceInterface
                         'label'  => $email,
                         'reason' => "The listing's member table has no {$statusColumn} column, so this member's approval couldn't be saved",
                     ];
-                    $skipped++;
                     continue;
                 }
 
@@ -1912,12 +1952,13 @@ final class FanaticallyImportSource implements ImportSourceInterface
                         $set = implode(', ', array_map(static fn(string $col): string => "`{$col}`=:{$col}", array_keys($update)));
                         $target->prepare("UPDATE `{$memberTable}` SET {$set} WHERE email=:email")
                                ->execute($update + ['email' => $email]);
+                        $tally['updated']++;
                     } else {
                         $cols = implode(', ', array_map(static fn(string $col): string => "`{$col}`", array_keys($data)));
                         $vals = implode(', ', array_map(static fn(string $col): string => ':' . $col, array_keys($data)));
                         $target->prepare("INSERT INTO `{$memberTable}` ({$cols}) VALUES ({$vals})")
                                ->execute($data);
-                        $imported++;
+                        $tally['created']++;
                     }
                 } catch (\Throwable $e) {
                     $errors[] = "Member '{$email}': " . $e->getMessage();
@@ -1932,10 +1973,8 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 . '(A listing that was already in Luster keeps its own fields when you pick Skip.)';
         }
 
-        return [
-            'type' => 'Members', 'imported' => $imported, 'skipped' => $skipped,
-            'warnings' => $warnings, 'errors' => $errors, 'skipped_items' => $skippedItems,
-        ];
+        return self::countedRow('Members', $read, $tally['created'], $tally['updated'], $tally['unchanged'],
+            ['warnings' => $warnings, 'errors' => $errors, 'skipped_items' => $skippedItems]);
     }
 
     // -----------------------------------------------------------------------
@@ -1948,16 +1987,18 @@ final class FanaticallyImportSource implements ImportSourceInterface
         ImportOptions $options, string $p,
         array $listingIdMap, ?ImageMigrator $migrator
     ): array {
-        $imported       = 0;
-        $skipped        = 0;
+        $read           = 0; // each placement this step went through, and 1 for an affiliate with none
+        $tally          = ['created' => 0, 'updated' => 0, 'unchanged' => 0];
         $errors         = [];
         $skippedItems   = [];
         $imgCopied      = 0;
         $imgSkipped     = 0;
         $imgErrors      = [];
         $malformedCount = 0;
-        $stopped        = static fn(string $error): array => [
-            ['type' => 'Affiliates', 'imported' => 0, 'skipped' => 0, 'warnings' => [], 'errors' => [$error], 'skipped_items' => []],
+        // A step that can't start: the placements of every affiliate it had read
+        // already ($read) count as not imported.
+        $stopped        = static fn(string $error, int $read = 0): array => [
+            self::countedRow('Affiliates', $read, 0, 0, 0, ['warnings' => [], 'errors' => [$error], 'skipped_items' => []]),
             ['copied' => 0, 'skipped' => 0, 'errors' => []],
         ];
 
@@ -1986,11 +2027,12 @@ final class FanaticallyImportSource implements ImportSourceInterface
             $mine    = $records->forSource($this->listingRefSource(), ImportRecordRepo::AFFILIATE);
             $held    = $records->heldTargets(ImportRecordRepo::AFFILIATE);
         } catch (\Throwable $e) {
-            return $stopped("Luster couldn't read its affiliates or what earlier imports brought in (" . $e->getMessage() . '), so no affiliates were imported. Try the import again.');
+            return $stopped("Luster couldn't read its affiliates or what earlier imports brought in (" . $e->getMessage() . '), so no affiliates were imported. Try the import again.',
+                $this->affiliateUnits($rows, $listingIdMap));
         }
         $writer = new RecordedRowWriter($target, $records);
 
-        foreach ($rows as $aff) {
+        foreach ($rows as $index => $aff) {
             $affId = (int) ($aff['id'] ?? 0);
             $url   = rtrim(trim((string) ($aff['url'] ?? '')), '/');
             $key   = self::rowAddressKey($url);
@@ -2004,28 +2046,18 @@ final class FanaticallyImportSource implements ImportSourceInterface
                     'reason' => "Its list of fanlistings (listing_ids) couldn't be read, so it wasn't imported: "
                         . mb_substr(trim((string) ($aff['listing_ids'] ?? '')), 0, 80),
                 ];
-                $skipped++;
+                $read++;
                 $malformedCount++;
                 continue;
             }
 
             // One placement per listing it's on, or 'collective' (R3). A listing that
             // wasn't imported, or was refused, costs that placement only.
-            $placements = []; // placement => Luster listing (0 = collective)
-            if ($scope === 'collective') {
-                $placements['collective'] = 0;
-            } else {
-                foreach ($decoded as $lid) {
-                    if ($lid === 0) {
-                        $placements['collective'] = 0;
-                    } elseif (isset($listingIdMap[$lid])) {
-                        $placements["listing:{$lid}"] = (int) $listingIdMap[$lid];
-                    } else {
-                        $skippedItems[] = ['label' => $url, 'reason' => "Fanatically listing_id {$lid} not imported"];
-                        $skipped++;
-                    }
-                }
+            [$placements, $lostIds] = self::affiliatePlacements($scope, $decoded, $listingIdMap);
+            foreach ($lostIds as $lid) {
+                $skippedItems[] = ['label' => $url, 'reason' => "Fanatically listing_id {$lid} not imported"];
             }
+            $read += self::placementUnits($placements, $lostIds);
             if ($placements === []) {
                 continue;
             }
@@ -2062,7 +2094,6 @@ final class FanaticallyImportSource implements ImportSourceInterface
                     [$rowId, $could] = self::claimable($byUrl[$fid . ':' . $key] ?? [], $held);
                     if ($could > 1) {
                         $skippedItems[] = ['label' => $url, 'reason' => "Luster already has {$could} affiliates at this address " . ($fid === 0 ? 'for the collective' : 'on this listing') . ", so it wasn't imported there: it can't tell which one this is."];
-                        $skipped++;
                         continue;
                     }
                     $claimed = $rowId !== null;
@@ -2073,9 +2104,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
                     // Left as it is (Skip, or this run already wrote it for another
                     // placement). A row claimed for this placement gets its record.
                     $result = $claimed ? $writer->save('lstr_affiliates', $rowId, null, $record) : null;
-                    if (!isset($rowForListing[$fid])) {
-                        $skipped++;
-                    }
+                    $as     = 'unchanged';
                 } else {
                     if (!$imageCopied && $migrator !== null && $imgFile !== '') {
                         $imageCopied = true;
@@ -2095,12 +2124,11 @@ final class FanaticallyImportSource implements ImportSourceInterface
                         : ['fanlisting_id' => $fid === 0 ? null : $fid, 'url' => $url, 'image' => $newImage,
                            'created_at' => (string) (($aff['added_at'] ?? null) ?: date('Y-m-d H:i:s'))] + $values;
                     $result = $writer->save('lstr_affiliates', $rowId, $columns, $record);
-                    if ($result['outcome'] === RecordedRowWriter::SAVED) {
-                        $imported++;
-                    }
+                    $as     = $rowId === null ? 'created' : 'updated';
                 }
 
                 if ($result === null || $result['outcome'] === RecordedRowWriter::SAVED) {
+                    $tally[$as]++;
                     $id                  = $result['id'] ?? (int) $rowId;
                     $held[$id]           = true;
                     $rowForListing[$fid] = $id;
@@ -2115,6 +2143,9 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 $failure  = $this->failedSave($label, $result);
                 $errors[] = $failure['error'];
                 if ($failure['stop']) {
+                    // The affiliates after this one aren't reached: their placements
+                    // count as not imported, by the same rules as above.
+                    $read += $this->affiliateUnits(array_slice($rows, $index + 1), $listingIdMap);
                     break 2;
                 }
             }
@@ -2126,10 +2157,73 @@ final class FanaticallyImportSource implements ImportSourceInterface
         }
 
         return [
-            ['type' => 'Affiliates', 'imported' => $imported, 'skipped' => $skipped,
-             'warnings' => $warnings, 'errors' => $errors, 'skipped_items' => $skippedItems],
+            self::countedRow('Affiliates', $read, $tally['created'], $tally['updated'], $tally['unchanged'],
+                ['warnings' => $warnings, 'errors' => $errors, 'skipped_items' => $skippedItems]),
             ['copied' => $imgCopied, 'skipped' => $imgSkipped, 'errors' => $imgErrors],
         ];
+    }
+
+    /**
+     * Where one affiliate goes: one placement per listing it's on, or 'collective'
+     * (R3; 0 in the list is the collective too), and the Fanatically listings it's
+     * on that weren't imported.
+     *
+     * @param list<int>      $decoded      parseAffiliateListingIds()'s ids
+     * @param array<int,int> $listingIdMap Fanatically listing id => Luster listing id
+     * @return array{0: array<string,int>, 1: list<int>} placement => Luster listing (0 = collective), and the lost listing ids
+     */
+    private static function affiliatePlacements(string $scope, array $decoded, array $listingIdMap): array
+    {
+        if ($scope === 'collective') {
+            return [['collective' => 0], []];
+        }
+        $placements = [];
+        $lost       = [];
+        foreach ($decoded as $lid) {
+            if ($lid === 0) {
+                $placements['collective'] = 0;
+            } elseif (isset($listingIdMap[$lid])) {
+                $placements["listing:{$lid}"] = (int) $listingIdMap[$lid];
+            } else {
+                $lost[] = $lid;
+            }
+        }
+        return [$placements, $lost];
+    }
+
+    /**
+     * What one affiliate counts as (2C): each placement once, each listing it's on
+     * that wasn't imported once, and an affiliate on no listing at all once.
+     *
+     * @param array<string,int> $placements
+     * @param list<int>         $lost
+     */
+    private static function placementUnits(array $placements, array $lost): int
+    {
+        return max(1, count($placements) + count($lost));
+    }
+
+    /**
+     * How many units (placementUnits()) these Fanatically affiliates count as,
+     * worked out without writing anything: for the ones a step that stopped never
+     * reached. An affiliate whose listing_ids can't be read counts once.
+     *
+     * @param list<array<string,mixed>> $rows
+     * @param array<int,int>            $listingIdMap
+     */
+    private function affiliateUnits(array $rows, array $listingIdMap): int
+    {
+        $units = 0;
+        foreach ($rows as $aff) {
+            [$scope, $decoded] = $this->parseAffiliateListingIds($aff['listing_ids'] ?? null);
+            if ($scope === 'malformed') {
+                $units++;
+                continue;
+            }
+            [$placements, $lost] = self::affiliatePlacements($scope, $decoded, $listingIdMap);
+            $units += self::placementUnits($placements, $lost);
+        }
+        return $units;
     }
 
     /**
@@ -2209,8 +2303,8 @@ final class FanaticallyImportSource implements ImportSourceInterface
         ImportOptions $options, string $p,
         array $listingIdMap, ?ImageMigrator $migrator
     ): array {
-        $imported      = 0;
-        $skipped       = 0;
+        $read          = 0; // every Fanatically code this step went through
+        $tally         = ['created' => 0, 'updated' => 0, 'unchanged' => 0];
         $errors        = [];
         $skippedItems  = [];
         $imgCopied     = 0;
@@ -2234,7 +2328,8 @@ final class FanaticallyImportSource implements ImportSourceInterface
             return $this->codesStepStopped(self::CODES_NEED_MIGRATION);
         }
         try {
-            $codesByDestination = $this->codesByDestination($this->readSourceCodes($source, $p), $listingIdMap);
+            $sourceCodes        = $this->readSourceCodes($source, $p);
+            $codesByDestination = $this->codesByDestination($sourceCodes, $listingIdMap);
         } catch (\Throwable $e) {
             return $this->codesStepStopped('Could not read codes: ' . $e->getMessage());
         }
@@ -2246,7 +2341,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
             // leaves the list.
             $storedCollective = $this->unownedCollectiveCodes($target);
         } catch (\Throwable $e) {
-            return $this->codesStepStopped(self::CODES_UNREADABLE . ' ' . $e->getMessage());
+            return $this->codesStepStopped(self::CODES_UNREADABLE . ' ' . $e->getMessage(), count($sourceCodes));
         }
 
         // How each listing's codes line up with its sizes, worked out when first needed.
@@ -2269,8 +2364,11 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 $st->bindValue(':offset', $offset,     PDO::PARAM_INT);
                 $st->execute();
                 $chunk = $st->fetchAll();
+                $read += count($chunk);
             } catch (\Throwable $e) {
                 $errors[] = 'Could not read codes: ' . $e->getMessage();
+                // The codes it didn't get to were read up front: they count as not imported.
+                $read = max($read, count($sourceCodes));
                 break;
             }
 
@@ -2285,20 +2383,16 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 // over: an unknown listing never turns into a collective code.
                 if ($srcListingId === 0) {
                     if ($fileName === '') {
-                        $skipped++;
                         continue;
                     }
                     $outcome = $this->importCollectiveCode(
                         $target, $options, $code, $srcCodeId, $recorded[$srcCodeId] ?? null, $sizeLabel, $fileName,
                         $ambiguousCollective, $storedCollective, $migrator, $imgCopied, $imgSkipped,
                     );
-                    if ($outcome['imported']) {
-                        $imported++;
-                    } else {
-                        $skipped++;
-                        if ($outcome['reason'] !== '') {
-                            $skippedItems[] = ['label' => $fileName, 'reason' => $outcome['reason']];
-                        }
+                    if ($outcome['outcome'] !== 'not_imported') {
+                        $tally[$outcome['outcome']]++;
+                    } elseif ($outcome['reason'] !== '') {
+                        $skippedItems[] = ['label' => $fileName, 'reason' => $outcome['reason']];
                     }
                     if ($outcome['error'] !== '') {
                         $errors[] = $outcome['error'];
@@ -2309,12 +2403,10 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 $newListingId = $listingIdMap[$srcListingId] ?? null;
                 if ($newListingId === null) {
                     $skippedItems[] = ['label' => (string) ($code['file_name'] ?? '?'), 'reason' => 'Listing not imported'];
-                    $skipped++;
                     continue;
                 }
 
                 if ($fileName === '') {
-                    $skipped++;
                     continue;
                 }
 
@@ -2323,7 +2415,6 @@ final class FanaticallyImportSource implements ImportSourceInterface
                     ?? $this->codeSizeProblem($sizeLabel);
                 if ($cantImport !== null) {
                     $skippedItems[] = ['label' => $fileName, 'reason' => $cantImport];
-                    $skipped++;
                     continue;
                 }
 
@@ -2331,11 +2422,10 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 $mine = $recorded[$srcCodeId] ?? null;
                 if ($mine !== null && $mine['listing'] === null) {
                     $skippedItems[] = ['label' => $fileName, 'reason' => self::CODE_IS_COLLECTIVE_HERE];
-                    $skipped++;
                     continue;
                 }
                 if ($mine !== null && $options->conflictStrategy === 'skip') {
-                    $skipped++;
+                    $tally['unchanged']++;
                     continue;
                 }
 
@@ -2365,7 +2455,6 @@ final class FanaticallyImportSource implements ImportSourceInterface
                     );
                     if ($decision['action'] === CodeIdentity::SKIP) {
                         $skippedItems[] = ['label' => $fileName, 'reason' => (string) $decision['reason']];
-                        $skipped++;
                         continue;
                     }
                     $existingCodeId = $decision['id'];
@@ -2384,7 +2473,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
                         continue;
                     }
                     $knownCodes[$newListingId][$sizeKey] = self::withoutCode($knownCodes[$newListingId][$sizeKey], $existingCodeId);
-                    $skipped++;
+                    $tally['unchanged']++;
                     continue;
                 }
 
@@ -2449,7 +2538,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
                         $vals = implode(', ', array_map(static fn(string $col): string => ':' . $col, array_keys($fields)));
                         $target->prepare("INSERT INTO lstr_codes ({$cols}) VALUES ({$vals})")->execute($fields);
                     }
-                    $imported++;
+                    $tally[$existingCodeId !== null ? 'updated' : 'created']++;
                 } catch (\Throwable $e) {
                     $errors[] = "Code '{$fileName}': " . $e->getMessage();
                 }
@@ -2459,17 +2548,20 @@ final class FanaticallyImportSource implements ImportSourceInterface
         } while (count($chunk) === self::CHUNK);
 
         return [
-            ['type' => 'Codes', 'imported' => $imported, 'skipped' => $skipped,
-             'warnings' => [], 'errors' => $errors, 'skipped_items' => $skippedItems],
+            self::countedRow('Codes', $read, $tally['created'], $tally['updated'], $tally['unchanged'],
+                ['warnings' => [], 'errors' => $errors, 'skipped_items' => $skippedItems]),
             ['copied' => $imgCopied, 'skipped' => $imgSkipped, 'errors' => $imgErrors],
         ];
     }
 
-    /** runCodes()'s result when the step can't start, with nothing written. */
-    private function codesStepStopped(string $error): array
+    /**
+     * runCodes()'s result when the step can't start, with nothing written. The
+     * codes it had read already ($read) count as not imported.
+     */
+    private function codesStepStopped(string $error, int $read = 0): array
     {
         return [
-            ['type' => 'Codes', 'imported' => 0, 'skipped' => 0, 'warnings' => [], 'errors' => [$error], 'skipped_items' => []],
+            self::countedRow('Codes', $read, 0, 0, 0, ['warnings' => [], 'errors' => [$error], 'skipped_items' => []]),
             ['copied' => 0, 'skipped' => 0, 'errors' => []],
         ];
     }
@@ -3014,7 +3106,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
      * @param array{id: int, listing: ?int}|null                                $mine      Its code with this import_ref.
      * @param array<string, array{labels: list<string>, existing: bool}>         $ambiguous
      * @param list<array{id: int, name: string, src: ?string, w: int, h: int}> $stored    Codes no import owns.
-     * @return array{imported: bool, reason: string, error: string}
+     * @return array{outcome: 'created'|'updated'|'unchanged'|'not_imported', reason: string, error: string}
      */
     private function importCollectiveCode(
         PDO $target, ImportOptions $options, array $code, int $codeId, ?array $mine, string $sizeLabel, string $fileName,
@@ -3022,7 +3114,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
     ): array {
         $decision = $this->collectiveCodeDecision($codeId, $mine, $fileName, $sizeLabel, $ambiguous, $stored);
         if ($decision['reason'] !== null) {
-            return ['imported' => false, 'reason' => $decision['reason'], 'error' => ''];
+            return ['outcome' => 'not_imported', 'reason' => $decision['reason'], 'error' => ''];
         }
 
         $existingCodeId = $decision['id'];
@@ -3034,11 +3126,11 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 try {
                     $this->updateCode($target, $existingCodeId, [], $claimRef);
                 } catch (\Throwable $e) {
-                    return ['imported' => false, 'reason' => '', 'error' => "Collective code '{$fileName}': " . $e->getMessage()];
+                    return ['outcome' => 'not_imported', 'reason' => '', 'error' => "Collective code '{$fileName}': " . $e->getMessage()];
                 }
                 $stored = self::withoutCode($stored, $existingCodeId);
             }
-            return ['imported' => false, 'reason' => '', 'error' => ''];
+            return ['outcome' => 'unchanged', 'reason' => '', 'error' => ''];
         }
 
         // Fanatically keeps collective images under its listing-0 folder.
@@ -3091,10 +3183,10 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 $target->prepare("INSERT INTO lstr_codes ({$cols}) VALUES ({$vals})")->execute($fields);
             }
         } catch (\Throwable $e) {
-            return ['imported' => false, 'reason' => '', 'error' => "Collective code '{$fileName}': " . $e->getMessage()];
+            return ['outcome' => 'not_imported', 'reason' => '', 'error' => "Collective code '{$fileName}': " . $e->getMessage()];
         }
 
-        return ['imported' => true, 'reason' => '', 'error' => ''];
+        return ['outcome' => $existingCodeId !== null ? 'updated' : 'created', 'reason' => '', 'error' => ''];
     }
 
     /**
@@ -3202,15 +3294,16 @@ final class FanaticallyImportSource implements ImportSourceInterface
         ImportOptions $options, string $p, array $caps,
         array $categoryIdMap, ?ImageMigrator $migrator
     ): array {
-        $imported     = 0;
-        $skipped      = 0;
+        $tally        = ['created' => 0, 'updated' => 0, 'unchanged' => 0];
         $errors       = [];
         $skippedItems = [];
         $imgCopied    = 0;
         $imgSkipped   = 0;
         $imgErrors    = [];
-        $stopped      = static fn(string $error): array => [
-            ['type' => 'Joined Listings', 'imported' => 0, 'skipped' => 0, 'warnings' => [], 'errors' => [$error], 'skipped_items' => []],
+        // A step that can't start: whatever Fanatically rows it had read already
+        // ($read) count as not imported.
+        $stopped      = static fn(string $error, int $read = 0): array => [
+            self::countedRow('Joined Listings', $read, 0, 0, 0, ['warnings' => [], 'errors' => [$error], 'skipped_items' => []]),
             ['copied' => 0, 'skipped' => 0, 'errors' => []],
         ];
 
@@ -3230,7 +3323,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
                     $joinedCatJunction[(int) $row['joined_id']][] = (int) $row['category_id'];
                 }
             } catch (\Throwable $e) {
-                return $stopped("Couldn't read which categories your joined listings are in (" . $e->getMessage() . '), so no joined listings were imported. Try the import again.');
+                return $stopped("Couldn't read which categories your joined listings are in (" . $e->getMessage() . '), so no joined listings were imported. Try the import again.', count($rows));
             }
         }
 
@@ -3257,7 +3350,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
             $mine    = $records->forSource($this->listingRefSource(), ImportRecordRepo::JOINED);
             $held    = $records->heldTargets(ImportRecordRepo::JOINED);
         } catch (\Throwable $e) {
-            return $stopped("Luster couldn't read its joined listings, its categories or what earlier imports brought in (" . $e->getMessage() . '), so no joined listings were imported. Try the import again.');
+            return $stopped("Luster couldn't read its joined listings, its categories or what earlier imports brought in (" . $e->getMessage() . '), so no joined listings were imported. Try the import again.', count($rows));
         }
         $writer = new RecordedRowWriter($target, $records);
 
@@ -3269,7 +3362,6 @@ final class FanaticallyImportSource implements ImportSourceInterface
             // Luster needs an address for every joined listing.
             if ($url === '') {
                 $skippedItems[] = ['label' => trim((string) ($jl['subject'] ?? '')) ?: "Joined listing #{$srcId}", 'reason' => 'It has no address, and Luster needs one'];
-                $skipped++;
                 continue;
             }
 
@@ -3282,7 +3374,6 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 [$rowId, $could] = self::claimable($byUrl[$key] ?? [], $held);
                 if ($could > 1) {
                     $skippedItems[] = ['label' => $url, 'reason' => "Luster already has {$could} joined listings at this address, so it wasn't imported: it can't tell which one this is."];
-                    $skipped++;
                     continue;
                 }
                 $claimed = $rowId !== null;
@@ -3292,7 +3383,6 @@ final class FanaticallyImportSource implements ImportSourceInterface
             $label  = "Joined listing '{$url}'";
             if ($rowId !== null && $options->conflictStrategy === 'skip') {
                 $result = $claimed ? $writer->save('lstr_joined', $rowId, null, $record) : null;
-                $skipped++;
                 if ($result !== null && $result['outcome'] !== RecordedRowWriter::SAVED) {
                     $failure  = $this->failedSave($label, $result);
                     $errors[] = $failure['error'];
@@ -3301,6 +3391,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
                     }
                 } else {
                     $held[$rowId] = true;
+                    $tally['unchanged']++;
                 }
                 continue;
             }
@@ -3380,8 +3471,8 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 if ($rowId === null) {
                     $existing[$result['id']] = true;
                     $byUrl[$key][]           = $result['id'];
-                    $imported++;
                 }
+                $tally[$rowId === null ? 'created' : 'updated']++;
                 continue;
             }
             $failure  = $this->failedSave($label, $result);
@@ -3392,8 +3483,8 @@ final class FanaticallyImportSource implements ImportSourceInterface
         }
 
         return [
-            ['type' => 'Joined Listings', 'imported' => $imported, 'skipped' => $skipped,
-             'warnings' => [], 'errors' => $errors, 'skipped_items' => $skippedItems],
+            self::countedRow('Joined Listings', count($rows), $tally['created'], $tally['updated'], $tally['unchanged'],
+                ['warnings' => [], 'errors' => $errors, 'skipped_items' => $skippedItems]),
             ['copied' => $imgCopied, 'skipped' => $imgSkipped, 'errors' => $imgErrors],
         ];
     }
@@ -3407,8 +3498,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
         ImportOptions $options, string $p,
         ?ImageMigrator $migrator
     ): array {
-        $imported     = 0;
-        $skipped      = 0;
+        $tally        = ['created' => 0, 'updated' => 0, 'unchanged' => 0];
         $errors       = [];
         $skippedItems = [];
         $imgCopied    = 0;
@@ -3442,10 +3532,11 @@ final class FanaticallyImportSource implements ImportSourceInterface
             $mine    = $records->forSource($this->listingRefSource(), ImportRecordRepo::WISHLIST);
             $held    = $records->heldTargets(ImportRecordRepo::WISHLIST);
         } catch (\Throwable $e) {
+            // The wishes it had read count as not imported.
             return [
-                ['type' => 'Wishlist', 'imported' => 0, 'skipped' => 0, 'warnings' => [],
+                self::countedRow('Wishlist', count($rows), 0, 0, 0, ['warnings' => [],
                  'errors' => ["Luster couldn't read its wishlist or what earlier imports brought in (" . $e->getMessage() . '), so no wishes were imported. Try the import again.'],
-                 'skipped_items' => []],
+                 'skipped_items' => []]),
                 ['copied' => 0, 'skipped' => 0, 'errors' => []],
             ];
         }
@@ -3474,7 +3565,6 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 [$rowId, $could] = self::claimable($byUrl[$key] ?? [], $held);
                 if ($could > 1) {
                     $skippedItems[] = ['label' => $url, 'reason' => "Luster already has {$could} wishes at this address, so it wasn't imported: it can't tell which one this is."];
-                    $skipped++;
                     continue;
                 }
                 $claimed = $rowId !== null;
@@ -3485,7 +3575,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 // Left as it is, picture included, and no picture is copied for it.
                 // A wish claimed for the first time gets its record.
                 $result = $claimed ? $writer->save('lstr_wishlist', $rowId, null, $record) : null;
-                $skipped++;
+                $as     = 'unchanged';
             } else {
                 $imgFile  = (string) ($wl['image_file'] ?? '');
                 $newImage = null;
@@ -3504,12 +3594,11 @@ final class FanaticallyImportSource implements ImportSourceInterface
                     $columns['image'] = $newImage;
                 }
                 $result  = $writer->save('lstr_wishlist', $rowId, $columns, $record);
-                if ($result['outcome'] === RecordedRowWriter::SAVED) {
-                    $imported++;
-                }
+                $as      = $rowId === null ? 'created' : 'updated';
             }
 
             if ($result === null || $result['outcome'] === RecordedRowWriter::SAVED) {
+                $tally[$as]++;
                 $id = $result['id'] ?? (int) $rowId;
                 $held[$id] = true;
                 if ($rowId === null) {
@@ -3528,8 +3617,8 @@ final class FanaticallyImportSource implements ImportSourceInterface
         }
 
         return [
-            ['type' => 'Wishlist', 'imported' => $imported, 'skipped' => $skipped,
-             'warnings' => [], 'errors' => $errors, 'skipped_items' => $skippedItems],
+            self::countedRow('Wishlist', count($rows), $tally['created'], $tally['updated'], $tally['unchanged'],
+                ['warnings' => [], 'errors' => $errors, 'skipped_items' => $skippedItems]),
             ['copied' => $imgCopied, 'skipped' => $imgSkipped, 'errors' => $imgErrors],
         ];
     }
@@ -3544,8 +3633,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
         ImportOptions $options, string $p,
         array $listingIdMap
     ): array {
-        $imported     = 0;
-        $skipped      = 0;
+        $tally        = ['created' => 0, 'updated' => 0, 'unchanged' => 0];
         $errors       = [];
         $skippedItems = [];
 
@@ -3583,14 +3671,12 @@ final class FanaticallyImportSource implements ImportSourceInterface
             $srcListingId = (int) ($kim['listing_id'] ?? 0);
             if ($srcListingId === 0) {
                 $skippedItems[] = ['label' => (string) ($kim['email'] ?? '?'), 'reason' => 'listing_id=0 (collective/unassigned) has no Luster target'];
-                $skipped++;
                 continue;
             }
 
             $newListingId = $listingIdMap[$srcListingId] ?? null;
             if ($newListingId === null) {
                 $skippedItems[] = ['label' => (string) ($kim['email'] ?? '?'), 'reason' => 'Listing not imported'];
-                $skipped++;
                 continue;
             }
 
@@ -3603,7 +3689,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
 
             if (isset($existingSet[$key])) {
                 if ($options->conflictStrategy === 'skip') {
-                    $skipped++;
+                    $tally['unchanged']++;
                     continue;
                 }
                 // overwrite: update name, url, pending (preserve password — KIM has no password in Fanatically)
@@ -3614,7 +3700,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
                         'name' => $kimName, 'url' => $kimUrl,
                         'pending' => $kimPending, 'id' => $existingSet[$key],
                     ]);
-                    $imported++;
+                    $tally['updated']++;
                 } catch (\Throwable $e) {
                     $errors[] = "KIM '{$email}': " . $e->getMessage();
                 }
@@ -3632,16 +3718,14 @@ final class FanaticallyImportSource implements ImportSourceInterface
                     'added_at' => $kimAddedAt,
                 ]);
                 $existingSet[$key] = (int) $target->lastInsertId();
-                $imported++;
+                $tally['created']++;
             } catch (\Throwable $e) {
                 $errors[] = "KIM '{$email}': " . $e->getMessage();
             }
         }
 
-        return [
-            'type' => 'KIM List', 'imported' => $imported, 'skipped' => $skipped,
-            'warnings' => $warnings, 'errors' => $errors, 'skipped_items' => $skippedItems,
-        ];
+        return self::countedRow('KIM List', count($rows), $tally['created'], $tally['updated'], $tally['unchanged'],
+            ['warnings' => $warnings, 'errors' => $errors, 'skipped_items' => $skippedItems]);
     }
 
     /**
@@ -3713,8 +3797,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
         ImportOptions $options, string $p,
         array $listingIdMap
     ): array {
-        $imported     = 0;
-        $skipped      = 0;
+        $tally        = ['created' => 0, 'updated' => 0, 'unchanged' => 0];
         $errors       = [];
         $skippedItems = [];
 
@@ -3745,11 +3828,11 @@ final class FanaticallyImportSource implements ImportSourceInterface
             $mine    = $records->forSource($this->listingRefSource(), ImportRecordRepo::ADOPTION);
             $held    = $records->heldTargets(ImportRecordRepo::ADOPTION);
         } catch (\Throwable $e) {
-            return [
-                'type' => 'Adoption Applications', 'imported' => 0, 'skipped' => 0, 'warnings' => [],
+            // The applications it had read count as not imported.
+            return self::countedRow('Adoption Applications', count($rows), 0, 0, 0, ['warnings' => [],
                 'errors' => ["Luster couldn't read its adoption applications or what earlier imports brought in (" . $e->getMessage() . '), so none were imported. Try the import again.'],
                 'skipped_items' => [],
-            ];
+            ]);
         }
         $writer = new RecordedRowWriter($target, $records);
 
@@ -3759,7 +3842,6 @@ final class FanaticallyImportSource implements ImportSourceInterface
             $newListingId = $listingIdMap[$srcListingId] ?? null;
             if ($newListingId === null) {
                 $skippedItems[] = ['label' => (string) ($app['email'] ?? '?'), 'reason' => 'Listing not imported'];
-                $skipped++;
                 continue;
             }
 
@@ -3779,7 +3861,6 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 [$rowId, $could] = self::claimable($byEmail[$newListingId . ':' . $email] ?? [], $held);
                 if ($could > 1) {
                     $skippedItems[] = ['label' => $email, 'reason' => "Luster already has {$could} applications from this address for this listing, so it wasn't imported: it can't tell which one this is."];
-                    $skipped++;
                     continue;
                 }
                 $claimed = $rowId !== null;
@@ -3788,7 +3869,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
             $record = $this->importRecord(ImportRecordRepo::ADOPTION, (string) $srcId);
             if ($rowId !== null && $options->conflictStrategy === 'skip') {
                 $result = $claimed ? $writer->save('lstr_adoption_applications', $rowId, null, $record) : null;
-                $skipped++;
+                $as     = 'unchanged';
             } else {
                 $columns = $rowId !== null
                     // The email too: an application found by its record may have a new one.
@@ -3800,12 +3881,11 @@ final class FanaticallyImportSource implements ImportSourceInterface
                     : ['fanlisting_id' => $newListingId, 'name' => $appName, 'email' => $email, 'url' => $appUrl,
                        'message' => $appMsg, 'status' => 'pending', 'applied_at' => $appAt];
                 $result = $writer->save('lstr_adoption_applications', $rowId, $columns, $record);
-                if ($result['outcome'] === RecordedRowWriter::SAVED) {
-                    $imported++;
-                }
+                $as     = $rowId === null ? 'created' : 'updated';
             }
 
             if ($result === null || $result['outcome'] === RecordedRowWriter::SAVED) {
+                $tally[$as]++;
                 $id = $result['id'] ?? (int) $rowId;
                 $held[$id] = true;
                 if ($rowId === null) {
@@ -3823,10 +3903,8 @@ final class FanaticallyImportSource implements ImportSourceInterface
             }
         }
 
-        return [
-            'type' => 'Adoption Applications', 'imported' => $imported, 'skipped' => $skipped,
-            'warnings' => [], 'errors' => $errors, 'skipped_items' => $skippedItems,
-        ];
+        return self::countedRow('Adoption Applications', count($rows), $tally['created'], $tally['updated'], $tally['unchanged'],
+            ['warnings' => [], 'errors' => $errors, 'skipped_items' => $skippedItems]);
     }
 
     // -----------------------------------------------------------------------
@@ -3871,10 +3949,12 @@ final class FanaticallyImportSource implements ImportSourceInterface
             'type' => 'Pending Member Updates', 'imported' => 0, 'skipped' => 0,
             'warnings' => [], 'errors' => [], 'skipped_items' => [],
         ];
-        $stopped = static function (array $row, string $error): array {
-            $row['errors'][] = $error;
-            return $row;
-        };
+        // A step that can't start: the requests it had read already ($read) count
+        // as not imported.
+        $stopped = static fn(array $row, string $error, int $read = 0): array => self::countedRow(
+            $row['type'], $read, 0, 0, 0,
+            ['warnings' => $row['warnings'], 'errors' => array_merge($row['errors'], [$error]), 'skipped_items' => $row['skipped_items']]
+        );
 
         [,, $isOwned] = $this->targetRegistryInfo($targetSchema);
 
@@ -3897,23 +3977,23 @@ final class FanaticallyImportSource implements ImportSourceInterface
         }
 
         if ($this->runLock === null || $this->addressLock === null) {
-            return $stopped($row, self::QUEUE_NEEDS_LOCKS);
+            return $stopped($row, self::QUEUE_NEEDS_LOCKS, count($requests));
         }
         try {
             $hasRef = $this->tableHasColumn($target, 'lstr_pending_updates', 'import_ref', true);
         } catch (\Throwable $e) {
-            return $stopped($row, "Luster couldn't check how it keeps track of imported requests (" . $e->getMessage() . '), so no queued updates were imported. Try the import again.');
+            return $stopped($row, "Luster couldn't check how it keeps track of imported requests (" . $e->getMessage() . '), so no queued updates were imported. Try the import again.', count($requests));
         }
         if (!$hasRef) {
-            return $stopped($row, self::QUEUE_NEEDS_MIGRATION);
+            return $stopped($row, self::QUEUE_NEEDS_MIGRATION, count($requests));
         }
 
         $records = new ImportRecordRepo($target);
         $writer  = new RecordedRowWriter($target, $records);
         $notes   = ['handled' => 0, 'password' => 0, 'unreadable' => 0, 'empty' => 0];
+        $tally   = ['created' => 0, 'updated' => 0, 'unchanged' => 0];
         $skip    = static function (array &$row, string $label, string $reason): void {
             $row['skipped_items'][] = ['label' => $label, 'reason' => $reason];
-            $row['skipped']++;
         };
 
         foreach ($requests as $mem) {
@@ -3944,7 +4024,6 @@ final class FanaticallyImportSource implements ImportSourceInterface
             [$changes, $why] = $this->queuedChanges((string) $mem['pending_update'], $storage, $isOwned);
             if ($changes === null) {
                 $notes[(string) $why]++;
-                $row['skipped']++;
                 continue;
             }
 
@@ -3999,13 +4078,10 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 }
                 continue;
             }
-            if ($outcome['result'] === 'queued' || $outcome['result'] === 'updated') {
-                $row['imported']++;
-            } else {
-                $row['skipped']++;
-                if ($outcome['result'] === 'handled') {
-                    $notes['handled']++;
-                }
+            // One already approved or rejected in Luster counts as unchanged, with its note.
+            $tally[['queued' => 'created', 'updated' => 'updated'][$outcome['result']] ?? 'unchanged']++;
+            if ($outcome['result'] === 'handled') {
+                $notes['handled']++;
             }
         }
 
@@ -4021,7 +4097,8 @@ final class FanaticallyImportSource implements ImportSourceInterface
             }
         }
 
-        return $row;
+        return self::countedRow('Pending Member Updates', count($requests), $tally['created'], $tally['updated'], $tally['unchanged'],
+            ['warnings' => $row['warnings'], 'errors' => $row['errors'], 'skipped_items' => $row['skipped_items']]);
     }
 
     /**
@@ -4177,8 +4254,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
 
     private function runSiteSettings(PDO $source, PDO $target, string $p, ImportOptions $options): array
     {
-        $imported = 0;
-        $skipped  = 0;
+        $tally    = ['created' => 0, 'updated' => 0, 'unchanged' => 0];
         $errors   = [];
 
         // Maps Fanatically setting_key → Luster config key.
@@ -4214,7 +4290,6 @@ final class FanaticallyImportSource implements ImportSourceInterface
 
             $lusterKey = $settingMap[$key] ?? null;
             if ($lusterKey === null) {
-                $skipped++;
                 continue;
             }
 
@@ -4230,14 +4305,14 @@ final class FanaticallyImportSource implements ImportSourceInterface
 
             if ($current !== false) {
                 if ($options->conflictStrategy === 'skip') {
-                    $skipped++;
+                    $tally['unchanged']++;
                     continue;
                 }
                 // overwrite: update the existing row
                 try {
                     $target->prepare('UPDATE lstr_site_settings SET setting_value=:v WHERE setting_key=:k')
                         ->execute(['v' => $value, 'k' => $lusterKey]);
-                    $imported++;
+                    $tally['updated']++;
                 } catch (\Throwable $e) {
                     $errors[] = "Setting '{$key}': " . $e->getMessage();
                 }
@@ -4245,7 +4320,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 try {
                     $target->prepare('INSERT INTO lstr_site_settings (setting_key, setting_value) VALUES (:k, :v)')
                         ->execute(['k' => $lusterKey, 'v' => $value]);
-                    $imported++;
+                    $tally['created']++;
                 } catch (\Throwable $e) {
                     $errors[] = "Setting '{$key}': " . $e->getMessage();
                 }
@@ -4257,10 +4332,8 @@ final class FanaticallyImportSource implements ImportSourceInterface
             $warnings[] = 'Excluded keys (SMTP, admin credentials, API key): ' . implode(', ', $excluded);
         }
 
-        return [
-            'type' => 'Site Settings', 'imported' => $imported, 'skipped' => $skipped,
-            'warnings' => $warnings, 'errors' => $errors, 'skipped_items' => [],
-        ];
+        return self::countedRow('Site Settings', count($srcRows), $tally['created'], $tally['updated'], $tally['unchanged'],
+            ['warnings' => $warnings, 'errors' => $errors, 'skipped_items' => []]);
     }
 
     // -----------------------------------------------------------------------
@@ -5840,6 +5913,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
 
             $owners  = [];
             $skipped = 0;
+            $merged  = 0; // the same entry from a later source listing, kept once
             $earlier = []; // entries from earlier source listings, as Fanatically has them
             foreach ($srcIds as $srcId) {
                 $mine = $plans[$srcId]['previousOwners']['owners'] ?? [];
@@ -5851,6 +5925,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 foreach ($mine as $owner) {
                     if (isset($earlier[$owner['key']])) {
                         $skipped++;
+                        $merged++;
                         continue;
                     }
                     $owners[]             = $owner;
@@ -5860,7 +5935,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
             }
             // A new listing has none to clear.
             $action   = $destination < 0 && $owners === [] ? 'none' : 'write';
-            $groups[] = ['action' => $action, 'owners' => $owners, 'skipped' => $skipped] + $group;
+            $groups[] = ['action' => $action, 'owners' => $owners, 'skipped' => $skipped, 'merged' => $merged] + $group;
         }
         if ($kept > 0) {
             $notes[] = "{$kept} listing(s) already in Luster keep their own previous owners, because you chose Skip.";
@@ -5948,8 +6023,14 @@ final class FanaticallyImportSource implements ImportSourceInterface
         $plan   = $this->planPreviousOwners($plans, $options->conflictStrategy !== 'skip', array_intersect_key($listingOutcomes, $listingIdMap));
         $groups = $plan['groups'];
         $result['warnings'] = $plan['notes'];
+        // Counted by entry (2C): every one Fanatically has for these listings was
+        // read, and what isn't created, updated or unchanged wasn't imported.
+        $read  = array_sum(array_column($groups, 'found'));
+        $tally = ['created' => 0, 'updated' => 0, 'unchanged' => 0];
         foreach ($groups as $i => $group) {
-            $result['skipped'] += $group['skipped'];
+            if ($group['action'] === 'kept') {
+                $tally['unchanged'] += $group['found']; // Skip: the listing keeps its own
+            }
             if ($group['action'] !== 'write') {
                 continue;
             }
@@ -5960,20 +6041,19 @@ final class FanaticallyImportSource implements ImportSourceInterface
             $error  = $write['error'];
             switch ($write['outcome']) {
                 case 'unchanged':
-                    $result['skipped'] += $count;
+                    $tally['unchanged'] += $count + $group['merged'];
                     break;
                 case 'saved':
-                    $result['imported'] += $count;
+                    $tally[($listingOutcomes[$group['saved'][0]] ?? '') === 'created' ? 'created' : 'updated'] += $count;
+                    $tally['unchanged'] += $group['merged'];
                     if ($count === 0) {
                         $result['warnings'][] = "{$label}: previous owners cleared, to match Fanatically.";
                     }
                     break;
                 case 'unread':
-                    $result['skipped'] += $count;
                     $result['errors'][]  = "Listing '{$label}': Luster couldn't read the previous owners it already has ({$error}), so it left them alone. Import again with Overwrite to try once more.";
                     break;
                 case 'restored':
-                    $result['skipped'] += $count;
                     $result['errors'][]  = "Listing '{$label}': Luster couldn't save its previous owners ({$error}), so they're as they were. Import again with Overwrite to try once more.";
                     break;
                 case 'changed':
@@ -5982,20 +6062,17 @@ final class FanaticallyImportSource implements ImportSourceInterface
                     $what = $have > 0 && $have < $count && array_slice($write['want'], 0, $have) === $now
                         ? "only the first {$have} of its {$count} previous owners were saved"
                         : "Luster now has {$have} previous owner(s) for it, which isn't what was there before or what Fanatically has";
-                    $result['skipped'] += $count;
                     $result['errors'][]  = "Listing '{$label}': "
                         . ($error !== '' ? "Luster couldn't save its previous owners ({$error}), and they're not as they were either: " : 'its previous owners came out different from what was saved: ')
                         . "{$what}. Import again with Overwrite to finish it.";
                     break;
                 case 'unverified':
-                    $result['skipped'] += $count;
                     $result['errors'][]  = "Listing '{$label}': "
                         . ($error !== ''
                             ? "Luster couldn't save its previous owners ({$error}) and couldn't check what's there now ({$write['checkError']}). Check them on the listing's edit page, then import again with Overwrite."
                             : "Luster saved its previous owners but couldn't check them afterwards ({$write['checkError']}). Check them on the listing's edit page.");
                     break;
                 default: // left_open
-                    $result['skipped'] += $count;
                     $result['errors'][]  = "Listing '{$label}': Luster couldn't save its previous owners ({$error}) or finish undoing that.";
                     $left = count(array_filter(array_slice($groups, $i + 1), static fn(array $g): bool => $g['action'] === 'write'));
                     if ($left > 0) {
@@ -6004,7 +6081,8 @@ final class FanaticallyImportSource implements ImportSourceInterface
                     break 2;
             }
         }
-        return $result;
+        return self::countedRow('Previous Owners', $read, $tally['created'], $tally['updated'], $tally['unchanged'],
+            ['warnings' => $result['warnings'], 'errors' => $result['errors'], 'skipped_items' => []]);
     }
 
     /**
@@ -6520,7 +6598,8 @@ final class FanaticallyImportSource implements ImportSourceInterface
      * @param array<int, list<int>>|null $lcJunction    Fanatically listing id => its category ids (null: unreadable)
      * @param array<int,int>            $categoryIdMap  Fanatically category id => Luster category id
      * @param list<int>                 $categoriesRead every Fanatically category id the Categories step read
-     * @return array{0: list<string>, 1: list<string>} notes, errors
+     * @return array{0: list<string>, 1: list<string>, 2: array<int,true>} notes, errors, and the Luster
+     *         listings whose categories were saved (for the counts)
      */
     private function applyListingCategories(
         PDO $source, string $p, PDO $target, string $regTable, string $pkCol, bool $isOwned, bool $skip,
@@ -6543,6 +6622,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
         $lcJunction ??= [];
         $fanaticallyNow = null; // Fanatically's category ids now, read once one turns up that $read hasn't got
         $nowUnread      = null; // why that read failed
+        $saved          = [];   // Luster listings whose categories were saved
 
         foreach ($groups as $srcIds) {
             sort($srcIds);
@@ -6634,6 +6714,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 }
                 continue;
             }
+            $saved[$listingId] = true;
             [, $held] = self::legacyCatidList($ids);
             if ($isOwned && $held < count($ids)) {
                 $notes[] = "{$name}: has " . count($ids) . ' categories. All of them are saved, but the older category field '
@@ -6651,7 +6732,35 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 $notes[] = "Categories didn't import cleanly (see above), so no listing's categories were changed. Fix that and import again to update them.";
             }
         }
-        return [$notes, $errors];
+        return [$notes, $errors, $saved];
+    }
+
+    /**
+     * The counts after listing categories are saved: a Luster listing that only
+     * changed because it got its categories (Skip gives them to one with none)
+     * counts as updated, once, on the lowest Fanatically listing going into it.
+     * One already counted as created or updated stays as it is.
+     *
+     * @param array<int,string> $countAs      Fanatically listing id => 'created' | 'updated' | 'unchanged'
+     * @param array<int,int>    $listingIdMap Fanatically listing id => Luster listing
+     * @param array<int,true>   $categorized  Luster listings whose categories were saved
+     * @return array<int,string>
+     */
+    private static function countCategorized(array $countAs, array $listingIdMap, array $categorized): array
+    {
+        $into = []; // Luster listing => the Fanatically listings counted for it
+        foreach ($countAs as $srcId => $as) {
+            if (isset($listingIdMap[$srcId], $categorized[$listingIdMap[$srcId]])) {
+                $into[$listingIdMap[$srcId]][$srcId] = $as;
+            }
+        }
+        foreach ($into as $srcIds) {
+            if (!in_array('created', $srcIds, true) && !in_array('updated', $srcIds, true)) {
+                ksort($srcIds);
+                $countAs[array_key_first($srcIds)] = 'updated';
+            }
+        }
+        return $countAs;
     }
 
     /**
@@ -7479,19 +7588,26 @@ final class FanaticallyImportSource implements ImportSourceInterface
      * nothing else (S3). A listing with no settings row yet gets one holding just
      * the description, the way Luster's own settings pages add one.
      *
-     * @return string '' when done, or what couldn't be filled in
+     * Whether anything was filled in comes from the row counts: each UPDATE only
+     * matches a blank and writes something that isn't, so every row it matches
+     * changes, which MySQL, MariaDB and SQLite all report the same way.
+     *
+     * @return array{0: string, 1: bool} '' when done or what couldn't be filled in, and whether anything was
      */
-    private function fillListingBlanks(PDO $target, bool $isOwned, int $listingId, string $openedDate, string $description): string
+    private function fillListingBlanks(PDO $target, bool $isOwned, int $listingId, string $openedDate, string $description): array
     {
         $failed = [];
+        $filled = false;
         if ($openedDate !== '') {
             $idCol = $isOwned ? 'listingid' : 'id';
             $tbl   = $isOwned ? '`owned`' : '`enth_fanlistings`';
             try {
                 // CAST(opened AS CHAR) keeps MySQL's strict mode from refusing '' as a date.
-                $target->prepare(
+                $st = $target->prepare(
                     "UPDATE {$tbl} SET opened = :opened WHERE {$idCol} = :id AND (opened IS NULL OR CAST(opened AS CHAR) = '')"
-                )->execute(['opened' => $openedDate, 'id' => $listingId]);
+                );
+                $st->execute(['opened' => $openedDate, 'id' => $listingId]);
+                $filled = $st->rowCount() > 0;
             } catch (\Throwable $e) {
                 $failed[] = 'its opened date (' . $e->getMessage() . ')';
             }
@@ -7503,20 +7619,26 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 if ((int) $st->fetchColumn() === 0) {
                     $target->prepare('INSERT INTO lstr_fanlisting_settings (fanlisting_id, description) VALUES (:id, :description)')
                         ->execute(['id' => $listingId, 'description' => $description]);
+                    $filled = true;
                 } else {
-                    $target->prepare(
+                    $st = $target->prepare(
                         "UPDATE lstr_fanlisting_settings SET description = :description
                           WHERE fanlisting_id = :id AND (description IS NULL OR description = '')"
-                    )->execute(['id' => $listingId, 'description' => $description]);
+                    );
+                    $st->execute(['id' => $listingId, 'description' => $description]);
+                    $filled = $filled || $st->rowCount() > 0;
                 }
             } catch (\Throwable $e) {
                 $failed[] = 'its description (' . $e->getMessage() . ')';
             }
         }
-        return $failed === []
-            ? ''
-            : 'Skip only fills in what this listing leaves blank in Luster, and Luster couldn\'t do that for '
-                . implode(' or ', $failed) . '. Nothing else was changed. Import again to try once more.';
+        return [
+            $failed === []
+                ? ''
+                : 'Skip only fills in what this listing leaves blank in Luster, and Luster couldn\'t do that for '
+                    . implode(' or ', $failed) . '. Nothing else was changed. Import again to try once more.',
+            $filled,
+        ];
     }
 
     /**

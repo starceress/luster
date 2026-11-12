@@ -37,6 +37,10 @@ final class ImportResult
      * A row may also have missing_images (string[]): codes that were imported or matched
      * but have no image file, one label each, e.g. "Moonlight: moon-a.png (code #41)".
      *
+     * A row may also split its numbers four ways (the Fanatically importer's rows do):
+     * created, updated, unchanged and not_imported (ints). Then imported is created +
+     * updated and skipped is unchanged + not_imported, so the totals read the same.
+     *
      * @param list<array{type:string,imported:int,skipped:int,warnings:string[],errors:string[],skipped_items:array<array{label:string,reason:string}>}> $rows
      * @param list<array{type:string,copied:int,skipped:int,errors:string[]}>                     $imageRows
      * @param float  $duration  Elapsed seconds
@@ -110,12 +114,22 @@ final class ImportResult
         $lines[] = str_repeat('-', 60);
 
         foreach ($this->rows as $row) {
-            $lines[] = sprintf(
+            $line = sprintf(
                 '%-30s  imported: %d  skipped: %d',
                 $row['type'],
                 $row['imported'],
                 $row['skipped'],
             );
+            if (self::hasFourCounts($row)) {
+                $line .= sprintf(
+                    '  (new: %d, updated: %d, unchanged: %d, not imported: %d)',
+                    $row['created'],
+                    $row['updated'],
+                    $row['unchanged'],
+                    $row['not_imported'],
+                );
+            }
+            $lines[] = $line;
             foreach ($row['warnings'] as $w) {
                 $lines[] = '  NOTE: ' . $w;
             }
@@ -154,5 +168,16 @@ final class ImportResult
             $this->totalImported(), $this->totalSkipped(), $this->totalImagesCopied());
 
         return implode("\n", $lines) . "\n";
+    }
+
+    /**
+     * Whether a row splits its numbers into created, updated, unchanged and not
+     * imported (see the constructor).
+     *
+     * @param array<string,mixed> $row
+     */
+    public static function hasFourCounts(array $row): bool
+    {
+        return isset($row['created'], $row['updated'], $row['unchanged'], $row['not_imported']);
     }
 }

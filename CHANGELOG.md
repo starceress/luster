@@ -223,6 +223,10 @@ release page.
   at all, and the results say why. (Before, leaving Categories unticked emptied the older
   category field Enthusiast-style pages read.) The preview names the listings whose categories
   will change.
+- **The Fanatically import's results say what really happened.** Every row now splits its
+  numbers four ways: new, updated, unchanged and not imported, on the results page and in the
+  downloadable report. Before, "Update matching records" counted everything it updated as 0, and
+  anything that failed, or that the import stopped before reaching, wasn't counted at all.
 - **Imported from Fanatically before this update?** Tick "Earlier Fanatically imports came from
   this site" once, so Luster picks those listings up again. Only tick it if they all came from
   the site you're importing now.

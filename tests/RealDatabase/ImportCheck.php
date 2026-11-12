@@ -322,6 +322,39 @@ final class ImportCheck
             $settings() === [['opened' => '2015-05-05', 'description' => 'From Fanatically', 'last_updated' => '2001-01-01']],
             json_encode($settings())
         );
+
+        // The four counts (2C): every row's add up, and Skip counts a listing as
+        // updated only when it filled something in, which comes from the server's
+        // count of changed rows.
+        $listingCounts = static function (ImportResult $result): ?array {
+            foreach ($result->rows as $row) {
+                if ($row['type'] === 'Owned Listings') {
+                    return [$row['created'] ?? null, $row['updated'] ?? null, $row['unchanged'] ?? null, $row['not_imported'] ?? null];
+                }
+            }
+            return null;
+        };
+        $addsUp = static function (ImportResult $result): bool {
+            foreach ($result->rows as $row) {
+                if (!ImportResult::hasFourCounts($row)
+                    || $row['created'] + $row['updated'] !== $row['imported']
+                    || $row['unchanged'] + $row['not_imported'] !== $row['skipped']) {
+                    return false;
+                }
+            }
+            return true;
+        };
+        $report->check(
+            'Fanatically counts: every row has the four, they add up, and filling in blanks counts as updated',
+            $addsUp($result) && ($listingCounts($result)[1] ?? null) === 1,
+            json_encode($listingCounts($result)) . ' ' . $result->toText()
+        );
+        $result = $import($sources['a'], 'skip');
+        $report->check(
+            'Fanatically counts: with nothing blank left, Skip counts the listing as unchanged',
+            !$result->hasErrors() && $addsUp($result) && ($listingCounts($result)[1] ?? null) === 0,
+            json_encode($listingCounts($result)) . ' ' . $result->toText()
+        );
         $sources['a']->exec("UPDATE `fanatic_listings` SET description = '' WHERE id = 1");
         $result = $import($sources['a'], 'overwrite');
         $report->check(
