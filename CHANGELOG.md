@@ -28,6 +28,14 @@ release page.
   listings whose subjects start the same way together, like all your `Akatsuki No Yona: ...`
   ones. Listings with no subject or date go at the end either way. Leave both out and nothing
   changes: it's still A to Z by title.
+- **Spam bots have a harder time with your public forms.** Every form has a hidden trap bots
+  fill in and people never see, and its name is different on every Luster site now, so a bot
+  made for Luster can't know to skip it. A form sent less than three seconds after it showed
+  up gets "That was quick!" and comes back with everything still filled in: people can't
+  fill one in that fast, but bots do. Each form shown is good for one send, so a bot can't
+  grab one and reuse it. Bonus fixes: two tabs of the same form don't trip each other up
+  anymore, and opening a preview in the admin panel doesn't break a form you have open in
+  another tab. A form that was already open when you update needs sending one more time.
 
 **Fixed:**
 - **Your Statistics and Affiliates templates stay put now.** If your Statistics template

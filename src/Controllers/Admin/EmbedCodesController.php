@@ -22,6 +22,7 @@ use Luster\Models\Member;
 use Luster\Repositories\FieldRepo;
 use Luster\Repositories\ListingRepo;
 use Luster\Repositories\ListingSettingsRepo;
+use Luster\Support\FormGuard;
 use Luster\Support\SampleTemplateData;
 
 /**
@@ -117,6 +118,13 @@ final class EmbedCodesController
      * The returned document loads the public stylesheet for accurate styling.
      */
     public function preview(Request $request, array $params): Response
+    {
+        // Every panel runs real embeds. In preview mode (FormGuard) they keep nothing
+        // in the session, so a public form open in another tab keeps its question.
+        return FormGuard::preview(fn(): Response => $this->renderPreview($request, $params));
+    }
+
+    private function renderPreview(Request $request, array $params): Response
     {
         $config     = $this->app->getConfig();
         $lusterBase = defined('LUSTER_BASE') ? \LUSTER_BASE : dirname(__DIR__, 3);
@@ -386,6 +394,7 @@ final class EmbedCodesController
                 // POST with a missing/invalid token).
                 'sign_in_action'    => '#',
                 'csrf_token'        => '',
+                'guard_fields'      => (new FormGuard($this->app->getDatabase()))->trapField(),
                 'errors'            => '',
                 'lost_password_url' => $lostPasswordUrl,
                 'fields'            => [],
@@ -468,6 +477,7 @@ final class EmbedCodesController
                 'sign_out_url' => '#',
                 'form_action'  => '#',
                 'csrf_token'   => '',
+                'guard_fields' => (new FormGuard($this->app->getDatabase()))->trapField(),
                 'errors'       => '',
                 'field_email'  => $member->email,
                 'fields'       => $fields,
@@ -498,6 +508,7 @@ final class EmbedCodesController
             return $this->app->getView()->renderFragment('addons/kim/update.php', [
                 'form_action'  => '#',
                 'csrf_token'   => '',
+                'guard_fields' => (new FormGuard($this->app->getDatabase()))->trapField(),
                 'errors'       => '',
                 'success_html' => '',
                 'f'            => $f,
@@ -542,6 +553,7 @@ final class EmbedCodesController
                 'save_action'      => '#',
                 'sign_out_url'     => '#',
                 'csrf_token'       => '',
+                'guard_fields'     => (new FormGuard($this->app->getDatabase()))->trapField(),
                 'errors'           => '',
                 'success_html'     => '',
                 'f'                => $f,
@@ -658,6 +670,12 @@ final class EmbedCodesController
      * Any Throwable from the embed is caught and shown as an error rather than crashing.
      */
     public function compatTest(Request $request, array $params): Response
+    {
+        // The embed it runs keeps nothing in the session (FormGuard preview mode).
+        return FormGuard::preview(fn(): Response => $this->runCompatTest($request, $params));
+    }
+
+    private function runCompatTest(Request $request, array $params): Response
     {
         $db        = $this->app->getDatabase();
         $config    = $this->app->getConfig();

@@ -38,6 +38,7 @@ use Luster\Models\AdditionalField;
 use Luster\Models\Member;
 use Luster\Repositories\FieldRepo;
 use Luster\Support\MembersTemplateRenderer;
+use Luster\Tests\Unit\Support\ReadyForm;
 use Luster\Tests\Unit\Support\TracingPdo;
 
 $root = dirname(__DIR__, 3);
@@ -362,7 +363,6 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
     $_SESSION = [
         'lstr_admin_id' => 1, 'lstr_admin_username' => 'admin',
         'lstr_update_authed_1' => 'ann@example.com', 'lstr_update_authed_stamp_1' => \Luster\Support\MemberSignIn::stamp($passwordHash),
-        'captcha_join_answer' => 7,
     ];
 
     $get  = static fn(array $query): Request => new Request($query, [], ['REQUEST_METHOD' => 'GET', 'REMOTE_ADDR' => '127.0.0.1', 'HTTP_HOST' => 'luster.test'], [], []);
@@ -401,7 +401,12 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
         $members = new MemberController($app);
         switch ($s['action']) {
             case 'join':
-                $response = (new JoinController($app))->submit($post(joinPost($s['post'] ?? [])), ['id' => '1']);
+                // The form as shown form_age seconds ago (a minute), and fill_trap fills the site's trap.
+                $joinBody = ($s['post'] ?? []) + ReadyForm::fields($app->getDatabase(), 'join', 1, 7, (int) ($s['form_age'] ?? 60));
+                if (!empty($s['fill_trap'])) {
+                    $joinBody[(new \Luster\Support\FormGuard($app->getDatabase()))->trapName()] = 'https://spam.test/';
+                }
+                $response = (new JoinController($app))->submit($post(joinPost($joinBody)), ['id' => '1']);
                 break;
             case 'add':
                 $response = $members->add($post(addPost($s['post'] ?? [])), []);
@@ -474,6 +479,81 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
                 break;
             case 'fields_page':
                 $response = (new FieldController($app))->index($get([]), ['fid' => '1']);
+                break;
+            case 'embed_previews':
+                // Run through embed-preview-harness.php, so the admin pages below run copies
+                // of the real embeds on this fixture. First a fan opens the real Join form
+                // in another tab: its entry and question are in the session. Then their
+                // send was turned away, so a message and what they typed wait for them,
+                // with where to send them back; another form's success waits too, and
+                // they're signed in to Update.
+                renderEmbed($app, $root, 'join');
+                $_SESSION['lstr_flash_error:join:1']           = 'Incorrect answer, please try again.';
+                $_SESSION['lstr_flash_old:join:1']             = ['name' => 'Waiting Fan', 'email' => 'waiting@example.com'];
+                $_SESSION['lstr_flash_success_html:contact:1'] = '<p>Waiting success</p>';
+                $_SESSION['lstr_embed_return_to']              = 'https://fans.test/join-page';
+                $_SESSION['lstr_update_authed_1']              = 'ann@example.com';
+                $csrf = $app->getCSRF()->token();
+                $sessionBefore = $_SESSION;
+                $GLOBALS['lusterHarnessApp'] = $app;
+                // preview_fail_on makes the previews' embeds throw, not the fan's form.
+                $pdo->failOn = $s['preview_fail_on'] ?? null;
+                $codes = new \Luster\Controllers\Admin\EmbedCodesController($app);
+                // Each as the real request is: the globals say what the Request does.
+                $asRequest = static function (string $method, array $body): void {
+                    $_SERVER['REQUEST_METHOD'] = $method;
+                    $_POST = $body;
+                };
+                foreach ((array) ($s['previews'] ?? []) as $key) {
+                    $asRequest('GET', []);
+                    $display['preview:' . $key] = $codes->preview($get(['key' => $key, 'lid' => '1']), [])->getBody();
+                }
+                foreach ((array) ($s['compat'] ?? []) as $type) {
+                    $body = ['_csrf' => $csrf, 'listing_id' => '1', 'embed_type' => $type];
+                    $asRequest('POST', $body);
+                    $display['compat:' . $type] = $codes->compatTest($post($body), [])->getBody();
+                }
+                // The template editors' previews, which draw the forms themselves.
+                foreach ((array) ($s['template_previews'] ?? []) as $type) {
+                    $body = ['_csrf' => $csrf, 'template_type' => $type, 'template_html' => '{field_name}{captcha_block}{submit_button}'];
+                    $asRequest('POST', $body);
+                    $display['template:' . $type] = str_starts_with($type, 'collective_') || str_starts_with($type, 'kim_')
+                        ? (new \Luster\Controllers\Admin\SettingsController($app))->previewCollectiveTemplate($post($body), [])->getBody()
+                        : (new \Luster\Controllers\Admin\ListingController($app))->globalTemplatesPreview($post($body), [])->getBody();
+                }
+                $asRequest('GET', []);
+                ksort($sessionBefore);
+                $sessionAfter = $_SESSION;
+                ksort($sessionAfter);
+                $display['session_before']   = $sessionBefore;
+                $display['session_after']    = $sessionAfter;
+                $display['forms_before']     = $sessionBefore[\Luster\Support\FormGuard::SESSION_KEY] ?? [];
+                $display['previewing_after'] = \Luster\Support\FormGuard::previewing();
+                break;
+            case 'embed_entries':
+                // Also through embed-preview-harness.php: each [embed, listing] in $s['embeds']
+                // is drawn for real, and the entry its form opened is recorded.
+                renderEmbed($app, $root, 'join'); // starts the session
+                $GLOBALS['lusterHarnessApp'] = $app;
+                foreach ((array) ($s['embeds'] ?? []) as [$file, $lid]) {
+                    $_SESSION[\Luster\Support\FormGuard::SESSION_KEY] = [];
+                    $_SERVER['REQUEST_METHOD'] = 'GET';
+                    $_SERVER['REQUEST_URI']    = '/' . $file;
+                    $html = (static function (string $lusterHarnessFile, int $lusterHarnessLid): string {
+                        $luster_fanlisting_id = $lusterHarnessLid;
+                        $luster_return        = true;
+                        return (string) require $lusterHarnessFile;
+                    })(LUSTER_BASE . '/public/embed/' . $file . '.php', (int) $lid);
+                    $opened = array_values($_SESSION[\Luster\Support\FormGuard::SESSION_KEY] ?? []);
+                    $ids    = array_keys($_SESSION[\Luster\Support\FormGuard::SESSION_KEY] ?? []);
+                    $display['entry:' . $file . ':' . $lid] = $opened === [] ? strip_tags(substr($html, 0, 300)) : [
+                        'form'     => $opened[0]['form'],
+                        'scope'    => $opened[0]['scope'],
+                        'answered' => is_int($opened[0]['answer'] ?? null),
+                        'in_page'  => str_contains($html, 'name="' . \Luster\Support\FormGuard::ID_FIELD . '" value="' . $ids[0] . '"'),
+                        'opened'   => count($opened),
+                    ];
+                }
                 break;
             default:
                 throw new RuntimeException('Unknown action ' . $s['action']);

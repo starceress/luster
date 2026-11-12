@@ -34,6 +34,7 @@ use Luster\Repositories\MemberFormSessionRepo;
 use Luster\Repositories\MemberRepo;
 use Luster\Repositories\PendingUpdateRepo;
 use Luster\Support\FieldAnswers;
+use Luster\Support\FormGuard;
 use Luster\Support\ListingFormUrlResolver;
 use Luster\Support\MemberAddressBusy;
 use Luster\Support\MemberChangeList;
@@ -113,7 +114,8 @@ final class UpdateController
         }
 
         // Honeypot — silent reject
-        if ((string) $request->post('website_confirm', '') !== '') {
+        $guard = new FormGuard($this->app->getDatabase());
+        if ($guard->isTrapped($request)) {
             return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $formUrl);
         }
 
@@ -251,7 +253,8 @@ final class UpdateController
         }
 
         // Honeypot — silent reject; fake success so bots see no difference
-        if ((string) $request->post('website_confirm', '') !== '') {
+        $guard = new FormGuard($this->app->getDatabase());
+        if ($guard->isTrapped($request)) {
             $session->remove('lstr_embed_return_to');
             $session->set('lstr_flash_success_html:' . $marker, SuccessRenderer::render('', 'updated'));
             return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $formUrl);

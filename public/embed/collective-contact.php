@@ -120,7 +120,11 @@ $_lusterFormAction = isset($luster_contact_action)
     ? (string) $luster_contact_action
     : $_lusterRedirectTo;
 
-$_lusterCaptchaQ   = Captcha::getQuestion('contact_collective');
+// This form's own entry (FormGuard): the time check, and its question's answer.
+$_lusterGuard       = new \Luster\Support\FormGuard($_lusterApp->getDatabase());
+$_lusterFormId      = $_lusterGuard->open('contact_collective', 0);
+$_lusterGuardFields = $_lusterGuard->fields($_lusterFormId);
+$_lusterCaptchaQ   = Captcha::getQuestion($_lusterFormId);
 $_lusterWrapperTpl = '';
 
 $_lusterSubjOld = (string) ($_lusterOld['subject'] ?? '');
@@ -166,7 +170,7 @@ if ($_lusterContactTpl !== '') {
         '{clear_button}'         => '<button type="reset" class="fl-btn-secondary">Clear</button>',
     ];
     $_lusterInner  = FormTemplateRenderer::expandTokens($_lusterContactTpl, $_lusterTokens);
-    $_lusterFormHtml = FormTemplateRenderer::wrapForm($_lusterInner, $_lusterFormAction, $_lusterApp->getCSRF()->token(), true, false, $_lusterMarker);
+    $_lusterFormHtml = FormTemplateRenderer::wrapForm($_lusterInner, $_lusterFormAction, $_lusterApp->getCSRF()->token(), $_lusterGuardFields, true, false, $_lusterMarker);
 }
 
 $_lusterHtml = $_lusterApp->getView()->renderFragment('contact.php', [
@@ -178,6 +182,7 @@ $_lusterHtml = $_lusterApp->getView()->renderFragment('contact.php', [
     'theme_path'   => rtrim($_lusterBaseUrl, '/') . '/assets/default',
     'form_action'  => $_lusterFormAction,
     'csrf_token'   => $_lusterApp->getCSRF()->token(),
+    'guard_fields' => $_lusterGuardFields,
     'errors'       => $_lusterError !== ''
         ? '<p>' . htmlspecialchars($_lusterError, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</p>'
         : '',

@@ -149,7 +149,11 @@ if ($_lusterListingId === 0) {
     $_lusterSiteName   = (string) $_lusterConfig->get('site_name', 'Collective');
     $_lusterSiteUrl    = (string) $_lusterConfig->get('site_url', '');
 
-    $_lusterCaptchaQ   = Captcha::getQuestion('affiliate_apply');
+    // This form's own entry (FormGuard): the time check, and its question's answer.
+    $_lusterGuard       = new \Luster\Support\FormGuard($_lusterApp->getDatabase());
+    $_lusterFormId      = $_lusterGuard->open('affiliate_apply', 0);
+    $_lusterGuardFields = $_lusterGuard->fields($_lusterFormId);
+    $_lusterCaptchaQ   = Captcha::getQuestion($_lusterFormId);
     $_lusterWrapperTpl = '';
     $_lusterF          = $_lusterApp->getFormFieldBuilder()->build([
         ['type' => 'text',     'name' => 'name',           'id' => 'aff-name',    'label' => 'Site Name',                      'required' => true,  'value' => (string) ($_lusterOld['name']    ?? ''), 'attrs' => ['maxlength' => '200', 'autocomplete' => 'organization']],
@@ -186,7 +190,7 @@ if ($_lusterListingId === 0) {
         ];
         $_lusterInnerHtml = FormTemplateRenderer::expandTokens($_lusterCollAffTpl, $_lusterAffTokens);
         $_lusterFormHtml  = FormTemplateRenderer::wrapForm(
-            $_lusterInnerHtml, $_lusterFormAction, $_lusterApp->getCsrf()->token(), true, false, $_lusterMarker,
+            $_lusterInnerHtml, $_lusterFormAction, $_lusterApp->getCsrf()->token(), $_lusterGuardFields, true, false, $_lusterMarker,
         );
     }
 
@@ -199,6 +203,7 @@ if ($_lusterListingId === 0) {
         'theme_path'   => $_lusterApp->getBaseUrl() . '/assets/default/',
         'form_action'  => $_lusterFormAction,
         'csrf_token'   => $_lusterApp->getCsrf()->token(),
+        'guard_fields' => $_lusterGuardFields,
         'errors'       => $_lusterError,
         'f'            => $_lusterF,
         'form_html'    => $_lusterFormHtml,
@@ -267,7 +272,11 @@ $_lusterFormAction = $_lusterRedirectTo;
 // 5. Render fragment
 // ---------------------------------------------------------------------------
 
-$_lusterCaptchaQ   = Captcha::getQuestion('affiliate_apply');
+// This form's own entry (FormGuard): the time check, and its question's answer.
+$_lusterGuard       = new \Luster\Support\FormGuard($_lusterApp->getDatabase());
+$_lusterFormId      = $_lusterGuard->open('affiliate_apply', $_lusterListingId);
+$_lusterGuardFields = $_lusterGuard->fields($_lusterFormId);
+$_lusterCaptchaQ   = Captcha::getQuestion($_lusterFormId);
 $_lusterWrapperTpl = $_lusterSettingsRepo->getWrapperTemplate($_lusterListingId) ?? '';
 $_lusterF          = $_lusterApp->getFormFieldBuilder()->build([
     ['type' => 'text',     'name' => 'name',           'id' => 'aff-name',    'label' => 'Site Name',                      'required' => true,  'value' => (string) ($_lusterOld['name']    ?? ''), 'attrs' => ['maxlength' => '200', 'autocomplete' => 'organization']],
@@ -309,7 +318,7 @@ if ($_lusterAffApplyTpl !== '') {
     ];
     $_lusterInnerHtml = FormTemplateRenderer::expandTokens($_lusterAffApplyTpl, $_lusterAffTokens);
     $_lusterFormHtml  = FormTemplateRenderer::wrapForm(
-        $_lusterInnerHtml, $_lusterFormAction, $_lusterApp->getCsrf()->token(), true, false, $_lusterMarker,
+        $_lusterInnerHtml, $_lusterFormAction, $_lusterApp->getCsrf()->token(), $_lusterGuardFields, true, false, $_lusterMarker,
     );
 }
 
@@ -322,6 +331,7 @@ $_lusterHtml = $_lusterApp->getView()->renderFragment('affiliate-apply.php', [
     'theme_path'   => rtrim((string) $_lusterListing->url, '/') . '/' . ltrim((string) ($_lusterEmbedSettings['theme_path'] ?? 'theme'), '/'),
     'form_action'  => $_lusterFormAction,
     'csrf_token'   => $_lusterApp->getCsrf()->token(),
+    'guard_fields' => $_lusterGuardFields,
     'errors'       => $_lusterError,
     'f'            => $_lusterF,
     'form_html'    => $_lusterFormHtml,

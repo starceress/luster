@@ -65,6 +65,9 @@ if ($_lusterSessionError !== null) {
     echo $_lusterSessionError;
     return;
 }
+// A member form gets FormGuard's hidden trap alone: a password or an emailed
+// link already gates it, so it has no time check or question.
+$_lusterGuardFields = (new \Luster\Support\FormGuard($_lusterApp->getDatabase()))->trapField();
 $_lusterRedirectTo = (string) ($luster_redirect_url ?? '');
 if ($_lusterRedirectTo === '') {
     // Relative, not scheme://host/path - deliberately never trusts the
@@ -189,6 +192,7 @@ if ($_lusterStep === 'confirm') {
         'form_action'  => $_lusterFormAction2,
         'reset_url'    => $_lusterResetUrl,
         'csrf_token'   => $_lusterApp->getCSRF()->token(),
+        'guard_fields' => $_lusterGuardFields,
         'errors'       => $_lusterError !== ''
             ? '<p>' . htmlspecialchars($_lusterError, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</p>'
             : '',
@@ -254,7 +258,7 @@ if ($_lusterStep === 'confirm') {
             '{clear_button}'              => '<button type="reset" class="fl-btn-secondary">Clear</button>',
         ];
         $_lusterInner1    = FormTemplateRenderer::expandTokens($_lusterProcessed1, $_lusterTokens1);
-        $_lusterFormHtml1 = FormTemplateRenderer::wrapForm($_lusterInner1, $_lusterFormAction1, $_lusterApp->getCSRF()->token(), false, false, $_lusterMarker);
+        $_lusterFormHtml1 = FormTemplateRenderer::wrapForm($_lusterInner1, $_lusterFormAction1, $_lusterApp->getCSRF()->token(), $_lusterGuardFields, false, false, $_lusterMarker);
     }
 
     $_lusterHtml = $_lusterApp->getView()->renderFragment('reset.php', [
@@ -264,6 +268,7 @@ if ($_lusterStep === 'confirm') {
         'page_title'   => 'Reset Password',
         'form_action'  => $_lusterFormAction1,
         'csrf_token'   => $_lusterApp->getCSRF()->token(),
+        'guard_fields' => $_lusterGuardFields,
         'errors'       => $_lusterError !== ''
             ? '<p>' . htmlspecialchars($_lusterError, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</p>'
             : '',

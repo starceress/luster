@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Luster\Tests\Unit;
 
 use Luster\Core\RateLimit;
+use Luster\Support\FormGuard;
 use Luster\Tests\Unit\Support\RunsMemberSaveHarness;
 use PHPUnit\Framework\TestCase;
 
@@ -67,6 +68,8 @@ final class PublicFormFieldsTest extends TestCase
 
         return [
             'rate limit'     => ['seed_sql' => ["INSERT INTO lstr_rate_limits (identifier, action, attempts, blocked_until) VALUES ('127.0.0.1', '" . RateLimit::ACTION_PUBLIC_JOIN . "', 99, '2099-01-01 00:00:00')"]],
+            'too quick'      => ['form_age' => 1],
+            'no form id'     => ['post' => ['_luster_form_id' => '']],
             'captcha'        => ['post' => ['captcha_answer' => '0']],
             'validation'     => ['post' => ['url' => 'not a website']],
             'blacklist'      => ['seed_sql' => ["INSERT INTO lstr_blacklist (pattern) VALUES ('new@example.com')"]],
@@ -103,7 +106,7 @@ final class PublicFormFieldsTest extends TestCase
         if (!empty($path['nowhere'])) {
             $scenario['definitions'][] = self::def('nowhere');
         }
-        foreach (['seed_sql', 'lock_refused', 'before', 'fail_on'] as $key) {
+        foreach (['seed_sql', 'lock_refused', 'before', 'fail_on', 'form_age', 'fill_trap'] as $key) {
             if (isset($path[$key])) {
                 $scenario[$key] = $path[$key];
             }
@@ -198,6 +201,42 @@ final class PublicFormFieldsTest extends TestCase
 
         self::assertArrayNotHasKey('field_likes', $r['form'], 'the fan had just unticked it; the saved answer must not come back');
         self::assertArrayNotHasKey('field_pet', $r['form']);
+    }
+
+    public function testTheJoinFormSaysWhyATooQuickOrStaleSendIsTurnedAway(): void
+    {
+        $base    = ['action' => 'join'] + self::fourFields('owned');
+        $results = $this->runScenarios([
+            'too quick'  => self::scenario($base, ['form_age' => 1], self::joinPost()),
+            'no form id' => self::scenario($base, ['post' => ['_luster_form_id' => '']], self::joinPost()),
+            'a day old'  => self::scenario($base, ['form_age' => 86401], self::joinPost()),
+            'in time'    => self::scenario($base, ['form_age' => 3], self::joinPost()),
+        ]);
+
+        self::assertSame(FormGuard::QUICK_MESSAGE, $results['too quick']['flashes'][self::JOIN_ERROR] ?? null);
+        self::assertSame(FormGuard::REFRESH_MESSAGE, $results['no form id']['flashes'][self::JOIN_ERROR] ?? null);
+        self::assertSame(FormGuard::REFRESH_MESSAGE, $results['a day old']['flashes'][self::JOIN_ERROR] ?? null);
+        foreach (['too quick', 'no form id', 'a day old'] as $name) {
+            self::assertFalse($results[$name]['new_row'], $name . ': nobody joined');
+            self::assertMatchesRegularExpression('/name="_luster_form_id" value="[0-9a-f]{32}"/', (string) $results[$name]['rendered'], $name . ': the form comes back with a new entry');
+        }
+        self::assertNotFalse($results['in time']['new_row'], 'Three seconds after it was shown, the fan joins');
+    }
+
+    public function testATrapFilledInUnderEitherNameGetsAFakeSuccess(): void
+    {
+        $base    = ['action' => 'join'] + self::fourFields('owned');
+        $results = $this->runScenarios([
+            "this site's trap" => self::scenario($base, ['fill_trap' => true], self::joinPost()),
+            'the old name'      => self::scenario($base, ['post' => [FormGuard::OLD_TRAP => 'https://spam.test/']], self::joinPost()),
+        ]);
+
+        foreach ($results as $name => $r) {
+            self::assertNull($r['error'], $name);
+            self::assertNotSame('', (string) ($r['flashes']['lstr_flash_success_html:join:1'] ?? ''), $name . ': it looks like it worked');
+            self::assertArrayNotHasKey(self::JOIN_ERROR, array_filter($r['flashes']), $name);
+            self::assertFalse($r['new_row'], $name . ': nobody joined');
+        }
     }
 
     public function testARejectedNestedAnswerComesBackBlankOnJoinWithNoWarning(): void

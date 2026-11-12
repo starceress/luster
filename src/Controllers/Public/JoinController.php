@@ -35,6 +35,7 @@ use Luster\Repositories\BlacklistRepo;
 use Luster\Repositories\MemberRepo;
 use Luster\Repositories\SiteSettingsRepo;
 use Luster\Support\FieldAnswers;
+use Luster\Support\FormGuard;
 use Luster\Support\ListingFormUrlResolver;
 use Luster\Support\MemberAddressBusy;
 use Luster\Support\MemberAddressHandover;
@@ -132,7 +133,8 @@ final class JoinController
         }
 
         // Honeypot — silent reject; fake success so bots see no difference
-        if ((string) $request->post('website_confirm', '') !== '') {
+        $guard = new FormGuard($this->app->getDatabase());
+        if ($guard->isTrapped($request)) {
             $session->remove('lstr_embed_return_to');
             $session->set('lstr_flash_success_html:' . $marker, SuccessRenderer::render('', 'joined-pending'));
             return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $formUrl);
@@ -151,9 +153,11 @@ final class JoinController
             return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $formUrl);
         }
 
-        // Captcha — redirect with flash on failure so the form re-renders with a fresh question
-        if (!Captcha::validate((string) $request->post('captcha_answer', ''), 'join')) {
-            return $this->refuse($marker, 'Incorrect answer — please try again.', $old, $backTo);
+        // The time check (FormGuard), then the question. Either way the fan gets
+        // the form back with what they typed, and a new question.
+        $form = $guard->check($request, 'join', $listingId);
+        if (!$form->ok() || !Captcha::validate((string) $request->post('captcha_answer', ''), $form)) {
+            return $this->refuse($marker, $form->message ?? 'Incorrect answer — please try again.', $old, $backTo);
         }
 
         // Collect and validate posted data

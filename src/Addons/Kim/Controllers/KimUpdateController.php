@@ -27,6 +27,7 @@ use Luster\Repositories\EmailTemplateRepo;
 use Luster\Repositories\ListingRepo;
 use Luster\Repositories\ListingSettingsRepo;
 use Luster\Repositories\SiteSettingsRepo;
+use Luster\Support\FormGuard;
 use Luster\Support\MemberChangeList;
 use Luster\Support\OwnerNotice;
 use Luster\Support\SuccessRenderer;
@@ -71,7 +72,8 @@ final class KimUpdateController
         }
 
         // Honeypot
-        if ((string) $request->post('website_confirm', '') !== '') {
+        $guard = new FormGuard($this->app->getDatabase());
+        if ($guard->isTrapped($request)) {
             $session->set('lstr_flash_success_html:kim_update', SuccessRenderer::render('', 'kim-updated'));
             return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $fallbackUrl);
         }
@@ -149,7 +151,8 @@ final class KimUpdateController
         }
 
         // Honeypot
-        if ((string) $request->post('website_confirm', '') !== '') {
+        $guard = new FormGuard($this->app->getDatabase());
+        if ($guard->isTrapped($request)) {
             return Response::redirect($dashboardUrl);
         }
 

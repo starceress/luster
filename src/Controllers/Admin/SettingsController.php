@@ -19,7 +19,6 @@ namespace Luster\Controllers\Admin;
 
 use Luster\Addons\Newsfeed\NewsfeedRepo;
 use Luster\Addons\Wishlist\WishlistRepo;
-use Luster\Core\Captcha;
 use Luster\Core\Config;
 use Luster\Core\Countries;
 use Luster\Support\DateFormatter;
@@ -880,7 +879,7 @@ final class SettingsController extends AdminController
 
     private function coltplPreviewAffiliateApplyForm(string $tpl, Config $config): string
     {
-        $captchaQuestion = Captcha::getQuestion('affiliate_apply');
+        [$captchaQuestion, $guardFields] = $this->previewForm('affiliate_apply');
         $fb = $this->app->getFormFieldBuilder();
         $siteName = (string) $config->get('site_name', 'Collective');
         $siteUrl  = (string) ($config->get('site_url', ''));
@@ -917,12 +916,12 @@ final class SettingsController extends AdminController
         ];
 
         $inner = FormTemplateRenderer::expandTokens($tpl, $tokens);
-        return FormTemplateRenderer::wrapForm($inner, '#', $this->app->getCSRF()->token(), true, preview: true);
+        return FormTemplateRenderer::wrapForm($inner, '#', $this->app->getCSRF()->token(), $guardFields, true, preview: true);
     }
 
     private function coltplPreviewAdoptForm(string $tpl, Config $config): string
     {
-        $captchaQuestion = Captcha::getQuestion('adopt');
+        [$captchaQuestion, $guardFields] = $this->previewForm('adopt');
         $fb = $this->app->getFormFieldBuilder();
         $siteName = (string) $config->get('site_name', 'Collective');
 
@@ -962,7 +961,7 @@ final class SettingsController extends AdminController
         ];
 
         $inner = FormTemplateRenderer::expandTokens($tpl, $tokens);
-        return FormTemplateRenderer::wrapForm($inner, '#', $this->app->getCSRF()->token(), false, preview: true);
+        return FormTemplateRenderer::wrapForm($inner, '#', $this->app->getCSRF()->token(), $guardFields, false, preview: true);
     }
 
     private function coltplPreviewKimSignupForm(string $tpl, Config $config): string
@@ -1012,7 +1011,8 @@ final class SettingsController extends AdminController
 
         $tplOut = TemplateEngine::conditionals($tpl, \Luster\Addons\Kim\KimFormLinks::signUpConditions('#', '#', '#'));
         $inner  = FormTemplateRenderer::expandTokens($tplOut, $tokens);
-        return FormTemplateRenderer::wrapForm($inner, '#', $this->app->getCSRF()->token(), false, preview: true);
+        [, $guardFields] = $this->previewForm('kim_signup'); // the form's id too; its question stays '2 + 3' here
+        return FormTemplateRenderer::wrapForm($inner, '#', $this->app->getCSRF()->token(), $guardFields, false, preview: true);
     }
 
     private function coltplPreviewKimListOverview(string $tpl, Config $config): string
@@ -1117,7 +1117,8 @@ final class SettingsController extends AdminController
         ];
 
         $step1Inner = FormTemplateRenderer::expandTokens($tplOut, $tokens);
-        $step1Html  = FormTemplateRenderer::wrapForm($step1Inner, '#', $this->app->getCSRF()->token(), false, preview: true);
+        $guardFields = $this->previewTrap();
+        $step1Html  = FormTemplateRenderer::wrapForm($step1Inner, '#', $this->app->getCSRF()->token(), $guardFields, false, preview: true);
 
         // --- Step 2: dashboard (hardcoded — not customizable via template)
         $f2 = $fb->build([
@@ -1202,7 +1203,8 @@ final class SettingsController extends AdminController
             'kim_update_url' => true,
         ]);
         $inner = FormTemplateRenderer::expandTokens($processed, $tokens);
-        return FormTemplateRenderer::wrapForm($inner, '#', $this->app->getCSRF()->token(), false, preview: true);
+        $guardFields = $this->previewTrap();
+        return FormTemplateRenderer::wrapForm($inner, '#', $this->app->getCSRF()->token(), $guardFields, false, preview: true);
     }
 
     private function coltplPreviewWishlist(string $rawTpl, Database $db, string $uploadsUrl, string $sampleImagesUrl): string
@@ -1457,7 +1459,7 @@ final class SettingsController extends AdminController
         $siteName = (string) $config->get('site_name', 'Collective');
         $siteUrl  = (string) ($config->get('site_url', ''));
 
-        $captchaQuestion = Captcha::getQuestion('code_submit');
+        [$captchaQuestion, $guardFields] = $this->previewForm('code_submit');
         $fb = $this->app->getFormFieldBuilder();
 
         $descriptors = [
@@ -1489,7 +1491,7 @@ final class SettingsController extends AdminController
         ];
 
         $inner = FormTemplateRenderer::expandTokens($tpl, $tokens);
-        return FormTemplateRenderer::wrapForm($inner, '#', $this->app->getCSRF()->token(), true, preview: true);
+        return FormTemplateRenderer::wrapForm($inner, '#', $this->app->getCSRF()->token(), $guardFields, true, preview: true);
     }
 
     private function coltplPreviewContactForm(string $tpl, Config $config): string
@@ -1497,7 +1499,7 @@ final class SettingsController extends AdminController
         $siteName = (string) $config->get('site_name', 'Collective');
         $siteUrl  = (string) ($config->get('site_url', ''));
 
-        $captchaQuestion = Captcha::getQuestion('contact_collective');
+        [$captchaQuestion, $guardFields] = $this->previewForm('contact_collective');
         $fb = $this->app->getFormFieldBuilder();
 
         $subjectHtml = '<select id="contact-subject" name="subject" required>'
@@ -1539,7 +1541,7 @@ final class SettingsController extends AdminController
         ];
 
         $inner = FormTemplateRenderer::expandTokens($tpl, $tokens);
-        return FormTemplateRenderer::wrapForm($inner, '#', $this->app->getCSRF()->token(), true, preview: true);
+        return FormTemplateRenderer::wrapForm($inner, '#', $this->app->getCSRF()->token(), $guardFields, true, preview: true);
     }
 
     private function coltplPreviewCollectiveUpdateForm(string $tpl, Config $config): string
@@ -1561,7 +1563,8 @@ final class SettingsController extends AdminController
         ];
 
         $step1Inner = FormTemplateRenderer::expandTokens($tpl, $tokens);
-        $step1Html  = FormTemplateRenderer::wrapForm($step1Inner, '#', $this->app->getCSRF()->token(), false, preview: true);
+        $guardFields = $this->previewTrap();
+        $step1Html  = FormTemplateRenderer::wrapForm($step1Inner, '#', $this->app->getCSRF()->token(), $guardFields, false, preview: true);
 
         // Step 2: update form (hardcoded — listing checkboxes are dynamic, not template-controlled)
         $_e = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');

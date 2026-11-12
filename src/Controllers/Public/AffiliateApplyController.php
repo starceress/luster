@@ -29,6 +29,7 @@ use Luster\Repositories\ListingRepo;
 use Luster\Repositories\ListingSettingsRepo;
 use Luster\Repositories\SiteSettingsRepo;
 use Luster\Support\CollectiveFormUrlResolver;
+use Luster\Support\FormGuard;
 use Luster\Support\OwnerNotice;
 use Luster\Support\SuccessRenderer;
 
@@ -114,17 +115,20 @@ final class AffiliateApplyController
         }
 
         // Honeypot — silent reject; fake success so bots see no difference
-        if ((string) $request->post('website_confirm', '') !== '') {
+        $guard = new FormGuard($this->app->getDatabase());
+        if ($guard->isTrapped($request)) {
             $session->remove('lstr_embed_return_to');
             $affApplySentTpl = $settingsRepo->getAffiliateApplySentTemplate($listingId) ?? '';
             $session->set('lstr_flash_success_html:' . $marker, SuccessRenderer::render($affApplySentTpl, 'affiliate-apply-sent'));
             return Response::redirect($formUrl);
         }
 
-        // Captcha
-        if (!Captcha::validate((string) $request->post('captcha_answer', ''), 'affiliate_apply')) {
+        // The time check (FormGuard), then the question. Either way the fan gets
+        // the form back with what they typed, and a new question.
+        $form = $guard->check($request, 'affiliate_apply', $listingId);
+        if (!$form->ok() || !Captcha::validate((string) $request->post('captcha_answer', ''), $form)) {
             $rateLimit->hitDefault($ip, RateLimit::ACTION_PUBLIC_AFFILIATE_APPLY);
-            $session->set('lstr_flash_error:' . $marker, 'Incorrect answer — please try again.');
+            $session->set('lstr_flash_error:' . $marker, $form->message ?? 'Incorrect answer — please try again.');
             $session->set('lstr_flash_old:' . $marker, $this->collectOld($request));
             return Response::redirect($formUrl);
         }
@@ -235,17 +239,20 @@ final class AffiliateApplyController
         }
 
         // Honeypot — silent reject; fake success so bots see no difference
-        if ((string) $request->post('website_confirm', '') !== '') {
+        $guard = new FormGuard($this->app->getDatabase());
+        if ($guard->isTrapped($request)) {
             $session->remove('lstr_embed_return_to');
             $collectiveAffApplySentTpl = $siteRepo->get('collective_affiliate_apply_sent_template') ?? '';
             $session->set('lstr_flash_success_html:' . $marker, SuccessRenderer::render($collectiveAffApplySentTpl, 'affiliate-apply-sent'));
             return Response::redirect($formUrl);
         }
 
-        // Captcha
-        if (!Captcha::validate((string) $request->post('captcha_answer', ''), 'affiliate_apply')) {
+        // The time check (FormGuard), then the question. Either way the fan gets
+        // the form back with what they typed, and a new question.
+        $form = $guard->check($request, 'affiliate_apply', 0);
+        if (!$form->ok() || !Captcha::validate((string) $request->post('captcha_answer', ''), $form)) {
             $rateLimit->hitDefault($ip, RateLimit::ACTION_PUBLIC_AFFILIATE_APPLY);
-            $session->set('lstr_flash_error:' . $marker, 'Incorrect answer — please try again.');
+            $session->set('lstr_flash_error:' . $marker, $form->message ?? 'Incorrect answer — please try again.');
             $session->set('lstr_flash_old:' . $marker, $this->collectOld($request));
             return Response::redirect($formUrl);
         }

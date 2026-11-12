@@ -115,7 +115,11 @@ if ($_lusterEmbedBase === '') {
 }
 
 $_lusterFormAction = $_lusterRedirectTo;
-$_lusterCaptchaQ   = Captcha::getQuestion('code_submit');
+// This form's own entry (FormGuard): the time check, and its question's answer.
+$_lusterGuard       = new \Luster\Support\FormGuard($_lusterApp->getDatabase());
+$_lusterFormId      = $_lusterGuard->open('code_submit', 0);
+$_lusterGuardFields = $_lusterGuard->fields($_lusterFormId);
+$_lusterCaptchaQ   = Captcha::getQuestion($_lusterFormId);
 $_lusterWrapperTpl = '';
 
 $_lusterF = $_lusterApp->getFormFieldBuilder()->build([
@@ -152,6 +156,7 @@ if ($_lusterCsTpl !== null && trim($_lusterCsTpl) !== '') {
         $_lusterInnerHtml,
         $_lusterFormAction,
         $_lusterApp->getCSRF()->token(),
+        $_lusterGuardFields,
         true,
         false,
         $_lusterMarker,
@@ -164,6 +169,7 @@ $_lusterHtml = $_lusterApp->getView()->renderFragment('codes-submit.php', [
     'listing_url'  => '',
     'form_action'  => $_lusterFormAction,
     'csrf_token'   => $_lusterApp->getCSRF()->token(),
+    'guard_fields' => $_lusterGuardFields,
     'errors'       => htmlspecialchars($_lusterError, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
     'f'            => $_lusterF,
     'form_html'    => $_lusterFormHtml,

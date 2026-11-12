@@ -27,6 +27,7 @@ use Luster\Repositories\ListingRepo;
 use Luster\Repositories\ListingSettingsRepo;
 use Luster\Repositories\SiteSettingsRepo;
 use Luster\Support\CollectiveFormUrlResolver;
+use Luster\Support\FormGuard;
 use Luster\Support\OwnerNotice;
 
 /**
@@ -99,7 +100,8 @@ final class ContactController
         }
 
         // Honeypot — silent reject; fake success so bots see no difference
-        if ((string) $request->post('website_confirm', '') !== '') {
+        $guard = new FormGuard($this->app->getDatabase());
+        if ($guard->isTrapped($request)) {
             $session->remove('lstr_embed_return_to');
             $senderName = trim((string) $request->post('name', '')) ?: 'there';
             $session->set('lstr_flash_success_html:' . $marker, self::contactSentHtml($senderName));
@@ -110,9 +112,11 @@ final class ContactController
         // ones - a rejected captcha/validation attempt is still an attempt.
         $rateLimit->hitDefault($ip, RateLimit::ACTION_PUBLIC_CONTACT);
 
-        // Captcha — redirect with flash on failure so the form re-renders with a fresh question
-        if (!Captcha::validate((string) $request->post('captcha_answer', ''), 'contact_listing')) {
-            $session->set('lstr_flash_error:' . $marker, 'Incorrect answer — please try again.');
+        // The time check (FormGuard), then the question. Either way the fan gets
+        // the form back with what they typed, and a new question.
+        $form = $guard->check($request, 'contact_listing', $listingId);
+        if (!$form->ok() || !Captcha::validate((string) $request->post('captcha_answer', ''), $form)) {
+            $session->set('lstr_flash_error:' . $marker, $form->message ?? 'Incorrect answer — please try again.');
             $session->set('lstr_flash_old:' . $marker, $this->collectOld($request));
             return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $fallbackUrl);
         }
@@ -223,7 +227,8 @@ final class ContactController
         }
 
         // Honeypot — silent reject; fake success so bots see no difference
-        if ((string) $request->post('website_confirm', '') !== '') {
+        $guard = new FormGuard($this->app->getDatabase());
+        if ($guard->isTrapped($request)) {
             $session->remove('lstr_embed_return_to');
             $senderName = trim((string) $request->post('name', '')) ?: 'there';
             $session->set('lstr_flash_success_html:' . $marker, self::contactSentHtml($senderName));
@@ -234,9 +239,11 @@ final class ContactController
         // ones - a rejected captcha/validation attempt is still an attempt.
         $rateLimit->hitDefault($ip, RateLimit::ACTION_PUBLIC_CONTACT);
 
-        // Captcha — redirect with flash on failure so the form re-renders with a fresh question
-        if (!Captcha::validate((string) $request->post('captcha_answer', ''), 'contact_collective')) {
-            $session->set('lstr_flash_error:' . $marker, 'Incorrect answer — please try again.');
+        // The time check (FormGuard), then the question. Either way the fan gets
+        // the form back with what they typed, and a new question.
+        $form = $guard->check($request, 'contact_collective', 0);
+        if (!$form->ok() || !Captcha::validate((string) $request->post('captcha_answer', ''), $form)) {
+            $session->set('lstr_flash_error:' . $marker, $form->message ?? 'Incorrect answer — please try again.');
             $session->set('lstr_flash_old:' . $marker, $this->collectOld($request));
             return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $fallbackUrl);
         }

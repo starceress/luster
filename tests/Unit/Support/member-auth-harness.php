@@ -63,6 +63,7 @@ use Luster\Repositories\MemberFormSessionRepo;
 use Luster\Support\MemberRemoval;
 use Luster\Support\MemberSignIn;
 use Luster\Support\QueuedUpdateApplier;
+use Luster\Tests\Unit\Support\ReadyForm;
 use Luster\Tests\Unit\Support\TracingPdo;
 
 $root = dirname(__DIR__, 3);
@@ -372,7 +373,7 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
     date_default_timezone_set((string) ($s['php_zone'] ?? $startingZone));
     [$app, $pdo] = authFixture($root, $s);
     $layout = (string) $s['layout'];
-    $_SESSION = ['lstr_admin_id' => 1, 'lstr_admin_username' => 'admin', 'captcha_join_answer' => 7, 'captcha_kim_signup_answer' => 7];
+    $_SESSION = ['lstr_admin_id' => 1, 'lstr_admin_username' => 'admin'];
     $session = $app->getSession();
 
     foreach ($s['members'] ?? [] as $m) {
@@ -618,38 +619,31 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
 
                 // ---- The other public forms that tell the owner something ----
                 case 'contact':
-                    $_SESSION['captcha_contact_listing_answer'] = 7;
-                    (new ContactController($app))->listingSubmit($post($body + ['_luster_embed_form' => 'm1', 'name' => 'Contact Fan', 'email' => $email, 'subject' => 'A question', 'message' => 'Hello there', 'captcha_answer' => '7']), ['id' => (string) $listing]);
+                    (new ContactController($app))->listingSubmit($post($body + ReadyForm::fields($app->getDatabase(), 'contact_listing', (int) $listing) + ['_luster_embed_form' => 'm1', 'name' => 'Contact Fan', 'email' => $email, 'subject' => 'A question', 'message' => 'Hello there', 'captcha_answer' => '7']), ['id' => (string) $listing]);
                     break;
                 case 'contact_collective':
-                    $_SESSION['captcha_contact_collective_answer'] = 7;
-                    (new ContactController($app))->collectiveSubmit($post($body + ['_luster_embed_form' => 'm1', 'name' => 'Contact Fan', 'email' => $email, 'subject' => 'A question', 'message' => 'Hello there', 'captcha_answer' => '7']), []);
+                    (new ContactController($app))->collectiveSubmit($post($body + ReadyForm::fields($app->getDatabase(), 'contact_collective', 0) + ['_luster_embed_form' => 'm1', 'name' => 'Contact Fan', 'email' => $email, 'subject' => 'A question', 'message' => 'Hello there', 'captcha_answer' => '7']), []);
                     break;
                 case 'affiliate':
-                    $_SESSION['captcha_affiliate_apply_answer'] = 7;
-                    (new AffiliateApplyController($app))->submit($post($body + ['_luster_embed_form' => 'm1', 'name' => 'Aff Site', 'url' => 'https://aff.test/', 'email' => $email, 'message' => '', 'captcha_answer' => '7']), ['id' => (string) $listing]);
+                    (new AffiliateApplyController($app))->submit($post($body + ReadyForm::fields($app->getDatabase(), 'affiliate_apply', (int) $listing) + ['_luster_embed_form' => 'm1', 'name' => 'Aff Site', 'url' => 'https://aff.test/', 'email' => $email, 'message' => '', 'captcha_answer' => '7']), ['id' => (string) $listing]);
                     break;
                 case 'affiliate_collective':
-                    $_SESSION['captcha_affiliate_apply_answer'] = 7;
-                    (new AffiliateApplyController($app))->collectiveSubmit($post($body + ['_luster_embed_form' => 'm1', 'name' => 'Aff Site', 'url' => 'https://aff.test/', 'email' => $email, 'message' => '', 'captcha_answer' => '7']), []);
+                    (new AffiliateApplyController($app))->collectiveSubmit($post($body + ReadyForm::fields($app->getDatabase(), 'affiliate_apply', 0) + ['_luster_embed_form' => 'm1', 'name' => 'Aff Site', 'url' => 'https://aff.test/', 'email' => $email, 'message' => '', 'captcha_answer' => '7']), []);
                     break;
                 case 'adopt':
-                    $_SESSION['captcha_adopt_answer'] = 7;
-                    (new AdoptPublicController($app))->submit($post($body + ['_luster_embed_form' => 'm1', 'name' => 'Adopter', 'email' => $email, 'url' => '', 'message' => '', 'captcha_answer' => '7']), ['id' => (string) $listing]);
+                    (new AdoptPublicController($app))->submit($post($body + ReadyForm::fields($app->getDatabase(), 'adopt', (int) $listing) + ['_luster_embed_form' => 'm1', 'name' => 'Adopter', 'email' => $email, 'url' => '', 'message' => '', 'captcha_answer' => '7']), ['id' => (string) $listing]);
                     break;
                 case 'adopt_collective':
-                    $_SESSION['captcha_adopt_answer'] = 7;
-                    (new AdoptPublicController($app))->collectiveSubmit($post($body + ['_luster_embed_form' => 'm1', 'listing_id' => (string) $listing, 'name' => 'Adopter', 'email' => $email, 'url' => '', 'message' => '', 'captcha_answer' => '7']), []);
+                    (new AdoptPublicController($app))->collectiveSubmit($post($body + ReadyForm::fields($app->getDatabase(), 'adopt', 0) + ['_luster_embed_form' => 'm1', 'listing_id' => (string) $listing, 'name' => 'Adopter', 'email' => $email, 'url' => '', 'message' => '', 'captcha_answer' => '7']), []);
                     break;
                 case 'codes':
                     // $listing 0 is the collective's form. A small real image stands in for the
                     // upload, and upload-function-stand-ins.php lets it through without a real one.
-                    $_SESSION['captcha_code_submit_answer'] = 7;
                     $image = tempnam(sys_get_temp_dir(), 'lstr_code_');
                     file_put_contents($image, (string) base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M/AAAMGBgGAk7lT3gAAAABJRU5ErkJggg=='));
                     try {
                         (new CodesSubmitController($app))->submit(
-                            new Request([], $body + ['_luster_embed_form' => 'm1', 'submitter_name' => 'Code Donor', 'submitter_email' => $email, 'submitter_url' => 'https://donor.test/', 'captcha' => '7'],
+                            new Request([], $body + ReadyForm::fields($app->getDatabase(), 'code_submit', (int) $listing) + ['_luster_embed_form' => 'm1', 'submitter_name' => 'Code Donor', 'submitter_email' => $email, 'submitter_url' => 'https://donor.test/', 'captcha' => '7'],
                                 ['REQUEST_METHOD' => 'POST', 'REMOTE_ADDR' => '127.0.0.1', 'HTTP_HOST' => 'luster.test'],
                                 ['code_image' => ['name' => 'code.png', 'type' => 'image/png', 'tmp_name' => $image, 'error' => UPLOAD_ERR_OK, 'size' => (int) filesize($image)]],
                                 []),
@@ -668,7 +662,7 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
                     (new MemberController($app))->add($post($body + ['listing_id' => (string) $listing, 'email' => $email, 'name' => 'Added Fan', 'url' => '', 'country' => 'Canada', 'showurl' => '1', 'status' => 'approved', 'email_fan' => '0']), []);
                     break;
                 case 'join':
-                    (new JoinController($app))->submit($post($body + ['_luster_embed_form' => 'm1', 'name' => 'Joined Fan', 'email' => $email, 'url' => '', 'country' => 'Canada', 'captcha_answer' => '7', 'password' => '', 'password_confirm' => '']), ['id' => (string) $listing]);
+                    (new JoinController($app))->submit($post($body + ReadyForm::fields($app->getDatabase(), 'join', (int) $listing) + ['_luster_embed_form' => 'm1', 'name' => 'Joined Fan', 'email' => $email, 'url' => '', 'country' => 'Canada', 'captcha_answer' => '7', 'password' => '', 'password_confirm' => '']), ['id' => (string) $listing]);
                     break;
 
                 // ---- The queue ----
@@ -859,7 +853,7 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
                     (new KimAdminController($app))->edit($post($body + ['name' => 'A Fan', 'url' => '', 'fanlisting_id' => (string) $listing]), ['id' => (string) $ids[$step['entry']]]);
                     break;
                 case 'kim_signup':
-                    (new KimSignupController($app))->submit($post($body + ['name' => 'Signed Up', 'email' => $email, 'url' => '', 'fanlisting_id' => (string) $listing, 'captcha_answer' => '7']), []);
+                    (new KimSignupController($app))->submit($post($body + ReadyForm::fields($app->getDatabase(), 'kim_signup', 0) + ['name' => 'Signed Up', 'email' => $email, 'url' => '', 'fanlisting_id' => (string) $listing, 'captcha_answer' => '7']), []);
                     $ids[(string) ($step['as'] ?? 'signed_up')] = $maxId('lstr_kim_members');
                     break;
                 case 'kim_approve_all':

@@ -28,6 +28,7 @@ use Luster\Repositories\ListingRepo;
 use Luster\Repositories\ListingSettingsRepo;
 use Luster\Repositories\FanPasswordResetRepo;
 use Luster\Repositories\MemberRepo;
+use Luster\Support\FormGuard;
 use Luster\Support\ListingFormUrlResolver;
 use Luster\Support\MemberAddressBusy;
 use Luster\Support\MemberStorageUnavailable;
@@ -107,7 +108,8 @@ final class ResetController
         }
 
         // Honeypot — silent reject
-        if ((string) $request->post('website_confirm', '') !== '') {
+        $guard = new FormGuard($this->app->getDatabase());
+        if ($guard->isTrapped($request)) {
             $session->remove('lstr_embed_return_to');
             $session->set('lstr_flash_success_html:' . $marker, SuccessRenderer::render('', 'reset-sent'));
             return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $formUrl);

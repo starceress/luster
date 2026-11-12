@@ -33,10 +33,7 @@ use Luster\Core\View;
   <?php if (!empty($form_marker ?? '')): ?><input type="hidden" name="_luster_embed_form" value="<?= View::e($form_marker) ?>"><?php endif; ?>
 
   <!-- Honeypot — hidden from humans, filled by bots -->
-  <div aria-hidden="true" style="display:none">
-    <label for="website-confirm">Website (do not fill in)</label>
-    <input type="text" id="website-confirm" name="website_confirm" tabindex="-1" autocomplete="off">
-  </div>
+  <?= $guard_fields ?>
 
   <?= $f['submitter_name'] ?>
   <?= $f['submitter_email'] ?>

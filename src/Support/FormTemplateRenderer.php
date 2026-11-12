@@ -36,7 +36,8 @@ final class FormTemplateRenderer
 
     /**
      * Wraps already-expanded form body HTML in a <form> tag with the CSRF
-     * field and the standard "website_confirm" honeypot field.
+     * field and $guardFields: FormGuard's hidden trap, plus the form's id on a
+     * new-submission form (FormGuard::fields(), or trapField() on a member form).
      *
      * Set $preview to true for admin preview iframes — adds
      * onsubmit="return false;" so the Submit/Clear buttons don't navigate.
@@ -45,6 +46,7 @@ final class FormTemplateRenderer
         string $innerHtml,
         string $action,
         string $csrfToken,
+        string $guardFields,
         bool   $multipart,
         bool   $preview = false,
         string $formMarker = '',
@@ -85,7 +87,7 @@ final class FormTemplateRenderer
              . '<input type="hidden" name="_csrf" value="' . View::e($csrfToken) . '">'
              . $marker
              . $extraHidden
-             . '<div style="display:none" aria-hidden="true"><input type="text" name="website_confirm" tabindex="-1" autocomplete="off"></div>'
+             . $guardFields
              . $innerHtml
              . '</form>';
     }

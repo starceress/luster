@@ -75,7 +75,7 @@ final class FormTemplateRendererTest extends TestCase
 
     public function testWrapFormProducesPostFormWithAction(): void
     {
-        $html = FormTemplateRenderer::wrapForm('<p>inner</p>', '/join/1', 'tok123', false);
+        $html = FormTemplateRenderer::wrapForm('<p>inner</p>', '/join/1', 'tok123', '<i>guard</i>', false);
 
         self::assertStringContainsString('<form class="fl-form" method="POST" action="/join/1">', $html);
         self::assertStringContainsString('<p>inner</p>', $html);
@@ -84,57 +84,57 @@ final class FormTemplateRendererTest extends TestCase
 
     public function testWrapFormIncludesCsrfHiddenField(): void
     {
-        $html = FormTemplateRenderer::wrapForm('<p>inner</p>', '/join/1', 'tok123', false);
+        $html = FormTemplateRenderer::wrapForm('<p>inner</p>', '/join/1', 'tok123', '<i>guard</i>', false);
 
         self::assertStringContainsString('<input type="hidden" name="_csrf" value="tok123">', $html);
     }
 
-    public function testWrapFormIncludesHoneypotField(): void
+    public function testWrapFormIncludesTheGuardFieldsItIsGiven(): void
     {
-        $html = FormTemplateRenderer::wrapForm('<p>inner</p>', '/join/1', 'tok123', false);
+        $html = FormTemplateRenderer::wrapForm('<p>inner</p>', '/join/1', 'tok123', '<i>guard</i>', false);
 
-        self::assertStringContainsString('<div style="display:none" aria-hidden="true">', $html);
-        self::assertStringContainsString('<input type="text" name="website_confirm" tabindex="-1" autocomplete="off">', $html);
+        self::assertStringContainsString('<input type="hidden" name="_csrf" value="tok123"><i>guard</i><p>inner</p>', $html, 'As given, before the form body');
+        self::assertStringNotContainsString('website_confirm', $html, 'The old shared trap name is gone');
     }
 
     public function testWrapFormOmitsEnctypeWhenNotMultipart(): void
     {
-        $html = FormTemplateRenderer::wrapForm('<p>inner</p>', '/join/1', 'tok123', false);
+        $html = FormTemplateRenderer::wrapForm('<p>inner</p>', '/join/1', 'tok123', '<i>guard</i>', false);
 
         self::assertStringNotContainsString('enctype', $html);
     }
 
     public function testWrapFormAddsMultipartEnctypeWhenRequested(): void
     {
-        $html = FormTemplateRenderer::wrapForm('<p>inner</p>', '/codes-submit/1', 'tok123', true);
+        $html = FormTemplateRenderer::wrapForm('<p>inner</p>', '/codes-submit/1', 'tok123', '<i>guard</i>', true);
 
         self::assertStringContainsString('<form class="fl-form" method="POST" action="/codes-submit/1" enctype="multipart/form-data">', $html);
     }
 
     public function testWrapFormEscapesActionUrl(): void
     {
-        $html = FormTemplateRenderer::wrapForm('<p>inner</p>', '/join/1?ref=a&b', 'tok123', false);
+        $html = FormTemplateRenderer::wrapForm('<p>inner</p>', '/join/1?ref=a&b', 'tok123', '<i>guard</i>', false);
 
         self::assertStringContainsString('action="/join/1?ref=a&amp;b"', $html);
     }
 
     public function testWrapFormEscapesCsrfToken(): void
     {
-        $html = FormTemplateRenderer::wrapForm('<p>inner</p>', '/join/1', 'a"b<c>', false);
+        $html = FormTemplateRenderer::wrapForm('<p>inner</p>', '/join/1', 'a"b<c>', '<i>guard</i>', false);
 
         self::assertStringContainsString('value="a&quot;b&lt;c&gt;"', $html);
     }
 
     public function testWrapFormPreviewAddsNonSubmittingAttribute(): void
     {
-        $html = FormTemplateRenderer::wrapForm('<p>inner</p>', '#', 'tok123', false, preview: true);
+        $html = FormTemplateRenderer::wrapForm('<p>inner</p>', '#', 'tok123', '<i>guard</i>', false, preview: true);
 
         self::assertStringContainsString('onsubmit="return false;"', $html);
     }
 
     public function testWrapFormDefaultOmitsNonSubmittingAttribute(): void
     {
-        $html = FormTemplateRenderer::wrapForm('<p>inner</p>', '/join/1', 'tok123', false);
+        $html = FormTemplateRenderer::wrapForm('<p>inner</p>', '/join/1', 'tok123', '<i>guard</i>', false);
 
         self::assertStringNotContainsString('onsubmit', $html);
     }
@@ -152,14 +152,14 @@ final class FormTemplateRendererTest extends TestCase
      */
     public function testWrapFormAddsAffiliateApplyClassForRealMarker(): void
     {
-        $html = FormTemplateRenderer::wrapForm('<p>inner</p>', '/affiliate-apply/1', 'tok123', false, formMarker: 'affiliate_apply:1');
+        $html = FormTemplateRenderer::wrapForm('<p>inner</p>', '/affiliate-apply/1', 'tok123', '<i>guard</i>', false, formMarker: 'affiliate_apply:1');
 
         self::assertStringContainsString('<form class="fl-form fl-form-affiliate-apply"', $html);
     }
 
     public function testWrapFormAddsAffiliateApplyClassForCollectiveMarker(): void
     {
-        $html = FormTemplateRenderer::wrapForm('<p>inner</p>', '/affiliate-apply/0', 'tok123', false, formMarker: 'affiliate_apply:0');
+        $html = FormTemplateRenderer::wrapForm('<p>inner</p>', '/affiliate-apply/0', 'tok123', '<i>guard</i>', false, formMarker: 'affiliate_apply:0');
 
         self::assertStringContainsString('<form class="fl-form fl-form-affiliate-apply"', $html);
     }
@@ -168,18 +168,18 @@ final class FormTemplateRendererTest extends TestCase
     {
         self::assertStringContainsString(
             '<form class="fl-form fl-form-join"',
-            FormTemplateRenderer::wrapForm('<p>inner</p>', '/join/1', 'tok123', false, formMarker: 'join:1'),
+            FormTemplateRenderer::wrapForm('<p>inner</p>', '/join/1', 'tok123', '<i>guard</i>', false, formMarker: 'join:1'),
         );
 
         self::assertStringContainsString(
             '<form class="fl-form fl-form-kim-signup"',
-            FormTemplateRenderer::wrapForm('<p>inner</p>', '/kim-signup', 'tok123', false, formMarker: 'kim_signup:0'),
+            FormTemplateRenderer::wrapForm('<p>inner</p>', '/kim-signup', 'tok123', '<i>guard</i>', false, formMarker: 'kim_signup:0'),
         );
     }
 
     public function testWrapFormOmitsModifierClassForUnknownMarker(): void
     {
-        $html = FormTemplateRenderer::wrapForm('<p>inner</p>', '/x', 'tok123', false, formMarker: 'totally_unknown:1');
+        $html = FormTemplateRenderer::wrapForm('<p>inner</p>', '/x', 'tok123', '<i>guard</i>', false, formMarker: 'totally_unknown:1');
 
         self::assertStringContainsString('<form class="fl-form"', $html);
     }

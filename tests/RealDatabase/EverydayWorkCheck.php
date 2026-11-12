@@ -102,22 +102,23 @@ final class EverydayWorkCheck
         $fan  = new Browser($site->url);
         $form = $fan->get('/embed-host.php?embed=join&listing=' . $id);
 
-        if (preg_match('/(\d+)\s*([+-])\s*(\d+)/', (string) strstr($form->body, 'captcha'), $sum) !== 1) {
-            $report->fail('The Join form shows its question', $form->excerpt(600));
+        // Sent straight away, the form is turned away and comes back, fresh.
+        $fields = self::joinFields($form);
+        if ($fields === null) {
+            $report->fail('The Join form shows its question, its trap and its id', $form->excerpt(600));
             return;
         }
+        $form = $fan->post('/public/join/' . $id, $fields);
+        $report->check('a Join form sent straight away is turned away', $form->contains('That was quick!'), $form->excerpt(600));
 
-        $page = $fan->post('/public/join/' . $id, [
-            'name'               => 'A Real Fan',
-            'email'              => 'fan@example.com',
-            'url'                => '',
-            'country'            => 'Canada',
-            'password'           => '',
-            'password_confirm'   => '',
-            'website_confirm'    => '',
-            'captcha_answer'     => (string) ($sum[2] === '+' ? (int) $sum[1] + (int) $sum[3] : (int) $sum[1] - (int) $sum[3]),
-            '_luster_embed_form' => $form->hiddenValue('_luster_embed_form'),
-        ]);
+        // Three seconds after it was shown, it goes through.
+        $fields = self::joinFields($form);
+        if ($fields === null) {
+            $report->fail('The Join form comes back with a new question and id', $form->excerpt(600));
+            return;
+        }
+        sleep(3);
+        $page = $fan->post('/public/join/' . $id, $fields);
 
         $table   = (string) $listing['dbtable'];
         $pending = $site->value("SELECT pending FROM `{$table}` WHERE email = :email", ['email' => 'fan@example.com']);
@@ -125,6 +126,37 @@ final class EverydayWorkCheck
     }
 
     /** @param array<string, mixed> $listing */
+    /**
+     * What a fan sends with the Join form on $form: their details, the sum's
+     * answer, the site's trap left empty, and the form's id. Null when the page
+     * doesn't show all of those.
+     *
+     * @return array<string, string>|null
+     */
+    private static function joinFields(Page $form): ?array
+    {
+        $trap = preg_match('/<div style="display:none" aria-hidden="true"><input type="text" name="([^"]+)"/', $form->body, $found) === 1
+            ? html_entity_decode($found[1], ENT_QUOTES)
+            : '';
+        $formId = $form->hiddenValue('_luster_form_id');
+        if ($trap === '' || $formId === '' || preg_match('/(\d+)\s*([+-])\s*(\d+)/', (string) strstr($form->body, 'captcha'), $sum) !== 1) {
+            return null;
+        }
+
+        return [
+            'name'               => 'A Real Fan',
+            'email'              => 'fan@example.com',
+            'url'                => '',
+            'country'            => 'Canada',
+            'password'           => '',
+            'password_confirm'   => '',
+            $trap                => '',
+            'captcha_answer'     => (string) ($sum[2] === '+' ? (int) $sum[1] + (int) $sum[3] : (int) $sum[1] - (int) $sum[3]),
+            '_luster_form_id'    => $formId,
+            '_luster_embed_form' => $form->hiddenValue('_luster_embed_form'),
+        ];
+    }
+
     private static function approveTheFan(Report $report, LusterSite $site, array $listing): void
     {
         $id    = (int) $listing['listingid'];

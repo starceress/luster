@@ -15,6 +15,7 @@ use Luster\Controllers\Public\JoinController;
 use Luster\Core\Application;
 use Luster\Core\Database;
 use Luster\Core\Request;
+use Luster\Tests\Unit\Support\ReadyForm;
 use Luster\Tests\Unit\Support\TracingPdo;
 
 $root = dirname(__DIR__, 3);
@@ -102,7 +103,7 @@ if (($argv[3] ?? '') === 'owners_template') {
     $pdo->exec("INSERT INTO lstr_email_templates (fanlisting_id, type, enabled, subject, body) VALUES (0, 'join', 1, 'Thank you for joining', 'Password: {fan_password}')");
 }
 
-$_SESSION = ['captcha_join_answer' => 7];
+$_SESSION = [];
 
 $chosenPassword = 'Moonlight-Pass-2026';
 $post = [
@@ -112,6 +113,7 @@ $post = [
     'url'                => '',
     'country'            => 'Canada',
     'captcha_answer'     => '7',
+] + ReadyForm::fields($app->getDatabase(), 'join', 1) + [
     'password'           => $passwordMode === 'chosen' ? $chosenPassword : '',
     'password_confirm'   => $passwordMode === 'chosen' ? $chosenPassword : '',
 ];

@@ -47,6 +47,9 @@ if ($_lusterSessionError !== null) {
     echo $_lusterSessionError;
     return;
 }
+// A member form gets FormGuard's hidden trap alone: a password or an emailed
+// link already gates it, so it has no time check or question.
+$_lusterGuardFields = (new \Luster\Support\FormGuard($_lusterApp->getDatabase()))->trapField();
 
 $_lusterRedirectTo = (string) ($luster_redirect_url ?? '');
 if ($_lusterRedirectTo === '') {
@@ -168,6 +171,7 @@ $_lusterRequestFormHtml = FormTemplateRenderer::wrapForm(
     $_lusterRequestInner,
     $_lusterRedirectTo,
     $_lusterCsrfToken,
+    $_lusterGuardFields,
     false,
     false,
     $_lusterMarker
@@ -181,6 +185,7 @@ $_lusterHtml = $_lusterApp->getView()->renderFragment('collective-update.php', [
     'base_url'          => $_lusterApp->getBaseUrl(),
     'form_action'       => $_lusterRedirectTo,
     'csrf_token'        => $_lusterCsrfToken,
+    'guard_fields'      => $_lusterGuardFields,
     'success_html'      => $_lusterSuccess,
     'error'             => $_lusterError !== '' ? htmlspecialchars($_lusterError, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') : '',
     // Pre-rendered Step 1 (email-request form)

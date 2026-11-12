@@ -30,6 +30,7 @@ use Luster\Repositories\ListingRepo;
 use Luster\Repositories\ListingSettingsRepo;
 use Luster\Repositories\MemberRepo;
 use Luster\Repositories\PendingUpdateRepo;
+use Luster\Support\FormGuard;
 use Luster\Support\MemberAddressBusy;
 use Luster\Support\MemberChangeList;
 use Luster\Support\MemberEmailRekey;
@@ -74,7 +75,8 @@ final class CollectiveUpdateController
         }
 
         // Honeypot — silent accept so bots see no difference
-        if ((string) $request->post('website_confirm', '') !== '') {
+        $guard = new FormGuard($this->app->getDatabase());
+        if ($guard->isTrapped($request)) {
             $session->set('lstr_flash_success_html:' . $marker, '<p class="fl-success">If your email is registered for one or more fanlistings here, you\'ll receive a verification link shortly.</p>');
             return Response::redirect($embedReturnTo);
         }

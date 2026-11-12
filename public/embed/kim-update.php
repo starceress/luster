@@ -51,6 +51,9 @@ if ($_lusterSessionError !== null) {
     echo $_lusterSessionError;
     return;
 }
+// A member form gets FormGuard's hidden trap alone: a password or an emailed
+// link already gates it, so it has no time check or question.
+$_lusterGuardFields = (new \Luster\Support\FormGuard($_lusterApp->getDatabase()))->trapField();
 $_lusterRedirectTo = (string) ($luster_redirect_url ?? '');
 if ($_lusterRedirectTo === '') {
     // Relative, not scheme://host/path - deliberately never trusts the
@@ -205,6 +208,7 @@ if ($_lusterAuthedEmail !== '') {
             'save_action'        => $_lusterRedirectTo,
             'sign_out_url'       => $_lusterSignOutUrl,
             'csrf_token'         => $_lusterApp->getCSRF()->token(),
+            'guard_fields'       => $_lusterGuardFields,
             'errors'             => $_lusterError !== ''
                 ? '<p>' . htmlspecialchars($_lusterError, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</p>'
                 : '',
@@ -252,12 +256,13 @@ if ($_lusterUpdateTpl !== '') {
         '{kim_list_url}'                     => View::e((string) $_lusterLinkList),
     ];
     $_lusterInner    = FormTemplateRenderer::expandTokens($_lusterTplOut, $_lusterTokens);
-    $_lusterFormHtml = FormTemplateRenderer::wrapForm($_lusterInner, $_lusterRedirectTo, $_lusterApp->getCSRF()->token(), false, false, 'kim_update_auth');
+    $_lusterFormHtml = FormTemplateRenderer::wrapForm($_lusterInner, $_lusterRedirectTo, $_lusterApp->getCSRF()->token(), $_lusterGuardFields, false, false, 'kim_update_auth');
 }
 
 $_lusterHtml = $_lusterApp->getView()->render('default/addons/kim/update.php', [
     'form_action' => $_lusterRedirectTo,
     'csrf_token'  => $_lusterApp->getCSRF()->token(),
+    'guard_fields'=> $_lusterGuardFields,
     'errors'      => $_lusterError !== ''
         ? '<p>' . htmlspecialchars($_lusterError, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</p>'
         : '',

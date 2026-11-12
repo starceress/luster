@@ -42,9 +42,7 @@ if (isset($form_html)) {
   </div>
 
   <!-- Honeypot -->
-  <div style="display:none" aria-hidden="true">
-    <input type="text" name="website_confirm" tabindex="-1" autocomplete="off">
-  </div>
+  <?= $guard_fields ?>
 
   <div class="fl-form-actions">
     <button type="submit" class="fl-submit">Send Reset Link</button>

@@ -116,8 +116,8 @@ $_lusterListingRepo  = new ListingRepo($_lusterDb, $_lusterConfig);
 $_lusterSettingsRepo = new ListingSettingsRepo($_lusterDb);
 $_lusterAdoptable    = $_lusterSettingsRepo->getAdoptableListings($_lusterListingRepo);
 
-$_lusterCaptchaQ = Captcha::getQuestion('adopt');
-$_lusterF        = [];
+$_lusterF           = [];
+$_lusterGuardFields = '';
 
 // ---------------------------------------------------------------------------
 // 4. Render fragment
@@ -131,6 +131,13 @@ if ($_lusterAdoptable === []) {
     // (no fields, no submit button).
     $_lusterFormHtml = '<p>No listings are currently available for adoption.</p>';
 } else {
+    // This form's own entry (FormGuard): the time check, and its question's answer.
+    // Always the collective's (scope 0), whichever listing the fan picks.
+    $_lusterGuard       = new \Luster\Support\FormGuard($_lusterApp->getDatabase());
+    $_lusterFormId      = $_lusterGuard->open('adopt', 0);
+    $_lusterGuardFields = $_lusterGuard->fields($_lusterFormId);
+    $_lusterCaptchaQ    = Captcha::getQuestion($_lusterFormId);
+
     $_lusterOldListingId    = (string) ($_lusterOld['listing_id'] ?? '');
     $_lusterListingOptions  = '<option value="">&#8212; Select a Listing &#8212;</option>';
     foreach ($_lusterAdoptable as $_lusterRow) {
@@ -174,7 +181,7 @@ if ($_lusterAdoptable === []) {
     ];
 
     $_lusterInnerHtml = FormTemplateRenderer::expandTokens($_lusterTpl, $_lusterTokens);
-    $_lusterFormHtml  = FormTemplateRenderer::wrapForm($_lusterInnerHtml, $_lusterFormAction, $_lusterApp->getCSRF()->token(), false, false, $_lusterMarker);
+    $_lusterFormHtml  = FormTemplateRenderer::wrapForm($_lusterInnerHtml, $_lusterFormAction, $_lusterApp->getCSRF()->token(), $_lusterGuardFields, false, false, $_lusterMarker);
 }
 
 $_lusterHtml = $_lusterApp->getView()->renderFragment('adopt.php', [
@@ -186,6 +193,7 @@ $_lusterHtml = $_lusterApp->getView()->renderFragment('adopt.php', [
     'theme_path'   => $_lusterApp->getBaseUrl() . '/assets/css/default/',
     'form_action'  => $_lusterFormAction,
     'csrf_token'   => $_lusterApp->getCSRF()->token(),
+    'guard_fields' => $_lusterGuardFields,
     'errors'       => $_lusterError !== ''
         ? '<p>' . htmlspecialchars($_lusterError, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</p>'
         : '',

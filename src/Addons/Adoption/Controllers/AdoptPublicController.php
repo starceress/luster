@@ -26,6 +26,7 @@ use Luster\Repositories\ListingRepo;
 use Luster\Repositories\ListingSettingsRepo;
 use Luster\Repositories\SiteSettingsRepo;
 use Luster\Support\CollectiveFormUrlResolver;
+use Luster\Support\FormGuard;
 use Luster\Support\OwnerNotice;
 use Luster\Support\SuccessRenderer;
 
@@ -76,7 +77,8 @@ final class AdoptPublicController
         }
 
         // Honeypot — silent reject; fake success so bots see no difference
-        if ((string) $request->post('website_confirm', '') !== '') {
+        $guard = new FormGuard($this->app->getDatabase());
+        if ($guard->isTrapped($request)) {
             $session->remove('lstr_embed_return_to');
             $successTpl = (new ListingSettingsRepo($this->app->getDatabase()))->getSuccessTemplate($listingId) ?? '';
             $session->set('lstr_flash_success_html:' . $marker, SuccessRenderer::render($successTpl, 'adopt-submitted'));
@@ -90,9 +92,11 @@ final class AdoptPublicController
         // paths and double-counted others.
         $rateLimit->hitDefault($ip, RateLimit::ACTION_PUBLIC_ADOPT);
 
-        // Captcha — redirect with flash on failure so the form re-renders with a fresh question
-        if (!Captcha::validate((string) $request->post('captcha_answer', ''), 'adopt')) {
-            $session->set('lstr_flash_error:' . $marker, 'Incorrect answer — please try again.');
+        // The time check (FormGuard), then the question. Either way the fan gets
+        // the form back with what they typed, and a new question.
+        $form = $guard->check($request, 'adopt', $listingId);
+        if (!$form->ok() || !Captcha::validate((string) $request->post('captcha_answer', ''), $form)) {
+            $session->set('lstr_flash_error:' . $marker, $form->message ?? 'Incorrect answer — please try again.');
             $session->set('lstr_flash_old:' . $marker, [
                 'name'    => trim((string) $request->post('name',    '')),
                 'email'   => trim((string) $request->post('email',   '')),
@@ -212,7 +216,8 @@ final class AdoptPublicController
         }
 
         // Honeypot — silent reject; fake success so bots see no difference
-        if ((string) $request->post('website_confirm', '') !== '') {
+        $guard = new FormGuard($this->app->getDatabase());
+        if ($guard->isTrapped($request)) {
             $session->remove('lstr_embed_return_to');
             $session->set('lstr_flash_success_html:' . $marker, SuccessRenderer::render('', 'adopt-submitted'));
             return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $fallbackUrl);
@@ -225,9 +230,11 @@ final class AdoptPublicController
         // some rejection paths and double-counted others.
         $rateLimit->hitDefault($ip, RateLimit::ACTION_PUBLIC_ADOPT);
 
-        // Captcha
-        if (!Captcha::validate((string) $request->post('captcha_answer', ''), 'adopt')) {
-            $session->set('lstr_flash_error:' . $marker, 'Incorrect answer — please try again.');
+        // The time check (FormGuard), then the question. Either way the fan gets
+        // the form back with what they typed, and a new question.
+        $form = $guard->check($request, 'adopt', 0);
+        if (!$form->ok() || !Captcha::validate((string) $request->post('captcha_answer', ''), $form)) {
+            $session->set('lstr_flash_error:' . $marker, $form->message ?? 'Incorrect answer — please try again.');
             $session->set('lstr_flash_old:' . $marker, [
                 'listing_id' => trim((string) $request->post('listing_id', '')),
                 'name'       => trim((string) $request->post('name',       '')),

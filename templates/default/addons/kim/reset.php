@@ -49,9 +49,7 @@ if (isset($form_html) && $form_html !== null) {
     <?= $f['email'] ?>
 
     <!-- Honeypot — hidden from humans, filled by bots -->
-    <div style="display:none" aria-hidden="true">
-      <input type="text" name="website_confirm" tabindex="-1" autocomplete="off">
-    </div>
+    <?= $guard_fields ?>
 
     <div class="fl-form-actions">
       <button class="fl-submit fl-btn" type="submit">Send Reset Link</button>

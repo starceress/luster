@@ -46,9 +46,7 @@ use Luster\Core\View;
     <?= $f['password_confirm'] ?>
 
     <!-- Honeypot — hidden from humans, filled by bots -->
-    <div style="display:none" aria-hidden="true">
-      <input type="text" name="website_confirm" tabindex="-1" autocomplete="off">
-    </div>
+    <?= $guard_fields ?>
 
     <?= $f['captcha_answer'] ?>
 

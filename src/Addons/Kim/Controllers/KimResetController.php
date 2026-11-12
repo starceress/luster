@@ -23,6 +23,7 @@ use Luster\Core\Response;
 use Luster\Core\Validator;
 use Luster\Repositories\EmailTemplateRepo;
 use Luster\Repositories\SiteSettingsRepo;
+use Luster\Support\FormGuard;
 use Luster\Support\SuccessRenderer;
 
 /**
@@ -69,7 +70,8 @@ final class KimResetController
         }
 
         // Honeypot — silent reject; same neutral message so bots see no difference
-        if ((string) $request->post('website_confirm', '') !== '') {
+        $guard = new FormGuard($this->app->getDatabase());
+        if ($guard->isTrapped($request)) {
             $session->remove('lstr_embed_return_to');
             $session->set('lstr_flash_success_html:kim_reset', SuccessRenderer::render('', 'reset-sent'));
             return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $fallbackUrl);

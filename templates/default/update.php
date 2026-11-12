@@ -47,9 +47,7 @@ if (isset($form_html)) {
     </div>
 
     <!-- Honeypot -->
-    <div style="display:none" aria-hidden="true">
-      <input type="text" name="website_confirm" tabindex="-1" autocomplete="off">
-    </div>
+    <?= $guard_fields ?>
 
     <div class="fl-form-actions">
       <button type="submit" class="fl-submit">Sign In</button>
@@ -92,9 +90,7 @@ if (isset($form_html)) {
     <?= $f['new_password_confirm'] ?>
 
     <!-- Honeypot -->
-    <div style="display:none" aria-hidden="true">
-      <input type="text" name="website_confirm" tabindex="-1" autocomplete="off">
-    </div>
+    <?= $guard_fields ?>
 
     <div class="fl-field fl-field--danger">
       <label class="fl-label fl-label-danger">

@@ -14,7 +14,6 @@ declare(strict_types=1);
 
 namespace Luster\Controllers\Admin;
 
-use Luster\Core\Captcha;
 use Luster\Core\Countries;
 use Luster\Core\ListingLifecycleService;
 use Luster\Core\Mailer;
@@ -3101,7 +3100,7 @@ final class ListingController extends AdminController
      */
     private function renderJoinFormPreview(string $tpl, string $listingTitle, string $listingUrl, string $listingSubject, bool $countryFieldEnabled, array $fields): string
     {
-        $captchaQuestion = Captcha::getQuestion('join');
+        [$captchaQuestion, $guardFields] = $this->previewForm('join');
         $countrySelect   = Countries::buildSelect('');
         $fb = $this->app->getFormFieldBuilder();
 
@@ -3150,7 +3149,7 @@ final class ListingController extends AdminController
         ];
 
         $inner = FormTemplateRenderer::expandTokens($tpl, $tokens);
-        return FormTemplateRenderer::wrapForm($inner, '#', $this->app->getCSRF()->token(), false, preview: true);
+        return FormTemplateRenderer::wrapForm($inner, '#', $this->app->getCSRF()->token(), $guardFields, false, preview: true);
     }
 
     private function ltplPreviewCodesSubmitForm(string $tpl, object $listing): string
@@ -3165,7 +3164,7 @@ final class ListingController extends AdminController
      */
     private function renderCodesSubmitFormPreview(string $tpl, string $listingTitle, string $listingUrl, string $listingSubject = ''): string
     {
-        $captchaQuestion = Captcha::getQuestion('code_submit');
+        [$captchaQuestion, $guardFields] = $this->previewForm('code_submit');
         $fb = $this->app->getFormFieldBuilder();
 
         $descriptors = [
@@ -3197,7 +3196,7 @@ final class ListingController extends AdminController
         ];
 
         $inner = FormTemplateRenderer::expandTokens($tpl, $tokens);
-        return FormTemplateRenderer::wrapForm($inner, '#', $this->app->getCSRF()->token(), true, preview: true);
+        return FormTemplateRenderer::wrapForm($inner, '#', $this->app->getCSRF()->token(), $guardFields, true, preview: true);
     }
 
     private function ltplPreviewAffiliateApplyForm(string $tpl, object $listing): string
@@ -3212,7 +3211,7 @@ final class ListingController extends AdminController
      */
     private function renderAffiliateApplyFormPreview(string $tpl, string $listingTitle, string $listingUrl, string $listingSubject = ''): string
     {
-        $captchaQuestion = Captcha::getQuestion('affiliate_apply');
+        [$captchaQuestion, $guardFields] = $this->previewForm('affiliate_apply');
         $fb = $this->app->getFormFieldBuilder();
 
         $descriptors = [
@@ -3247,7 +3246,7 @@ final class ListingController extends AdminController
         ];
 
         $inner = FormTemplateRenderer::expandTokens($tpl, $tokens);
-        return FormTemplateRenderer::wrapForm($inner, '#', $this->app->getCSRF()->token(), true, preview: true);
+        return FormTemplateRenderer::wrapForm($inner, '#', $this->app->getCSRF()->token(), $guardFields, true, preview: true);
     }
 
     private function ltplPreviewContactForm(string $tpl, object $listing): string
@@ -3304,7 +3303,8 @@ final class ListingController extends AdminController
         ]);
 
         $inner = FormTemplateRenderer::expandTokens($processed, $tokens);
-        return FormTemplateRenderer::wrapForm($inner, '#', $this->app->getCSRF()->token(), false, preview: true);
+        $guardFields = $this->previewTrap();
+        return FormTemplateRenderer::wrapForm($inner, '#', $this->app->getCSRF()->token(), $guardFields, false, preview: true);
     }
 
     /**
@@ -3346,7 +3346,8 @@ final class ListingController extends AdminController
         ]);
 
         $inner = FormTemplateRenderer::expandTokens($processed, $tokens);
-        return FormTemplateRenderer::wrapForm($inner, '#', $this->app->getCSRF()->token(), false, preview: true);
+        $guardFields = $this->previewTrap();
+        return FormTemplateRenderer::wrapForm($inner, '#', $this->app->getCSRF()->token(), $guardFields, false, preview: true);
     }
 
     // -----------------------------------------------------------------------
@@ -4020,7 +4021,8 @@ final class ListingController extends AdminController
         ]);
 
         $inner = FormTemplateRenderer::expandTokens($processed, $tokens);
-        return FormTemplateRenderer::wrapForm($inner, '#', $this->app->getCSRF()->token(), false, preview: true);
+        $guardFields = $this->previewTrap();
+        return FormTemplateRenderer::wrapForm($inner, '#', $this->app->getCSRF()->token(), $guardFields, false, preview: true);
     }
 
     /**
@@ -4061,7 +4063,8 @@ final class ListingController extends AdminController
         ]);
 
         $inner = FormTemplateRenderer::expandTokens($processed, $tokens);
-        return FormTemplateRenderer::wrapForm($inner, '#', $this->app->getCSRF()->token(), false, preview: true);
+        $guardFields = $this->previewTrap();
+        return FormTemplateRenderer::wrapForm($inner, '#', $this->app->getCSRF()->token(), $guardFields, false, preview: true);
     }
 
     private function gtplPreviewCodes(string $tpl, ?\Luster\Core\Request $request = null): string
@@ -4185,7 +4188,7 @@ final class ListingController extends AdminController
      */
     private function renderContactFormPreview(string $tpl, string $listingTitle, string $listingUrl, string $listingSubject = ''): string
     {
-        $captchaQuestion = Captcha::getQuestion('contact_listing');
+        [$captchaQuestion, $guardFields] = $this->previewForm('contact_listing');
         $fb = $this->app->getFormFieldBuilder();
 
         $subjectHtml = '<select id="contact-subject" name="subject" required>'
@@ -4227,7 +4230,7 @@ final class ListingController extends AdminController
         ];
 
         $inner = FormTemplateRenderer::expandTokens($tpl, $tokens);
-        return FormTemplateRenderer::wrapForm($inner, '#', $this->app->getCSRF()->token(), true, preview: true);
+        return FormTemplateRenderer::wrapForm($inner, '#', $this->app->getCSRF()->token(), $guardFields, true, preview: true);
     }
 
     private function gtplPreviewContactSent(string $tpl): string

@@ -34,7 +34,7 @@ use Luster\Support\DateFormatter;
   <input type="hidden" name="_csrf" value="<?= View::e($csrf_token) ?>">
   <input type="hidden" name="_luster_embed_form" value="collective_update">
   <input type="hidden" name="_cu_token" value="<?= View::e($raw_token) ?>">
-  <div style="display:none" aria-hidden="true"><input type="text" name="website_confirm" tabindex="-1" autocomplete="off"></div>
+  <?= $guard_fields ?>
   <p class="fl-form-intro">Updating memberships for: <strong><?= $token_email ?></strong></p>
   <p class="fl-form-intro">Select the listings to apply changes to below, fill in any fields you want to change, and click "Update Memberships." Leave a field blank to keep your current value.</p>
 

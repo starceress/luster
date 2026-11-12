@@ -26,6 +26,7 @@ use Luster\Repositories\EmailTemplateRepo;
 use Luster\Repositories\ListingRepo;
 use Luster\Repositories\ListingSettingsRepo;
 use Luster\Repositories\SiteSettingsRepo;
+use Luster\Support\FormGuard;
 use Luster\Support\OwnerNotice;
 use Luster\Support\SuccessRenderer;
 
@@ -70,16 +71,20 @@ final class KimSignupController
         }
 
         // Honeypot — silent reject; fake success so bots see no difference
-        if ((string) $request->post('website_confirm', '') !== '') {
+        $guard = new FormGuard($this->app->getDatabase());
+        if ($guard->isTrapped($request)) {
             $session->remove('lstr_embed_return_to');
             $session->set('lstr_flash_success_html:kim_signup', SuccessRenderer::render('', 'kim-signed-up'));
             return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $fallbackUrl);
         }
 
         // CAPTCHA
-        if (!Captcha::validate((string) $request->post('captcha_answer', ''), 'kim_signup')) {
+        // The time check (FormGuard), then the question. Either way the fan gets
+        // the form back with what they typed, and a new question.
+        $form = $guard->check($request, 'kim_signup', 0);
+        if (!$form->ok() || !Captcha::validate((string) $request->post('captcha_answer', ''), $form)) {
             $rateLimit->hit($ip, 'kim_signup', 5, 3600);
-            $session->set('lstr_flash_error:kim_signup', 'Incorrect answer — please try again.');
+            $session->set('lstr_flash_error:kim_signup', $form->message ?? 'Incorrect answer — please try again.');
             $session->set('lstr_flash_old:kim_signup', [
                 'name'         => trim((string) $request->post('name',         '')),
                 'email'        => trim((string) $request->post('email',        '')),

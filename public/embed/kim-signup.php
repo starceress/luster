@@ -167,7 +167,11 @@ foreach ($_lusterFanlistings as $_lusterFl) {
 }
 $_lusterFlSelectHtml .= '</select>';
 
-$_lusterCaptchaQ = \Luster\Core\Captcha::getQuestion('kim_signup');
+// This form's own entry (FormGuard): the time check, and its question's answer.
+$_lusterGuard       = new \Luster\Support\FormGuard($_lusterApp->getDatabase());
+$_lusterFormId      = $_lusterGuard->open('kim_signup', 0);
+$_lusterGuardFields = $_lusterGuard->fields($_lusterFormId);
+$_lusterCaptchaQ = \Luster\Core\Captcha::getQuestion($_lusterFormId);
 
 $_lusterF = $_lusterApp->getFormFieldBuilder()->build([
     ['type' => 'text',     'name' => 'name',             'id' => 'kim-name',             'label' => 'Name',                     'required' => true,  'value' => (string) ($_lusterOld['name']  ?? ''), 'attrs' => ['maxlength' => '100', 'autocomplete' => 'name']],
@@ -212,12 +216,13 @@ if ($_lusterKimSignupTpl !== '') {
         (string) $_lusterLinkList,
     ));
     $_lusterInnerHtml = FormTemplateRenderer::expandTokens($_lusterKimTplOut, $_lusterKimTokens);
-    $_lusterFormHtml  = FormTemplateRenderer::wrapForm($_lusterInnerHtml, $_lusterRedirectTo, $_lusterApp->getCSRF()->token(), false, false, $_lusterMarker);
+    $_lusterFormHtml  = FormTemplateRenderer::wrapForm($_lusterInnerHtml, $_lusterRedirectTo, $_lusterApp->getCSRF()->token(), $_lusterGuardFields, false, false, $_lusterMarker);
 }
 
 $_lusterHtml = $_lusterApp->getView()->render('default/addons/kim/signup.php', [
     'form_action' => $_lusterRedirectTo,
     'csrf_token'  => $_lusterApp->getCSRF()->token(),
+    'guard_fields'=> $_lusterGuardFields,
     'errors'      => $_lusterError !== ''
         ? '<p>' . htmlspecialchars($_lusterError, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</p>'
         : '',

@@ -19,9 +19,11 @@ trait RunsMemberSaveHarness
 
     /**
      * @param array<string, array<string, mixed>> $scenarios
+     * @param string $harness The harness file in this folder (embed-preview-harness.php runs this one with
+     *                        the embeds copied, for admin pages that run real embeds)
      * @return array<string, array<string, mixed>> Each scenario's result, under the same key.
      */
-    private function runScenarios(array $scenarios): array
+    private function runScenarios(array $scenarios, string $harness = 'member-save-harness.php'): array
     {
         if (!function_exists('proc_open')) {
             self::markTestSkipped('proc_open is not available');
@@ -44,7 +46,7 @@ trait RunsMemberSaveHarness
 
         $process = proc_open(
             [PHP_BINARY, '-d', 'sendmail_path=' . $sendmail, '-d', 'log_errors=1', '-d', 'display_errors=0', '-d', 'error_log=' . $logFile,
-                $support . 'member-save-harness.php', $scenarioFile, $mailFile, $logFile],
+                $support . $harness, $scenarioFile, $mailFile, $logFile],
             [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
             $pipes,
         );

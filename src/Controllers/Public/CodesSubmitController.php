@@ -28,6 +28,7 @@ use Luster\Repositories\ListingRepo;
 use Luster\Repositories\ListingSettingsRepo;
 use Luster\Repositories\SiteSettingsRepo;
 use Luster\Support\CollectiveFormUrlResolver;
+use Luster\Support\FormGuard;
 use Luster\Support\OwnerNotice;
 use Luster\Support\SuccessRenderer;
 
@@ -118,7 +119,8 @@ final class CodesSubmitController
         }
 
         // Honeypot — bots fill the hidden field; humans leave it blank
-        if ((string) $request->post('website_confirm', '') !== '') {
+        $guard = new FormGuard($this->app->getDatabase());
+        if ($guard->isTrapped($request)) {
             $session->remove('lstr_embed_return_to');
             $session->set('lstr_flash_success_html:' . $marker, SuccessRenderer::render('', 'code-submitted'));
             return Response::redirect($formUrl);
@@ -126,9 +128,12 @@ final class CodesSubmitController
 
         // Validate captcha
         $captchaAnswer = (string) $request->post('captcha', '');
-        if (!Captcha::validate($captchaAnswer, 'code_submit')) {
+        // The time check (FormGuard), then the question. Either way the fan gets
+        // the form back with what they typed, and a new question.
+        $form = $guard->check($request, 'code_submit', $listingId);
+        if (!$form->ok() || !Captcha::validate($captchaAnswer, $form)) {
             $rateLimit->hitDefault($ip, RateLimit::ACTION_PUBLIC_CODE_SUBMIT);
-            $session->set('lstr_flash_error:' . $marker, 'Incorrect answer to the anti-spam question. Please try again.');
+            $session->set('lstr_flash_error:' . $marker, $form->message ?? 'Incorrect answer to the anti-spam question. Please try again.');
             $session->set('lstr_flash_old:' . $marker, [
                 'submitter_name'  => $request->post('submitter_name',  ''),
                 'submitter_email' => $request->post('submitter_email', ''),

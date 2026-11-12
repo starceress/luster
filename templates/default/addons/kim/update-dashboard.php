@@ -55,9 +55,7 @@ if (($success_html ?? '') !== '') {
     <?php if (!empty($save_form_marker ?? '')): ?><input type="hidden" name="_luster_embed_form" value="<?= View::e($save_form_marker) ?>"><?php endif; ?>
 
     <!-- Honeypot -->
-    <div style="display:none" aria-hidden="true">
-      <input type="text" name="website_confirm" tabindex="-1" autocomplete="off">
-    </div>
+    <?= $guard_fields ?>
 
     <div class="fl-kim-table-wrap">
       <table class="fl-kim-table">

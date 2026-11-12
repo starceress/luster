@@ -20,6 +20,7 @@ use Luster\Repositories\ListingRepo;
 use Luster\Repositories\ListingSettingsRepo;
 use Luster\Repositories\SiteSettingsRepo;
 use Luster\Support\FormFieldBuilder;
+use Luster\Support\FormGuard;
 use Luster\Support\FormTemplateRenderer;
 use Luster\Support\ListingTemplateResolver;
 
@@ -151,7 +152,11 @@ $_lusterBaseUrl    = rtrim((string) $_lusterApp->getConfig()->get('embed_base_ur
 $_lusterFormAction = $_lusterRedirectTo;
 $_lusterWrapperTpl = $_lusterSettingsRepo->getWrapperTemplate($_lusterListingId) ?? '';
 
-$_lusterCaptchaQ      = Captcha::getQuestion('join');
+// This form's own entry (FormGuard): the time check, and its question's answer.
+$_lusterGuard       = new FormGuard($_lusterApp->getDatabase());
+$_lusterFormId      = $_lusterGuard->open('join', $_lusterListingId);
+$_lusterGuardFields = $_lusterGuard->fields($_lusterFormId);
+$_lusterCaptchaQ      = Captcha::getQuestion($_lusterFormId);
 $_lusterCountrySel    = Countries::buildSelect((string) ($_lusterOld['country'] ?? ''));
 $_lusterCountryEnabled = (bool) ($_lusterEmbedSettings['country_field_enabled'] ?? true);
 $_lusterFb         = $_lusterApp->getFormFieldBuilder();
@@ -213,6 +218,7 @@ if ($_lusterJoinFormTpl !== '') {
         $_lusterInnerHtml,
         $_lusterFormAction,
         $_lusterApp->getCSRF()->token(),
+        $_lusterGuardFields,
         false,
         false,
         $_lusterMarker,
@@ -226,6 +232,7 @@ $_lusterHtml = $_lusterApp->getView()->renderFragment('join.php', [
     'page_title'            => 'Join',
     'form_action'           => $_lusterFormAction,
     'csrf_token'            => $_lusterApp->getCSRF()->token(),
+    'guard_fields'          => $_lusterGuardFields,
     'errors'                => $_lusterError !== ''
         ? '<p>' . htmlspecialchars($_lusterError, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</p>'
         : '',
