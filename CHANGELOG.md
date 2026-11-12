@@ -225,6 +225,13 @@ release page.
   land right where you clicked: the same tab, filters, sorting and page. That goes for a form
   that had sat open too long, too: instead of a bare "403 Forbidden" page, you're back where you
   were, told nothing was changed, and can just press it again.
+- **Removing an affiliate's button on one listing doesn't take it from your other listings.** When
+  an affiliate is on several of your listings, the Fanatically import gave all of them one shared
+  button file. Changing or removing the button on one of them deleted that file, so the affiliate
+  lost its button everywhere else too. Now the file is only deleted once no affiliate uses it.
+- **Imported pictures: two small fixes.** A picture copied from a folder on your server is skipped
+  when it's over 10 MB, the same limit downloads and ZIPs already had. And when a ZIP of pictures
+  has two files with the same name, Luster copies the one it picked, not whichever comes first.
 
 **Changed:**
 - **Bulk Email from a listing's page starts with that listing's name as the subject.** Press Bulk

@@ -300,7 +300,7 @@ final class AffiliateController extends AdminController
 
             // All validation passed — now commit the image to disk
             if ($pendingMove !== null) {
-                $dir = dirname(__DIR__, 3) . '/public/uploads/affiliates/';
+                $dir = $this->uploadsDir();
                 if (!is_dir($dir)) {
                     mkdir($dir, 0755, true);
                     file_put_contents($dir . '.htaccess',
@@ -461,7 +461,7 @@ final class AffiliateController extends AdminController
             }
 
             // All validation passed — now commit image changes to disk
-            $dir = dirname(__DIR__, 3) . '/public/uploads/affiliates/';
+            $dir = $this->uploadsDir();
             if ($pendingMove !== null) {
                 if (!is_dir($dir)) {
                     mkdir($dir, 0755, true);
@@ -474,15 +474,12 @@ final class AffiliateController extends AdminController
                     $editQs = $fromFl > 0 ? '?from_listing=' . $fromFl : '';
                     return Response::redirect($baseUrl . '/admin/affiliates/' . $id . '/edit' . $editQs);
                 }
-                // New file is on disk — now safe to delete the old one
-                if ($image !== '' && file_exists($dir . $image)) {
-                    unlink($dir . $image);
-                }
+                // New file is on disk — now safe to delete the old one, unless
+                // another affiliate still uses it.
+                $this->deleteImageFileUnlessShared($image, $id);
                 $image = $pendingMove['filename'];
             } elseif ($deleteImage && $image !== '') {
-                if (file_exists($dir . $image)) {
-                    unlink($dir . $image);
-                }
+                $this->deleteImageFileUnlessShared($image, $id);
                 $image = '';
             }
 
@@ -530,8 +527,9 @@ final class AffiliateController extends AdminController
     // -----------------------------------------------------------------------
 
     /**
-     * Immediately deletes the affiliate's image from disk and clears the DB
-     * reference. Returns JSON {ok:true} on success or {ok:false,error:...}.
+     * Immediately deletes the affiliate's image from disk (unless another affiliate
+     * still uses the file) and clears the DB reference. Returns JSON {ok:true} on
+     * success or {ok:false,error:...}.
      */
     public function deleteImage(Request $request, array $params): Response
     {
@@ -552,11 +550,7 @@ final class AffiliateController extends AdminController
             return Response::json(['ok' => false, 'error' => 'No image to delete.']);
         }
 
-        $dir  = dirname(__DIR__, 3) . '/public/uploads/affiliates/';
-        $path = $dir . $filename;
-        if (is_file($path)) {
-            unlink($path);
-        }
+        $this->deleteImageFileUnlessShared($filename, $id);
 
         $affiliateRepo->updateImage($id, null);
 
@@ -1107,6 +1101,43 @@ final class AffiliateController extends AdminController
         } catch (\Exception) {
             return false;
         }
+    }
+
+    /** public/uploads/affiliates/, with the slash on the end. */
+    private function uploadsDir(): string
+    {
+        return $this->app->getBasePath() . '/public/uploads/affiliates/';
+    }
+
+    /**
+     * Deletes an affiliate's picture file, unless another affiliate still uses it.
+     *
+     * An affiliate on several listings is one row per listing, and the Fanatically
+     * import gave those rows one shared file. Deleting it because one of them changed
+     * its picture would take it from the others, so only the row lets go of it then.
+     * When Luster can't check, the file stays too: an unused file is harmless, a
+     * missing one isn't. Only a plain file name in the affiliates folder is ever
+     * deleted.
+     */
+    private function deleteImageFileUnlessShared(string $image, int $id): void
+    {
+        if ($image === '' || $image !== basename($image) || str_starts_with($image, '.')) {
+            return;
+        }
+        $path = $this->uploadsDir() . $image;
+        if (!is_file($path)) {
+            return;
+        }
+
+        try {
+            if ((new AffiliateRepo($this->app->getDatabase()))->imageUsedByAnother($image, $id)) {
+                return;
+            }
+        } catch (\Throwable) {
+            return;
+        }
+
+        unlink($path);
     }
 
     /**

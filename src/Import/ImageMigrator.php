@@ -77,11 +77,12 @@ final class ImageMigrator
      * @param string $sourcePath  Absolute path to the source image file.
      * @param string $targetSubDir  Subdirectory under uploads/ (e.g. 'affiliates')
      * @param string $prefix      Filename prefix (e.g. 'af_')
-     * @return string|null  New filename on success; null if file missing/invalid.
+     * @return string|null  New filename on success; null if file missing/invalid, or
+     *                      over MAX_BYTES like the other two modes.
      */
     public function copyFromPath(string $sourcePath, string $targetSubDir, string $prefix): ?string
     {
-        if (!is_file($sourcePath)) {
+        if (!self::isCopyableSize($sourcePath)) {
             return null;
         }
 
@@ -103,7 +104,18 @@ final class ImageMigrator
     /** Whether copyFromPath() would accept this file, without copying it. For previews. */
     public function canCopyFromPath(string $sourcePath): bool
     {
-        return is_file($sourcePath) && $this->detectMime($sourcePath) !== null;
+        return self::isCopyableSize($sourcePath) && $this->detectMime($sourcePath) !== null;
+    }
+
+    /** A file that's there and no bigger than MAX_BYTES, the cap the URL and ZIP modes have too. */
+    private static function isCopyableSize(string $path): bool
+    {
+        if (!is_file($path)) {
+            return false;
+        }
+        $size = filesize($path);
+
+        return $size !== false && $size <= self::MAX_BYTES;
     }
 
     // -----------------------------------------------------------------------
@@ -301,7 +313,11 @@ final class ImageMigrator
      * Extracts a single entry from an open ZipArchive and stores it.
      *
      * The ZIP's internal path is intentionally ignored — only the entry index
-     * is used to locate the data, preventing any path traversal.
+     * is used to locate the data, preventing any path traversal. It's read by
+     * index too, never by name: an archive can hold two entries with the same
+     * name, and opening by name reads the first of them, which may not be the one
+     * asked for. getFromIndex() is used because it reads a capped length and PHP
+     * 8.1 has it (getStreamIndex() is 8.2+).
      *
      * @param \ZipArchive $zip          Open archive.
      * @param int         $entryIndex   Entry index within the archive.
@@ -312,19 +328,13 @@ final class ImageMigrator
     public function matchFromZipEntry(\ZipArchive $zip, int $entryIndex, string $targetSubDir, string $prefix): ?string
     {
         $stat = $zip->statIndex($entryIndex);
-        if ($stat === false || $stat['size'] > 10 * 1024 * 1024) {
+        if ($stat === false || $stat['size'] > self::MAX_BYTES) {
             return null;
         }
 
-        $stream = $zip->getStream($zip->getNameIndex($entryIndex));
-        if ($stream === false) {
-            return null;
-        }
-
-        $data = stream_get_contents($stream, 10 * 1024 * 1024 + 1);
-        fclose($stream);
-
-        if ($data === false || $data === '') {
+        // One byte past the cap, so an entry whose stat undersold its size is caught.
+        $data = $zip->getFromIndex($entryIndex, self::MAX_BYTES + 1);
+        if (!is_string($data) || $data === '' || strlen($data) > self::MAX_BYTES) {
             return null;
         }
 

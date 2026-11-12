@@ -245,6 +245,75 @@ final class ImageMigratorTest extends TestCase
         });
     }
 
+    /** A real 1×1 GIF, different bytes from PNG. */
+    private const GIF = 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+
+    private const CAP = 10 * 1024 * 1024;
+
+    public function testALocalFileOverTheCapIsRefusedLikeTheOtherModes(): void
+    {
+        $migrator = new ImageMigrator($this->publicDir);
+        $source   = $this->publicDir . DIRECTORY_SEPARATOR . 'source';
+        mkdir($source);
+
+        // Still a PNG to finfo: the padding comes after the image data.
+        $atCap = $source . DIRECTORY_SEPARATOR . 'at-cap.png';
+        $png   = base64_decode(self::PNG);
+        file_put_contents($atCap, $png . str_repeat("\0", self::CAP - strlen($png)));
+        $overCap = $source . DIRECTORY_SEPARATOR . 'over-cap.png';
+        file_put_contents($overCap, $png . str_repeat("\0", self::CAP - strlen($png) + 1));
+
+        self::assertFalse($migrator->canCopyFromPath($overCap));
+        self::assertNull($migrator->copyFromPath($overCap, 'codes', 'cd_'));
+        self::assertSame([], glob($this->publicDir . '/uploads/codes/cd_*') ?: [], 'Nothing was stored');
+
+        self::assertTrue($migrator->canCopyFromPath($atCap));
+        $saved = $migrator->copyFromPath($atCap, 'codes', 'cd_');
+        self::assertNotNull($saved, 'Exactly the cap is fine');
+        self::assertSame(self::CAP, filesize($this->publicDir . '/uploads/codes/' . $saved));
+    }
+
+    public function testAZipEntryIsReadByItsOwnIndexWhenTwoShareAName(): void
+    {
+        $zipPath = $this->publicDir . DIRECTORY_SEPARATOR . 'two.zip';
+        file_put_contents($zipPath, self::zipOf([['pic.png', base64_decode(self::PNG)], ['pic.png', base64_decode(self::GIF)]]));
+        $zip = new \ZipArchive();
+        self::assertTrue($zip->open($zipPath) === true);
+        self::assertSame('pic.png', $zip->getNameIndex(1), 'Both entries really have the same name');
+
+        $migrator = new ImageMigrator($this->publicDir);
+        $second   = $migrator->matchFromZipEntry($zip, 1, 'codes', 'cd_');
+        $first    = $migrator->matchFromZipEntry($zip, 0, 'codes', 'cd_');
+        $zip->close();
+
+        self::assertNotNull($second);
+        self::assertSame(base64_decode(self::GIF), file_get_contents($this->publicDir . '/uploads/codes/' . $second), 'Entry 1, not the first with its name');
+        self::assertStringEndsWith('.gif', $second);
+        self::assertNotNull($first);
+        self::assertSame(base64_decode(self::PNG), file_get_contents($this->publicDir . '/uploads/codes/' . $first));
+    }
+
+    /**
+     * A ZIP built by hand (stored, no compression), because ZipArchive won't write
+     * two entries with one name, and real archives can have them.
+     *
+     * @param list<array{0: string, 1: string}> $entries name, bytes
+     */
+    private static function zipOf(array $entries): string
+    {
+        $local   = '';
+        $central = '';
+        foreach ($entries as [$name, $data]) {
+            $crc    = crc32($data);
+            $len    = strlen($data);
+            $offset = strlen($local);
+            $local .= pack('VvvvvvVVVvv', 0x04034b50, 20, 0, 0, 0, 0x21, $crc, $len, $len, strlen($name), 0) . $name . $data;
+            $central .= pack('VvvvvvvVVVvvvvvVV', 0x02014b50, 20, 20, 0, 0, 0, 0x21, $crc, $len, $len, strlen($name), 0, 0, 0, 0, 0, $offset) . $name;
+        }
+
+        return $local . $central . pack('VvvvvVVv', 0x06054b50, 0, 0, count($entries), count($entries), strlen($central), strlen($local), 0);
+    }
+
     private function deleteDir(string $path): void
     {
         if (!is_dir($path)) {

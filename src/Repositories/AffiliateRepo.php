@@ -420,6 +420,19 @@ final class AffiliateRepo
     }
 
     /**
+     * Whether an affiliate other than $exceptId has $image as its picture. One
+     * affiliate on several listings is several rows, and an import can give them one
+     * file (AffiliateController deletes it only when this says no).
+     */
+    public function imageUsedByAnother(string $image, int $exceptId): bool
+    {
+        $stmt = $this->db->prepare('SELECT 1 FROM lstr_affiliates WHERE image = :image AND id <> :id LIMIT 1');
+        $stmt->execute(['image' => $image, 'id' => $exceptId]);
+
+        return $stmt->fetchColumn() !== false;
+    }
+
+    /**
      * Returns the next available sort_order for a given scope (1-based).
      * Returns 1 when no affiliates exist in that scope yet.
      */
