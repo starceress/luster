@@ -136,7 +136,7 @@ if ($_lusterAdoptable === []) {
     $_lusterGuard       = new \Luster\Support\FormGuard($_lusterApp->getDatabase());
     $_lusterFormId      = $_lusterGuard->open('adopt', 0);
     $_lusterGuardFields = $_lusterGuard->fields($_lusterFormId);
-    $_lusterCaptchaQ    = Captcha::getQuestion($_lusterFormId);
+    $_lusterCaptchaQ    = Captcha::getQuestion($_lusterFormId, 0, new \Luster\Support\FormQuestions($_lusterApp->getDatabase()));
 
     $_lusterOldListingId    = (string) ($_lusterOld['listing_id'] ?? '');
     $_lusterListingOptions  = '<option value="">&#8212; Select a Listing &#8212;</option>';
@@ -153,7 +153,7 @@ if ($_lusterAdoptable === []) {
         ['type' => 'email',    'name' => 'email',          'id' => 'adopt-email',   'label' => 'Email',   'required' => true,  'value' => (string) ($_lusterOld['email']   ?? ''), 'attrs' => ['maxlength' => '255', 'autocomplete' => 'email']],
         ['type' => 'url',      'name' => 'url',            'id' => 'adopt-url',     'label' => 'Website URL', 'required' => false, 'value' => (string) ($_lusterOld['url']  ?? ''), 'attrs' => ['maxlength' => '500', 'placeholder' => 'https://', 'autocomplete' => 'url'], 'hint' => 'Optional'],
         ['type' => 'textarea', 'name' => 'message',        'id' => 'adopt-message', 'label' => 'Message', 'required' => false, 'value' => (string) ($_lusterOld['message'] ?? ''), 'attrs' => ['maxlength' => '2000', 'rows' => '5'], 'hint' => 'Optional'],
-        ['type' => 'text',     'name' => 'captcha_answer', 'id' => 'adopt-captcha', 'label' => 'Captcha: ' . $_lusterCaptchaQ, 'required' => true, 'attrs' => ['maxlength' => '10', 'autocomplete' => 'off']],
+        ['type' => 'text',     'name' => 'captcha_answer', 'id' => 'adopt-captcha', 'label' => 'Captcha: ' . $_lusterCaptchaQ, 'required' => true, 'attrs' => ['maxlength' => '100', 'autocomplete' => 'off']],
     ];
 
     $_lusterF = $_lusterApp->getFormFieldBuilder()->build($_lusterDescriptors, '');

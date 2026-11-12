@@ -19,6 +19,7 @@ use Luster\Core\Captcha;
 use Luster\Core\Response;
 use Luster\Core\UrlNormalizer;
 use Luster\Support\FormGuard;
+use Luster\Support\FormQuestions;
 
 /**
  * Abstract base for all admin controllers.
@@ -133,16 +134,19 @@ abstract class AdminController
     /**
      * A new-submission form preview's question and hidden fields (FormGuard),
      * made in preview mode: nothing goes in the session, so a preview never
-     * replaces what a public form open in another tab is waiting for.
+     * replaces what a public form open in another tab is waiting for. The
+     * question is one of the collective's (or the built-ins): a preview shows the
+     * template's layout, not one listing's question.
      *
      * @return array{0: string, 1: string} The question, and the hidden fields
      */
     protected function previewForm(string $formKey): array
     {
         return FormGuard::preview(function () use ($formKey): array {
-            $guard = new FormGuard($this->app->getDatabase());
+            $db    = $this->app->getDatabase();
+            $guard = new FormGuard($db);
             $id    = $guard->open($formKey, 0);
-            return [Captcha::getQuestion($id), $guard->fields($id)];
+            return [Captcha::getQuestion($id, 0, new FormQuestions($db)), $guard->fields($id)];
         });
     }
 

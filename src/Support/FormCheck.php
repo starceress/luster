@@ -37,7 +37,10 @@ final class FormCheck
         return $this->message === null;
     }
 
-    /** The answer kept with the form's question, or null (no question, or the check failed). */
+    /**
+     * What was kept with the form's question: its accepted answers, normalised
+     * (Captcha). Null when it had no question, or the check failed.
+     */
     public function answer(): mixed
     {
         return $this->entry['answer'] ?? null;

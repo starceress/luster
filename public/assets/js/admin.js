@@ -8414,6 +8414,31 @@ document.addEventListener('click', function (e) {
   }
 });
 
+// [data-q-add]/[data-q-remove]: the spam questions row editor (Settings, Spam
+// Filtering, and a listing's Security Questions tab). Works like Previous
+// Owners above: it clones the server-rendered <template data-q-template> row
+// from the same [data-q-editor], so the field names stay in the PHP markup.
+document.addEventListener('click', function (e) {
+  if (!e.target.closest) return;
+  var addBtn = e.target.closest('[data-q-add]');
+  if (addBtn) {
+    var editor = addBtn.closest('[data-q-editor]');
+    var tpl    = editor ? editor.querySelector('template[data-q-template]') : null;
+    var rows   = editor ? editor.querySelector('[data-q-rows]') : null;
+    if (tpl && rows) {
+      rows.appendChild(tpl.content.cloneNode(true));
+      var newBox = rows.lastElementChild ? rows.lastElementChild.querySelector('input') : null;
+      if (newBox) newBox.focus();
+    }
+    return;
+  }
+  var rmBtn = e.target.closest('[data-q-remove]');
+  if (rmBtn) {
+    var row = rmBtn.closest('[data-q-row]');
+    if (row) row.remove();
+  }
+});
+
 // ── 58. Additional Fields: "Detect Field Types" upload-and-scan modal ─────────
 //
 // Lets an admin upload a legacy per-listing template file (e.g. Enthusiast's

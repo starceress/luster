@@ -168,6 +168,30 @@ final class InstallerMigrationSyncTest extends TestCase
         self::assertStringContainsString('DROP COLUMN `join_confirmation_email`', $this->runner, 'Migration 111 drops it');
     }
 
+    public function testInstallerSpamQuestionsMatchMigration116(): void
+    {
+        preg_match('/CREATE TABLE IF NOT EXISTS `lstr_fanlisting_settings` \((.*?)\) ENGINE=/s', $this->installer, $settings);
+        self::assertNotEmpty($settings, 'Could not find the lstr_fanlisting_settings CREATE TABLE in install/index.php');
+        self::assertMatchesRegularExpression('/`own_questions`\s+TINYINT\(1\)\s+NOT NULL DEFAULT 0\s*,/', $settings[1]);
+        self::assertStringContainsString('ADD COLUMN `own_questions` TINYINT(1) NOT NULL DEFAULT 0', $this->runner);
+
+        // The same table either way, spacing aside.
+        $table = function (string $source): string {
+            preg_match('/CREATE TABLE IF NOT EXISTS `lstr_form_questions` \((.*?)\) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci/s', $source, $m);
+            self::assertNotEmpty($m, 'Could not find the lstr_form_questions CREATE TABLE');
+            return (string) preg_replace('/\s+/', ' ', trim($m[1]));
+        };
+        self::assertSame($table($this->installer), $table($this->runner));
+
+        // The runner adds the column before the table: FormQuestionRepo::ready() takes
+        // the table being there to mean the column is too.
+        $migration = (string) strstr((string) strstr($this->runner, '// --- Migration 116:'), '// Build results HTML', true);
+        self::assertLessThan(
+            strpos($migration, 'CREATE TABLE IF NOT EXISTS `lstr_form_questions`'),
+            strpos($migration, 'ADD COLUMN `own_questions`'),
+        );
+    }
+
     /**
      * Numbers from real migration headings only. Headings always have a colon
      * after the number ("// Migration 54: ..."); other comments in the runner

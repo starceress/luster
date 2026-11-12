@@ -3718,6 +3718,43 @@ try {
     $errors[] = 'Migration 115 &mdash; ' . htmlspecialchars($e->getMessage(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
 
+// --- Migration 116: spam questions on public forms.
+// lstr_form_questions holds the questions public forms ask instead of the old sum:
+// fanlisting_id 0 is the collective's list, any other number a listing's own. answers
+// is a JSON list of the accepted answers. lstr_fanlisting_settings.own_questions
+// switches a listing over to its own list (off unless the owner turns it on). The
+// column goes in before the table, because Luster takes the table being there to mean
+// the column is too (FormQuestionRepo::ready()). Until then forms ask the built-in
+// questions. The number goes in last. Safe to run again.
+try {
+    $chkOwnQuestions = $pdo->query(
+        "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+          WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'lstr_fanlisting_settings' AND COLUMN_NAME = 'own_questions'"
+    );
+    if ($chkOwnQuestions !== false && (int) $chkOwnQuestions->fetchColumn() === 0) {
+        $pdo->exec('ALTER TABLE `lstr_fanlisting_settings` ADD COLUMN `own_questions` TINYINT(1) NOT NULL DEFAULT 0');
+    }
+
+    $pdo->exec(
+        "CREATE TABLE IF NOT EXISTS `lstr_form_questions` (
+            `id`            INT UNSIGNED      NOT NULL AUTO_INCREMENT,
+            `fanlisting_id` INT UNSIGNED      NOT NULL DEFAULT 0,
+            `question`      VARCHAR(255)      NOT NULL,
+            `answers`       TEXT              NOT NULL,
+            `position`      SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+            PRIMARY KEY (`id`),
+            KEY `idx_form_questions_scope` (`fanlisting_id`, `position`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+    );
+
+    if (!(int) $pdo->query('SELECT COUNT(*) FROM `lstr_migrations` WHERE migration_number = 116')->fetchColumn()) {
+        $pdo->exec('INSERT IGNORE INTO `lstr_migrations` (migration_number) VALUES (116)');
+        $done[] = 'Migration 116: your public forms can ask your own spam questions now, for the whole collective or one listing.';
+    }
+} catch (PDOException $e) {
+    $errors[] = 'Migration 116 &mdash; ' . htmlspecialchars($e->getMessage(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+}
+
 // Build results HTML
 
 echo mig_page('Migration Results', 'Migration Results', 'All migrations have been processed.', mig_render_results($done, $errors), false, $migSelectedSkin);

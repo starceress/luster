@@ -153,7 +153,7 @@ if ($_lusterListingId === 0) {
     $_lusterGuard       = new \Luster\Support\FormGuard($_lusterApp->getDatabase());
     $_lusterFormId      = $_lusterGuard->open('affiliate_apply', 0);
     $_lusterGuardFields = $_lusterGuard->fields($_lusterFormId);
-    $_lusterCaptchaQ   = Captcha::getQuestion($_lusterFormId);
+    $_lusterCaptchaQ   = Captcha::getQuestion($_lusterFormId, 0, new \Luster\Support\FormQuestions($_lusterApp->getDatabase()));
     $_lusterWrapperTpl = '';
     $_lusterF          = $_lusterApp->getFormFieldBuilder()->build([
         ['type' => 'text',     'name' => 'name',           'id' => 'aff-name',    'label' => 'Site Name',                      'required' => true,  'value' => (string) ($_lusterOld['name']    ?? ''), 'attrs' => ['maxlength' => '200', 'autocomplete' => 'organization']],
@@ -161,7 +161,7 @@ if ($_lusterListingId === 0) {
         ['type' => 'email',    'name' => 'email',          'id' => 'aff-email',   'label' => 'Email',          'required' => true, 'value' => (string) ($_lusterOld['email']   ?? ''), 'attrs' => ['maxlength' => '255', 'autocomplete' => 'email']],
         ['type' => 'file',     'name' => 'image',          'id' => 'aff-image',   'label' => 'Site Button / Image (optional)', 'required' => false, 'attrs' => ['accept' => 'image/jpeg,image/png,image/gif,image/webp'], 'hint' => 'JPEG, PNG, GIF, or WebP. Max 500 KB.'],
         ['type' => 'textarea', 'name' => 'message',        'id' => 'aff-message', 'label' => 'Message (optional)',             'required' => false, 'value' => (string) ($_lusterOld['message'] ?? ''), 'attrs' => ['maxlength' => '2000', 'rows' => '4']],
-        ['type' => 'text',     'name' => 'captcha_answer', 'id' => 'aff-captcha', 'label' => 'Captcha: ' . $_lusterCaptchaQ,  'required' => true,  'attrs' => ['maxlength' => '10', 'autocomplete' => 'off']],
+        ['type' => 'text',     'name' => 'captcha_answer', 'id' => 'aff-captcha', 'label' => 'Captcha: ' . $_lusterCaptchaQ,  'required' => true,  'attrs' => ['maxlength' => '100', 'autocomplete' => 'off']],
     ], $_lusterWrapperTpl);
 
     $_lusterFormHtml = null;
@@ -276,7 +276,7 @@ $_lusterFormAction = $_lusterRedirectTo;
 $_lusterGuard       = new \Luster\Support\FormGuard($_lusterApp->getDatabase());
 $_lusterFormId      = $_lusterGuard->open('affiliate_apply', $_lusterListingId);
 $_lusterGuardFields = $_lusterGuard->fields($_lusterFormId);
-$_lusterCaptchaQ   = Captcha::getQuestion($_lusterFormId);
+$_lusterCaptchaQ   = Captcha::getQuestion($_lusterFormId, $_lusterListingId, new \Luster\Support\FormQuestions($_lusterApp->getDatabase()));
 $_lusterWrapperTpl = $_lusterSettingsRepo->getWrapperTemplate($_lusterListingId) ?? '';
 $_lusterF          = $_lusterApp->getFormFieldBuilder()->build([
     ['type' => 'text',     'name' => 'name',           'id' => 'aff-name',    'label' => 'Site Name',                      'required' => true,  'value' => (string) ($_lusterOld['name']    ?? ''), 'attrs' => ['maxlength' => '200', 'autocomplete' => 'organization']],
@@ -284,7 +284,7 @@ $_lusterF          = $_lusterApp->getFormFieldBuilder()->build([
     ['type' => 'email',    'name' => 'email',          'id' => 'aff-email',   'label' => 'Email',          'required' => true,  'value' => (string) ($_lusterOld['email']   ?? ''), 'attrs' => ['maxlength' => '255', 'autocomplete' => 'email']],
     ['type' => 'file',     'name' => 'image',          'id' => 'aff-image',   'label' => 'Site Button / Image (optional)', 'required' => false, 'attrs' => ['accept' => 'image/jpeg,image/png,image/gif,image/webp'], 'hint' => 'JPEG, PNG, GIF, or WebP. Max 500 KB.'],
     ['type' => 'textarea', 'name' => 'message',        'id' => 'aff-message', 'label' => 'Message (optional)',             'required' => false, 'value' => (string) ($_lusterOld['message'] ?? ''), 'attrs' => ['maxlength' => '2000', 'rows' => '4']],
-    ['type' => 'text',     'name' => 'captcha_answer', 'id' => 'aff-captcha', 'label' => 'Captcha: ' . $_lusterCaptchaQ,  'required' => true,  'attrs' => ['maxlength' => '10', 'autocomplete' => 'off']],
+    ['type' => 'text',     'name' => 'captcha_answer', 'id' => 'aff-captcha', 'label' => 'Captcha: ' . $_lusterCaptchaQ,  'required' => true,  'attrs' => ['maxlength' => '100', 'autocomplete' => 'off']],
 ], $_lusterWrapperTpl);
 
 $_lusterFormHtml        = null;

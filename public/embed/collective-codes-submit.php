@@ -119,7 +119,7 @@ $_lusterFormAction = $_lusterRedirectTo;
 $_lusterGuard       = new \Luster\Support\FormGuard($_lusterApp->getDatabase());
 $_lusterFormId      = $_lusterGuard->open('code_submit', 0);
 $_lusterGuardFields = $_lusterGuard->fields($_lusterFormId);
-$_lusterCaptchaQ   = Captcha::getQuestion($_lusterFormId);
+$_lusterCaptchaQ   = Captcha::getQuestion($_lusterFormId, 0, new \Luster\Support\FormQuestions($_lusterApp->getDatabase()));
 $_lusterWrapperTpl = '';
 
 $_lusterF = $_lusterApp->getFormFieldBuilder()->build([
@@ -127,7 +127,7 @@ $_lusterF = $_lusterApp->getFormFieldBuilder()->build([
     ['type' => 'text',  'name' => 'submitter_name',  'id' => 'sub-name',   'label' => 'Name',    'required' => true, 'value' => (string) ($_lusterOld['submitter_name']  ?? ''), 'attrs' => ['maxlength' => '150', 'autocomplete' => 'name']],
     ['type' => 'email', 'name' => 'submitter_email', 'id' => 'sub-email',  'label' => 'Email',              'required' => true,  'value' => (string) ($_lusterOld['submitter_email'] ?? ''), 'attrs' => ['maxlength' => '255', 'autocomplete' => 'email'], 'hint' => 'Used only to notify you when your code is approved.'],
     ['type' => 'url',   'name' => 'submitter_url',   'id' => 'sub-url',    'label' => 'Website URL (optional)', 'required' => false, 'value' => (string) ($_lusterOld['submitter_url']   ?? ''), 'attrs' => ['maxlength' => '255', 'placeholder' => 'https://', 'autocomplete' => 'url'], 'hint' => 'Displayed as a link on your donated code.'],
-    ['type' => 'text',  'name' => 'captcha',         'id' => 'captcha',    'label' => 'Captcha: ' . $_lusterCaptchaQ, 'required' => true, 'attrs' => ['maxlength' => '10', 'autocomplete' => 'off']],
+    ['type' => 'text',  'name' => 'captcha',         'id' => 'captcha',    'label' => 'Captcha: ' . $_lusterCaptchaQ, 'required' => true, 'attrs' => ['maxlength' => '100', 'autocomplete' => 'off']],
 ], $_lusterWrapperTpl);
 
 $_lusterSiteName = (string) ($_lusterConfig->get('site_name', '') ?: 'Collective');

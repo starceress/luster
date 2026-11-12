@@ -156,7 +156,7 @@ $_lusterWrapperTpl = $_lusterSettingsRepo->getWrapperTemplate($_lusterListingId)
 $_lusterGuard       = new FormGuard($_lusterApp->getDatabase());
 $_lusterFormId      = $_lusterGuard->open('join', $_lusterListingId);
 $_lusterGuardFields = $_lusterGuard->fields($_lusterFormId);
-$_lusterCaptchaQ      = Captcha::getQuestion($_lusterFormId);
+$_lusterCaptchaQ      = Captcha::getQuestion($_lusterFormId, $_lusterListingId, new \Luster\Support\FormQuestions($_lusterApp->getDatabase()));
 $_lusterCountrySel    = Countries::buildSelect((string) ($_lusterOld['country'] ?? ''));
 $_lusterCountryEnabled = (bool) ($_lusterEmbedSettings['country_field_enabled'] ?? true);
 $_lusterFb         = $_lusterApp->getFormFieldBuilder();
@@ -168,7 +168,7 @@ $_lusterDescriptors = [
     ...$_lusterFb->descriptorsFromAdditionalFields($_lusterFields, $_lusterOld),
     ['type' => 'password', 'name' => 'password',         'id' => 'join-password',         'label' => 'Password',         'required' => false, 'attrs' => ['maxlength' => '255', 'autocomplete' => 'new-password'], 'hint' => 'Minimum 12 characters. If left blank, one will be generated for you.'],
     ['type' => 'password', 'name' => 'password_confirm', 'id' => 'join-password-confirm', 'label' => 'Confirm Password', 'required' => false, 'attrs' => ['maxlength' => '255', 'autocomplete' => 'new-password']],
-    ['type' => 'text',     'name' => 'captcha_answer',   'id' => 'join-captcha',          'label' => 'Captcha: ' . $_lusterCaptchaQ, 'required' => true, 'attrs' => ['maxlength' => '10', 'autocomplete' => 'off']],
+    ['type' => 'text',     'name' => 'captcha_answer',   'id' => 'join-captcha',          'label' => 'Captcha: ' . $_lusterCaptchaQ, 'required' => true, 'attrs' => ['maxlength' => '100', 'autocomplete' => 'off']],
 ];
 $_lusterF = $_lusterFb->build($_lusterDescriptors, $_lusterWrapperTpl);
 

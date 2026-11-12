@@ -244,6 +244,7 @@ $dataExisting = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON_H
   <?php if ($rules_addon_installed ?? false): ?>
   <button class="tabs-btn" data-tab="rules">Rules</button>
   <?php endif; ?>
+  <button class="tabs-btn" data-tab="questions">Security Questions</button>
   <button class="tabs-btn" data-tab="templates">Templates</button>
   <button class="tabs-btn" data-tab="embed">Form URLs</button>
   <button class="tabs-btn" data-tab="snippets">Code Snippets</button>
@@ -260,6 +261,7 @@ $dataExisting = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON_H
       <?php if ($rules_addon_installed ?? false): ?>
       <option value="rules">Rules</option>
       <?php endif; ?>
+      <option value="questions">Security Questions</option>
       <option value="templates">Templates</option>
       <option value="embed">Form URLs</option>
       <option value="snippets">Code Snippets</option>
@@ -1456,6 +1458,67 @@ unset($listing_id, $_rules_embedded, $defaultBody, $bodyVal, $currentGateType, $
 </div>
 
 <?php endif; ?>
+<!-- ──── TAB: SECURITY QUESTIONS ────────────────────────────────────── -->
+<div id="tab-questions" class="tabs-panel">
+<?php
+  // FormQuestionsController::editorData() for this listing.
+  $fq = $form_questions ?? ['ready' => false, 'rows' => [], 'saved' => 0, 'own' => false, 'error' => null];
+?>
+<div class="card card--gradient">
+  <div class="panel-header">
+    <div class="panel-header-icon"><?= View::icon('form') ?></div>
+    <div class="panel-header-meta">
+      <div class="panel-header-title">Security Questions</div>
+      <div class="panel-header-sub">This listing's forms ask the collective's spam questions unless you give it its own here.</div>
+    </div>
+  </div>
+
+  <?php if (!$fq['ready']): ?>
+    <div class="card-body">
+      <div class="callout callout-warn">
+        <?= View::icon('alert') ?>
+        <div>Security questions need one more step after updating: go to <strong>Settings, System &amp; Updates</strong> and click <strong>Run migrations</strong>. Until then this listing's forms ask the built-in questions.</div>
+      </div>
+    </div>
+  <?php else: ?>
+    <form method="POST" action="<?= $b ?>/admin/listings/<?= (int) $listing->id ?>/questions" class="js-warn-unsaved">
+      <input type="hidden" name="_csrf" value="<?= View::e($csrf_token ?? '') ?>">
+
+      <div class="card-body">
+        <?php if ($fq['error'] !== null): ?><p class="field-error"><?= View::e($fq['error']) ?></p><?php endif; ?>
+
+        <div class="field-row">
+          <label class="field-label">Own Questions</label>
+          <div>
+            <label class="toggle-wrap">
+              <input type="checkbox" name="own_questions" value="1" id="fl-own-questions"
+                     <?= $fq['own'] ? 'checked' : '' ?>>
+              <span class="toggle-label">Ask this listing's own questions instead of the collective's</span>
+            </label>
+            <p class="form-hint">Covers this listing's Join, Contact, Affiliate Application and Code Donation forms. With this on and no questions below, they ask the collective's questions (<a href="<?= $b ?>/admin/settings#panel-blacklist" class="link">Settings, Spam Filtering</a>).</p>
+          </div>
+        </div>
+
+        <div class="field-row">
+          <label class="field-label">Questions</label>
+          <div>
+            <?php
+              $qRows = $fq['rows'];
+              require LUSTER_BASE . '/templates/admin/_form-question-rows.php';
+            ?>
+            <p class="form-hint">Separate accepted answers with commas. Capitals don't matter, and neither do quote marks, a <code>.</code> <code>!</code> or <code>?</code> at the end, or a leading "a", "an" or "the", so "A cow." matches <code>cow</code>. Numbers count as typed, so list <code>4, four</code> if both should pass. Questions about this fandom work well: fans know them, bots don't.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="composer-footer">
+        <button type="submit" class="btn btn-primary">Save Security Questions</button>
+      </div>
+    </form>
+  <?php endif; ?>
+</div>
+</div><!-- /#tab-questions -->
+
 <!-- ──── TAB: ADDITIONAL FIELDS ─────────────────────────────────────── -->
 <div id="tab-fields" class="tabs-panel">
 

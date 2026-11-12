@@ -49,6 +49,7 @@ use Luster\Repositories\CodesRepo;
 use Luster\Support\CodesTemplateRenderer;
 use Luster\Support\SuccessRenderer;
 use Luster\Repositories\ErrorLogRepo;
+use Luster\Repositories\FormQuestionRepo;
 use Luster\Repositories\JoinedListingRepo;
 use Luster\Repositories\ListingLifecycleRepo;
 use Luster\Repositories\ListingRepo;
@@ -890,7 +891,7 @@ final class SettingsController extends AdminController
             ['type' => 'email',    'name' => 'email',          'id' => 'aff-email',   'label' => 'Email',           'required' => true, 'value' => '', 'attrs' => ['maxlength' => '255', 'autocomplete' => 'email']],
             ['type' => 'file',     'name' => 'image',          'id' => 'aff-image',   'label' => 'Site Button / Image (optional)', 'required' => false, 'attrs' => ['accept' => 'image/jpeg,image/png,image/gif,image/webp'], 'hint' => 'JPEG, PNG, GIF, or WebP. Max 500 KB.'],
             ['type' => 'textarea', 'name' => 'message',        'id' => 'aff-message', 'label' => 'Message (optional)',             'required' => false, 'value' => '', 'attrs' => ['maxlength' => '2000', 'rows' => '4']],
-            ['type' => 'text',     'name' => 'captcha_answer', 'id' => 'aff-captcha', 'label' => 'Captcha: ' . $captchaQuestion,   'required' => true,  'attrs' => ['maxlength' => '10', 'autocomplete' => 'off']],
+            ['type' => 'text',     'name' => 'captcha_answer', 'id' => 'aff-captcha', 'label' => 'Captcha: ' . $captchaQuestion,   'required' => true,  'attrs' => ['maxlength' => '100', 'autocomplete' => 'off']],
         ];
         $f = $fb->build($descriptors, '');
 
@@ -937,7 +938,7 @@ final class SettingsController extends AdminController
             ['type' => 'email',    'name' => 'email',         'id' => 'adopt-email',   'label' => 'Email',       'required' => true,  'value' => '', 'attrs' => ['maxlength' => '255', 'autocomplete' => 'email']],
             ['type' => 'url',      'name' => 'url',           'id' => 'adopt-url',     'label' => 'Website URL', 'required' => false, 'value' => '', 'attrs' => ['maxlength' => '500', 'placeholder' => 'https://', 'autocomplete' => 'url'], 'hint' => 'Optional'],
             ['type' => 'textarea', 'name' => 'message',       'id' => 'adopt-message', 'label' => 'Message',     'required' => false, 'value' => '', 'attrs' => ['maxlength' => '2000', 'rows' => '5'], 'hint' => 'Optional'],
-            ['type' => 'text',     'name' => 'captcha_answer','id' => 'adopt-captcha', 'label' => 'Captcha: ' . $captchaQuestion, 'required' => true, 'attrs' => ['maxlength' => '10', 'autocomplete' => 'off']],
+            ['type' => 'text',     'name' => 'captcha_answer','id' => 'adopt-captcha', 'label' => 'Captcha: ' . $captchaQuestion, 'required' => true, 'attrs' => ['maxlength' => '100', 'autocomplete' => 'off']],
         ];
         $f = $fb->build($descriptors, '');
 
@@ -974,6 +975,7 @@ final class SettingsController extends AdminController
                       . '<option value="1">' . SampleTemplateData::LISTING_TITLE . '</option>'
                       . '</select>';
 
+        [$captchaQuestion, $guardFields] = $this->previewForm('kim_signup');
         $descriptors = [
             ['type' => 'text',     'name' => 'name',             'id' => 'kim-name',             'label' => 'Name',                    'required' => true,  'value' => '', 'attrs' => ['maxlength' => '100', 'autocomplete' => 'name']],
             ['type' => 'url',      'name' => 'url',              'id' => 'kim-url',              'label' => 'Website URL (optional)',   'required' => false, 'value' => '', 'attrs' => ['maxlength' => '500', 'placeholder' => 'https://', 'autocomplete' => 'url']],
@@ -981,7 +983,7 @@ final class SettingsController extends AdminController
             ['type' => 'select',   'name' => 'fanlisting_id',    'id' => 'kim-fanlisting',       'label' => 'Fanlisting Interested In','required' => true,  'raw_input' => $flSelectHtml],
             ['type' => 'password', 'name' => 'password',         'id' => 'kim-password',         'label' => 'Password',                'required' => true,  'attrs' => ['maxlength' => '255', 'autocomplete' => 'new-password'], 'hint' => 'Minimum 12 characters.'],
             ['type' => 'password', 'name' => 'password_confirm', 'id' => 'kim-password-confirm', 'label' => 'Confirm Password',        'required' => true,  'attrs' => ['maxlength' => '255', 'autocomplete' => 'new-password']],
-            ['type' => 'text',     'name' => 'captcha_answer',   'id' => 'kim-captcha',          'label' => 'Captcha: 2 + 3',          'required' => true,  'attrs' => ['maxlength' => '10', 'autocomplete' => 'off']],
+            ['type' => 'text',     'name' => 'captcha_answer',   'id' => 'kim-captcha',          'label' => 'Captcha: ' . $captchaQuestion, 'required' => true, 'attrs' => ['maxlength' => '100', 'autocomplete' => 'off']],
         ];
         $f = $fb->build($descriptors, '');
 
@@ -1001,7 +1003,7 @@ final class SettingsController extends AdminController
             '{field_password_confirm_input}'      => $f['password_confirm_input'],
             '{captcha_block}'                     => $f['captcha_answer'],
             '{captcha_block_input}'               => $f['captcha_answer_input'] ?? '',
-            '{captcha_question}'                  => '2 + 3',
+            '{captcha_question}'                  => View::e($captchaQuestion),
             '{submit_button}'                     => '<button type="submit" class="fl-submit">Sign Up</button>',
             '{clear_button}'                      => '<button type="reset" class="fl-btn-secondary">Clear</button>',
             '{kim_update_url}'                    => '#',
@@ -1011,7 +1013,6 @@ final class SettingsController extends AdminController
 
         $tplOut = TemplateEngine::conditionals($tpl, \Luster\Addons\Kim\KimFormLinks::signUpConditions('#', '#', '#'));
         $inner  = FormTemplateRenderer::expandTokens($tplOut, $tokens);
-        [, $guardFields] = $this->previewForm('kim_signup'); // the form's id too; its question stays '2 + 3' here
         return FormTemplateRenderer::wrapForm($inner, '#', $this->app->getCSRF()->token(), $guardFields, false, preview: true);
     }
 
@@ -1467,7 +1468,7 @@ final class SettingsController extends AdminController
             ['type' => 'text',  'name' => 'submitter_name',  'id' => 'sub-name',    'label' => 'Name',                       'required' => true,  'value' => '', 'attrs' => ['maxlength' => '150', 'autocomplete' => 'name']],
             ['type' => 'email', 'name' => 'submitter_email', 'id' => 'sub-email',   'label' => 'Email',                      'required' => true,  'value' => '', 'attrs' => ['maxlength' => '255', 'autocomplete' => 'email'], 'hint' => 'Used only to notify you when your code is approved.'],
             ['type' => 'url',   'name' => 'submitter_url',   'id' => 'sub-url',     'label' => 'Website (optional)',         'required' => false, 'value' => '', 'attrs' => ['maxlength' => '255', 'placeholder' => 'https://', 'autocomplete' => 'url'], 'hint' => 'Displayed as a link on your donated code.'],
-            ['type' => 'text',  'name' => 'captcha',         'id' => 'captcha',     'label' => 'Captcha: ' . $captchaQuestion, 'required' => true, 'attrs' => ['maxlength' => '10', 'autocomplete' => 'off']],
+            ['type' => 'text',  'name' => 'captcha',         'id' => 'captcha',     'label' => 'Captcha: ' . $captchaQuestion, 'required' => true, 'attrs' => ['maxlength' => '100', 'autocomplete' => 'off']],
         ];
         $f = $fb->build($descriptors, '');
 
@@ -1515,7 +1516,7 @@ final class SettingsController extends AdminController
             ['type' => 'url',      'name' => 'url',            'id' => 'contact-url',     'label' => 'Website URL', 'required' => false, 'value' => '', 'attrs' => ['maxlength' => '255', 'autocomplete' => 'url']],
             ['type' => 'select',   'name' => 'subject',        'id' => 'contact-subject', 'label' => 'Subject',     'required' => true,  'raw_input' => $subjectHtml],
             ['type' => 'textarea', 'name' => 'message',        'id' => 'contact-message', 'label' => 'Message',     'required' => true,  'value' => '', 'attrs' => ['maxlength' => '5000', 'rows' => '6']],
-            ['type' => 'text',     'name' => 'captcha_answer', 'id' => 'contact-captcha', 'label' => 'Captcha: ' . $captchaQuestion, 'required' => true, 'attrs' => ['maxlength' => '10', 'autocomplete' => 'off']],
+            ['type' => 'text',     'name' => 'captcha_answer', 'id' => 'contact-captcha', 'label' => 'Captcha: ' . $captchaQuestion, 'required' => true, 'attrs' => ['maxlength' => '100', 'autocomplete' => 'off']],
         ];
         $f = $fb->build($descriptors, '');
 
@@ -1832,6 +1833,8 @@ final class SettingsController extends AdminController
             'current_admin_id'     => $adminId,
             'blacklist_entries'    => $blacklistEntries,
             'rate_limit_blocks'    => $rateLimitBlocks,
+            // The Spam Questions card (FormQuestionsController saves it).
+            'form_questions'       => (new FormQuestionsController($this->app))->editorData(FormQuestionRepo::COLLECTIVE),
             'my_ip'                => $request->ip(),
             'site_settings'        => $siteSettings,
             'community_skins'      => $communitySkins,

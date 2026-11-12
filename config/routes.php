@@ -24,6 +24,7 @@ use Luster\Controllers\Admin\BulkEmailController;
 use Luster\Controllers\Admin\AdminUsersController;
 use Luster\Controllers\Admin\AdminUpdateController;
 use Luster\Controllers\Admin\BlacklistController;
+use Luster\Controllers\Admin\FormQuestionsController;
 use Luster\Controllers\Admin\RateLimitsController;
 use Luster\Controllers\Admin\EmailPasswordController;
 use Luster\Controllers\Admin\EmailTemplatesController;
@@ -195,6 +196,8 @@ return [
             ListingController::class, 'emailTemplatesRedirect');
         $router->post('/admin/listings/{id}/embed',
             ListingController::class, 'saveEmbed');
+        $router->post('/admin/listings/{id}/questions',
+            FormQuestionsController::class, 'saveListing');
         $router->post('/admin/listings/{id}/update',
             ListingController::class, 'update');
         $router->post('/admin/listings/{id}/delete',
@@ -635,6 +638,11 @@ return [
             BlacklistController::class, 'index');
         $router->post('/admin/blacklist/add',
             BlacklistController::class, 'add');
+        // Spam questions (literal paths, registered before the {id} route)
+        $router->post('/admin/blacklist/questions',
+            FormQuestionsController::class, 'saveCollective');
+        $router->post('/admin/blacklist/questions/reset',
+            FormQuestionsController::class, 'resetCollective');
         $router->post('/admin/blacklist/{id}/delete',
             BlacklistController::class, 'delete');
 

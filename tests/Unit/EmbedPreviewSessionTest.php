@@ -40,7 +40,7 @@ final class EmbedPreviewSessionTest extends TestCase
         self::assertNull($r['error']);
         $forms = $r['display']['forms_before'];
         self::assertCount(1, $forms, "The fan's Join form");
-        self::assertIsInt(array_values($forms)[0]['answer'] ?? null, 'with its question');
+        self::assertNotEmpty(array_values($forms)[0]['answer'] ?? null, "with its question's answers");
         self::assertSame($r['display']['session_before'], $r['display']['session_after'],
             "The whole session as it was: the fan's entry, message, typed details, success, where they go back to, sign-in");
         self::assertFalse($r['display']['previewing_after']);
@@ -48,7 +48,7 @@ final class EmbedPreviewSessionTest extends TestCase
         // The previews ran the real forms, with an id that has no entry, and showed
         // none of what was waiting for the fan.
         self::assertStringContainsString('name="' . FormGuard::ID_FIELD . '" value="' . FormGuard::PREVIEW_ID . '"', $r['display']['preview:join']);
-        self::assertMatchesRegularExpression('/Captcha: \d+ [+-] \d+/', $r['display']['preview:join']);
+        self::assertMatchesRegularExpression('/Captcha: [^<]+\?/', $r['display']['preview:join'], 'A built-in question (no migration in this fixture)');
 
         // The Compat Test is a POST, but each embed runs as a fan's first visit, so
         // Join, Update and Reset draw their forms instead of nothing. Update asks

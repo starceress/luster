@@ -124,7 +124,7 @@ $_lusterFormAction = isset($luster_contact_action)
 $_lusterGuard       = new \Luster\Support\FormGuard($_lusterApp->getDatabase());
 $_lusterFormId      = $_lusterGuard->open('contact_collective', 0);
 $_lusterGuardFields = $_lusterGuard->fields($_lusterFormId);
-$_lusterCaptchaQ   = Captcha::getQuestion($_lusterFormId);
+$_lusterCaptchaQ   = Captcha::getQuestion($_lusterFormId, 0, new \Luster\Support\FormQuestions($_lusterApp->getDatabase()));
 $_lusterWrapperTpl = '';
 
 $_lusterSubjOld = (string) ($_lusterOld['subject'] ?? '');
@@ -142,7 +142,7 @@ $_lusterF = $_lusterApp->getFormFieldBuilder()->build([
     ['type' => 'url',      'name' => 'url',            'id' => 'contact-url',     'label' => 'Website URL (optional)', 'required' => false, 'value' => (string) ($_lusterOld['url']     ?? ''), 'attrs' => ['maxlength' => '255', 'autocomplete' => 'url']],
     ['type' => 'select',   'name' => 'subject',        'id' => 'contact-subject', 'label' => 'Subject',     'required' => true,  'raw_input' => $_lusterSubjHtml],
     ['type' => 'textarea', 'name' => 'message',        'id' => 'contact-message', 'label' => 'Message',     'required' => true,  'value' => (string) ($_lusterOld['message'] ?? ''), 'attrs' => ['maxlength' => '5000', 'rows' => '6']],
-    ['type' => 'text',     'name' => 'captcha_answer', 'id' => 'contact-captcha', 'label' => 'Captcha: ' . $_lusterCaptchaQ, 'required' => true, 'attrs' => ['maxlength' => '10', 'autocomplete' => 'off']],
+    ['type' => 'text',     'name' => 'captcha_answer', 'id' => 'contact-captcha', 'label' => 'Captcha: ' . $_lusterCaptchaQ, 'required' => true, 'attrs' => ['maxlength' => '100', 'autocomplete' => 'off']],
 ], $_lusterWrapperTpl);
 
 $_lusterContactTpl = (string) ($_lusterSiteRepo->get('collective_contact_form_template') ?? '');

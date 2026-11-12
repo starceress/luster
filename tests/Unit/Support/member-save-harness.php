@@ -554,7 +554,7 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
                     $display['entry:' . $file . ':' . $lid] = $opened === [] ? strip_tags(substr($html, 0, 300)) : [
                         'form'     => $opened[0]['form'],
                         'scope'    => $opened[0]['scope'],
-                        'answered' => is_int($opened[0]['answer'] ?? null),
+                        'answered' => is_array($opened[0]['answer'] ?? null) && $opened[0]['answer'] !== [],
                         'in_page'  => str_contains($html, 'name="' . \Luster\Support\FormGuard::ID_FIELD . '" value="' . $ids[0] . '"'),
                         'opened'   => count($opened),
                     ];

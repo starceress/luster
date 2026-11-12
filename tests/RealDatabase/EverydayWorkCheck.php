@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Luster\Tests\RealDatabase;
 
+use Luster\Support\FormQuestions;
+
 /** What an owner and their fans do most days, through the real forms. */
 final class EverydayWorkCheck
 {
@@ -22,6 +24,7 @@ final class EverydayWorkCheck
         self::addMembers($report, $site, $listing);
         self::joinAsAFan($report, $site, $listing);
         self::approveTheFan($report, $site, $listing);
+        self::setSpamQuestions($report, $site, $listing);
         self::addAField($report, $site, $listing);
 
         $affiliate = self::addAffiliate($report, $site, $listing);
@@ -125,11 +128,77 @@ final class EverydayWorkCheck
         $report->check('a fan can join and waits for approval', $pending !== false && (int) $pending === 1, $page->excerpt());
     }
 
-    /** @param array<string, mixed> $listing */
     /**
-     * What a fan sends with the Join form on $form: their details, the sum's
-     * answer, the site's trap left empty, and the form's id. Null when the page
-     * doesn't show all of those.
+     * The owner's spam questions (Migration 116): the collective's list from
+     * Settings, then the listing's own with its switch on, each asked by the Join
+     * form in turn, and back to the built-ins at the end.
+     *
+     * @param array<string, mixed> $listing
+     */
+    private static function setSpamQuestions(Report $report, LusterSite $site, array $listing): void
+    {
+        $id  = (int) $listing['listingid'];
+        $fan = new Browser($site->url);
+
+        $site->browser->get('/public/admin/settings');
+        $page = $site->browser->post('/public/admin/blacklist/questions', [
+            'q_question' => ['Which café is ours?', 'What is our mascot?'],
+            'q_answers'  => ['Café Luna, the Luna', 'a cat'],
+        ]);
+        $saved = $site->rows('SELECT question, answers FROM lstr_form_questions WHERE fanlisting_id = 0 ORDER BY position');
+        $report->check(
+            "the collective's spam questions save",
+            array_column($saved, 'question') === ['Which café is ours?', 'What is our mascot?']
+                && json_decode((string) ($saved[0]['answers'] ?? ''), true) === ['Café Luna', 'the Luna'],
+            $page->excerpt()
+        );
+        $asked = self::questionOn($fan->get('/embed-host.php?embed=join&listing=' . $id));
+        $report->check("a listing's Join form asks the collective's questions", in_array($asked, ['Which café is ours?', 'What is our mascot?'], true), (string) $asked);
+
+        $site->browser->get('/public/admin/listings/' . $id . '/edit');
+        $page = $site->browser->post('/public/admin/listings/' . $id . '/questions', [
+            'own_questions' => '1',
+            'q_question'    => ['Which cat is the mascot?'],
+            'q_answers'     => ['Luna'],
+        ]);
+        $own = $site->value('SELECT own_questions FROM lstr_fanlisting_settings WHERE fanlisting_id = :id', ['id' => $id]);
+        $report->check("a listing's own spam questions switch on", $own !== false && (int) $own === 1, $page->excerpt());
+        $asked = self::questionOn($fan->get('/embed-host.php?embed=join&listing=' . $id));
+        $report->check('then its Join form asks its own', $asked === 'Which cat is the mascot?', (string) $asked);
+
+        // Back as they were, for the checks after this one.
+        $site->browser->get('/public/admin/settings');
+        $site->browser->post('/public/admin/blacklist/questions/reset');
+        $site->browser->get('/public/admin/listings/' . $id . '/edit');
+        $site->browser->post('/public/admin/listings/' . $id . '/questions', ['q_question' => [''], 'q_answers' => ['']]);
+        $left = (int) $site->value('SELECT COUNT(*) FROM lstr_form_questions');
+        $report->check('going back to the built-in questions empties the list', $left === 0, (string) $left);
+        $asked = self::questionOn($fan->get('/embed-host.php?embed=join&listing=' . $id));
+        $report->check('and the Join form asks a built-in one again', isset(self::builtInAnswers()[(string) $asked]), (string) $asked);
+    }
+
+    /** The question in a form's "Captcha: ..." label, or null when there isn't one. */
+    private static function questionOn(Page $form): ?string
+    {
+        return preg_match('/Captcha: ([^<]+)/', $form->body, $label) === 1
+            ? trim(html_entity_decode($label[1], ENT_QUOTES | ENT_HTML5, 'UTF-8'))
+            : null;
+    }
+
+    /** @return array<string, string> Each built-in question, with an answer it accepts. */
+    private static function builtInAnswers(): array
+    {
+        $answers = [];
+        foreach (FormQuestions::BUILT_IN as $question) {
+            $answers[$question['question']] = $question['answers'][0];
+        }
+        return $answers;
+    }
+
+    /**
+     * What a fan sends with the Join form on $form: their details, the answer to
+     * its question (a built-in one: nothing else is saved yet), the site's trap
+     * left empty, and the form's id. Null when the page doesn't show all of those.
      *
      * @return array<string, string>|null
      */
@@ -139,7 +208,8 @@ final class EverydayWorkCheck
             ? html_entity_decode($found[1], ENT_QUOTES)
             : '';
         $formId = $form->hiddenValue('_luster_form_id');
-        if ($trap === '' || $formId === '' || preg_match('/(\d+)\s*([+-])\s*(\d+)/', (string) strstr($form->body, 'captcha'), $sum) !== 1) {
+        $answer = self::builtInAnswers()[(string) self::questionOn($form)] ?? null;
+        if ($trap === '' || $formId === '' || $answer === null) {
             return null;
         }
 
@@ -151,7 +221,7 @@ final class EverydayWorkCheck
             'password'           => '',
             'password_confirm'   => '',
             $trap                => '',
-            'captcha_answer'     => (string) ($sum[2] === '+' ? (int) $sum[1] + (int) $sum[3] : (int) $sum[1] - (int) $sum[3]),
+            'captcha_answer'     => $answer,
             '_luster_form_id'    => $formId,
             '_luster_embed_form' => $form->hiddenValue('_luster_embed_form'),
         ];

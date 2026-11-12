@@ -171,7 +171,7 @@ $_lusterFlSelectHtml .= '</select>';
 $_lusterGuard       = new \Luster\Support\FormGuard($_lusterApp->getDatabase());
 $_lusterFormId      = $_lusterGuard->open('kim_signup', 0);
 $_lusterGuardFields = $_lusterGuard->fields($_lusterFormId);
-$_lusterCaptchaQ = \Luster\Core\Captcha::getQuestion($_lusterFormId);
+$_lusterCaptchaQ = \Luster\Core\Captcha::getQuestion($_lusterFormId, 0, new \Luster\Support\FormQuestions($_lusterApp->getDatabase()));
 
 $_lusterF = $_lusterApp->getFormFieldBuilder()->build([
     ['type' => 'text',     'name' => 'name',             'id' => 'kim-name',             'label' => 'Name',                     'required' => true,  'value' => (string) ($_lusterOld['name']  ?? ''), 'attrs' => ['maxlength' => '100', 'autocomplete' => 'name']],
@@ -180,7 +180,7 @@ $_lusterF = $_lusterApp->getFormFieldBuilder()->build([
     ['type' => 'select',   'name' => 'fanlisting_id',   'id' => 'kim-fanlisting',       'label' => 'Fanlisting Interested In', 'required' => true,  'raw_input' => $_lusterFlSelectHtml],
     ['type' => 'password', 'name' => 'password',         'id' => 'kim-password',         'label' => 'Password (optional)',       'required' => false, 'attrs' => ['maxlength' => '255', 'autocomplete' => 'new-password'], 'hint' => 'Leave blank to auto-generate. Minimum 12 characters if choosing your own.'],
     ['type' => 'password', 'name' => 'password_confirm', 'id' => 'kim-password-confirm', 'label' => 'Confirm Password',         'required' => false, 'attrs' => ['maxlength' => '255', 'autocomplete' => 'new-password']],
-    ['type' => 'text',     'name' => 'captcha_answer',   'id' => 'kim-captcha',          'label' => 'Captcha: ' . $_lusterCaptchaQ, 'required' => true, 'attrs' => ['maxlength' => '10', 'autocomplete' => 'off']],
+    ['type' => 'text',     'name' => 'captcha_answer',   'id' => 'kim-captcha',          'label' => 'Captcha: ' . $_lusterCaptchaQ, 'required' => true, 'attrs' => ['maxlength' => '100', 'autocomplete' => 'off']],
 ], $_lusterWrapperTpl);
 
 $_lusterFormHtml     = null;

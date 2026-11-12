@@ -946,7 +946,7 @@ $srcBadge = static function (string $key) use ($ct): string {
             <?= $tok('collective_affiliate_apply_form_template', '{field_message_input}', '{field_message_input}', 'Just the message textarea element.') ?>
             <?= $tok('collective_affiliate_apply_form_template', '{captcha_block}',       '{captcha_block}',       'Full label + input block for the captcha field.') ?>
             <?= $tok('collective_affiliate_apply_form_template', '{captcha_block_input}', '{captcha_block_input}', 'Just the captcha text input element.') ?>
-            <?= $tok('collective_affiliate_apply_form_template', '{captcha_question}',    '{captcha_question}',    'The arithmetic question text only (e.g. "2 + 3").') ?>
+            <?= $tok('collective_affiliate_apply_form_template', '{captcha_question}',    '{captcha_question}',    'The captcha question text on its own.') ?>
             <?= $tok('collective_affiliate_apply_form_template', '{submit_button}',       '{submit_button}',       'The submit button.') ?>
             <?= $tok('collective_affiliate_apply_form_template', '{clear_button}',        '{clear_button}',        'A reset button that clears the form.') ?>
           </tbody></table>
@@ -1118,7 +1118,7 @@ $srcBadge = static function (string $key) use ($ct): string {
             <?= $tok('collective_adoption_form_template', '{field_message_input}',    '{field_message_input}',    'Just the Message textarea.') ?>
             <?= $tok('collective_adoption_form_template', '{captcha_block}',          '{captcha_block}',          'Full label + input block for the captcha field.') ?>
             <?= $tok('collective_adoption_form_template', '{captcha_block_input}',    '{captcha_block_input}',    'Just the captcha text input element.') ?>
-            <?= $tok('collective_adoption_form_template', '{captcha_question}',       '{captcha_question}',       'The arithmetic question text only.') ?>
+            <?= $tok('collective_adoption_form_template', '{captcha_question}',       '{captcha_question}',       'The captcha question text on its own.') ?>
             <?= $tok('collective_adoption_form_template', '{submit_button}',          '{submit_button}',          'The submit button.') ?>
             <?= $tok('collective_adoption_form_template', '{clear_button}',           '{clear_button}',           'A reset button that clears the form.') ?>
           </tbody></table>

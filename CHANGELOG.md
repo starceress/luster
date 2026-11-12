@@ -36,6 +36,14 @@ release page.
   grab one and reuse it. Bonus fixes: two tabs of the same form don't trip each other up
   anymore, and opening a preview in the admin panel doesn't break a form you have open in
   another tab. A form that was already open when you update needs sending one more time.
+- **Your forms ask a real question instead of a math sum, and you can write your own.** Out of
+  the box, each form asks one of 10 easy questions, like "What color is snow?". Swap them for
+  your own in **Settings → Spam Filtering → Spam Questions**. Questions about your own site
+  work best: the built-in ones are the same on every Luster site, so a spam bot made for
+  Luster could know them. A listing can ask its own questions too: turn them on in its new
+  **Security Questions** tab. Answers aren't fussy, so capitals, quote marks, a full stop at the
+  end, or "a" and "the" in front don't matter: "A cow." counts for `cow`. Run the migration step
+  after updating to get the editors (until then, forms ask the built-in questions).
 
 **Fixed:**
 - **Your Statistics and Affiliates templates stay put now.** If your Statistics template

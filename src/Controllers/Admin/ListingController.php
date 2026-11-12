@@ -30,6 +30,7 @@ use Luster\Repositories\CodeDonorsRepo;
 use Luster\Repositories\CodesRepo;
 use Luster\Repositories\FieldRepo;
 use Luster\Repositories\EmailTemplateRepo;
+use Luster\Repositories\FormQuestionRepo;
 use Luster\Repositories\ImportRecordRepo;
 use Luster\Repositories\ListingLifecycleRepo;
 use Luster\Repositories\ListingRepo;
@@ -1573,6 +1574,12 @@ final class ListingController extends AdminController
             $db->prepare('DELETE FROM lstr_listing_previous_owners WHERE fanlisting_id = :id')
                ->execute(['id' => $id]);
         } catch (\Throwable) {}
+        // The listing's own spam questions. Skipped only before Migration 116; a
+        // failed delete throws like the required ones above.
+        $formQuestions = new FormQuestionRepo($db);
+        if ($formQuestions->ready()) {
+            $formQuestions->deleteScope($id);
+        }
         try {
             $db->prepare('DELETE FROM lstr_listing_categories WHERE fanlisting_id = :id')
                ->execute(['id' => $id]);
@@ -2692,6 +2699,8 @@ final class ListingController extends AdminController
             'code_status_counts'  => $codeStatusCounts,
             'total_codes'         => count($allCodes),
             'uploads_url'         => $this->app->getBaseUrl() . '/uploads/codes',
+            // The Security Questions tab (FormQuestionsController saves it).
+            'form_questions'      => (new FormQuestionsController($this->app))->editorData($id),
         ];
     }
 
@@ -3112,7 +3121,7 @@ final class ListingController extends AdminController
             ...$fb->descriptorsFromAdditionalFields($fields, []),
             ['type' => 'password', 'name' => 'password',         'id' => 'join-password',         'label' => 'Password',         'required' => false, 'attrs' => ['maxlength' => '255', 'autocomplete' => 'new-password'], 'hint' => 'Minimum 12 characters. If left blank, one will be generated for you.'],
             ['type' => 'password', 'name' => 'password_confirm', 'id' => 'join-password-confirm', 'label' => 'Confirm Password', 'required' => false, 'attrs' => ['maxlength' => '255', 'autocomplete' => 'new-password']],
-            ['type' => 'text',     'name' => 'captcha_answer',   'id' => 'join-captcha',          'label' => 'Captcha: ' . $captchaQuestion, 'required' => true, 'attrs' => ['maxlength' => '10', 'autocomplete' => 'off']],
+            ['type' => 'text',     'name' => 'captcha_answer',   'id' => 'join-captcha',          'label' => 'Captcha: ' . $captchaQuestion, 'required' => true, 'attrs' => ['maxlength' => '100', 'autocomplete' => 'off']],
         ];
         $f = $fb->build($descriptors, '');
 
@@ -3172,7 +3181,7 @@ final class ListingController extends AdminController
             ['type' => 'text',  'name' => 'submitter_name',  'id' => 'sub-name',    'label' => 'Name',    'required' => true,  'value' => '', 'attrs' => ['maxlength' => '150', 'autocomplete' => 'name']],
             ['type' => 'email', 'name' => 'submitter_email', 'id' => 'sub-email',   'label' => 'Email',             'required' => true,  'value' => '', 'attrs' => ['maxlength' => '255', 'autocomplete' => 'email'], 'hint' => 'Used only to notify you when your code is approved.'],
             ['type' => 'url',   'name' => 'submitter_url',   'id' => 'sub-url',     'label' => 'Website (optional)', 'required' => false, 'value' => '', 'attrs' => ['maxlength' => '255', 'placeholder' => 'https://', 'autocomplete' => 'url'], 'hint' => 'Displayed as a link on your donated code.'],
-            ['type' => 'text',  'name' => 'captcha',         'id' => 'captcha',     'label' => 'Captcha: ' . $captchaQuestion, 'required' => true, 'attrs' => ['maxlength' => '10', 'autocomplete' => 'off']],
+            ['type' => 'text',  'name' => 'captcha',         'id' => 'captcha',     'label' => 'Captcha: ' . $captchaQuestion, 'required' => true, 'attrs' => ['maxlength' => '100', 'autocomplete' => 'off']],
         ];
         $f = $fb->build($descriptors, '');
 
@@ -3220,7 +3229,7 @@ final class ListingController extends AdminController
             ['type' => 'email',    'name' => 'email',          'id' => 'aff-email',   'label' => 'Email',           'required' => true, 'value' => '', 'attrs' => ['maxlength' => '255', 'autocomplete' => 'email']],
             ['type' => 'file',     'name' => 'image',          'id' => 'aff-image',   'label' => 'Site Button / Image (optional)', 'required' => false, 'attrs' => ['accept' => 'image/jpeg,image/png,image/gif,image/webp'], 'hint' => 'JPEG, PNG, GIF, or WebP. Max 500 KB.'],
             ['type' => 'textarea', 'name' => 'message',        'id' => 'aff-message', 'label' => 'Message (optional)',             'required' => false, 'value' => '', 'attrs' => ['maxlength' => '2000', 'rows' => '4']],
-            ['type' => 'text',     'name' => 'captcha_answer', 'id' => 'aff-captcha', 'label' => 'Captcha: ' . $captchaQuestion,   'required' => true,  'attrs' => ['maxlength' => '10', 'autocomplete' => 'off']],
+            ['type' => 'text',     'name' => 'captcha_answer', 'id' => 'aff-captcha', 'label' => 'Captcha: ' . $captchaQuestion,   'required' => true,  'attrs' => ['maxlength' => '100', 'autocomplete' => 'off']],
         ];
         $f = $fb->build($descriptors, '');
 
@@ -4204,7 +4213,7 @@ final class ListingController extends AdminController
             ['type' => 'url',      'name' => 'url',            'id' => 'contact-url',     'label' => 'Website URL', 'required' => false, 'value' => '', 'attrs' => ['maxlength' => '255', 'autocomplete' => 'url']],
             ['type' => 'select',   'name' => 'subject',        'id' => 'contact-subject', 'label' => 'Subject',     'required' => true,  'raw_input' => $subjectHtml],
             ['type' => 'textarea', 'name' => 'message',        'id' => 'contact-message', 'label' => 'Message',     'required' => true,  'value' => '', 'attrs' => ['maxlength' => '5000', 'rows' => '6']],
-            ['type' => 'text',     'name' => 'captcha_answer', 'id' => 'contact-captcha', 'label' => 'Captcha: ' . $captchaQuestion, 'required' => true, 'attrs' => ['maxlength' => '10', 'autocomplete' => 'off']],
+            ['type' => 'text',     'name' => 'captcha_answer', 'id' => 'contact-captcha', 'label' => 'Captcha: ' . $captchaQuestion, 'required' => true, 'attrs' => ['maxlength' => '100', 'autocomplete' => 'off']],
         ];
         $f = $fb->build($descriptors, '');
 

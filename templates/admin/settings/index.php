@@ -808,6 +808,64 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
 
 <!-- ──── PANEL: SPAM FILTERING───────────────────────────────────────────── -->
     <div id="panel-blacklist" class="mini-nav-panel">
+      <?php
+        // FormQuestionsController::editorData() for the collective (0).
+        $fq = $form_questions ?? ['ready' => false, 'rows' => [], 'saved' => 0, 'own' => false, 'error' => null];
+      ?>
+      <div class="card card--gradient" id="spam-questions">
+        <div class="panel-header">
+          <div class="panel-header-icon">
+            <?= View::icon('form') ?>
+          </div>
+          <div class="panel-header-meta">
+            <div class="panel-header-title">Spam Questions</div>
+            <div class="panel-header-sub">Every public form asks one of these at random. People answer it easily; spam bots usually can't.</div>
+          </div>
+        </div>
+
+        <?php if (!$fq['ready']): ?>
+          <div class="card-body">
+            <div class="callout callout-warn">
+              <?= View::icon('alert') ?>
+              <div>Spam questions need one more step after updating: go to <strong>System &amp; Updates</strong> and click <strong>Run migrations</strong>. Until then your forms ask the 10 built-in questions.</div>
+            </div>
+          </div>
+        <?php else: ?>
+          <?php if ($fq['saved'] > 0): ?>
+            <form method="POST" action="<?= $b ?>/admin/blacklist/questions/reset" class="card-body"
+                  data-confirm="Go back to the built-in questions? Your own questions will be deleted.">
+              <input type="hidden" name="_csrf" value="<?= View::e($csrf_token ?? '') ?>">
+              <p class="form-hint">Your forms ask your own <?= (int) $fq['saved'] ?> question<?= $fq['saved'] === 1 ? '' : 's' ?>.</p>
+              <button type="submit" class="btn btn-quaternary btn-sm">Go Back to the Built-In Questions</button>
+            </form>
+          <?php endif; ?>
+
+          <form method="POST" action="<?= $b ?>/admin/blacklist/questions" class="js-warn-unsaved">
+            <input type="hidden" name="_csrf" value="<?= View::e($csrf_token ?? '') ?>">
+
+            <div class="card-body">
+              <?php if ($fq['saved'] === 0): ?>
+                <p class="form-hint">Your forms ask these 10 built-in questions. Change them and save to use your own instead.</p>
+              <?php endif; ?>
+              <?php if ($fq['error'] !== null): ?><p class="field-error"><?= View::e($fq['error']) ?></p><?php endif; ?>
+
+              <?php
+                $qRows = $fq['rows'];
+                require LUSTER_BASE . '/templates/admin/_form-question-rows.php';
+              ?>
+
+              <p class="form-hint">Separate accepted answers with commas. Capitals don't matter, and neither do quote marks, a <code>.</code> <code>!</code> or <code>?</code> at the end, or a leading "a", "an" or "the", so "A cow." matches <code>cow</code>. Numbers count as typed, so list <code>4, four</code> if both should pass.</p>
+              <p class="form-hint">The built-in questions are the same on every Luster site, so a spam bot made for Luster could know them. Questions about your own site are stronger.</p>
+              <p class="form-hint">A listing can ask its own questions instead: turn them on in its <strong>Security Questions</strong> tab.</p>
+            </div>
+
+            <div class="composer-footer">
+              <button type="submit" class="btn btn-primary">Save Questions</button>
+            </div>
+          </form>
+        <?php endif; ?>
+      </div>
+
       <div class="card card--gradient">
         <div class="panel-header">
           <div class="panel-header-icon">

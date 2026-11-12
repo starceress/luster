@@ -9,6 +9,7 @@ use Luster\Core\Config;
 use Luster\Core\Database;
 use Luster\Core\Request;
 use Luster\Support\FormGuard;
+use Luster\Support\FormQuestions;
 use Luster\Tests\Unit\Support\TracingPdo;
 use PDO;
 use PHPUnit\Framework\TestCase;
@@ -244,36 +245,52 @@ final class FormGuardTest extends TestCase
     // The question's answer, in the form's entry
     // ------------------------------------------------------------------
 
-    /** @return array{0: string, 1: int} The form's id and the answer kept for it */
+    /**
+     * Shows a form with its question. This fixture has no questions table (Migration
+     * 116 not run), so it's a built-in one, and its answers are kept normalised.
+     *
+     * @return array{0: string, 1: list<string>} The form's id and the answers kept for it
+     */
     private function shownWithQuestion(FormGuard $guard, string $formKey = 'join', int $scope = 4): array
     {
         $id       = $guard->open($formKey, $scope);
-        $question = Captcha::getQuestion($id);
-        self::assertMatchesRegularExpression('/^(\d+) ([+-]) (\d+)$/', $question);
-        $answer = $_SESSION[FormGuard::SESSION_KEY][$id]['answer'];
-        preg_match('/^(\d+) ([+-]) (\d+)$/', $question, $m);
-        self::assertSame($m[2] === '+' ? (int) $m[1] + (int) $m[3] : (int) $m[1] - (int) $m[3], $answer);
-        self::assertGreaterThanOrEqual(1, $answer);
-        return [$id, $answer];
+        $question = Captcha::getQuestion($id, $scope, new FormQuestions($this->db));
+        $builtIn  = array_column(FormQuestions::BUILT_IN, 'answers', 'question');
+        self::assertArrayHasKey($question, $builtIn, 'A built-in question');
+        $answers = $_SESSION[FormGuard::SESSION_KEY][$id]['answer'];
+        self::assertSame($builtIn[$question], $answers, 'Its accepted answers');
+        return [$id, $answers];
     }
 
     public function testTheRightAnswerPassesAndAWrongOneDoesnt(): void
     {
         $guard = $this->guard();
-        [$id, $answer] = $this->shownWithQuestion($guard);
-        [$id2, $answer2] = $this->shownWithQuestion($guard);
+        [$id, $answers] = $this->shownWithQuestion($guard);
+        [$id2, $answers2] = $this->shownWithQuestion($guard);
         $this->now += 5;
 
         $form = $guard->check(self::post([FormGuard::ID_FIELD => $id]), 'join', 4);
-        self::assertTrue(Captcha::validate(' ' . $answer . ' ', $form));
-        self::assertFalse(Captcha::validate((string) ($answer + 1), $form));
+        self::assertTrue(Captcha::validate(' The ' . strtoupper(end($answers)) . '. ', $form), 'Matched the forgiving way');
+        self::assertFalse(Captcha::validate('not it', $form));
         self::assertFalse(Captcha::validate('', $form));
+        self::assertFalse(Captcha::validate('?', $form), 'Only punctuation is empty, and empty never matches');
         self::assertFalse(Captcha::validate(['x'], $form));
+        self::assertFalse(Captcha::validate(str_repeat('a', 401), $form));
 
         $again = $guard->check(self::post([FormGuard::ID_FIELD => $id]), 'join', 4);
-        self::assertFalse(Captcha::validate((string) $answer, $again), 'One try per form shown');
+        self::assertFalse(Captcha::validate($answers[0], $again), 'One try per form shown');
 
-        self::assertTrue(Captcha::validate((string) $answer2, $guard->check(self::post([FormGuard::ID_FIELD => $id2]), 'join', 4)), 'The other tab kept its own sum');
+        self::assertTrue(Captcha::validate($answers2[0], $guard->check(self::post([FormGuard::ID_FIELD => $id2]), 'join', 4)), 'The other tab kept its own question');
+    }
+
+    public function testAnAnswerKeptAsANumberIsntAccepted(): void
+    {
+        // An entry from before questions (Phase A kept the sum's answer as a number).
+        $guard = $this->guard();
+        $id    = $guard->open('join', 4);
+        FormGuard::keepAnswer($id, 7);
+        $this->now += 5;
+        self::assertFalse(Captcha::validate('7', $guard->check(self::post([FormGuard::ID_FIELD => $id]), 'join', 4)));
     }
 
     public function testAnOldSlotAnswerIsntReadAnyMore(): void
@@ -298,15 +315,15 @@ final class FormGuardTest extends TestCase
         [$id, $question] = FormGuard::preview(function () use ($guard): array {
             self::assertTrue(FormGuard::previewing());
             $id = $guard->open('join', 4);
-            return [$id, Captcha::getQuestion($id)];
+            return [$id, Captcha::getQuestion($id, 4, new FormQuestions($this->db))];
         });
 
         self::assertSame(FormGuard::PREVIEW_ID, $id);
-        self::assertMatchesRegularExpression('/^\d+ [+-] \d+$/', $question, 'It still shows a question');
+        self::assertContains($question, array_column(FormQuestions::BUILT_IN, 'question'), 'It still shows a question');
         self::assertSame($before, $_SESSION, 'No entry, no answer, and the open form is as it was');
         self::assertFalse(FormGuard::previewing());
 
-        Captcha::getQuestion(FormGuard::PREVIEW_ID);
+        Captcha::getQuestion(FormGuard::PREVIEW_ID, 4, new FormQuestions($this->db));
         self::assertSame($before, $_SESSION, 'The preview id never has an entry');
         self::assertArrayHasKey($open, $_SESSION[FormGuard::SESSION_KEY]);
     }
