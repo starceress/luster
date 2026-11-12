@@ -49,6 +49,21 @@ final class EmbedPreviewSessionTest extends TestCase
         // none of what was waiting for the fan.
         self::assertStringContainsString('name="' . FormGuard::ID_FIELD . '" value="' . FormGuard::PREVIEW_ID . '"', $r['display']['preview:join']);
         self::assertMatchesRegularExpression('/Captcha: \d+ [+-] \d+/', $r['display']['preview:join']);
+
+        // The Compat Test is a POST, but each embed runs as a fan's first visit, so
+        // Join, Update and Reset draw their forms instead of nothing. Update asks
+        // for a sign-in: Ann's sign-in in the session isn't the preview's to use.
+        // Afterwards the Compat Test's own request is back.
+        foreach (['join' => 'join:1', 'update' => 'update:1', 'reset' => 'reset:1'] as $type => $marker) {
+            self::assertStringContainsString('name="_luster_embed_form" value="' . $marker . '"', $r['display']['compat:' . $type], "The Compat Test shows the {$type} form");
+            self::assertSame(
+                ['method' => 'POST', 'get' => ['from' => 'admin'], 'post' => ['_csrf' => $r['display']['csrf'], 'listing_id' => '1', 'embed_type' => $type]],
+                $r['display']['compat_request:' . $type],
+                "{$type}: the request is put back"
+            );
+        }
+        self::assertStringContainsString('name="' . FormGuard::ID_FIELD . '" value="' . FormGuard::PREVIEW_ID . '"', $r['display']['compat:join']);
+        self::assertStringNotContainsString('ann@example.com', $r['display']['compat:update'], 'Update stays on its sign-in step');
         foreach ($r['display'] as $name => $html) {
             if (is_string($html)) {
                 foreach (['Waiting Fan', 'waiting@example.com', 'Incorrect answer, please try again.', 'Waiting success'] as $theirs) {
@@ -118,6 +133,8 @@ final class EmbedPreviewSessionTest extends TestCase
         self::assertNull($r['error']);
         self::assertStringContainsString('Error:', $r['display']['preview:join'], 'The embed threw');
         self::assertStringContainsString('Embed error:', $r['display']['compat:members']);
+        self::assertSame('POST', $r['display']['compat_request:members']['method'], 'The request is put back after the throw');
+        self::assertSame(['from' => 'admin'], $r['display']['compat_request:members']['get']);
         self::assertSame($r['display']['session_before'], $r['display']['session_after']);
         self::assertFalse($r['display']['previewing_after'], 'Preview mode ended anyway');
     }

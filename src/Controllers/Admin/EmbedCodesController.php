@@ -666,7 +666,8 @@ final class EmbedCodesController
      * embed type for a selected listing and displaying the raw HTML output inline.
      *
      * The form posts back to itself; on POST the selected embed file is required with
-     * $luster_return=true and the output is captured for display in the result panel.
+     * $luster_return=true, as a GET visit (runEmbedAsVisit()), and the output is
+     * captured for display in the result panel.
      * Any Throwable from the embed is caught and shown as an error rather than crashing.
      */
     public function compatTest(Request $request, array $params): Response
@@ -705,10 +706,8 @@ final class EmbedCodesController
                     $error = 'Embed file not found: ' . htmlspecialchars($embedFile, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
                 } else {
                     ob_start();
-                    $luster_fanlisting_id = $selectedListingId;
-                    $luster_return        = true;
                     try {
-                        $result   = require $embedFile;
+                        $result   = $this->runEmbedAsVisit($embedFile, $selectedListingId);
                         $buffered = ob_get_clean();
                         $output   = is_string($result) ? $result : (is_string($buffered) ? $buffered : '');
                     } catch (\Throwable $e) {
@@ -739,5 +738,49 @@ final class EmbedCodesController
             'base_url'        => $baseUrl,
             'content'         => $inner,
         ], $this->app->getAdminNavData())));
+    }
+
+    /**
+     * Runs one embed for the Compat Test as a plain visit to a fan's page, and
+     * returns what the embed returns.
+     *
+     * The Compat Test itself is a POST (its form, checked for CSRF before the
+     * controller runs). But on a POST, Join, Update and Reset look for their own
+     * form's send, find the Compat Test's fields instead, and return nothing. So
+     * while the embed runs, the request looks like a GET with no query, form
+     * fields or uploads, the way a fan first opens the page. The real request is
+     * put back afterwards, even when the embed throws.
+     *
+     * The embed runs inside a function of its own, so its variables can't
+     * overwrite the saved request.
+     */
+    private function runEmbedAsVisit(string $embedFile, int $listingId): mixed
+    {
+        $realMethod = $_SERVER['REQUEST_METHOD'] ?? null;
+        $realGet    = $_GET;
+        $realPost   = $_POST;
+        $realFiles  = $_FILES;
+
+        $_SERVER['REQUEST_METHOD'] = 'GET';
+        $_GET   = [];
+        $_POST  = [];
+        $_FILES = [];
+
+        try {
+            return (static function (string $lusterEmbedFile, int $lusterListingId): mixed {
+                $luster_fanlisting_id = $lusterListingId;
+                $luster_return        = true;
+                return require $lusterEmbedFile;
+            })($embedFile, $listingId);
+        } finally {
+            if ($realMethod === null) {
+                unset($_SERVER['REQUEST_METHOD']);
+            } else {
+                $_SERVER['REQUEST_METHOD'] = $realMethod;
+            }
+            $_GET   = $realGet;
+            $_POST  = $realPost;
+            $_FILES = $realFiles;
+        }
     }
 }

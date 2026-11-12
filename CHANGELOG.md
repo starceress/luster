@@ -197,6 +197,9 @@ release page.
   Luster's affiliates table doesn't have, so every one of them failed.
 - **Fanatically adoption applications import on stricter servers.** They were saved with a status
   Luster doesn't use, which MySQL 8 refuses. They come in waiting for you now, as pending.
+- **The Compat Test shows your Join, Update and Reset forms.** It said "Embed returned empty
+  output" for those three, because they saw the Compat Test's own Render button press and
+  thought someone was sending them a form. Now each one shows up the way a fan first sees it.
 
 **Changed:**
 - **The Fanatically import asks for a Source ID when it can't tell your sites apart.** If your

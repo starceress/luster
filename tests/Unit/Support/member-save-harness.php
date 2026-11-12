@@ -494,6 +494,7 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
                 $_SESSION['lstr_embed_return_to']              = 'https://fans.test/join-page';
                 $_SESSION['lstr_update_authed_1']              = 'ann@example.com';
                 $csrf = $app->getCSRF()->token();
+                $display['csrf'] = $csrf;
                 $sessionBefore = $_SESSION;
                 $GLOBALS['lusterHarnessApp'] = $app;
                 // preview_fail_on makes the previews' embeds throw, not the fan's form.
@@ -511,7 +512,11 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
                 foreach ((array) ($s['compat'] ?? []) as $type) {
                     $body = ['_csrf' => $csrf, 'listing_id' => '1', 'embed_type' => $type];
                     $asRequest('POST', $body);
+                    $_GET = ['from' => 'admin'];
                     $display['compat:' . $type] = $codes->compatTest($post($body), [])->getBody();
+                    // The embed ran as a GET visit; the Compat Test's own request is back.
+                    $display['compat_request:' . $type] = ['method' => $_SERVER['REQUEST_METHOD'] ?? null, 'get' => $_GET, 'post' => $_POST];
+                    $_GET = [];
                 }
                 // The template editors' previews, which draw the forms themselves.
                 foreach ((array) ($s['template_previews'] ?? []) as $type) {
