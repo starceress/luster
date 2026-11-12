@@ -413,6 +413,18 @@ final class ApprovalEmailsTest extends TestCase
         self::assertEqualsWithDelta(72, (strtotime((string) $r['expiries']['kim_resets'][0]) - time()) / 3600, 0.1);
     }
 
+    public function testAKimSignUpLinkLastsThreeDaysToo(): void
+    {
+        // A welcome email may not be read straight away, and it's the only way in for a
+        // fan who left the password blank. The email says how long the link works.
+        $r = $this->runOne(self::kimScenario([self::KIM_RESET_SET, ['do' => 'kim_signup', 'email' => 'signed@x.test']]));
+
+        self::assertNull($r['error']);
+        self::assertEqualsWithDelta(72, (strtotime((string) $r['expiries']['kim_resets'][0]) - time()) / 3600, 0.1);
+        self::assertStringContainsString('It works for 3 days. After that, you can ask for a new one on the same page.', self::mailText($r));
+        self::assertStringNotContainsString('If you ever need', self::mailText($r));
+    }
+
     public function testApprovingAKimEntryTwiceDoesNothing(): void
     {
         $r = $this->runOne(self::kimScenario([self::KIM_RESET_SET, ['do' => 'kim_entry', 'as' => 'one', 'password' => 'a-password-1'], ['do' => 'kim_approve', 'entry' => 'one'], ['do' => 'kim_bulk', 'entry' => 'one']]));

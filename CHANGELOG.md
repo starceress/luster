@@ -208,6 +208,11 @@ release page.
 - **The Compat Test shows your Join, Update and Reset forms.** It said "Embed returned empty
   output" for those three, because they saw the Compat Test's own Render button press and
   thought someone was sending them a form. Now each one shows up the way a fan first sees it.
+- **The KIM sign-up email tells the truth about its password link.** It said "if you ever need
+  to reset your password" next to a link that stopped working after an hour. The link lasts 3
+  days now, like the one in the approval emails, and the email says so the same way they do:
+  "You can set or change your password here... It works for 3 days. After that, you can ask for
+  a new one on the same page." If you saved your own KIM sign-up email, it keeps your words.
 
 **Changed:**
 - **The Fanatically import asks for a Source ID when it can't tell your sites apart.** If your

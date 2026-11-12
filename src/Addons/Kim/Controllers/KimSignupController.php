@@ -283,8 +283,11 @@ final class KimSignupController
     // -----------------------------------------------------------------------
 
     /**
-     * Creates a one-hour password setup token for a freshly registered KIM member
-     * and returns the full reset URL to include in the welcome email.
+     * Creates a password setup token for a freshly registered KIM member and returns
+     * the full reset URL to include in the welcome email. It lasts as long as an
+     * approval email's link (three days, ApprovalEmails::LINK_SECONDS), because a
+     * welcome email may not be opened straight away, and a fan who left the password
+     * blank has no other way in. Approval, or a requested reset, replaces it.
      *
      * Prefers the admin-configured KIM reset page URL (kim_url_reset) so the
      * link lands on the correct host-page embed, not Luster's own routes.
@@ -294,7 +297,7 @@ final class KimSignupController
      */
     private function issuePasswordSetupUrl(int $memberId, string $email): string
     {
-        $rawToken = (new KimPasswordResetRepo($this->app->getDatabase()))->issueLocked($memberId, $email, 3600);
+        $rawToken = (new KimPasswordResetRepo($this->app->getDatabase()))->issueLocked($memberId, $email, \Luster\Support\ApprovalEmails::LINK_SECONDS);
         if ($rawToken === null) {
             return '';
         }

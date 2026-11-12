@@ -31,12 +31,41 @@ final class EmailPasswordRewriteTest extends TestCase
         self::assertSame(['Password: {fan_password}', 'Keep your password somewhere safe!'], $s['removed'], 'the owner is shown everything that goes');
     }
 
-    public function testResetItGetsSomethingToReferTo(): void
+    public function testASavedKimSignUpEmailGetsTheWordsForItsShortLivedLink(): void
     {
         $s = EmailPasswordRewrite::suggest('kim_signup', 'Welcome!', self::OLD_KIM);
 
+        self::assertSame(
+            "Hi {kim_name},\n\n  Website: {kim_url}\n\n"
+            . 'You can set or change your password here: {reset_url} It works for 3 days. After that, you can ask for a new one on the same page.'
+            . " If you need to update your information, you can do so at: {kim_update_url}.\n\n-- {owner_name}",
+            $s['body'],
+        );
+        self::assertSame(
+            ['Password: {kim_password}', 'Keep your password somewhere safe! If you ever need to reset it, you can do so at: {reset_url}.'],
+            $s['removed'],
+            'the owner sees the old sentence go',
+        );
+    }
+
+    public function testASavedKimSignUpEmailWithTodaysOldSentenceGetsItToo(): void
+    {
+        $body = "Hi {kim_name},\n\nYour password: {kim_password}\n\nIf you ever need to reset your password, you can do so at: {reset_url}. Bye.";
+        $s    = EmailPasswordRewrite::suggest('kim_signup', 'Welcome!', $body);
+
+        self::assertSame(
+            "Hi {kim_name},\n\nYou can set or change your password here: {reset_url} It works for 3 days. After that, you can ask for a new one on the same page. Bye.",
+            $s['body'],
+        );
+    }
+
+    public function testTheJoinEmailKeepsIfYouEverNeedTo(): void
+    {
+        // Join's link is the Reset page itself, which never runs out.
+        $s = EmailPasswordRewrite::suggest('join', 'Welcome!', str_replace('{kim_', '{fan_', self::OLD_KIM));
+
         self::assertStringContainsString('If you ever need to reset your password, you can do so at: {reset_url}.', $s['body']);
-        self::assertStringNotContainsString('reset it', $s['body']);
+        self::assertStringNotContainsString('It works for 3 days', $s['body']);
     }
 
     public function testOnlyTheSentenceWithTheTokenGoes(): void

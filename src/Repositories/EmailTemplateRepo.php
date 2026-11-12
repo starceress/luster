@@ -447,6 +447,13 @@ final class EmailTemplateRepo
         . '-- {owner_name}' . "\n"
         . '{site_name} ({site_url})';
 
+    /**
+     * How the KIM sign-up email offers its set-password link: the same words as the
+     * approval emails. EmailPasswordRewrite suggests it for an older saved copy too.
+     */
+    public const KIM_SIGNUP_PASSWORD_SENTENCE =
+        'You can set or change your password here: {reset_url} It works for 3 days. After that, you can ask for a new one on the same page.';
+
     private const DEFAULT_BODY_KIM_SIGNUP =
         'Hi {kim_name},' . "\n\n"
         . 'You have signed up for the KIM List for {listing_subject}.' . "\n\n"
@@ -454,7 +461,8 @@ final class EmailTemplateRepo
         . '  Email: {kim_email}' . "\n"
         . '  Website: {kim_url}' . "\n\n"
         . 'Your entry is currently in queue for approval. You\'ll receive another email once you\'ve been approved.' . "\n\n"
-        . 'If you ever need to reset your password, you can do so at: {reset_url}. If you need to update your information, you can do so at: {kim_update_url}.' . "\n\n"
+        // {reset_url} here is a one-time link that lasts ApprovalEmails::LINK_SECONDS, so it says so.
+        . self::KIM_SIGNUP_PASSWORD_SENTENCE . ' To update your information, go to: {kim_update_url}' . "\n\n"
         . '-- {owner_name}' . "\n"
         . '{site_name} ({site_url})';
 

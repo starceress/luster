@@ -28,6 +28,18 @@ final class EmailPasswordRewrite
     ];
 
     /**
+     * What the KIM sign-up email used to say about its link, longest first. That link
+     * only lasts a while, so "if you ever need to" isn't true there: a saved copy gets
+     * EmailTemplateRepo::KIM_SIGNUP_PASSWORD_SENTENCE instead. The Join email's link is
+     * the Reset page itself, so its sentence stays as it is.
+     */
+    private const OLD_KIM_SIGNUP_SENTENCES = [
+        'Keep your password somewhere safe! If you ever need to reset your password, you can do so at: {reset_url}.',
+        'Keep your password somewhere safe! If you ever need to reset it, you can do so at: {reset_url}.',
+        'If you ever need to reset your password, you can do so at: {reset_url}.',
+    ];
+
+    /**
      * @return array{subject: string, body: string, removed: list<string>} The new
      *         words, and each piece that came out, so the owner can see what went.
      */
@@ -37,6 +49,15 @@ final class EmailPasswordRewrite
 
         $newSubject = self::withoutPasswordSentences($subject, $removed);
         $newBody    = self::withoutPasswordSentences($body, $removed);
+
+        if ($type === EmailTemplateRepo::TYPE_KIM_SIGNUP) {
+            foreach (self::OLD_KIM_SIGNUP_SENTENCES as $old) {
+                if (str_contains($newBody, $old)) {
+                    $newBody   = str_replace($old, EmailTemplateRepo::KIM_SIGNUP_PASSWORD_SENTENCE, $newBody);
+                    $removed[] = $old;
+                }
+            }
+        }
 
         foreach (self::OLD_SENTENCES as $old => $new) {
             if (str_contains($newBody, $old)) {

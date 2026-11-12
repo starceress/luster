@@ -9,17 +9,21 @@ use PHPUnit\Framework\TestCase;
 
 final class EmailTemplateRepoTest extends TestCase
 {
-    /** @return array<string, array{0: string, 1: string, 2: string}> */
+    /** @return array<string, array{0: string, 1: string, 2: string, 3: string}> */
     public static function signUpEmails(): array
     {
         return [
-            'join'        => [EmailTemplateRepo::TYPE_JOIN, '{fan_password}', "Your membership is currently in queue for approval. You'll receive another email once you've been approved."],
-            'KIM sign-up' => [EmailTemplateRepo::TYPE_KIM_SIGNUP, '{kim_password}', "Your entry is currently in queue for approval. You'll receive another email once you've been approved."],
+            // Join's {reset_url} is the Reset page itself, so "if you ever need to" is true.
+            'join'        => [EmailTemplateRepo::TYPE_JOIN, '{fan_password}', "Your membership is currently in queue for approval. You'll receive another email once you've been approved.",
+                'If you ever need to reset your password, you can do so at: {reset_url}.'],
+            // KIM sign-up's is a one-time link that lasts three days, so it says that.
+            'KIM sign-up' => [EmailTemplateRepo::TYPE_KIM_SIGNUP, '{kim_password}', "Your entry is currently in queue for approval. You'll receive another email once you've been approved.",
+                'You can set or change your password here: {reset_url} It works for 3 days. After that, you can ask for a new one on the same page. To update your information, go to: {kim_update_url}'],
         ];
     }
 
     /** @dataProvider signUpEmails */
-    public function testLustersOwnSignUpEmailsDontSendThePassword(string $type, string $token, string $queueSentence): void
+    public function testLustersOwnSignUpEmailsDontSendThePassword(string $type, string $token, string $queueSentence, string $linkSentence): void
     {
         $body = EmailTemplateRepo::defaultBody($type);
 
@@ -27,7 +31,15 @@ final class EmailTemplateRepoTest extends TestCase
         self::assertStringNotContainsString('Password:', $body);
         self::assertStringNotContainsString('somewhere safe', $body);
         self::assertStringContainsString($queueSentence, $body, 'the queue sentence stays, and promises no link');
-        self::assertStringContainsString('If you ever need to reset your password, you can do so at: {reset_url}.', $body);
+        self::assertStringContainsString($linkSentence, $body, 'the link says how long it lasts');
+    }
+
+    public function testTheKimSignUpLinkSaysWhatTheApprovalEmailsSay(): void
+    {
+        foreach ([EmailTemplateRepo::TYPE_APPROVE, EmailTemplateRepo::TYPE_KIM_APPROVED, EmailTemplateRepo::TYPE_KIM_SIGNUP] as $type) {
+            self::assertStringContainsString(EmailTemplateRepo::KIM_SIGNUP_PASSWORD_SENTENCE, EmailTemplateRepo::defaultBody($type), $type);
+        }
+        self::assertStringNotContainsString('If you ever need', EmailTemplateRepo::defaultBody(EmailTemplateRepo::TYPE_KIM_SIGNUP));
     }
 
     public function testAPasswordTokenInAnOwnersEmailStillGetsFilledIn(): void
