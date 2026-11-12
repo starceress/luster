@@ -193,6 +193,8 @@ final class EmailsController extends AdminController
         $preSubject = '';
         $preBody    = '';
         $preListingId = 0;
+        // True when the subject is a listing's name Luster put there (see the bulk branch).
+        $subjectIsListingName = false;
         $flashOld = $session->get('lstr_flash_old');
         $session->remove('lstr_flash_old');
         if (is_array($flashOld) && isset($flashOld['subject'])) {
@@ -206,7 +208,17 @@ final class EmailsController extends AdminController
                 $preBody    = $tpl->body;
             }
         } elseif ($tab === 'bulk') {
+            // From a listing's own page (its Bulk Email button), that listing is picked
+            // in Send To and its name starts the subject. From All Listings there's no
+            // listing, so the subject starts empty.
             $preListingId = (int) $request->query('listing', 0);
+            foreach ($allListings as $lst) {
+                if ($lst->id === $preListingId) {
+                    $preSubject           = self::listingName($lst);
+                    $subjectIsListingName = true;
+                    break;
+                }
+            }
         }
 
         // Per-listing approved member counts + deduplicated total
@@ -290,10 +302,19 @@ final class EmailsController extends AdminController
             'global_email_templates' => $globalEmailTemplates,
             'old_listing_id'      => $preListingId,
             'old_subject'         => $preSubject,
+            'subject_is_listing_name' => $subjectIsListingName,
             'old_body'            => $preBody,
             'from_name_val'       => $fromName,
             'from_email_val'      => $fromEmail,
         ], '', $breadcrumbs);
     }
 
+    /**
+     * A listing's name, as Bulk Email's subject starts with it: its Title, the same as
+     * {listing_title}, or its Subject when it has no title.
+     */
+    public static function listingName(\Luster\Models\Listing $listing): string
+    {
+        return trim($listing->title) !== '' ? trim($listing->title) : trim($listing->subject);
+    }
 }

@@ -222,6 +222,11 @@ release page.
   a new one on the same page." If you saved your own KIM sign-up email, it keeps your words.
 
 **Changed:**
+- **Bulk Email from a listing's page starts with that listing's name as the subject.** Press Bulk
+  Email on a listing's Edit page and the subject is already filled in with its title (or its
+  subject, if it has no title), ready for you to add to. If you pick a different listing before
+  touching the subject, it changes to match. Opening Bulk Email for all your listings still starts
+  with a blank subject.
 - **The Fanatically import asks for a Source ID when it can't tell your sites apart.** If your
   Fanatically site has no Installation URL saved, or one that isn't a real web address, type a
   short name like `old-collective` into the new Source ID box on the Options step. Moved your

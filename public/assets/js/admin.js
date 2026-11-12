@@ -3165,6 +3165,20 @@ document.addEventListener('click', function (e) {
     });
   }
 
+  // Opened from a listing's page, the subject starts as that listing's name
+  // (data-listing-name). Until you change it, it follows Send To, so it never
+  // names a listing the email isn't going to. All Listings empties it.
+  var subjectBox = document.getElementById('me-subject');
+  if (listingSel && subjectBox && subjectBox.hasAttribute('data-listing-name')) {
+    listingSel.addEventListener('change', function () {
+      if (subjectBox.value !== subjectBox.getAttribute('data-listing-name')) return; // yours now
+      var opt  = this.options[this.selectedIndex];
+      var name = opt && opt.value !== '0' ? (opt.getAttribute('data-name') || '') : '';
+      subjectBox.value = name;
+      subjectBox.setAttribute('data-listing-name', name);
+    });
+  }
+
   // Preview modal
   var meModal         = document.getElementById('me-preview-modal');
   var mePreviewBtn    = document.getElementById('me-preview-btn');

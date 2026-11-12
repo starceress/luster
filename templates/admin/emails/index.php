@@ -735,8 +735,17 @@ $oldBodyE    = htmlspecialchars($old_body ?? '', ENT_QUOTES, 'UTF-8');
         <div class="panel-header">
           <div class="panel-header-icon"><?= View::icon('email') ?></div>
           <div class="panel-header-title">Bulk Email</div>
+          <?php
+            // The chip names whichever listing Send To starts on (admin.js keeps it in step after that).
+            $meChipLabel = 'All Listings';
+            foreach ($listings as $lst) {
+                if (($old_listing_id ?? 0) === (int) $lst->id) {
+                    $meChipLabel = $lst->subject;
+                }
+            }
+          ?>
           <span class="badge badge-info2 panel-header-badge" id="me-listing-chip">
-            <span id="me-chip-label">All Listings</span>
+            <span id="me-chip-label"><?= View::e($meChipLabel) ?></span>
           </span>
         </div>
 
@@ -770,6 +779,7 @@ $oldBodyE    = htmlspecialchars($old_body ?? '', ENT_QUOTES, 'UTF-8');
                             data-count="<?= (int) ($listing_counts[$lst->id] ?? 0) ?>"
                             data-label="<?= View::e($lst->subject) ?>"
                             data-subject="<?= View::e($lst->subject) ?>"
+                            data-name="<?= View::e(\Luster\Controllers\Admin\EmailsController::listingName($lst)) ?>"
                             data-type="<?= View::e($listing_types[$lst->id] ?? 'listing') ?>"
                             data-url="<?= View::e($lst->url) ?>"
                             <?= ($old_listing_id ?? 0) === (int) $lst->id ? ' selected' : '' ?>>
@@ -786,7 +796,8 @@ $oldBodyE    = htmlspecialchars($old_body ?? '', ENT_QUOTES, 'UTF-8');
             <div class="flex-fill">
               <input class="subj-input" id="me-subject" type="text" name="subject"
                      maxlength="255" required placeholder="Enter subject&hellip;"
-                     value="<?= $oldSubjectE ?>">
+                     value="<?= $oldSubjectE ?>"<?php if (!empty($subject_is_listing_name)): ?>
+                     data-listing-name="<?= $oldSubjectE ?>"<?php endif; ?>>
               <p class="form-hint">Tokens work in the subject. Example: <code>{listing_title}</code> becomes the selected listing's name.</p>
             </div>
           </div>
