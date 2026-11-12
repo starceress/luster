@@ -27,6 +27,7 @@ use Luster\Repositories\ListingRepo;
 use Luster\Repositories\ListingSettingsRepo;
 use Luster\Repositories\SiteSettingsRepo;
 use Luster\Support\FormGuard;
+use Luster\Support\FormTextRules;
 use Luster\Support\OwnerNotice;
 use Luster\Support\SuccessRenderer;
 
@@ -81,16 +82,19 @@ final class KimSignupController
         // CAPTCHA
         // The time check (FormGuard), then the question. Either way the fan gets
         // the form back with what they typed, and a new question.
+        // What the fan typed (and picked): handed back if the form is refused, and the boxes
+        // checked for blocked words. Never the passwords.
+        $typed = [
+            'name'         => trim((string) $request->post('name',         '')),
+            'email'        => trim((string) $request->post('email',        '')),
+            'url'          => trim((string) $request->post('url',          '')),
+            'fanlisting_id' => (string) (int) $request->post('fanlisting_id', 0),
+        ];
         $form = $guard->check($request, 'kim_signup', 0);
         if (!$form->ok() || !Captcha::validate((string) $request->post('captcha_answer', ''), $form)) {
             $rateLimit->hit($ip, 'kim_signup', 5, 3600);
             $session->set('lstr_flash_error:kim_signup', $form->message ?? 'Incorrect answer — please try again.');
-            $session->set('lstr_flash_old:kim_signup', [
-                'name'         => trim((string) $request->post('name',         '')),
-                'email'        => trim((string) $request->post('email',        '')),
-                'url'          => trim((string) $request->post('url',          '')),
-                'fanlisting_id' => (string) (int) $request->post('fanlisting_id', 0),
-            ]);
+            $session->set('lstr_flash_old:kim_signup', $typed);
             return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $fallbackUrl);
         }
 
@@ -134,6 +138,17 @@ final class KimSignupController
             $rateLimit->hit($ip, 'kim_signup', 5, 3600);
             $session->set('lstr_flash_error:kim_signup', implode(' ', $v->allErrors()) ?: 'Please select a valid fanlisting.');
             $session->set('lstr_flash_old:kim_signup', $oldFields);
+            return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $fallbackUrl);
+        }
+
+        // Blocked words in every box the fan typed in (FormTextRules), now the lengths are
+        // known to be right. There's no message box to count links in. Counted against the
+        // rate limit like a wrong answer.
+        $textProblem = FormTextRules::problem($typed, [], new SiteSettingsRepo($this->app->getDatabase()));
+        if ($textProblem !== null) {
+            $rateLimit->hit($ip, 'kim_signup', 5, 3600);
+            $session->set('lstr_flash_error:kim_signup', $textProblem);
+            $session->set('lstr_flash_old:kim_signup', $typed);
             return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $fallbackUrl);
         }
 

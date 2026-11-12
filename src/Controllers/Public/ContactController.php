@@ -28,6 +28,7 @@ use Luster\Repositories\ListingSettingsRepo;
 use Luster\Repositories\SiteSettingsRepo;
 use Luster\Support\CollectiveFormUrlResolver;
 use Luster\Support\FormGuard;
+use Luster\Support\FormTextRules;
 use Luster\Support\OwnerNotice;
 
 /**
@@ -149,6 +150,17 @@ final class ContactController
         if ($v->fails()) {
             $session->set('lstr_flash_error:' . $marker, implode(' ', $v->allErrors()));
             $session->set('lstr_flash_old:' . $marker, $this->collectOld($request));
+            return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $fallbackUrl);
+        }
+
+        // Blocked words in every box the fan typed in, and too many links in the message
+        // (FormTextRules), now the lengths are known to be right. Already counted against
+        // the rate limit above.
+        $old         = $this->collectOld($request);
+        $textProblem = FormTextRules::problem($old, [$old['message']], new SiteSettingsRepo($this->app->getDatabase()));
+        if ($textProblem !== null) {
+            $session->set('lstr_flash_error:' . $marker, $textProblem);
+            $session->set('lstr_flash_old:' . $marker, $old);
             return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $fallbackUrl);
         }
 
@@ -276,6 +288,17 @@ final class ContactController
         if ($v->fails()) {
             $session->set('lstr_flash_error:' . $marker, implode(' ', $v->allErrors()));
             $session->set('lstr_flash_old:' . $marker, $this->collectOld($request));
+            return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $fallbackUrl);
+        }
+
+        // Blocked words in every box the fan typed in, and too many links in the message
+        // (FormTextRules), now the lengths are known to be right. Already counted against
+        // the rate limit above.
+        $old         = $this->collectOld($request);
+        $textProblem = FormTextRules::problem($old, [$old['message']], new SiteSettingsRepo($this->app->getDatabase()));
+        if ($textProblem !== null) {
+            $session->set('lstr_flash_error:' . $marker, $textProblem);
+            $session->set('lstr_flash_old:' . $marker, $old);
             return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $fallbackUrl);
         }
 

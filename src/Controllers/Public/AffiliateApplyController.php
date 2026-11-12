@@ -30,6 +30,7 @@ use Luster\Repositories\ListingSettingsRepo;
 use Luster\Repositories\SiteSettingsRepo;
 use Luster\Support\CollectiveFormUrlResolver;
 use Luster\Support\FormGuard;
+use Luster\Support\FormTextRules;
 use Luster\Support\OwnerNotice;
 use Luster\Support\SuccessRenderer;
 
@@ -159,6 +160,18 @@ final class AffiliateApplyController
             return Response::redirect($formUrl);
         }
 
+        // Blocked words in every box the fan typed in, and too many links in the message
+        // (FormTextRules), now the lengths are known to be right. Counted against the rate
+        // limit like a wrong answer.
+        $old         = $this->collectOld($request);
+        $textProblem = FormTextRules::problem($old, [$old['message']], new SiteSettingsRepo($this->app->getDatabase()));
+        if ($textProblem !== null) {
+            $rateLimit->hitDefault($ip, RateLimit::ACTION_PUBLIC_AFFILIATE_APPLY);
+            $session->set('lstr_flash_error:' . $marker, $textProblem);
+            $session->set('lstr_flash_old:' . $marker, $old);
+            return Response::redirect($formUrl);
+        }
+
         // Duplicate application check
         $affiliateRepo = new AffiliateRepo($this->app->getDatabase());
         if ($affiliateRepo->isDuplicateApplication($listingId, $url)) {
@@ -280,6 +293,18 @@ final class AffiliateApplyController
             $rateLimit->hitDefault($ip, RateLimit::ACTION_PUBLIC_AFFILIATE_APPLY);
             $session->set('lstr_flash_error:' . $marker, implode(' ', $v->allErrors()));
             $session->set('lstr_flash_old:' . $marker, $this->collectOld($request));
+            return Response::redirect($formUrl);
+        }
+
+        // Blocked words in every box the fan typed in, and too many links in the message
+        // (FormTextRules), now the lengths are known to be right. Counted against the rate
+        // limit like a wrong answer.
+        $old         = $this->collectOld($request);
+        $textProblem = FormTextRules::problem($old, [$old['message']], new SiteSettingsRepo($db));
+        if ($textProblem !== null) {
+            $rateLimit->hitDefault($ip, RateLimit::ACTION_PUBLIC_AFFILIATE_APPLY);
+            $session->set('lstr_flash_error:' . $marker, $textProblem);
+            $session->set('lstr_flash_old:' . $marker, $old);
             return Response::redirect($formUrl);
         }
 

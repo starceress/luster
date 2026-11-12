@@ -13,6 +13,7 @@ use Luster\Core\SkinCatalog;
 use Luster\Core\UpdateStatus;
 use Luster\Core\Version;
 use Luster\Core\View;
+use Luster\Support\FormTextRules;
 
 $b  = rtrim(View::e($base_url), '/');
 $fe = $field_errors ?? [];
@@ -864,6 +865,55 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
             </div>
           </form>
         <?php endif; ?>
+      </div>
+
+      <?php
+        // BlacklistController::rulesData().
+        $sr = $spam_rules ?? ['words' => '', 'limit' => '2', 'error' => null];
+      ?>
+      <div class="card card--gradient" id="spam-rules">
+        <div class="panel-header">
+          <div class="panel-header-icon">
+            <?= View::icon('link') ?>
+          </div>
+          <div class="panel-header-meta">
+            <div class="panel-header-title">Blocked Words and Links</div>
+            <div class="panel-header-sub">Turn away public forms that use a word you list, or put too many links in a message.</div>
+          </div>
+        </div>
+
+        <form method="POST" action="<?= $b ?>/admin/blacklist/rules" class="js-warn-unsaved">
+          <input type="hidden" name="_csrf" value="<?= View::e($csrf_token ?? '') ?>">
+
+          <div class="card-body">
+            <?php if ($sr['error'] !== null): ?><p class="field-error"><?= View::e($sr['error']) ?></p><?php endif; ?>
+
+            <div class="field-row">
+              <label class="field-label" for="spam-blocked-words">Blocked Words</label>
+              <div>
+                <textarea id="spam-blocked-words" name="spam_blocked_words" class="form" rows="6"
+                          placeholder="One per line, like: seo services"><?= View::e($sr['words']) ?></textarea>
+                <p class="form-hint">One word, phrase or web address per line, like <code>linktr.ee</code>. Capitals don't matter. Each one only blocks itself as a whole word, so <code>seo</code> doesn't block "Seoul", and <code>vpn</code> doesn't catch "AuroraVpn": add <code>auroravpn</code> too.</p>
+                <p class="form-hint">Checked in every box someone types in on the Join, Contact, Affiliate Application, Adoption, Code Donation and KIM Sign-Up forms.</p>
+              </div>
+            </div>
+
+            <div class="field-row">
+              <label class="field-label" for="spam-link-limit">Link Limit</label>
+              <div>
+                <input id="spam-link-limit" type="number" name="spam_link_limit" class="form form--compact"
+                       min="0" max="<?= FormTextRules::MAX_LINK_LIMIT ?>" step="1" placeholder="No limit"
+                       value="<?= View::e($sr['limit']) ?>">
+                <p class="form-hint">The most links a message can have on the Contact, Affiliate Application and Adoption forms. <code>0</code> allows none, and blank means no limit. Default: 2.</p>
+                <p class="form-hint">Each web address counts once, wherever it is, so hiding one inside a link doesn't get it past. A link that shows its own address counts once.</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="composer-footer">
+            <button type="submit" class="btn btn-primary">Save Blocked Words and Links</button>
+          </div>
+        </form>
       </div>
 
       <div class="card card--gradient">

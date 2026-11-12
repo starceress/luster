@@ -44,6 +44,13 @@ release page.
   **Security Questions** tab. Answers aren't fussy, so capitals, quote marks, a full stop at the
   end, or "a" and "the" in front don't matter: "A cow." counts for `cow`. Run the migration step
   after updating to get the editors (until then, forms ask the built-in questions).
+- **Block words, and too many links.** In **Settings → Spam Filtering → Blocked Words and
+  Links**, list words, phrases or web addresses, one per line, and any public form that uses one
+  gets turned away, with everything the fan typed still filled in. They only match whole words,
+  so `seo` doesn't block "Seoul", and `vpn` won't catch "AuroraVpn" (add `auroravpn` for that).
+  Messages on Contact, Affiliate Application and Adoption forms can also have at most 2 links.
+  Change the number, set it to 0 for none, or leave it blank for no limit. Every web address
+  counts once, even one tucked inside a link, so spammers can't sneak extras past it.
 
 **Fixed:**
 - **Your Statistics and Affiliates templates stay put now.** If your Statistics template

@@ -27,6 +27,7 @@ use Luster\Repositories\ListingSettingsRepo;
 use Luster\Repositories\SiteSettingsRepo;
 use Luster\Support\CollectiveFormUrlResolver;
 use Luster\Support\FormGuard;
+use Luster\Support\FormTextRules;
 use Luster\Support\OwnerNotice;
 use Luster\Support\SuccessRenderer;
 
@@ -94,15 +95,17 @@ final class AdoptPublicController
 
         // The time check (FormGuard), then the question. Either way the fan gets
         // the form back with what they typed, and a new question.
+        // What the fan typed: handed back if the form is refused, and the boxes checked for blocked words.
+        $old = [
+            'name'    => trim((string) $request->post('name',    '')),
+            'email'   => trim((string) $request->post('email',   '')),
+            'url'     => trim((string) $request->post('url',     '')),
+            'message' => trim((string) $request->post('message', '')),
+        ];
         $form = $guard->check($request, 'adopt', $listingId);
         if (!$form->ok() || !Captcha::validate((string) $request->post('captcha_answer', ''), $form)) {
             $session->set('lstr_flash_error:' . $marker, $form->message ?? 'Incorrect answer — please try again.');
-            $session->set('lstr_flash_old:' . $marker, [
-                'name'    => trim((string) $request->post('name',    '')),
-                'email'   => trim((string) $request->post('email',   '')),
-                'url'     => trim((string) $request->post('url',     '')),
-                'message' => trim((string) $request->post('message', '')),
-            ]);
+            $session->set('lstr_flash_old:' . $marker, $old);
             return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $fallbackUrl);
         }
 
@@ -120,6 +123,16 @@ final class AdoptPublicController
         if ($v->fails()) {
             $session->set('lstr_flash_error:' . $marker, implode(' ', $v->allErrors()));
             $session->set('lstr_flash_old:' . $marker, ['name' => $name, 'email' => $email, 'url' => $url, 'message' => $message]);
+            return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $fallbackUrl);
+        }
+
+        // Blocked words in every box the fan typed in, and too many links in the message
+        // (FormTextRules), now the lengths are known to be right. Already counted against
+        // the rate limit above.
+        $textProblem = FormTextRules::problem($old, [$old['message']], new SiteSettingsRepo($this->app->getDatabase()));
+        if ($textProblem !== null) {
+            $session->set('lstr_flash_error:' . $marker, $textProblem);
+            $session->set('lstr_flash_old:' . $marker, $old);
             return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $fallbackUrl);
         }
 
@@ -232,16 +245,19 @@ final class AdoptPublicController
 
         // The time check (FormGuard), then the question. Either way the fan gets
         // the form back with what they typed, and a new question.
+        // What the fan typed (and picked): handed back if the form is refused, and the boxes
+        // checked for blocked words.
+        $old = [
+            'listing_id' => trim((string) $request->post('listing_id', '')),
+            'name'       => trim((string) $request->post('name',       '')),
+            'email'      => trim((string) $request->post('email',      '')),
+            'url'        => trim((string) $request->post('url',        '')),
+            'message'    => trim((string) $request->post('message',    '')),
+        ];
         $form = $guard->check($request, 'adopt', 0);
         if (!$form->ok() || !Captcha::validate((string) $request->post('captcha_answer', ''), $form)) {
             $session->set('lstr_flash_error:' . $marker, $form->message ?? 'Incorrect answer — please try again.');
-            $session->set('lstr_flash_old:' . $marker, [
-                'listing_id' => trim((string) $request->post('listing_id', '')),
-                'name'       => trim((string) $request->post('name',       '')),
-                'email'      => trim((string) $request->post('email',      '')),
-                'url'        => trim((string) $request->post('url',        '')),
-                'message'    => trim((string) $request->post('message',    '')),
-            ]);
+            $session->set('lstr_flash_old:' . $marker, $old);
             return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $fallbackUrl);
         }
 
@@ -261,6 +277,16 @@ final class AdoptPublicController
         if ($v->fails()) {
             $session->set('lstr_flash_error:' . $marker, implode(' ', $v->allErrors()));
             $session->set('lstr_flash_old:' . $marker, ['listing_id' => (string) $listingId, 'name' => $name, 'email' => $email, 'url' => $url, 'message' => $message]);
+            return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $fallbackUrl);
+        }
+
+        // Blocked words in every box the fan typed in, and too many links in the message
+        // (FormTextRules), now the lengths are known to be right. Already counted against
+        // the rate limit above.
+        $textProblem = FormTextRules::problem($old, [$old['message']], new SiteSettingsRepo($this->app->getDatabase()));
+        if ($textProblem !== null) {
+            $session->set('lstr_flash_error:' . $marker, $textProblem);
+            $session->set('lstr_flash_old:' . $marker, $old);
             return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $fallbackUrl);
         }
 

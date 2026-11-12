@@ -36,6 +36,7 @@ use Luster\Repositories\MemberRepo;
 use Luster\Repositories\SiteSettingsRepo;
 use Luster\Support\FieldAnswers;
 use Luster\Support\FormGuard;
+use Luster\Support\FormTextRules;
 use Luster\Support\ListingFormUrlResolver;
 use Luster\Support\MemberAddressBusy;
 use Luster\Support\MemberAddressHandover;
@@ -182,6 +183,14 @@ final class JoinController
 
         if ($v->fails()) {
             return $this->refuse($marker, implode(' ', $v->allErrors()), $old, $backTo);
+        }
+
+        // Blocked words, in every box the fan typed in (FormTextRules), now the lengths are
+        // known to be right: $old is exactly those boxes, without the passwords or the answer.
+        // Join has no message box to count links in.
+        $textProblem = FormTextRules::problem($old, [], new SiteSettingsRepo($this->app->getDatabase()));
+        if ($textProblem !== null) {
+            return $this->refuse($marker, $textProblem, $old, $backTo);
         }
 
         $memberRepo = new MemberRepo($this->app->getDatabase(), $this->app->getConfig());

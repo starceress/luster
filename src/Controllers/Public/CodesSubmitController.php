@@ -29,6 +29,7 @@ use Luster\Repositories\ListingSettingsRepo;
 use Luster\Repositories\SiteSettingsRepo;
 use Luster\Support\CollectiveFormUrlResolver;
 use Luster\Support\FormGuard;
+use Luster\Support\FormTextRules;
 use Luster\Support\OwnerNotice;
 use Luster\Support\SuccessRenderer;
 
@@ -130,15 +131,38 @@ final class CodesSubmitController
         $captchaAnswer = (string) $request->post('captcha', '');
         // The time check (FormGuard), then the question. Either way the fan gets
         // the form back with what they typed, and a new question.
+        // What the donor typed: handed back if the form is refused, and the boxes checked for blocked words.
+        $old = [
+            'submitter_name'  => $request->post('submitter_name',  ''),
+            'submitter_email' => $request->post('submitter_email', ''),
+            'submitter_url'   => $request->post('submitter_url',   ''),
+        ];
         $form = $guard->check($request, 'code_submit', $listingId);
         if (!$form->ok() || !Captcha::validate($captchaAnswer, $form)) {
             $rateLimit->hitDefault($ip, RateLimit::ACTION_PUBLIC_CODE_SUBMIT);
             $session->set('lstr_flash_error:' . $marker, $form->message ?? 'Incorrect answer to the anti-spam question. Please try again.');
-            $session->set('lstr_flash_old:' . $marker, [
-                'submitter_name'  => $request->post('submitter_name',  ''),
-                'submitter_email' => $request->post('submitter_email', ''),
-                'submitter_url'   => $request->post('submitter_url',   ''),
-            ]);
+            $session->set('lstr_flash_old:' . $marker, $old);
+            return Response::redirect($formUrl);
+        }
+
+        // The boxes' lengths first, the same as the form's boxes and the lstr_codes columns
+        // (150, 255, 255), so nothing longer reaches the blocked-word check or the database.
+        foreach (['submitter_name' => 150, 'submitter_email' => 255, 'submitter_url' => 255] as $box => $max) {
+            if (is_string($old[$box]) && mb_strlen(trim($old[$box]), 'UTF-8') > $max) {
+                $rateLimit->hitDefault($ip, RateLimit::ACTION_PUBLIC_CODE_SUBMIT);
+                $session->set('lstr_flash_error:' . $marker, 'Please keep your name to 150 characters, and your email and website address to 255 each.');
+                $session->set('lstr_flash_old:' . $marker, $old);
+                return Response::redirect($formUrl);
+            }
+        }
+
+        // Blocked words in every box the donor typed in (FormTextRules). There's no message
+        // box to count links in. Counted against the rate limit like a wrong answer.
+        $textProblem = FormTextRules::problem($old, [], new SiteSettingsRepo($this->app->getDatabase()));
+        if ($textProblem !== null) {
+            $rateLimit->hitDefault($ip, RateLimit::ACTION_PUBLIC_CODE_SUBMIT);
+            $session->set('lstr_flash_error:' . $marker, $textProblem);
+            $session->set('lstr_flash_old:' . $marker, $old);
             return Response::redirect($formUrl);
         }
 

@@ -643,6 +643,8 @@ return [
             FormQuestionsController::class, 'saveCollective');
         $router->post('/admin/blacklist/questions/reset',
             FormQuestionsController::class, 'resetCollective');
+        $router->post('/admin/blacklist/rules',
+            BlacklistController::class, 'saveRules');
         $router->post('/admin/blacklist/{id}/delete',
             BlacklistController::class, 'delete');
 

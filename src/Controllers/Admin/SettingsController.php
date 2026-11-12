@@ -1835,6 +1835,8 @@ final class SettingsController extends AdminController
             'rate_limit_blocks'    => $rateLimitBlocks,
             // The Spam Questions card (FormQuestionsController saves it).
             'form_questions'       => (new FormQuestionsController($this->app))->editorData(FormQuestionRepo::COLLECTIVE),
+            // The Blocked Words and Links card (BlacklistController saves it).
+            'spam_rules'           => (new BlacklistController($this->app))->rulesData(),
             'my_ip'                => $request->ip(),
             'site_settings'        => $siteSettings,
             'community_skins'      => $communitySkins,
