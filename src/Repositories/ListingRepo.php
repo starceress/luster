@@ -932,10 +932,19 @@ final class ListingRepo
      *                                 but are archived, not pending, so they're kept — "All
      *                                 Listings" should include them (with their status badge),
      *                                 not silently drop them. Has no effect for other status values.
+     * @param string   $sortBy        'title' (the default), 'subject' or 'opened'. Anything else is title.
+     * @param string   $order         'asc' (the default: A to Z, oldest first) or 'desc'. Anything else is asc.
+     *                                 A blank subject or date goes last either way, and listings
+     *                                 with the same subject or date (or none) stay A to Z by title.
      * @return Listing[]
      */
-    public function getFiltered(string $status = 'current', ?int $categoryId = null, bool $excludePending = false): array
-    {
+    public function getFiltered(
+        string $status = 'current',
+        ?int $categoryId = null,
+        bool $excludePending = false,
+        string $sortBy = 'title',
+        string $order = 'asc',
+    ): array {
         $t  = $this->table;
         $pk = $this->pkCol;
 
@@ -990,7 +999,19 @@ final class ListingRepo
             $catWhere = '';
         }
 
-        $orderCol = $this->isOwnedSchema ? 'title' : 'name';
+        // Only fixed strings reach the SQL. Each option falls back on its own.
+        // The blank checks only pair a column with literals, so a table whose
+        // subject and title collations differ can't refuse the query (1267),
+        // and the CAST keeps a strict server from rejecting '' or a zero date
+        // compared with a DATE column.
+        $orderCol  = $this->isOwnedSchema ? 'title' : 'name';
+        $direction = $order === 'desc' ? 'DESC' : 'ASC';
+        $noDate    = "COALESCE(CAST(opened AS CHAR), '') IN ('', '0000-00-00')";
+        $orderBy   = match ($sortBy) {
+            'subject' => "COALESCE(subject, '') = '' ASC, COALESCE(subject, '') {$direction}, {$orderCol} ASC",
+            'opened'  => "{$noDate} ASC, CASE WHEN {$noDate} THEN NULL ELSE opened END {$direction}, {$orderCol} ASC",
+            default   => "{$orderCol} {$direction}",
+        };
 
         // $statusWhere references lstr_listing_lifecycle for 'pending' (via
         // $notArchived), 'closed', 'adopted_out', 'past', and now 'all' with
@@ -1008,7 +1029,7 @@ final class ListingRepo
             $stmt = $this->db->prepare(
                 "SELECT * FROM {$this->table}
                  WHERE {$statusWhere}{$catWhere}
-                 ORDER BY {$orderCol} ASC"
+                 ORDER BY {$orderBy}"
             );
             $stmt->execute($params);
             $rows = $stmt->fetchAll();
@@ -1022,7 +1043,7 @@ final class ListingRepo
             $stmt = $this->db->prepare(
                 "SELECT * FROM {$this->table}
                  WHERE {$fallbackWhere}{$catWhere}
-                 ORDER BY {$orderCol} ASC"
+                 ORDER BY {$orderBy}"
             );
             $stmt->execute($params);
             $rows = $stmt->fetchAll();

@@ -60,6 +60,12 @@ $_lusterShowClosedPseudo    = (bool) ($luster_show_closed         ?? false);
 $_lusterShowAdoptedOutPseudo = (bool) ($luster_show_adopted_out   ?? false);
 $_lusterShowPastPseudo      = (bool) ($luster_show_past           ?? true);
 
+// The order, from the host page only (never the address bar). Each falls back
+// on its own; ListingRepo::getFiltered() takes only these values. The Members
+// embed also reads $luster_sort_by, and a value it doesn't know is its default.
+$_lusterSortBy = in_array($luster_sort_by ?? '', ['subject', 'opened'], true) ? (string) $luster_sort_by : 'title';
+$_lusterOrder  = ($luster_order ?? '') === 'desc' ? 'desc' : 'asc';
+
 // Category ID resolution order:
 //   1. $_GET['cat'], once present at all, always wins — the category/browse
 //      links this file renders (via PublicCategoryPresenter) must keep
@@ -163,6 +169,8 @@ $_lusterListings = $_lusterListingRepo->getFiltered(
     // Suppress category filter when in a pseudo-view (all pending/upcoming regardless of category)
     $_lusterPseudoView === '' && $_lusterCatId > 0 ? $_lusterCatId : null,
     $_lusterExcludePending,
+    $_lusterSortBy,
+    $_lusterOrder,
 );
 
 // ---------------------------------------------------------------------------

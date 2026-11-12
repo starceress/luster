@@ -558,6 +558,8 @@ $epSafe = View::e($ep);
                             <tr><td class="actions-col"><code>$luster_hide_dropdown</code></td><td>Set this to <code>true</code> if you do not want the category dropdown to appear.</td></tr>
                             <tr><td class="actions-col"><code>$luster_browse_by_category</code></td><td>Set this to <code>true</code> if you want visitors to choose a category first, then see the listings in that category.</td></tr>
                             <tr><td class="actions-col"><code>$luster_exclude_pending</code></td><td>When showing all statuses, this keeps pending listings hidden. Leave it alone unless you want pending listings to show too.</td></tr>
+                            <tr><td class="actions-col"><code>$luster_sort_by</code></td><td>Choose the order of your listings: <code>'title'</code>, <code>'subject'</code>, or <code>'opened'</code> for the date each one opened. Sorting by subject keeps listings whose subjects start the same way together, like every <code>Akatsuki No Yona: ...</code> listing. Leave this out to sort by title.</td></tr>
+                            <tr><td class="actions-col"><code>$luster_order</code></td><td><code>'asc'</code> for A to Z (or oldest first), <code>'desc'</code> for Z to A (or newest first). Listings with no subject or date always go last, and listings with the same subject or date stay A to Z by title. Leave this out for A to Z.</td></tr>
                           </tbody>
                         </table>
                         </div>

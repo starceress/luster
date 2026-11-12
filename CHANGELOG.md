@@ -21,6 +21,14 @@ release page.
 
 ### [Unreleased]
 
+**Added:**
+- **Sort your owned listings by subject, title or the date they opened.** Pick it in the Embed
+  Codes generator, or add `$luster_sort_by = 'subject';` to your Owned snippet, plus
+  `$luster_order = 'desc';` if you want it the other way round. Sorting by subject keeps
+  listings whose subjects start the same way together, like all your `Akatsuki No Yona: ...`
+  ones. Listings with no subject or date go at the end either way. Leave both out and nothing
+  changes: it's still A to Z by title.
+
 **Fixed:**
 - **Your Statistics and Affiliates templates stay put now.** If your Statistics template
   started with the same `<div class="fl-stats">` line as Luster's default, the editor showed

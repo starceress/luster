@@ -228,8 +228,13 @@ final class EmbedCodesController
             if (!is_file($embedFile)) {
                 return Response::html($this->previewWrap('<p>Embed file not found.</p>', $appUrl));
             }
-            $runOwned = static function (array $vars) use ($embedFile): string {
-                $luster_return = true;
+            // The generator's sort choices reach every panel; owned.php checks them.
+            $sortBy   = (string) $request->query('sort_by', '');
+            $order    = (string) $request->query('order', '');
+            $runOwned = static function (array $vars) use ($embedFile, $sortBy, $order): string {
+                $luster_return  = true;
+                $luster_sort_by = $sortBy;
+                $luster_order   = $order;
                 extract($vars);
                 try {
                     ob_start();

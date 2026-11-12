@@ -2068,6 +2068,10 @@ function lstrTodayIso() {
         lines.push('$luster_show_closed        = true;');
       if (vals.archived_categories === 'adopted_out' || vals.archived_categories === 'both')
         lines.push('$luster_show_adopted_out   = true;');
+      // Always written, defaults too: a host page's variables stay set between
+      // includes, so a second Owned embed would otherwise take the first one's order.
+      lines.push('$luster_sort_by            = ' + phpStr(vals.sort_by || 'title') + ';');
+      lines.push('$luster_order              = ' + phpStr(vals.order || 'asc') + ';');
     }
     if (type === 'joined') {
       if (vals.display_mode === 'browse')     lines.push('$luster_browse_by_category = true;');
@@ -2227,6 +2231,8 @@ function lstrTodayIso() {
         { id: 'archived_categories', label: 'Closed / Adopted Out categories', type: 'select',
           opts: [['','Hide (default — Past Fanlistings only)'],['closed','Show Closed'],['adopted_out','Show Adopted Out'],['both','Show both']],
           hint: 'Adds separate "Closed"/"Adopted Out" entries to the category nav, alongside the combined Past Fanlistings entry.' },
+        { id: 'sort_by', label: 'Sort listings by', type: 'select', opts: [['title','Title'],['subject','Subject'],['opened','Date opened']], hint: '' },
+        { id: 'order',   label: 'Order', type: 'select', opts: [['asc','A to Z, or oldest first'],['desc','Z to A, or newest first']], hint: 'Blank subjects and dates always go last.' },
         { id: 'date_format', label: 'Date format', type: 'select',
           opts: [['','Automatic'],['F j, Y','November 15, 2026'],['M j, Y','Nov 15, 2026'],['Y-m-d','2026-11-15']],
           hint: 'How listing dates appear.' },
