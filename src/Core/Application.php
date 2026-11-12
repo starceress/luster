@@ -15,6 +15,7 @@ declare(strict_types=1);
 
 namespace Luster\Core;
 
+use Luster\Controllers\Admin\LinkCheckerController;
 use Luster\Middleware\AuthMiddleware;
 use Luster\Middleware\CsrfMiddleware;
 use Luster\Repositories\ActivityRepo;
@@ -50,7 +51,8 @@ use Throwable;
  *
  *   Each middleware's process() returns null to continue or a Response to
  *   short-circuit. CsrfMiddleware throws CsrfException on token failure;
- *   handleException() converts that to a 403 response.
+ *   handleException() converts that to a 403 response. In the admin panel a
+ *   Link Checker form is the exception: it goes back to its page instead.
  */
 final class Application
 {
@@ -395,12 +397,25 @@ final class Application
             $this->runScheduledNotifications();
         }
 
+        $this->boot('admin', $this->adminMiddlewares());
+    }
+
+    /**
+     * The admin panel's middleware, in order: signed in (AuthMiddleware), then the
+     * form's security token (CsrfMiddleware). A refused token is a 403 page, except a
+     * Link Checker form's, which goes back to the page it was sent from, saying why;
+     * see LinkCheckerController::turnedAway().
+     *
+     * @return array{0: AuthMiddleware, 1: CsrfMiddleware}
+     */
+    private function adminMiddlewares(): array
+    {
         $loginUrl = $this->getBaseUrl() . '/admin/login';
 
-        $this->boot('admin', [
+        return [
             new AuthMiddleware($this->session, $loginUrl, ['/admin/login', '/admin/forgot', '/admin/reset/'], $this->getDatabase()),
-            new CsrfMiddleware($this->csrf),
-        ]);
+            new CsrfMiddleware($this->csrf, fn(Request $request): ?Response => LinkCheckerController::turnedAway($request, $this)),
+        ];
     }
 
     // -----------------------------------------------------------------------

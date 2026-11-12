@@ -471,6 +471,7 @@ $sumCell = static function (?array $ms, string $key): string {
     <div class="actions-row" style="margin-bottom:.75rem;gap:.5rem">
       <form method="POST" action="<?= $b ?>/admin/link-checker/scan-members" class="action-form-inline">
         <input type="hidden" name="_csrf"      value="<?= View::e($csrf_token) ?>">
+        <input type="hidden" name="return_to" value="<?= View::e($return_to ?? '') ?>" data-return-here>
         <input type="hidden" name="listing_id" value="<?= (int) $listing_id_filter ?>">
         <button type="submit" class="btn btn-secondary btn-sm"><?= View::icon('refresh') ?> Scan Members</button>
       </form>
@@ -480,6 +481,7 @@ $sumCell = static function (?array $ms, string $key): string {
       <form method="POST" action="<?= $b ?>/admin/link-checker/reset-members" class="action-form-inline"
             data-confirm="Reset all member link check statuses for this listing?">
         <input type="hidden" name="_csrf"      value="<?= View::e($csrf_token) ?>">
+        <input type="hidden" name="return_to" value="<?= View::e($return_to ?? '') ?>" data-return-here>
         <input type="hidden" name="listing_id" value="<?= (int) $listing_id_filter ?>">
         <button type="submit" class="btn btn-tertiary btn-sm">Reset Member Statuses</button>
       </form>
@@ -600,6 +602,7 @@ $sumCell = static function (?array $ms, string $key): string {
       <form method="POST" action="<?= $b ?>/admin/link-checker/reset-affiliates"
             data-confirm="Reset all affiliate link check statuses to Unchecked?">
         <input type="hidden" name="_csrf" value="<?= View::e($csrf_token) ?>">
+        <input type="hidden" name="return_to" value="<?= View::e($return_to ?? '') ?>" data-return-here>
         <button type="submit" class="btn btn-tertiary btn-sm">Reset All Statuses</button>
       </form>
     </div>
@@ -738,6 +741,7 @@ $sumCell = static function (?array $ms, string $key): string {
       <form method="POST" action="<?= $b ?>/admin/link-checker/reset-joined"
             data-confirm="Reset all joined-listing link check statuses to Unchecked?">
         <input type="hidden" name="_csrf" value="<?= View::e($csrf_token) ?>">
+        <input type="hidden" name="return_to" value="<?= View::e($return_to ?? '') ?>" data-return-here>
         <button type="submit" class="btn btn-tertiary btn-sm">Reset All Statuses</button>
       </form>
     </div>
@@ -896,6 +900,7 @@ $sumCell = static function (?array $ms, string $key): string {
                   <?php if ($aff->linkRedirectUrl !== null): ?>
                   <form method="POST" action="<?= $b ?>/admin/link-checker/apply-affiliate-redirect" class="action-form-inline">
                     <input type="hidden" name="_csrf" value="<?= View::e($csrf_token) ?>">
+                    <input type="hidden" name="return_to" value="<?= View::e($return_to ?? '') ?>" data-return-here>
                     <input type="hidden" name="id"    value="<?= $aff->id ?>">
                     <button type="submit" class="btn btn-primary btn-xs">Update</button>
                   </form>
@@ -929,6 +934,7 @@ $sumCell = static function (?array $ms, string $key): string {
                   <?php if ($jl->linkRedirectUrl !== null): ?>
                   <form method="POST" action="<?= $b ?>/admin/link-checker/apply-joined-redirect" class="action-form-inline">
                     <input type="hidden" name="_csrf" value="<?= View::e($csrf_token) ?>">
+                    <input type="hidden" name="return_to" value="<?= View::e($return_to ?? '') ?>" data-return-here>
                     <input type="hidden" name="id"    value="<?= $jl->id ?>">
                     <button type="submit" class="btn btn-primary btn-xs">Update</button>
                   </form>
@@ -979,6 +985,7 @@ $sumCell = static function (?array $ms, string $key): string {
                   <?php if ($mem->link_redirect_url !== null): ?>
                   <form method="POST" action="<?= $b ?>/admin/link-checker/apply-member-redirect" class="action-form-inline">
                     <input type="hidden" name="_csrf"       value="<?= View::e($csrf_token) ?>">
+                    <input type="hidden" name="return_to" value="<?= View::e($return_to ?? '') ?>" data-return-here>
                     <input type="hidden" name="id"          value="<?= (int) $mem->id ?>">
                     <input type="hidden" name="listing_id"  value="<?= (int) $mem->listing_id ?>">
                     <button type="submit" class="btn btn-primary btn-xs">Update</button>

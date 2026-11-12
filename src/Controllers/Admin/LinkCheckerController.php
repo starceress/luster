@@ -15,6 +15,7 @@ declare(strict_types=1);
 
 namespace Luster\Controllers\Admin;
 
+use Luster\Core\Application;
 use Luster\Core\LinkChecker;
 use Luster\Core\Request;
 use Luster\Core\Response;
@@ -46,6 +47,25 @@ final class LinkCheckerController extends AdminController
 {
     /** Skipped members named by the Scan form and the All Listings view; the rest are counted. */
     private const SCAN_SKIPS_SHOWN = 5;
+
+    /**
+     * Each Link Checker form action and the page it comes back to. The JSON calls
+     * (check-affiliate, tfl-lookup-joined and the like) aren't here: their scripts read
+     * the error themselves.
+     */
+    private const FORM_PAGES = [
+        '/admin/link-checker/apply-affiliate-redirect' => '/admin/link-checker',
+        '/admin/link-checker/apply-joined-redirect'    => '/admin/link-checker',
+        '/admin/link-checker/apply-tfl-url-joined'     => '/admin/link-checker',
+        '/admin/link-checker/apply-member-redirect'    => '/admin/link-checker',
+        '/admin/link-checker/reset-affiliates'         => '/admin/link-checker',
+        '/admin/link-checker/reset-joined'             => '/admin/link-checker',
+        '/admin/link-checker/reset-members'            => '/admin/link-checker',
+        '/admin/link-checker/scan-members'             => '/admin/link-checker',
+        '/admin/link-checker/reset-all'                => '/admin/link-checker/settings',
+        '/admin/link-checker/settings'                 => '/admin/link-checker/settings',
+        '/admin/link-checker/save-cron-settings'       => '/admin/link-checker/settings',
+    ];
 
     // -----------------------------------------------------------------------
     // Index — summary page with affiliate + joined tables
@@ -223,6 +243,8 @@ final class LinkCheckerController extends AdminController
             'Link Checker',
             'link-checker',
             [
+                // Each action form sends this back, so the action returns to this page.
+                'return_to'          => self::currentQuery($request),
                 'affiliates'         => $affResult['items'],
                 'joined'             => $joinedResult['items'],
                 'aff_total'          => $affResult['total'],
@@ -355,6 +377,8 @@ final class LinkCheckerController extends AdminController
                 'cron_url'        => $cronUrl,
                 'success'         => $success,
                 'error'           => $error,
+                // Reset All sends this back, so it returns to this page.
+                'return_to'       => self::currentQuery($request),
             ],
             '',
             [$this->crumb('Link Checker', $this->adminUrl('/admin/link-checker'))],
@@ -582,7 +606,7 @@ final class LinkCheckerController extends AdminController
     {
         if (!$this->validCsrf($request)) {
             $this->app->getSession()->set('lstr_flash_error', 'Invalid security token.');
-            return Response::redirect($this->adminUrl('/admin/link-checker'));
+            return $this->backToPage($request, '/admin/link-checker');
         }
 
         $id   = (int) ($request->post('id') ?? 0);
@@ -590,7 +614,7 @@ final class LinkCheckerController extends AdminController
 
         if ($id <= 0 || !$repo->applyRedirectUrl($id)) {
             $this->app->getSession()->set('lstr_flash_error', 'Could not update URL — record not found or not in redirect state.');
-            return Response::redirect($this->adminUrl('/admin/link-checker'));
+            return $this->backToPage($request, '/admin/link-checker');
         }
 
         $this->app->getSession()->set('lstr_flash_success', 'Affiliate URL updated to redirect target and queued for re-check.');
@@ -602,7 +626,7 @@ final class LinkCheckerController extends AdminController
             $request->ip(),
         );
 
-        return Response::redirect($this->adminUrl('/admin/link-checker'));
+        return $this->backToPage($request, '/admin/link-checker');
     }
 
     // -----------------------------------------------------------------------
@@ -621,7 +645,7 @@ final class LinkCheckerController extends AdminController
     {
         if (!$this->validCsrf($request)) {
             $this->app->getSession()->set('lstr_flash_error', 'Invalid security token.');
-            return Response::redirect($this->adminUrl('/admin/link-checker'));
+            return $this->backToPage($request, '/admin/link-checker');
         }
 
         $id   = (int) ($request->post('id') ?? 0);
@@ -629,7 +653,7 @@ final class LinkCheckerController extends AdminController
 
         if ($id <= 0 || !$repo->applyRedirectUrl($id)) {
             $this->app->getSession()->set('lstr_flash_error', 'Could not update URL — record not found or not in redirect state.');
-            return Response::redirect($this->adminUrl('/admin/link-checker'));
+            return $this->backToPage($request, '/admin/link-checker');
         }
 
         $this->app->getSession()->set('lstr_flash_success', 'Joined listing URL updated to redirect target and queued for re-check.');
@@ -641,7 +665,7 @@ final class LinkCheckerController extends AdminController
             $request->ip(),
         );
 
-        return Response::redirect($this->adminUrl('/admin/link-checker'));
+        return $this->backToPage($request, '/admin/link-checker');
     }
 
     // -----------------------------------------------------------------------
@@ -714,7 +738,7 @@ final class LinkCheckerController extends AdminController
     {
         if (!$this->validCsrf($request)) {
             $this->app->getSession()->set('lstr_flash_error', 'Invalid security token.');
-            return Response::redirect($this->adminUrl('/admin/link-checker'));
+            return $this->backToPage($request, '/admin/link-checker');
         }
 
         $joinedId = (int) ($request->post('joined_id') ?? 0);
@@ -722,13 +746,13 @@ final class LinkCheckerController extends AdminController
 
         if ($joinedId <= 0) {
             $this->app->getSession()->set('lstr_flash_error', 'Missing joined listing ID.');
-            return Response::redirect($this->adminUrl('/admin/link-checker'));
+            return $this->backToPage($request, '/admin/link-checker');
         }
 
         $scheme = strtolower((string) parse_url($url, PHP_URL_SCHEME));
         if (!filter_var($url, FILTER_VALIDATE_URL) || !in_array($scheme, ['http', 'https'], true)) {
             $this->app->getSession()->set('lstr_flash_error', 'URL must be a valid http or https address.');
-            return Response::redirect($this->adminUrl('/admin/link-checker'));
+            return $this->backToPage($request, '/admin/link-checker');
         }
 
         $db         = $this->app->getDatabase();
@@ -736,7 +760,7 @@ final class LinkCheckerController extends AdminController
 
         if (!$joinedRepo->applyCustomUrl($joinedId, $url)) {
             $this->app->getSession()->set('lstr_flash_error', 'Could not update URL — record not found.');
-            return Response::redirect($this->adminUrl('/admin/link-checker'));
+            return $this->backToPage($request, '/admin/link-checker');
         }
 
         $this->app->getSession()->set('lstr_flash_success', 'Joined listing URL updated and queued for re-check.');
@@ -748,7 +772,7 @@ final class LinkCheckerController extends AdminController
             $request->ip(),
         );
 
-        return Response::redirect($this->adminUrl('/admin/link-checker'));
+        return $this->backToPage($request, '/admin/link-checker');
     }
 
     // -----------------------------------------------------------------------
@@ -765,7 +789,7 @@ final class LinkCheckerController extends AdminController
     public function resetAffiliates(Request $request): Response
     {
         if (!$this->validCsrf($request)) {
-            return Response::redirect($this->adminUrl('/admin/link-checker'));
+            return $this->backToPage($request, '/admin/link-checker');
         }
 
         (new AffiliateRepo($this->app->getDatabase()))->resetLinkStatus();
@@ -779,7 +803,7 @@ final class LinkCheckerController extends AdminController
             $request->ip(),
         );
 
-        return Response::redirect($this->adminUrl('/admin/link-checker?tab=affiliates'));
+        return $this->backToPage($request, '/admin/link-checker?tab=affiliates');
     }
 
     // -----------------------------------------------------------------------
@@ -795,7 +819,7 @@ final class LinkCheckerController extends AdminController
     public function resetJoined(Request $request): Response
     {
         if (!$this->validCsrf($request)) {
-            return Response::redirect($this->adminUrl('/admin/link-checker'));
+            return $this->backToPage($request, '/admin/link-checker');
         }
 
         (new JoinedListingRepo($this->app->getDatabase()))->resetLinkStatus();
@@ -809,7 +833,7 @@ final class LinkCheckerController extends AdminController
             $request->ip(),
         );
 
-        return Response::redirect($this->adminUrl('/admin/link-checker?tab=joined'));
+        return $this->backToPage($request, '/admin/link-checker?tab=joined');
     }
 
     // -----------------------------------------------------------------------
@@ -829,13 +853,13 @@ final class LinkCheckerController extends AdminController
     {
         if (!$this->validCsrf($request)) {
             $this->app->getSession()->set('lstr_flash_error', 'Invalid security token.');
-            return Response::redirect($this->adminUrl('/admin/link-checker'));
+            return $this->backToPage($request, '/admin/link-checker');
         }
 
         $listingId = (int) ($request->post('listing_id') ?? 0);
         if ($listingId <= 0) {
             $this->app->getSession()->set('lstr_flash_error', 'Please select a listing to scan.');
-            return Response::redirect($this->adminUrl('/admin/link-checker'));
+            return $this->backToPage($request, '/admin/link-checker');
         }
 
         $db      = $this->app->getDatabase();
@@ -844,12 +868,12 @@ final class LinkCheckerController extends AdminController
 
         if ($listing === null) {
             $this->app->getSession()->set('lstr_flash_error', 'Listing not found.');
-            return Response::redirect($this->adminUrl('/admin/link-checker'));
+            return $this->backToPage($request, '/admin/link-checker');
         }
 
         if (!(new MemberRepo($db, $config))->hasTable($listing->dbprefix)) {
             $this->app->getSession()->set('lstr_flash_error', 'This listing has no member table, so it can\'t be scanned.');
-            return Response::redirect($this->adminUrl('/admin/link-checker?listing_id=' . $listingId));
+            return $this->backToPage($request, '/admin/link-checker?listing_id=' . $listingId);
         }
 
         try {
@@ -859,7 +883,7 @@ final class LinkCheckerController extends AdminController
                 'lstr_flash_error',
                 'Scan failed: ' . rtrim($e->getMessage(), '.') . '. Your earlier results for this listing were kept.'
             );
-            return Response::redirect($this->adminUrl('/admin/link-checker?listing_id=' . $listingId));
+            return $this->backToPage($request, '/admin/link-checker?listing_id=' . $listingId);
         }
 
         $session = $this->app->getSession();
@@ -875,7 +899,7 @@ final class LinkCheckerController extends AdminController
             $request->ip(),
         );
 
-        return Response::redirect($this->adminUrl('/admin/link-checker?listing_id=' . $listingId));
+        return $this->backToPage($request, '/admin/link-checker?listing_id=' . $listingId);
     }
 
     // -----------------------------------------------------------------------
@@ -1087,7 +1111,7 @@ final class LinkCheckerController extends AdminController
     {
         if (!$this->validCsrf($request)) {
             $this->app->getSession()->set('lstr_flash_error', 'Invalid security token.');
-            return Response::redirect($this->adminUrl('/admin/link-checker'));
+            return $this->backToPage($request, '/admin/link-checker');
         }
 
         $id        = (int) ($request->post('id')         ?? 0);
@@ -1095,7 +1119,7 @@ final class LinkCheckerController extends AdminController
 
         if ($listingId <= 0) {
             $this->app->getSession()->set('lstr_flash_error', 'Listing not found.');
-            return Response::redirect($this->adminUrl('/admin/link-checker'));
+            return $this->backToPage($request, '/admin/link-checker');
         }
 
         $db      = $this->app->getDatabase();
@@ -1104,17 +1128,17 @@ final class LinkCheckerController extends AdminController
 
         if ($listing === null) {
             $this->app->getSession()->set('lstr_flash_error', 'Listing not found.');
-            return Response::redirect($this->adminUrl('/admin/link-checker'));
+            return $this->backToPage($request, '/admin/link-checker');
         }
 
         if (!(new MemberRepo($db, $config))->hasTable($listing->dbprefix)) {
             $this->app->getSession()->set('lstr_flash_error', 'This listing has no member table, so the member\'s URL can\'t be changed. Nothing was changed.');
-            return Response::redirect($this->adminUrl('/admin/link-checker?listing_id=' . $listingId));
+            return $this->backToPage($request, '/admin/link-checker?listing_id=' . $listingId);
         }
 
         if ($id <= 0 || !(new MemberLinkCheckRepo($db, $config))->applyRedirectUrl($id, $listing->dbprefix)) {
             $this->app->getSession()->set('lstr_flash_error', 'Could not update URL — record not found or not in redirect state.');
-            return Response::redirect($this->adminUrl('/admin/link-checker?listing_id=' . $listingId));
+            return $this->backToPage($request, '/admin/link-checker?listing_id=' . $listingId);
         }
 
         $this->app->getSession()->set('lstr_flash_success', 'Member URL updated to redirect target and queued for re-check.');
@@ -1126,7 +1150,7 @@ final class LinkCheckerController extends AdminController
             $request->ip(),
         );
 
-        return Response::redirect($this->adminUrl('/admin/link-checker?listing_id=' . $listingId));
+        return $this->backToPage($request, '/admin/link-checker?listing_id=' . $listingId);
     }
 
     // -----------------------------------------------------------------------
@@ -1143,13 +1167,13 @@ final class LinkCheckerController extends AdminController
     public function resetMembers(Request $request): Response
     {
         if (!$this->validCsrf($request)) {
-            return Response::redirect($this->adminUrl('/admin/link-checker'));
+            return $this->backToPage($request, '/admin/link-checker');
         }
 
         $listingId = (int) ($request->post('listing_id') ?? 0);
         if ($listingId <= 0) {
             $this->app->getSession()->set('lstr_flash_error', 'No listing selected.');
-            return Response::redirect($this->adminUrl('/admin/link-checker'));
+            return $this->backToPage($request, '/admin/link-checker');
         }
 
         $db = $this->app->getDatabase();
@@ -1164,7 +1188,7 @@ final class LinkCheckerController extends AdminController
             $request->ip(),
         );
 
-        return Response::redirect($this->adminUrl('/admin/link-checker?listing_id=' . $listingId));
+        return $this->backToPage($request, '/admin/link-checker?listing_id=' . $listingId);
     }
 
     // -----------------------------------------------------------------------
@@ -1181,7 +1205,7 @@ final class LinkCheckerController extends AdminController
     public function resetAll(Request $request): Response
     {
         if (!$this->validCsrf($request)) {
-            return Response::redirect($this->adminUrl('/admin/link-checker'));
+            return $this->backToPage($request, '/admin/link-checker', '/admin/link-checker/settings');
         }
 
         $db = $this->app->getDatabase();
@@ -1198,7 +1222,7 @@ final class LinkCheckerController extends AdminController
             $request->ip(),
         );
 
-        return Response::redirect($this->adminUrl('/admin/link-checker'));
+        return $this->backToPage($request, '/admin/link-checker', '/admin/link-checker/settings');
     }
 
     // -----------------------------------------------------------------------
@@ -1233,6 +1257,78 @@ final class LinkCheckerController extends AdminController
     {
         $token = (string) ($request->post('_csrf') ?? '');
         return $this->app->getCSRF()->validate($token);
+    }
+
+    /**
+     * Back to the page an action was clicked on: the same tab, filters, sorting and
+     * page, rather than wherever the action happens to be about (a member's own
+     * listing, say).
+     *
+     * Each action form sends that page's query string as return_to (admin.js fills it
+     * in from the address bar as the form goes, so a tab picked after the page loaded
+     * counts). Only a query string is taken, and it always goes on $page, one of the
+     * Link Checker's own pages, so return_to can't send anyone anywhere else. With no
+     * usable return_to (an older form), it's $fallback, where the action used to go.
+     */
+    private function backToPage(Request $request, string $fallback, string $page = '/admin/link-checker'): Response
+    {
+        $query = $request->post('return_to');
+        if (is_string($query) && self::isPageQuery($query)) {
+            return Response::redirect($this->adminUrl($page . $query));
+        }
+
+        return Response::redirect($this->adminUrl($fallback));
+    }
+
+    /**
+     * A Link Checker form whose security token was refused. CsrfMiddleware turns those
+     * away before any action runs, so nothing changes; this sends the form back to the
+     * page it was sent from (its return_to, as backToPage() takes it), saying why,
+     * instead of a bare 403 page. Null for anything that isn't a Link Checker form,
+     * which keeps the 403.
+     */
+    public static function turnedAway(Request $request, Application $app): ?Response
+    {
+        $path = $request->path();
+        if ($path !== '/' && str_ends_with($path, '/')) {
+            $path = rtrim($path, '/');   // as the Router has it
+        }
+
+        $page = self::FORM_PAGES[$path] ?? null;
+        if ($page === null) {
+            return null;
+        }
+
+        $query = $request->post('return_to');
+        $query = is_string($query) && self::isPageQuery($query) ? $query : '';
+
+        $app->getSession()->set('lstr_flash_error', 'That form had expired, so nothing was changed. Please try again.');
+
+        return Response::redirect($app->getBaseUrl() . $page . $query);
+    }
+
+    /**
+     * Whether $query is a page's query string as the address bar has it: empty, or a
+     * "?" and then no more than 2,000 characters, none of them a control character or
+     * a "#".
+     */
+    private static function isPageQuery(string $query): bool
+    {
+        return $query === ''
+            || ($query[0] === '?' && strlen($query) <= 2000 && preg_match('/[\x00-\x1F\x7F#]/', $query) !== 1);
+    }
+
+    /**
+     * The page's own query string for the return_to fields its action forms carry,
+     * as the page was asked for. admin.js replaces it with the address bar's as each
+     * form is sent.
+     */
+    private static function currentQuery(Request $request): string
+    {
+        $query = (string) parse_url($request->uri(), PHP_URL_QUERY);
+        $query = $query !== '' ? '?' . $query : '';
+
+        return self::isPageQuery($query) ? $query : '';
     }
 
     /**

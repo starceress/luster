@@ -220,6 +220,11 @@ release page.
   days now, like the one in the approval emails, and the email says so the same way they do:
   "You can set or change your password here... It works for 3 days. After that, you can ask for
   a new one on the same page." If you saved your own KIM sign-up email, it keeps your words.
+- **The Link Checker keeps your place.** Pressing Update, Reset, Scan and the rest used to throw
+  you somewhere else, like the fanlisting a member belongs to, or back to the first tab. Now you
+  land right where you clicked: the same tab, filters, sorting and page. That goes for a form
+  that had sat open too long, too: instead of a bare "403 Forbidden" page, you're back where you
+  were, told nothing was changed, and can just press it again.
 
 **Changed:**
 - **Bulk Email from a listing's page starts with that listing's name as the subject.** Press Bulk

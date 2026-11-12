@@ -91,6 +91,7 @@ $b = rtrim(View::e($base_url), '/');
   </div>
   <form method="POST" action="<?= $b ?>/admin/link-checker/reset-all">
     <input type="hidden" name="_csrf" value="<?= View::e($csrf_token) ?>">
+    <input type="hidden" name="return_to" value="<?= View::e($return_to ?? '') ?>" data-return-here>
     <div class="composer-footer">
       <button type="submit" class="btn btn-danger">Reset All Link Statuses</button>
     </div>

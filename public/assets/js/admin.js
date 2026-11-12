@@ -228,6 +228,20 @@ document.addEventListener('click', function (e) {
   });
 }());
 
+// [data-return-here]: a hidden field that sends the page's own query string
+// (tab, filters, sorting, page) with a form, so the action can bring you back
+// to exactly where you clicked it. The server fills it in as the page was asked
+// for; this refreshes it from the address bar as the form goes, so a tab picked
+// after the page loaded still counts. Capture phase, so it runs before the
+// data-confirm handler below, and again when a confirmed form is sent.
+document.addEventListener('submit', function (e) {
+  var form = e.target;
+  if (!form || !form.querySelectorAll) return;
+  form.querySelectorAll('input[data-return-here]').forEach(function (field) {
+    field.value = window.location.search;
+  });
+}, true);
+
 // ── 8. Form submit handler: data-confirm + bulk validation ────────────────────
 //
 // data-confirm on a <form>: shows an inline confirmation bar instead of
@@ -8245,7 +8259,8 @@ document.addEventListener('click', function (e) {
     form.method = 'POST';
     form.action = endpoint;
 
-    [['_csrf', csrf], ['joined_id', joinedId], ['url', url]].forEach(function (pair) {
+    // return_to brings you back to this page, tab and filters included (LinkCheckerController::backToPage()).
+    [['_csrf', csrf], ['joined_id', joinedId], ['url', url], ['return_to', window.location.search]].forEach(function (pair) {
       var inp = document.createElement('input');
       inp.type = 'hidden';
       inp.name = pair[0];
