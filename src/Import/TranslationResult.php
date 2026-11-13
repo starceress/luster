@@ -16,14 +16,17 @@ namespace Luster\Import;
  *  - containsPhp is false
  *  - unsupportedStructure is false
  *  - targetTemplateKey is not null
+ *  - manualOnlyReason is null
  *  - translatedContent is within the TEXT byte limit
  *
  * preview_only entries may be viewed and downloaded but must never be written
  * to any Luster template storage.
  *
- * manualOnlyReason is set when a template has a Luster counterpart but works
- * so differently that it can never be imported automatically; it explains
- * what to copy over by hand. Such entries are always preview_only.
+ * manualOnlyReason explains what to copy over by hand when a template can't be
+ * imported automatically even though it has a Luster counterpart: it works too
+ * differently (Fanatically's lost-password email), or the translation lacks
+ * something its destination needs (a form, a list block, a set-password link;
+ * see TemplateContracts::missing()). Such entries are always preview_only.
  */
 final class TranslationResult
 {

@@ -1889,9 +1889,13 @@ final class ImportController extends AdminController
                 // Per-listing/email keys with no listing selected are silently skipped.
             }
             $db->commit();
-        } catch (\PDOException $e) {
-            $db->rollBack();
-            $session->set('lstr_flash_error', 'Database error while saving templates: ' . $e->getMessage());
+        } catch (\Throwable $e) {
+            // Any failure, not only a database one, so a save never stays half done
+            // with its transaction open.
+            if ($db->pdo()->inTransaction()) {
+                $db->rollBack();
+            }
+            $session->set('lstr_flash_error', 'Nothing was imported, because saving the templates failed: ' . $e->getMessage());
             return Response::redirect($b . '/admin/import/fanatically/templates/preview');
         }
 
@@ -1914,11 +1918,8 @@ final class ImportController extends AdminController
         }
 
         // Clean up temp file on success.
-        $handle    = $session->get('lstr_tpl_rescue_handle');
-        $cachePath = LUSTER_BASE . '/storage/cache/tpl_rescue_' . $handle . '.json';
-        if (is_file($cachePath)) {
-            @unlink($cachePath);
-        }
+        $handle = $session->get('lstr_tpl_rescue_handle');
+        $this->removeTplRescueFile(LUSTER_BASE . '/storage/cache/tpl_rescue_' . $handle . '.json');
         $session->remove('lstr_tpl_rescue_handle');
 
         $session->set('lstr_flash_success', $totalSaved . ' template' . ($totalSaved === 1 ? '' : 's') . ' imported successfully.');
@@ -1976,12 +1977,23 @@ final class ImportController extends AdminController
         }
 
         if (($payload['created_at'] ?? 0) < time() - 3600) {
-            @unlink($cachePath);
+            $this->removeTplRescueFile($cachePath);
             $session->remove('lstr_tpl_rescue_handle');
             return [null, 'Template rescue session has expired (over 1 hour old). Please upload the ZIP again.'];
         }
 
         return [$payload, null];
+    }
+
+    /**
+     * Removes a template rescue session file. It's only a cache, so a file that can't
+     * be removed is noted in the error log and never stops the page.
+     */
+    private function removeTplRescueFile(string $path): void
+    {
+        if (is_file($path) && !unlink($path)) {
+            error_log('[Luster] Template rescue: could not remove ' . basename($path));
+        }
     }
 
     /**

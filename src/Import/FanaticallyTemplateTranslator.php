@@ -3,9 +3,10 @@
  Luster — https://luster.nu | https://github.com/starceress/luster
  Copyright (c) 2026 Star (https://dreamesque.net)
 
- Translates Fanatically 1.1.9 template tokens to their Luster equivalents.
- Token mappings are derived from auditing the Fanatically 1.1.9 shipped template
- files in fanatically/templates/display/ and fanatically/templates/email/.
+ Translates Fanatically template tokens to their Luster equivalents. The token
+ maps come from Fanatically's shipped templates (1.1.9, checked again against
+ 1.2.3) and the code that fills them, and each Luster token is one its destination
+ really fills (TemplateContracts).
 
  Never executes content. Never performs I/O. Pure transformation only.
 */
@@ -23,10 +24,13 @@ namespace Luster\Import;
  * 'email', 'per-listing') is not sufficient.
  *
  * An entry is importable only when:
- *  - unmappedTokens is empty
+ *  - every token in the source is in its type's map (unmappedTokens is empty), and
+ *    the destination fills every Luster token the map gives
  *  - containsPhp is false
  *  - unsupportedStructure is false
  *  - targetTemplateKey is not null
+ *  - the destination has what it needs (TemplateContracts::missing() is null),
+ *    otherwise manualOnlyReason says what's missing
  *  - translated output is within MAX_TEMPLATE_BYTES
  *
  * Entries failing any condition are preview_only: they may be viewed and downloaded
@@ -130,8 +134,16 @@ final class FanaticallyTemplateTranslator
 
     /**
      * Token maps per template type: Fanatically token → Luster token.
-     * Only keys present in this map are translated; all others are unmapped.
-     * Conditional blocks `{if_X}...{/if_X}` are listed separately but follow the same pattern.
+     *
+     * Every token in a source template must be a key here, or the template isn't
+     * importable: a Fanatically token that happens to share a Luster token's name can
+     * mean something else (stats {approved_by} is a link with the network's full name in
+     * Fanatically, an acronym in Luster), so nothing passes on its name alone. Every
+     * value must be one its destination really fills (TemplateContracts), which
+     * FanaticallyTemplateTranslatorTest checks. Conditions list both tags.
+     *
+     * A token is only here when the Luster one means the same thing. One with no exact
+     * match is left out, so a template using it stays a manual copy.
      *
      * @var array<string, array<string, string>>
      */
@@ -145,17 +157,13 @@ final class FanaticallyTemplateTranslator
             '{newest_member}'   => '{stat_newmembers}',
             '{last_updated}'    => '{stat_updated}',
             '{opened_date}'     => '{stat_opened}',
-            '{owner_name}'      => '{owner_name}',
-            '{collective_name}' => '{site_name}',
-            '{approved_by}'     => '{network_status}',
-            // Conditional blocks that map cleanly:
-            '{if_approved_by}'   => '{if_approved_by}',
-            '{/if_approved_by}'  => '{/if_approved_by}',
-            // Conditionals with no Luster stats equivalent — callers get these as unmapped tokens:
-            // {if_description}, {/if_description}, {if_last_updated}, {/if_last_updated},
-            // {if_opened_date}, {/if_opened_date}, {if_newest_member}, {/if_newest_member},
-            // {if_affiliates}, {/if_affiliates}, {if_collective}, {/if_collective},
-            // {if_fff_badge}, {/if_fff_badge}
+            '{if_approved_by}'  => '{if_approved_by}',
+            '{/if_approved_by}' => '{/if_approved_by}',
+            // No exact Luster match: {approved_by} (Fanatically's is a link with the network's
+            // full name), {owner_name} and {collective_name} (the stats page doesn't fill them),
+            // {description}, {collective_url}, {fff_badge}, {previous_owners}, and the
+            // conditions {if_description}, {if_last_updated}, {if_opened_date},
+            // {if_newest_member}, {if_affiliates}, {if_collective}, {if_fff_badge}.
         ],
 
         'collective_stats' => [
@@ -166,46 +174,33 @@ final class FanaticallyTemplateTranslator
             '{pending_members}'      => '{members_pending}',
             '{affiliate_count}'      => '{affiliates_sitewide}',
             '{total_affiliate_count}'=> '{affiliates_total}',
-            '{owner_name}'           => '{owner_name}',
             '{collective_name}'      => '{site_name}',
-            '{newest_owned_name}'    => '{owned_newest_name}',
             '{newest_owned_url}'     => '{owned_newest_url}',
-            '{random_owned_name}'    => '{owned_random_name}',
             '{random_owned_url}'     => '{owned_random_url}',
-            '{if_upcoming}'          => '{if_upcoming}',
-            '{/if_upcoming}'         => '{/if_upcoming}',
+            '{if_upcoming}'          => '{if_owned_upcoming}',
+            '{/if_upcoming}'         => '{/if_owned_upcoming}',
             '{if_affiliates}'        => '{if_affiliates_sitewide}',
             '{/if_affiliates}'       => '{/if_affiliates_sitewide}',
             '{if_total_affiliates}'  => '{if_affiliates_total}',
             '{/if_total_affiliates}' => '{/if_affiliates_total}',
-            '{if_pending_members}'   => '{if_members_pending}',
-            '{/if_pending_members}'  => '{/if_members_pending}',
-            '{if_newest_owned}'      => '{if_newest_owned}',
-            '{/if_newest_owned}'     => '{/if_newest_owned}',
-            '{if_random_owned}'      => '{if_random_owned}',
-            '{/if_random_owned}'     => '{/if_random_owned}',
-            // No Luster equivalent: {wishlist_count}, {collective_url}, {newest_owned_image},
-            // {random_owned_image}, {random_joined_*}, {latest_joined_*}, {fff_collective_badge},
-            // {if_wishlist}, {if_collective}, {if_random_joined}, {if_latest_joined}, {if_fff_collective_badge}
+            '{if_pending_members}'   => '{if_pending}',
+            '{/if_pending_members}'  => '{/if_pending}',
+            // No exact Luster match: {newest_owned_name} and {random_owned_name} (Fanatically
+            // shows the subject, or the title when the subject is blank; Luster's
+            // {owned_*_subject} is blank then, and {owned_*_title} is always the title),
+            // {owner_name} (the collective stats page doesn't fill it),
+            // {wishlist_count}, {collective_url}, {newest_owned_image}, {random_owned_image},
+            // {random_joined_*}, {latest_joined_*}, {fff_collective_badge}, and the conditions
+            // {if_newest_owned}, {if_random_owned}, {if_wishlist}, {if_collective},
+            // {if_random_joined}, {if_latest_joined}, {if_fff_collective_badge}.
         ],
 
         'owned_listings' => [
-            '{content}'              => '{current_content}',
-            '{count}'                => '{current_count}',
-            '{current_content}'      => '{current_content}',
-            '{pending_content}'      => '{pending_content}',
-            '{upcoming_content}'     => '{upcoming_content}',
-            '{closed_content}'       => '{closed_content}',
-            '{adopted_out_content}'  => '{adopted_out_content}',
-            '{current_count}'        => '{current_count}',
-            '{pending_count}'        => '{pending_count}',
-            '{upcoming_count}'       => '{upcoming_count}',
+            '{current_count}'        => '{current_owned_count}',
+            '{pending_count}'        => '{pending_owned_count}',
+            '{upcoming_count}'       => '{upcoming_owned_count}',
             '{closed_count}'         => '{closed_owned_count}',
             '{adopted_out_count}'    => '{adopted_out_owned_count}',
-            '{affiliate_count}'      => '{affiliates_sitewide}',
-            '{total_affiliate_count}'=> '{affiliates_total}',
-            '{if_listings}'          => '{if_current_listings}',
-            '{/if_listings}'         => '{/if_current_listings}',
             '{if_current_listings}'  => '{if_current_listings}',
             '{/if_current_listings}' => '{/if_current_listings}',
             '{if_pending_listings}'  => '{if_pending_listings}',
@@ -216,63 +211,44 @@ final class FanaticallyTemplateTranslator
             '{/if_closed_listings}'  => '{/if_closed_listings}',
             '{if_adopted_out_listings}'  => '{if_adopted_out_listings}',
             '{/if_adopted_out_listings}' => '{/if_adopted_out_listings}',
-            '{if_no_listings}'       => '{if_no_current_listings}',
-            '{/if_no_listings}'      => '{/if_no_current_listings}',
-            '{if_affiliates}'        => '{if_affiliates_sitewide}',
-            '{/if_affiliates}'       => '{/if_affiliates_sitewide}',
-            '{if_total_affiliates}'  => '{if_affiliates_total}',
-            '{/if_total_affiliates}' => '{/if_affiliates_total}',
-            // No Luster equivalent: {category_nav}, {category_dropdown}, {no_listings},
-            // {fff_collective_badge}, {if_category_nav}, {if_category_dropdown},
-            // {if_fff_collective_badge}, {content_list} (Fanatically alias not in Luster)
+            // No exact Luster match: the list blocks {content}, {current_content},
+            // {pending_content}, {upcoming_content} (Luster uses {each_current} loops instead),
+            // {count} and {if_listings} (they follow the page's view, not always "current"),
+            // {no_listings}, {if_no_listings}, {affiliate_count}, {total_affiliate_count},
+            // {if_affiliates}, {if_total_affiliates} (the owned page doesn't fill them),
+            // {category_nav}, {category_dropdown} and their conditions.
         ],
 
         'joined_listings' => [
-            '{content}'             => '{current_content}',
-            '{current_content}'     => '{current_content}',
-            '{pending_content}'     => '{pending_content}',
             '{current_count}'       => '{current_count}',
-            '{pending_count}'       => '{pending_count}',
-            '{if_listings}'         => '{if_current_listings}',
-            '{/if_listings}'        => '{/if_current_listings}',
             '{if_current_listings}' => '{if_current_listings}',
             '{/if_current_listings}'=> '{/if_current_listings}',
-            '{if_pending_listings}' => '{if_pending_listings}',
-            '{/if_pending_listings}'=> '{/if_pending_listings}',
-            '{if_no_listings}'      => '{if_no_current_listings}',
-            '{/if_no_listings}'     => '{/if_no_current_listings}',
-            // No Luster equivalent: {category_nav}, {category_dropdown}, {no_listings},
-            // {content_list}, {current_content_list}, {pending_content_list},
-            // {if_category_nav}, {if_category_dropdown}
+            // No exact Luster match: the list blocks {content}, {current_content},
+            // {pending_content}, {content_list}, {current_content_list}, {pending_content_list}
+            // (Luster uses an {each_current_joined} loop), {pending_count},
+            // {if_pending_listings}, {if_listings}, {no_listings}, {if_no_listings},
+            // {category_nav}, {category_dropdown} and their conditions.
         ],
 
         'join_form' => [
             '{title}'       => '{listing_title}',
             '{listing_url}' => '{listing_url}',
-            '{if_success}'  => '{if_success}',
-            '{/if_success}' => '{/if_success}',
-            // {form} is a pre-rendered HTML blob — no Luster equivalent; marks unsupportedStructure.
-            // {subject} has no join-form token in Luster; {if_form}/{/if_form} unmapped.
+            // {form} is the whole form, which Fanatically draws (unsupportedStructure).
+            // {if_success} and {if_form} have no Luster form-template equivalent: Luster
+            // shows its form template only while the form shows, and success separately.
+            // {subject} unmapped.
         ],
 
         'update_form' => [
             '{title}'       => '{listing_title}',
-            '{if_success}'  => '{if_success}',
-            '{/if_success}' => '{/if_success}',
-            '{if_pending}'  => '{if_pending}',
-            '{/if_pending}' => '{/if_pending}',
-            // {form} is a pre-rendered HTML blob — marks unsupportedStructure.
-            // {subject} unmapped.
+            // {form} is the whole form (unsupportedStructure). {if_success}, {if_pending} and
+            // {if_form} have no Luster form-template equivalent. {subject} unmapped.
         ],
 
         'reset_form' => [
             '{title}'       => '{listing_title}',
-            '{if_success}'  => '{if_success}',
-            '{/if_success}' => '{/if_success}',
-            '{if_form}'     => '{if_form}',
-            '{/if_form}'    => '{/if_form}',
-            // {form} is a pre-rendered HTML blob — marks unsupportedStructure.
-            // {subject} unmapped.
+            // {form} is the whole form (unsupportedStructure). {if_success} and {if_form}
+            // have no Luster form-template equivalent. {subject} unmapped.
         ],
 
         'affiliates' => [
@@ -287,9 +263,10 @@ final class FanaticallyTemplateTranslator
         ],
 
         'codes' => [
-            '{title}'       => '{listing_title}',
-            '{listing_url}' => '{listing_url}',
-            '{pagination}'  => '{pagination}',
+            // A saved codes template gets the listing's title as {site_name}. {listing_title},
+            // {listing_url} and {pagination} only reach Luster's built-in codes page, never a
+            // saved template, so {listing_url} and {pagination} have no match here.
+            '{title}'       => '{site_name}',
             // {size_nav}, {codes_list}, {no_codes}, {donation_button}, {donation_form}:
             // pre-rendered blocks — marks unsupportedStructure.
         ],
@@ -334,11 +311,16 @@ final class FanaticallyTemplateTranslator
             '{owner_name}'      => '{owner_name}',
         ],
 
-        'email_notify_join' => [
+        // admin-new-member.txt. Filed under the type it resolves to, or it never had a map.
+        'email_admin_new_member' => [
             '{name}'            => '{fan_name}',
+            '{email}'           => '{fan_email}',
+            '{url}'             => '{fan_url}',
+            '{country}'         => '{fan_country}',
             '{listing_title}'   => '{listing_title}',
             '{collective_name}' => '{site_name}',
             '{owner_name}'      => '{owner_name}',
+            // No exact Luster match: {admin_url}, {status_message}.
         ],
 
         'email_code_approved' => [
@@ -352,12 +334,6 @@ final class FanaticallyTemplateTranslator
         // they hit the null-target branch and become preview_only before token scanning.
     ];
 
-    /**
-     * Tokens that indicate an unsupported structure when present in a template body.
-     * Keyed by template type.
-     *
-     * @var array<string, list<string>>
-     */
     /**
      * Types that have a Luster counterpart but can never be imported automatically,
      * with the reason shown in the template preview. They stay preview_only and are
@@ -375,6 +351,12 @@ final class FanaticallyTemplateTranslator
             . 'Copy any wording you want into Luster\'s password reset email by hand, and keep its {reset_url} link.',
     ];
 
+    /**
+     * Tokens that indicate an unsupported structure when present in a template body.
+     * Keyed by template type.
+     *
+     * @var array<string, list<string>>
+     */
     private const UNSUPPORTED_STRUCTURE_SIGNALS = [
         'join_form'   => ['{form}'],
         'update_form' => ['{form}'],
@@ -440,11 +422,13 @@ final class FanaticallyTemplateTranslator
         }
 
         $unsupported = $this->detectUnsupportedStructure($type, $content);
+        $tokenMap    = self::TOKEN_MAPS[$type] ?? [];
+        $unmapped    = $this->unmappedTokens($content, $tokenMap, $targetKey);
 
         if ($containsPhp || $unsupported) {
             return new TranslationResult(
                 translatedContent:    $content,
-                unmappedTokens:       $this->scanUnmapped($type, $content),
+                unmappedTokens:       $unmapped,
                 containsPhp:          $containsPhp,
                 unsupportedStructure: $unsupported,
                 targetTemplateKey:    $targetKey,
@@ -452,30 +436,24 @@ final class FanaticallyTemplateTranslator
             );
         }
 
-        $tokenMap   = self::TOKEN_MAPS[$type] ?? [];
-        $translated = $content;
+        // strtr() replaces every token in one pass, so one mapping's result is never
+        // mapped again. str_replace() with arrays runs the pairs one after another, so
+        // a value that's also a later key would be changed twice.
+        $translated = $tokenMap === [] ? $content : strtr($content, $tokenMap);
 
-        if (!empty($tokenMap)) {
-            $translated = str_replace(
-                array_keys($tokenMap),
-                array_values($tokenMap),
-                $content
-            );
-        }
-
-        $unmapped = $this->scanUnmapped($type, $translated);
-
+        // Every token can be filled, but the destination may still be missing something
+        // it can't work without: a form, a list block, a set-password link.
+        $missing   = TemplateContracts::missing($targetKey, $translated);
         $overLimit = strlen($translated) > self::MAX_TEMPLATE_BYTES;
-
-        $importable = empty($unmapped) && !$containsPhp && !$unsupported && $targetKey !== null && !$overLimit;
 
         return new TranslationResult(
             translatedContent:    $translated,
             unmappedTokens:       $unmapped,
-            containsPhp:          $containsPhp,
-            unsupportedStructure: $unsupported,
+            containsPhp:          false,
+            unsupportedStructure: false,
             targetTemplateKey:    $targetKey,
-            importable:           $importable,
+            importable:           $unmapped === [] && $missing === null && !$overLimit,
+            manualOnlyReason:     $missing,
         );
     }
 
@@ -541,27 +519,22 @@ final class FanaticallyTemplateTranslator
     }
 
     /**
-     * Scans the translated content for remaining `{token}` placeholders that have
-     * no Luster equivalent. Only matches `{word}` and `{/word}` patterns.
-     * CSS/JS braces are excluded by the word-character requirement.
+     * The tokens in a source template that can't be brought over, as written in the
+     * source, sorted: any this type's map doesn't have, and any whose Luster token the
+     * destination doesn't fill. The second can only be a mistake in the map, so it
+     * refuses the template rather than save a token that would show on the page as
+     * typed. Only `{word}` and `{/word}` count, so CSS and script braces don't.
      *
+     * @param array<string, string> $tokenMap
      * @return list<string>
      */
-    private function scanUnmapped(string $type, string $content): array
+    private function unmappedTokens(string $content, array $tokenMap, string $targetKey): array
     {
-        // Extract all {token} and {/token} patterns. The regex requires at least one
-        // word character after { or {/ to avoid matching CSS selector blocks.
-        preg_match_all('/\{\/?\w[\w_-]*\}/', $content, $matches);
-
-        $found = array_unique($matches[0]);
-
-        // Anything that was produced BY the translation (i.e., is a known Luster token)
-        // is not unmapped. Build a set of known Luster output tokens for this type.
-        $knownLusterTokens = $this->knownLusterOutputTokens($type);
+        preg_match_all('/\{\/?\w[\w-]*\}/', $content, $matches);
 
         $unmapped = [];
-        foreach ($found as $token) {
-            if (!in_array($token, $knownLusterTokens, true)) {
+        foreach (array_unique($matches[0]) as $token) {
+            if (!isset($tokenMap[$token]) || !TemplateContracts::accepts($targetKey, $tokenMap[$token])) {
                 $unmapped[] = $token;
             }
         }
@@ -571,32 +544,27 @@ final class FanaticallyTemplateTranslator
     }
 
     /**
-     * Returns all Luster tokens that may legitimately appear in the output
-     * for a given template type (values from the token map + known Luster primitives).
+     * Every token map with the destination it's for, so a test can check each value is
+     * one that destination fills.
+     *
+     * @return array<string, array{target: string|null, map: array<string, string>}>
+     */
+    public static function tokenMaps(): array
+    {
+        $maps = [];
+        foreach (self::TOKEN_MAPS as $type => $map) {
+            $maps[$type] = ['target' => self::TYPE_TO_TARGET_KEY[$type] ?? null, 'map' => $map];
+        }
+        return $maps;
+    }
+
+    /**
+     * Every Luster destination a translation can be aimed at.
      *
      * @return list<string>
      */
-    private function knownLusterOutputTokens(string $type): array
+    public static function targetKeys(): array
     {
-        $map    = self::TOKEN_MAPS[$type] ?? [];
-        $values = array_values($map);
-
-        // Email templates have no structural tokens; return just the map values.
-        if (str_starts_with($type, 'email_')) {
-            return $values;
-        }
-
-        // For display types, also accept the full set of Luster structural tokens
-        // that a well-formed template may use even if not in the translation map —
-        // e.g. {each_member}, {fan_name} inside a members section the user wrote.
-        // We don't want to flag tokens the user intentionally left as Luster-native.
-        // Keep this list minimal: only tokens whose presence after translation is safe.
-        $alwaysOk = [
-            // Common safe Luster tokens across many template types:
-            '{listing_title}', '{listing_url}', '{listing_subject}', '{site_name}',
-            '{owner_name}', '{owner_email}', '{pagination}',
-        ];
-
-        return array_unique(array_merge($values, $alwaysOk));
+        return array_values(array_unique(array_filter(self::TYPE_TO_TARGET_KEY, static fn(?string $k): bool => $k !== null)));
     }
 }

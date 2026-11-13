@@ -35,6 +35,7 @@ use Luster\Tests\RealDatabase\ImportCheck;
 use Luster\Tests\RealDatabase\LusterSite;
 use Luster\Tests\RealDatabase\PagesCheck;
 use Luster\Tests\RealDatabase\Report;
+use Luster\Tests\RealDatabase\TemplateContractsCheck;
 use Luster\Tests\RealDatabase\UpgradeCheck;
 
 require dirname(__DIR__, 2) . '/vendor/autoload.php';
@@ -65,6 +66,7 @@ try {
     DatesCheck::run($report, $main, $ids);
     $ids = CapitalsCheck::run($report, $server, $main, $ids);
     PagesCheck::run($report, $main, $ids);
+    TemplateContractsCheck::run($report, $main, $ids);
     ImportCheck::run($report, $server, $newSite('imports'));
 
     foreach (UpgradeCheck::STARTING_POINTS as $label => $gitRef) {

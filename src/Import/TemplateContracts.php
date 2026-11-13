@@ -1,0 +1,253 @@
+<?php
+/*
+ Luster — https://luster.nu | https://github.com/starceress/luster
+ Copyright (c) 2026 Star (https://dreamesque.net)
+
+ What each Luster template really fills in, for templates an importer writes. A
+ translated template may only be saved when every token left in it is one its
+ destination fills, and when it has the parts that destination can't work without.
+*/
+
+declare(strict_types=1);
+
+namespace Luster\Import;
+
+use Luster\Repositories\EmailTemplateRepo;
+
+/**
+ * The tokens each import destination fills, and what it needs to work.
+ *
+ * Page templates are listed by hand, from the code that draws them (public/embed/*.php
+ * and the renderers they call). The real-database check (TemplateContractsCheck) saves
+ * a template holding every token listed here into each destination, draws the real
+ * embed, and fails if any of them is still in the page, so a list can't claim a token
+ * its page doesn't fill.
+ *
+ * Email templates are taken from the builder their emails use, so they can't drift.
+ *
+ * Only what an importer can write is listed, not everything a destination supports:
+ * this is a gate for imports, not a token reference.
+ */
+final class TemplateContracts
+{
+    /**
+     * Page templates: values ({name}), conditions ({if_name}...{/if_name}), and what the
+     * template needs to work. 'needs' are tokens it must all have; 'needs_one_of' are
+     * loops of which it must have at least one, because the page only fills the rest
+     * (and only shows the template at all) when it has one.
+     *
+     * @var array<string, array{values: list<string>, conditions: list<string>, needs: list<string>, needs_one_of: list<string>, why: string}>
+     */
+    private const PAGES = [
+        // public/embed/stats.php
+        'stats_template' => [
+            'values'       => ['listing_title', 'listing_subject', 'listing_url', 'stat_opened', 'stat_updated',
+                               'stat_approved', 'stat_pending', 'stat_countries', 'stat_newmembers'],
+            'conditions'   => ['approved_by'],
+            'needs'        => [],
+            'needs_one_of' => [],
+            'why'          => '',
+        ],
+        // public/embed/collective-stats.php
+        'collective_stats_template' => [
+            'values'       => ['site_name', 'owned_active', 'owned_upcoming', 'joined_active', 'members_approved',
+                               'members_pending', 'affiliates_sitewide', 'affiliates_total', 'owned_newest_subject',
+                               'owned_newest_url', 'owned_random_subject', 'owned_random_url'],
+            'conditions'   => ['owned_upcoming', 'pending', 'affiliates_sitewide', 'affiliates_total'],
+            'needs'        => [],
+            'needs_one_of' => [],
+            'why'          => '',
+        ],
+        // public/embed/owned.php, through ListingRowRenderer's sectioned mode
+        'owned_template' => [
+            'values'       => ['current_owned_count', 'upcoming_owned_count', 'pending_owned_count',
+                               'closed_owned_count', 'adopted_out_owned_count'],
+            'conditions'   => ['current_listings', 'upcoming_listings', 'pending_listings',
+                               'closed_listings', 'adopted_out_listings'],
+            'needs'        => [],
+            'needs_one_of' => ['each_current', 'each_upcoming', 'each_pending', 'each_closed', 'each_adopted_out', 'each_past'],
+            'why'          => "Luster lists your owned fanlistings with its own list blocks, and this template doesn't have one, "
+                . "because Fanatically builds that list itself. Copy your design around Luster's list by hand.",
+        ],
+        // public/embed/joined.php, through JoinedListingRowRenderer's section mode
+        'joined_template' => [
+            'values'       => ['current_count'],
+            'conditions'   => ['current_listings'],
+            'needs'        => [],
+            'needs_one_of' => ['each_current_joined'],
+            'why'          => "Luster lists your joined fanlistings with its own list block, and this template doesn't have one, "
+                . "because Fanatically builds that list itself. Copy your design around Luster's list by hand.",
+        ],
+        // public/embed/affiliates.php
+        'affiliates_section_template' => [
+            'values'       => ['affiliates_count', 'affiliate_apply_toggle'],
+            'conditions'   => ['affiliates', 'no_affiliates'],
+            'needs'        => [],
+            'needs_one_of' => ['each_affiliate'],
+            'why'          => "Luster lists your affiliates with its own list block, and this template doesn't have one, "
+                . "because Fanatically builds that list itself. Copy your design around Luster's list by hand.",
+        ],
+        // public/embed/codes.php: a saved template gets {site_name} (the listing's title)
+        // and its loops; {listing_title}, {listing_url} and {pagination} only reach the
+        // built-in page.
+        'codes_template' => [
+            'values'       => ['site_name'],
+            'conditions'   => [],
+            'needs'        => [],
+            'needs_one_of' => ['each_code', 'each_size_group'],
+            'why'          => "Luster lists your codes with its own list block, and this template doesn't have one, "
+                . "because Fanatically builds that list itself. Copy your design around Luster's list by hand.",
+        ],
+        // public/embed/wishlist.php
+        'wishlist_template' => [
+            'values'       => [],
+            'conditions'   => [],
+            'needs'        => [],
+            'needs_one_of' => ['each_wishlist_item', 'each_wishlist_item_top', 'each_wishlist_item_wanted', 'each_wishlist_item_granted'],
+            'why'          => "Luster lists your wishlist with its own list blocks, and this template doesn't have one, "
+                . "because Fanatically builds that list itself. Copy your design around Luster's list by hand.",
+        ],
+        // public/embed/join.php
+        'join_form_template' => [
+            'values'       => ['listing_title', 'listing_url'],
+            'conditions'   => [],
+            'needs'        => ['submit_button'],
+            'needs_one_of' => [],
+            'why'          => "Luster's Join form template holds the form itself, and this one doesn't, because Fanatically "
+                . "draws the form for you. Saved as it is, your Join page would have no form. Copy your design around "
+                . "Luster's form by hand.",
+        ],
+        // public/embed/update.php (the sign-in step)
+        'update_form_template' => [
+            'values'       => ['listing_title'],
+            'conditions'   => [],
+            'needs'        => ['submit_button'],
+            'needs_one_of' => [],
+            'why'          => "Luster's Update form template holds the form itself, and this one doesn't, because Fanatically "
+                . "draws the form for you. Saved as it is, your Update page would have no form. Copy your design around "
+                . "Luster's form by hand.",
+        ],
+        // public/embed/reset.php (the request step)
+        'reset_form_template' => [
+            'values'       => ['listing_title'],
+            'conditions'   => [],
+            'needs'        => ['submit_button'],
+            'needs_one_of' => [],
+            'why'          => "Luster's Reset form template holds the form itself, and this one doesn't, because Fanatically "
+                . "draws the form for you. Saved as it is, your Reset page would have no form. Copy your design around "
+                . "Luster's form by hand.",
+        ],
+    ];
+
+    /** Member emails, all filled by EmailTemplateRepo::buildTokens(). */
+    private const MEMBER_EMAILS = ['join', 'approve', 'update', 'remove', 'reset', 'notify_join', 'code_approved'];
+
+    /** KIM emails, filled by EmailTemplateRepo::buildKimTokens(). */
+    private const KIM_EMAILS = ['kim_approved'];
+
+    /**
+     * Emails that send a set-password link, which ApprovalEmails only makes when the
+     * email has {reset_url}. Without it, a fan who didn't choose a password at join
+     * would never get one.
+     */
+    private const LINK_EMAILS = [
+        'approve'      => "Fanatically's approval email has no set-password link ({reset_url}). Luster's approval email "
+            . "sends one, so a fan who didn't choose a password when joining can get in. Copy your wording into "
+            . "Luster's approval email by hand, and keep its {reset_url} link.",
+        'kim_approved' => "Fanatically's KIM approval email has no set-password link ({reset_url}). Luster's sends one, so "
+            . "the person can get in to update their entry. Copy your wording into Luster's KIM approval email by "
+            . "hand, and keep its {reset_url} link.",
+    ];
+
+    /** Whether there's a contract for this destination at all. */
+    public static function has(string $key): bool
+    {
+        return self::tokens($key) !== null;
+    }
+
+    /** Whether a token, as it's written in a template ({x}, {if_x} or {/if_x}), is one this destination fills. */
+    public static function accepts(string $key, string $token): bool
+    {
+        return in_array($token, self::tokens($key) ?? [], true);
+    }
+
+    /**
+     * Every token this destination fills, as written in a template: each value, and
+     * both tags of each condition. Null for a destination with no contract.
+     *
+     * @return list<string>|null
+     */
+    public static function tokens(string $key): ?array
+    {
+        if (isset(self::PAGES[$key])) {
+            $tokens = array_map(static fn(string $v): string => '{' . $v . '}', self::PAGES[$key]['values']);
+            foreach (self::PAGES[$key]['conditions'] as $condition) {
+                $tokens[] = '{if_' . $condition . '}';
+                $tokens[] = '{/if_' . $condition . '}';
+            }
+            return $tokens;
+        }
+
+        $type = self::emailType($key);
+        if ($type !== null && in_array($type, self::MEMBER_EMAILS, true)) {
+            return array_keys(EmailTemplateRepo::buildTokens('', '', ''));
+        }
+        if ($type !== null && in_array($type, self::KIM_EMAILS, true)) {
+            return array_keys(EmailTemplateRepo::buildKimTokens());
+        }
+
+        return null;
+    }
+
+    /**
+     * Why a translated template can't be saved to this destination even though every
+     * token in it is filled: it's missing something the destination needs. Null when
+     * nothing is missing.
+     */
+    public static function missing(string $key, string $content): ?string
+    {
+        if (isset(self::PAGES[$key])) {
+            $page = self::PAGES[$key];
+            foreach ($page['needs'] as $needed) {
+                if (!str_contains($content, '{' . $needed . '}')) {
+                    return $page['why'];
+                }
+            }
+            if ($page['needs_one_of'] === []) {
+                return null;
+            }
+            foreach ($page['needs_one_of'] as $loop) {
+                if (str_contains($content, '{' . $loop . '}') && str_contains($content, '{/' . $loop . '}')) {
+                    return null;
+                }
+            }
+            return $page['why'];
+        }
+
+        $type = self::emailType($key);
+        if ($type !== null && isset(self::LINK_EMAILS[$type]) && !str_contains($content, '{reset_url}')) {
+            return self::LINK_EMAILS[$type];
+        }
+
+        return null;
+    }
+
+    /**
+     * The page templates listed here, with what each needs, for the real-database check.
+     *
+     * @return array<string, array{needs: list<string>, needs_one_of: list<string>}>
+     */
+    public static function pages(): array
+    {
+        $pages = [];
+        foreach (self::PAGES as $key => $page) {
+            $pages[$key] = ['needs' => $page['needs'], 'needs_one_of' => $page['needs_one_of']];
+        }
+        return $pages;
+    }
+
+    private static function emailType(string $key): ?string
+    {
+        return str_starts_with($key, 'email:') ? substr($key, 6) : null;
+    }
+}

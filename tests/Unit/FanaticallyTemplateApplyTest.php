@@ -179,4 +179,36 @@ final class FanaticallyTemplateApplyTest extends TestCase
         self::assertSame([], $this->templateWrites());
         self::assertStringContainsString('join.txt', (string) ($_SESSION['lstr_flash_error'] ?? ''));
     }
+
+    /** @runInSeparateProcess */
+    public function testAFailureThatIsntADatabaseErrorStillRollsBackAndSaysSo(): void
+    {
+        $controller = $this->makeController();
+        $path       = 'templates/email/join.txt';
+
+        // Importable today, and exactly what the preview showed.
+        $this->writePreview($path, 'Dear {name},', [
+            'translated_content'  => 'Dear {fan_name},',
+            'target_template_key' => 'email:join',
+            'importable'          => true,
+        ]);
+
+        // Only PDOException used to be caught: anything else escaped with the
+        // transaction still open.
+        $this->pdo->beforeStatement = static function (string $sql): void {
+            if (str_contains($sql, 'lstr_email_templates')) {
+                throw new \RuntimeException('Something unexpected');
+            }
+        };
+
+        $response = $this->apply($controller, $path);
+        $this->pdo->beforeStatement = null;
+
+        self::assertFalse($this->pdo->inTransaction(), 'The transaction is never left open');
+        self::assertContains('ROLLBACK', $this->pdo->statements);
+        self::assertNotContains('COMMIT', $this->pdo->statements);
+        self::assertStringEndsWith('/admin/import/fanatically/templates/preview', (string) $response->getRedirectUrl());
+        self::assertStringContainsString('Nothing was imported', (string) ($_SESSION['lstr_flash_error'] ?? ''));
+        self::assertArrayNotHasKey('lstr_flash_success', $_SESSION);
+    }
 }
