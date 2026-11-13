@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Luster\Tests\Unit;
 
+use Luster\Import\FanaticallyImagePlaces;
 use Luster\Import\FanaticallyImportSource;
 use Luster\Repositories\CodesRepo;
 use Luster\Tests\Unit\Support\FanaticallyImportFixture;
@@ -396,12 +397,10 @@ final class FanaticallyCollectiveCodesImportTest extends TestCase
         file_put_contents($base . '/images/codes/0/50x50/code.png', 'square');
 
         try {
-            $resolve = new \ReflectionMethod(FanaticallyImportSource::class, 'resolveCodeImagePath');
-            $options = $this->options(['import_codes' => '1', 'image_path' => $base]);
-            $adapter = new FanaticallyImportSource();
-
-            $wide   = (string) $resolve->invoke($adapter, 'code.png', '88x31', 0, $options);
-            $square = (string) $resolve->invoke($adapter, 'code.png', '50x50', 0, $options);
+            // Each size's first place is its own folder, and the Server Path lookup finds it there.
+            $inPath = new \ReflectionMethod(FanaticallyImportSource::class, 'inImagePath');
+            $wide   = (string) $inPath->invoke(null, $base, FanaticallyImagePlaces::code('code.png', 0, '88x31')->places[0]);
+            $square = (string) $inPath->invoke(null, $base, FanaticallyImagePlaces::code('code.png', 0, '50x50')->places[0]);
             self::assertSame('wide', file_get_contents($wide), 'Same name, different size: each finds its own file');
             self::assertSame('square', file_get_contents($square));
         } finally {

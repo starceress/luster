@@ -42,7 +42,11 @@ final class ImportResult
      * updated and skipped is unchanged + not_imported, so the totals read the same.
      *
      * @param list<array{type:string,imported:int,skipped:int,warnings:string[],errors:string[],skipped_items:array<array{label:string,reason:string}>}> $rows
-     * @param list<array{type:string,copied:int,skipped:int,errors:string[]}>                     $imageRows
+     * An image row may also have missing_images (string[]): each picture that wasn't
+     * copied and why, e.g. "Listing 'Moon': images/listings/moon.png wasn't found in the ZIP",
+     * with missing_advice (string), what to do about them (the Fanatically importer's rows).
+     *
+     * @param list<array{type:string,copied:int,skipped:int,errors:string[],missing_images?:string[],missing_advice?:string}> $imageRows
      * @param float  $duration  Elapsed seconds
      */
     public function __construct(
@@ -159,6 +163,13 @@ final class ImportResult
                 );
                 foreach ($row['errors'] as $e) {
                     $lines[] = '  ERROR: ' . $e;
+                }
+                $notCopied = $row['missing_images'] ?? [];
+                foreach ($notCopied as $label) {
+                    $lines[] = '  NOT COPIED: ' . $label;
+                }
+                if ($notCopied !== [] && ($row['missing_advice'] ?? '') !== '') {
+                    $lines[] = '  To get them: ' . $row['missing_advice'];
                 }
             }
         }

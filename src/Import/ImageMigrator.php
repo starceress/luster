@@ -53,7 +53,7 @@ final class ImageMigrator
     /** Base path to public/uploads/ (no trailing slash). */
     private string $uploadsBase;
 
-    /** @var callable(array{url: string, resolve: string, connect_timeout: int, timeout: int, verify_peer: bool, verify_host: bool, max_bytes: int}): array{code: int, location: ?string, body: string} */
+    /** @var callable(array{url: string, resolve: string, connect_timeout: int, timeout: int, verify_peer: bool, verify_host: bool, max_bytes: int}): array{code: int, location: ?string, body: string, too_big?: bool} */
     private $transfer;
 
     /**
@@ -144,12 +144,38 @@ final class ImageMigrator
      */
     public function fetchFromUrl(string $url, string $targetSubDir, string $prefix): ?string
     {
+        $got = $this->download($url);
+
+        return $got['bytes'] !== null ? $this->storeDownloaded($got['bytes'], $targetSubDir, $prefix) : null;
+    }
+
+    /**
+     * Downloads $url the way fetchFromUrl() does (the same checks on every hop), but
+     * keeps the body instead of storing it, and says why when there isn't one.
+     *
+     * 'answered' is whether the first host answered at all: an HTTP status of any
+     * kind, a redirect included. It's false when the address was refused
+     * (NetworkAddressGuard, a bad address) or nothing came back (no connection, a
+     * timeout, no DNS answer), so an importer can tell a site that's gone from a
+     * picture that's missing. The reasons:
+     *  - ''            a body came back (2xx); it isn't checked to be an image here
+     *  - 'refused'     the first address can't be fetched (scheme, host, guard)
+     *  - 'no_answer'   nothing came back
+     *  - 'status'      an HTTP status that isn't 2xx or a usable redirect ('status' has it)
+     *  - 'too_big'     a body over MAX_BYTES
+     *  - 'empty'       a 2xx with no body
+     *  - 'redirects'   more than MAX_REDIRECTS, or a redirect to an address that can't be fetched
+     *
+     * @return array{bytes: ?string, answered: bool, reason: string, status: int}
+     */
+    public function download(string $url): array
+    {
         $current = $url;
 
         for ($hop = 0; $hop <= self::MAX_REDIRECTS; $hop++) {
             $request = self::buildRequest($current);
             if ($request === null) {
-                return null;
+                return self::failed($hop === 0 ? 'refused' : 'redirects', $hop > 0);
             }
 
             $response = ($this->transfer)($request);
@@ -157,27 +183,39 @@ final class ImageMigrator
             $body     = (string) ($response['body'] ?? '');
 
             // The transfer caps the body; anything over the cap is a failure, whatever its status.
-            if (strlen($body) > $request['max_bytes']) {
-                return null;
+            if (!empty($response['too_big']) || strlen($body) > $request['max_bytes']) {
+                return self::failed('too_big', true, $code);
+            }
+
+            if ($code === 0) {
+                return self::failed('no_answer', $hop > 0);
             }
 
             if ($code >= 200 && $code < 300) {
-                return $this->storeDownloaded($body, $targetSubDir, $prefix);
+                return $body === ''
+                    ? self::failed('empty', true, $code)
+                    : ['bytes' => $body, 'answered' => true, 'reason' => '', 'status' => $code];
             }
 
             if ($code < 300 || $code >= 400) {
-                return null;
+                return self::failed('status', true, $code);
             }
 
             $location = $response['location'] ?? null;
             $next     = is_string($location) ? UrlNormalizer::resolveHttpLocation($current, $location) : null;
             if ($next === null) {
-                return null;
+                return self::failed('redirects', true, $code);
             }
             $current = $next;
         }
 
-        return null;
+        return self::failed('redirects', true);
+    }
+
+    /** @return array{bytes: null, answered: bool, reason: string, status: int} */
+    private static function failed(string $reason, bool $answered, int $status = 0): array
+    {
+        return ['bytes' => null, 'answered' => $answered, 'reason' => $reason, 'status' => $status];
     }
 
     /**
@@ -220,10 +258,10 @@ final class ImageMigrator
     /**
      * One HTTP request, exactly as described: no redirects followed, connection
      * pinned to the resolve entry, body capped. A body over the cap comes back as a
-     * failed transfer (code 0) rather than a truncated file.
+     * failed transfer (code 0, too_big) rather than a truncated file.
      *
      * @param array{url: string, resolve: string, connect_timeout: int, timeout: int, verify_peer: bool, verify_host: bool, max_bytes: int} $request
-     * @return array{code: int, location: ?string, body: string}
+     * @return array{code: int, location: ?string, body: string, too_big?: bool}
      */
     private static function curlTransfer(array $request): array
     {
@@ -276,7 +314,7 @@ final class ImageMigrator
         curl_close($ch);
 
         if ($tooBig) {
-            return $failed;
+            return $failed + ["too_big" => true];
         }
 
         return ['code' => $code, 'location' => $location, 'body' => implode('', $bodyParts)];
@@ -327,14 +365,8 @@ final class ImageMigrator
      */
     public function matchFromZipEntry(\ZipArchive $zip, int $entryIndex, string $targetSubDir, string $prefix): ?string
     {
-        $stat = $zip->statIndex($entryIndex);
-        if ($stat === false || $stat['size'] > self::MAX_BYTES) {
-            return null;
-        }
-
-        // One byte past the cap, so an entry whose stat undersold its size is caught.
-        $data = $zip->getFromIndex($entryIndex, self::MAX_BYTES + 1);
-        if (!is_string($data) || $data === '' || strlen($data) > self::MAX_BYTES) {
+        $data = $this->zipEntryBytes($zip, $entryIndex);
+        if ($data === null) {
             return null;
         }
 
@@ -351,6 +383,67 @@ final class ImageMigrator
                 unlink($tmpPath);
             }
         }
+    }
+
+    // -----------------------------------------------------------------------
+    // Bytes first, stored after: for an importer that finds a picture itself
+    // (the Fanatically importer), checks it, then stores it.
+    // -----------------------------------------------------------------------
+
+    /**
+     * One ZIP entry's bytes, read by index (never by name: two entries can share
+     * one), or null when it's missing, empty or over MAX_BYTES. getFromIndex() reads
+     * a capped length, one byte past the cap so an entry whose stat undersold its
+     * size is caught, and PHP 8.1 has it (getStreamIndex() is 8.2+).
+     */
+    public function zipEntryBytes(\ZipArchive $zip, int $entryIndex): ?string
+    {
+        $stat = $zip->statIndex($entryIndex);
+        if ($stat === false || $stat['size'] > self::MAX_BYTES) {
+            return null;
+        }
+
+        $data = $zip->getFromIndex($entryIndex, self::MAX_BYTES + 1);
+
+        return is_string($data) && $data !== '' && strlen($data) <= self::MAX_BYTES ? $data : null;
+    }
+
+    /**
+     * A file's bytes, or null when it isn't a file, is empty, or is over MAX_BYTES
+     * (isCopyableSize(), as copyFromPath()).
+     */
+    public function localBytes(string $path): ?string
+    {
+        if (!self::isCopyableSize($path)) {
+            return null;
+        }
+        $data = file_get_contents($path, false, null, 0, self::MAX_BYTES + 1);
+
+        return is_string($data) && $data !== '' && strlen($data) <= self::MAX_BYTES ? $data : null;
+    }
+
+    /** Whether a path is a file over MAX_BYTES, so a caller can say that's why. */
+    public static function isOverTheCap(string $path): bool
+    {
+        return is_file($path) && filesize($path) > self::MAX_BYTES;
+    }
+
+    /** Whether $bytes are a JPEG, PNG, GIF or WebP to finfo, the check every store makes. */
+    public function isImage(string $bytes): bool
+    {
+        $mime = (new \finfo(FILEINFO_MIME_TYPE))->buffer($bytes);
+
+        return is_string($mime) && isset(self::ALLOWED_MIMES[$mime]);
+    }
+
+    /**
+     * Stores $bytes under uploads/{subdir} with a new random name, after the same
+     * finfo check as every other mode. Returns the name, or null when they aren't an
+     * allowed image or couldn't be written.
+     */
+    public function storeBytes(string $bytes, string $targetSubDir, string $prefix): ?string
+    {
+        return strlen($bytes) <= self::MAX_BYTES ? $this->storeDownloaded($bytes, $targetSubDir, $prefix) : null;
     }
 
     // -----------------------------------------------------------------------

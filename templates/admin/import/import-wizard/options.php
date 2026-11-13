@@ -563,17 +563,27 @@ $imagesOn     = !empty($old['import_images']) || empty($old);
           Image Migration
           <span class="badge badge-inactive">Automatic</span>
         </div>
+        <?php if ($source === 'fanatically'): ?>
+        <p>
+          Luster will try to copy images automatically. It downloads them from the site address saved in
+          Fanatically's <code>settings</code> table, so you usually do not need to fill anything in.
+          If the pictures are on this server, enter the Server Path and Luster copies them from there first.
+          If your old site is gone, or your host blocks remote downloads, zip your Fanatically
+          <code>images</code> folder (or the whole site) and upload it instead. Luster finds each picture
+          by its folder, so two listings' <code>button.png</code> stay apart.
+        </p>
+        <?php else: ?>
         <p>
           Luster will try to copy images automatically. It first reads image paths from
           <?php if ($source === 'enthusiast'): ?>Enthusiast's <code>settings</code> table
           <?php elseif ($source === 'listing-admin'): ?>Listing Admin's options table
-          <?php elseif ($source === 'codesort'): ?>CodeSort's <code>codes-config.php</code>
-          <?php else: ?>Fanatically's <code>settings</code> table
+          <?php else: ?>CodeSort's <code>codes-config.php</code>
           <?php endif; ?>
           so you usually do not need to fill anything in.
           If the old site is on another server, enter its public URL so Luster can download images.
           If your host blocks remote downloads, upload a ZIP of the image folder instead. Luster matches files by filename.
         </p>
+        <?php endif; ?>
         <div class="card-body">
           <div class="field-row">
             <label class="field-label" for="img-path">Server Path</label>
@@ -590,7 +600,7 @@ $imagesOn     = !empty($old['import_images']) || empty($old);
               <input id="img-url" type="url" name="image_url" class="form"
                      placeholder="e.g. https://example.com/old-install (optional)"
                      value="<?= scopeOld($old, 'image_url') ?>">
-              <p class="form-hint">Optional. Use the old public site URL when Luster needs to download images from another server.<?php if ($source === 'listing-admin'): ?> Also tried when the address saved in Listing Admin doesn't work.<?php endif; ?></p>
+              <p class="form-hint">Optional. Use the old public site URL when Luster needs to download images from another server.<?php if ($source === 'listing-admin'): ?> Also tried when the address saved in Listing Admin doesn't work.<?php elseif ($source === 'fanatically'): ?> Leave it blank to use the address saved in Fanatically.<?php endif; ?></p>
             </div>
           </div>
           <div class="field-row">

@@ -232,6 +232,28 @@ release page.
 - **Imported pictures: two small fixes.** A picture copied from a folder on your server is skipped
   when it's over 10 MB, the same limit downloads and ZIPs already had. And when a ZIP of pictures
   has two files with the same name, Luster copies the one it picked, not whichever comes first.
+- **Fanatically pictures come over properly.**
+  - A ZIP of your pictures works on its own now. Before, it only worked if you also typed in your old
+    site's address, so with just a ZIP no pictures were copied at all.
+  - Luster finds each picture by its folder, the way Fanatically keeps them. Two listings that both
+    have a `button.png` each get their own, instead of both getting whichever was first in the ZIP.
+  - You can zip your `images` folder, the whole site, or just the pictures.
+  - Leave the Live Site URL box empty and Luster downloads pictures from the address saved in
+    Fanatically, which the import page already said it would do.
+  - It also looks in two places Fanatically uses that Luster missed: affiliate buttons kept in a
+    listing's own folder, and codes with no size.
+  - Pictures saved as a full web address are downloaded from that address. Before, Luster went
+    looking for them on your old site instead.
+  - If your old site doesn't answer 3 times in a row, Luster stops trying it, so a site that's gone
+    can't slow the whole import down. A missing picture doesn't count towards that.
+  - Every picture that couldn't be copied is listed after the import, with the reason: not found,
+    more than one different file it could be, not a picture, too big, and so on.
+  - The preview tells you how many it found in your ZIP or Server Path before you import.
+  - A ZIP with more than 20,000 files isn't used. Neither is one with a picture name so long or
+    so many folders deep that Luster can't read it safely. Either way, it says so and suggests
+    zipping just your `images` folder, rather than picking from part of the ZIP.
+  - A picture that can't be saved into Luster's uploads folder is listed with the reason, and the
+    rest of the import carries on.
 
 **Changed:**
 - **Bulk Email from a listing's page starts with that listing's name as the subject.** Press Bulk

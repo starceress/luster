@@ -199,6 +199,27 @@ final class FanaticallyImportSource implements ImportSourceInterface
 
     private ?\ZipArchive $activeZip = null;
 
+    /** The uploaded ZIP's pictures, read once (ZIP mode only). */
+    private ?ZipImageIndex $zipIndex = null;
+
+    /**
+     * Where pictures are downloaded from: the Live Site URL typed in the wizard,
+     * else the site address saved in Fanatically (pictureSite()). '' in ZIP mode.
+     */
+    private string $pictureSite = '';
+
+    /** @var array<string, int> A host → how many downloads in a row it didn't answer. */
+    private array $unanswered = [];
+
+    /** @var array<string, true> Hosts Luster stopped trying this run (UNANSWERED_LIMIT). */
+    private array $stoppedHosts = [];
+
+    /** Downloads from one site that get no answer in a row before Luster stops trying it. */
+    private const UNANSWERED_LIMIT = 3;
+
+    /** @var (callable(array): array)|null One HTTP request for ImageMigrator. Tests only. */
+    private $imageTransfer;
+
     /** See refsHaveMetadata(). */
     private ?bool $refsHaveMetadata = null;
 
@@ -230,9 +251,14 @@ final class FanaticallyImportSource implements ImportSourceInterface
     /** Folder that holds uploads/: the real public/ folder unless a test points it elsewhere. */
     private readonly string $publicDir;
 
-    public function __construct(?string $publicDir = null)
+    /**
+     * @param callable|null $imageTransfer One HTTP request for ImageMigrator (see its
+     *                                     constructor). Injected by tests only.
+     */
+    public function __construct(?string $publicDir = null, ?callable $imageTransfer = null)
     {
-        $this->publicDir = rtrim($publicDir ?? dirname(__DIR__, 2) . '/public', '/\\');
+        $this->publicDir     = rtrim($publicDir ?? dirname(__DIR__, 2) . '/public', '/\\');
+        $this->imageTransfer = $imageTransfer;
     }
 
     /**
@@ -636,7 +662,179 @@ final class FanaticallyImportSource implements ImportSourceInterface
             }
         }
 
+        // Each step's pictures, as a note on its row (counting them in the row's own
+        // numbers would mix pictures with records).
+        $pictureNotes = $this->previewPictureNotes($source, $p, $options, $caps);
+        foreach ($rows as $i => $row) {
+            if (isset($pictureNotes[$row['type']])) {
+                $rows[$i]['warnings'][] = $pictureNotes[$row['type']];
+            }
+        }
+
         return new ImportPreview($rows, 'fanatically_1x', false);
+    }
+
+    /**
+     * The preview's note about each step's pictures, keyed by its row's type.
+     *
+     * In ZIP mode every picture is looked up in the ZIP (ZipImageIndex), and in the
+     * other mode the Server Path is checked for each, so those counts are what the
+     * import will find. Nothing is downloaded: a picture the import would download is
+     * only counted, with the site it would come from (pictureSite()).
+     *
+     * @param array<string, bool> $caps
+     * @return array<string, string>
+     */
+    private function previewPictureNotes(PDO $source, string $p, ImportOptions $options, array $caps): array
+    {
+        if ($options->imageMode === '') {
+            return [];
+        }
+
+        $kinds = [];
+        $read  = static function (string $sql) use ($source): array {
+            try {
+                $st = $source->query($sql);
+                return $st ? $st->fetchAll(PDO::FETCH_ASSOC) : [];
+            } catch (\Throwable) {
+                return [];
+            }
+        };
+        if ($options->importListings) {
+            foreach ($read("SELECT image_file FROM `{$p}listings`") as $r) {
+                $kinds['Owned Listings'][] = FanaticallyImagePlaces::listing((string) ($r['image_file'] ?? ''));
+            }
+        }
+        if ($options->importAffiliates) {
+            foreach ($read("SELECT image_file, listing_ids FROM `{$p}affiliates`") as $r) {
+                [$scope, $ids] = $this->parseAffiliateListingIds($r['listing_ids'] ?? null);
+                if ($scope !== 'malformed') {
+                    $kinds['Affiliates'][] = FanaticallyImagePlaces::affiliate((string) ($r['image_file'] ?? ''), array_map('intval', $ids));
+                }
+            }
+        }
+        if ($options->importCodes) {
+            foreach ($read("SELECT file_name, listing_id, size_label FROM `{$p}codes`") as $r) {
+                $kinds['Codes'][] = FanaticallyImagePlaces::code(
+                    (string) ($r['file_name'] ?? ''), (int) ($r['listing_id'] ?? 0), (string) ($r['size_label'] ?? '')
+                );
+            }
+        }
+        if ($options->importJoined) {
+            foreach ($read("SELECT image_file FROM `{$p}joined`") as $r) {
+                $kinds['Joined Listings'][] = FanaticallyImagePlaces::joined((string) ($r['image_file'] ?? ''));
+            }
+        }
+        if ($options->importWishlist && ($caps['has_wishlist'] ?? false)) {
+            foreach ($read("SELECT image_file FROM `{$p}wishlist`") as $r) {
+                $kinds['Wishlist'][] = FanaticallyImagePlaces::wish((string) ($r['image_file'] ?? ''));
+            }
+        }
+
+        $zip   = null;
+        $index = null;
+        if ($options->imageMode === 'zip') {
+            $zip = new \ZipArchive();
+            if ($options->zipPath !== '' && $zip->open($options->zipPath) === true) {
+                try {
+                    $index = new ZipImageIndex($zip);
+                } catch (\Throwable) {
+                    $index = null;
+                }
+            } else {
+                $zip = null;
+            }
+        }
+        $site = $options->imageMode === 'auto' ? $this->pictureSite($source, $p, $options) : '';
+        $host = (string) parse_url($site, PHP_URL_HOST);
+        $root = trim($options->imagePath);
+
+        $notes = [];
+        foreach ($kinds as $type => $list) {
+            $list  = array_values(array_filter($list, static fn(FanaticallyImagePlaces $w): bool => !$w->isEmpty()));
+            $total = count($list);
+            if ($total === 0) {
+                continue;
+            }
+            $n = ['found' => 0, 'missing' => 0, 'ambiguous' => 0, 'download' => 0, 'elsewhere' => 0, 'refused' => 0];
+            foreach ($list as $where) {
+                if ($where->refused !== null) {
+                    $n['refused']++;
+                } elseif ($options->imageMode === 'zip') {
+                    if ($index === null) {
+                        $n['missing']++;
+                    } elseif ($where->address !== null) {
+                        $n['elsewhere']++;
+                    } else {
+                        $outcome = $index->find($where->zipPlaces(), $where->looseName())['outcome'];
+                        $n[$outcome === 'found' || $outcome === 'ambiguous' ? $outcome : 'missing']++;
+                    }
+                } elseif ($where->address !== null) {
+                    $n['download']++;
+                } elseif ($root !== '' && self::anyInImagePath($root, $where->places)) {
+                    $n['found']++;
+                } elseif ($site !== '') {
+                    $n['download']++;
+                } else {
+                    $n['missing']++;
+                }
+            }
+            $notes[$type] = self::pictureNote($options->imageMode === 'zip', $index, $total, $n, $host);
+        }
+        $zip?->close();
+
+        return $notes;
+    }
+
+    /** @param list<string> $places */
+    private static function anyInImagePath(string $root, array $places): bool
+    {
+        foreach ($places as $place) {
+            if (self::inImagePath($root, $place) !== null) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** @param array{found: int, missing: int, ambiguous: int, download: int, elsewhere: int, refused: int} $n */
+    private static function pictureNote(bool $zipMode, ?ZipImageIndex $index, int $total, array $n, string $host): string
+    {
+        $plural = static fn(int $k, string $one, string $many): string => $k === 1 ? $one : str_replace('{n}', number_format($k), $many);
+        if ($zipMode && $index === null) {
+            return 'Pictures: ' . $plural($total, "1 picture, but the ZIP couldn't be opened, so it won't be copied.",
+                "{n} pictures, but the ZIP couldn't be opened, so they won't be copied.");
+        }
+        if ($zipMode && $index->unusable !== null) {
+            return 'Pictures: ' . $plural($total, '1 picture', '{n} pictures') . ", but the ZIP can't be used, because {$index->unusable}. "
+                . 'Upload a ZIP of just your Fanatically images folder.';
+        }
+        $parts = [];
+        if ($zipMode) {
+            $parts[] = number_format($n['found']) . ' of ' . number_format($total) . ' found in the ZIP.';
+        } elseif ($n['found'] > 0) {
+            $parts[] = number_format($n['found']) . ' of ' . number_format($total) . ' found in the Server Path.';
+        }
+        if ($n['download'] > 0) {
+            $parts[] = $plural($n['download'], '1 will be downloaded', '{n} will be downloaded')
+                . ($host !== '' ? " from {$host}" : '') . " during the import (the preview doesn't download anything).";
+        }
+        if ($n['missing'] > 0) {
+            $parts[] = $zipMode
+                ? $plural($n['missing'], "1 wasn't found.", "{n} weren't found.")
+                : $plural($n['missing'], '1 has', '{n} have') . ' nowhere to be found: no file in the Server Path, and no site address to download from.';
+        }
+        if ($n['ambiguous'] > 0) {
+            $parts[] = $plural($n['ambiguous'], '1 matches', '{n} match') . " more than one different file, so Luster won't guess.";
+        }
+        if ($n['elsewhere'] > 0) {
+            $parts[] = $plural($n['elsewhere'], '1 is', '{n} are') . " on another website, and a ZIP import doesn't download.";
+        }
+        if ($n['refused'] > 0) {
+            $parts[] = $plural($n['refused'], '1 has', '{n} have') . " a saved value Luster can't use.";
+        }
+
+        return 'Pictures: ' . implode(' ', $parts);
     }
 
     // -----------------------------------------------------------------------
@@ -716,13 +914,23 @@ final class FanaticallyImportSource implements ImportSourceInterface
         }
 
         $migrator = $options->imageMode !== ''
-            ? new ImageMigrator($this->publicDir)
+            ? new ImageMigrator($this->publicDir, $this->imageTransfer)
             : null;
 
+        $this->zipIndex     = null;
+        $this->unanswered   = [];
+        $this->stoppedHosts = [];
+        $this->pictureSite  = $options->imageMode === 'auto' ? $this->pictureSite($source, $p, $options) : '';
         if ($options->imageMode === 'zip' && $options->zipPath !== '' && $migrator !== null) {
             $this->activeZip = new \ZipArchive();
             if ($this->activeZip->open($options->zipPath) !== true) {
                 $this->activeZip = null;
+            } else {
+                try {
+                    $this->zipIndex = new ZipImageIndex($this->activeZip);
+                } catch (\Throwable) {
+                    $this->zipIndex = null; // each picture says the ZIP couldn't be opened
+                }
             }
         }
 
@@ -925,6 +1133,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
     /** Closes and removes the image ZIP once the import is done with it. */
     private function closeActiveZip(ImportOptions $options): void
     {
+        $this->zipIndex = null;
         if ($this->activeZip !== null) {
             $this->activeZip->close();
             $this->activeZip = null;
@@ -1417,6 +1626,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
         $listingNotes    = []; // "Title: ..." notes for the results page
         $imgCopied       = 0;
         $imgSkipped      = 0;
+        $imgMissing = [];
         $imgErrors       = [];
 
         [$regTable, $pkCol, $isOwned] = $this->targetRegistryInfo($targetSchema);
@@ -1743,8 +1953,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 // Image migration for listing banner
                 $imageFile = (string) ($lst['image_file'] ?? '');
                 if ($migrator !== null && $imageFile !== '') {
-                    $resolved = $this->resolveListingImagePath($imageFile, $srcId, $options);
-                    $result   = $this->migrateImage($migrator, $resolved, 'listings', $options);
+                    $result   = $this->copyPicture($migrator, $options, FanaticallyImagePlaces::listing($imageFile), 'listings', "Listing '{$title}'", $imgMissing);
                     if ($result !== null) {
                         try {
                             $target->prepare(
@@ -1812,7 +2021,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
             ]),
             $listingIdMap,
             $listingDbtables,
-            ['copied' => $imgCopied, 'skipped' => $imgSkipped, 'errors' => $imgErrors],
+            ['copied' => $imgCopied, 'skipped' => $imgSkipped, 'errors' => $imgErrors, 'missing_images' => $imgMissing, 'missing_advice' => self::MISSING_PICTURES_ADVICE],
             $listingOutcomes,
         ];
     }
@@ -1993,6 +2202,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
         $skippedItems   = [];
         $imgCopied      = 0;
         $imgSkipped     = 0;
+        $imgMissing = [];
         $imgErrors      = [];
         $malformedCount = 0;
         // A step that can't start: the placements of every affiliate it had read
@@ -2108,7 +2318,10 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 } else {
                     if (!$imageCopied && $migrator !== null && $imgFile !== '') {
                         $imageCopied = true;
-                        $newImage    = $this->migrateImage($migrator, $this->resolveAffiliateImagePath($imgFile, $options), 'affiliates', $options);
+                        $newImage    = $this->copyPicture(
+                            $migrator, $options, FanaticallyImagePlaces::affiliate($imgFile, array_map('intval', $decoded)), 'affiliates',
+                            "Affiliate '" . ((string) ($aff['subject'] ?? '') ?: $url) . "'", $imgMissing,
+                        );
                         if ($newImage !== null) {
                             $imgCopied++;
                         } else {
@@ -2159,7 +2372,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
         return [
             self::countedRow('Affiliates', $read, $tally['created'], $tally['updated'], $tally['unchanged'],
                 ['warnings' => $warnings, 'errors' => $errors, 'skipped_items' => $skippedItems]),
-            ['copied' => $imgCopied, 'skipped' => $imgSkipped, 'errors' => $imgErrors],
+            ['copied' => $imgCopied, 'skipped' => $imgSkipped, 'errors' => $imgErrors, 'missing_images' => $imgMissing, 'missing_advice' => self::MISSING_PICTURES_ADVICE],
         ];
     }
 
@@ -2309,6 +2522,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
         $skippedItems  = [];
         $imgCopied     = 0;
         $imgSkipped    = 0;
+        $imgMissing = [];
         $imgErrors     = [];
 
         // Per-listing code size ID maps: [listing_id][label] → lstr_code_sizes.id
@@ -2387,7 +2601,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
                     }
                     $outcome = $this->importCollectiveCode(
                         $target, $options, $code, $srcCodeId, $recorded[$srcCodeId] ?? null, $sizeLabel, $fileName,
-                        $ambiguousCollective, $storedCollective, $migrator, $imgCopied, $imgSkipped,
+                        $ambiguousCollective, $storedCollective, $migrator, $imgCopied, $imgSkipped, $imgMissing,
                     );
                     if ($outcome['outcome'] !== 'not_imported') {
                         $tally[$outcome['outcome']]++;
@@ -2490,8 +2704,10 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 $newImageFile = $fileName;
                 $copiedFile   = null;
                 if ($migrator !== null) {
-                    $resolved    = $this->resolveCodeImagePath($fileName, $sizeLabel, $srcListingId, $options);
-                    $copiedFile  = $this->migrateImage($migrator, $resolved, 'codes', $options);
+                    $copiedFile  = $this->copyPicture(
+                        $migrator, $options, FanaticallyImagePlaces::code($fileName, $srcListingId, $sizeLabel), 'codes',
+                        "Code '{$fileName}' (#{$srcCodeId}" . ($sizeLabel !== '' ? ", {$sizeLabel}" : '') . ')', $imgMissing,
+                    );
                     if ($copiedFile !== null) {
                         $newImageFile = $copiedFile;
                         $imgCopied++;
@@ -2550,7 +2766,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
         return [
             self::countedRow('Codes', $read, $tally['created'], $tally['updated'], $tally['unchanged'],
                 ['warnings' => [], 'errors' => $errors, 'skipped_items' => $skippedItems]),
-            ['copied' => $imgCopied, 'skipped' => $imgSkipped, 'errors' => $imgErrors],
+            ['copied' => $imgCopied, 'skipped' => $imgSkipped, 'errors' => $imgErrors, 'missing_images' => $imgMissing, 'missing_advice' => self::MISSING_PICTURES_ADVICE],
         ];
     }
 
@@ -3110,7 +3326,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
      */
     private function importCollectiveCode(
         PDO $target, ImportOptions $options, array $code, int $codeId, ?array $mine, string $sizeLabel, string $fileName,
-        array $ambiguous, array &$stored, ?ImageMigrator $migrator, int &$imgCopied, int &$imgSkipped
+        array $ambiguous, array &$stored, ?ImageMigrator $migrator, int &$imgCopied, int &$imgSkipped, array &$imgMissing
     ): array {
         $decision = $this->collectiveCodeDecision($codeId, $mine, $fileName, $sizeLabel, $ambiguous, $stored);
         if ($decision['reason'] !== null) {
@@ -3136,8 +3352,10 @@ final class FanaticallyImportSource implements ImportSourceInterface
         // Fanatically keeps collective images under its listing-0 folder.
         $copiedFile = null;
         if ($migrator !== null) {
-            $resolved   = $this->resolveCodeImagePath($fileName, $sizeLabel, 0, $options);
-            $copiedFile = $this->migrateImage($migrator, $resolved, 'codes', $options);
+            $copiedFile = $this->copyPicture(
+                $migrator, $options, FanaticallyImagePlaces::code($fileName, 0, $sizeLabel), 'codes',
+                "Collective code '{$fileName}' (#{$codeId}" . ($sizeLabel !== '' ? ", {$sizeLabel}" : '') . ')', $imgMissing,
+            );
             if ($copiedFile !== null) {
                 $imgCopied++;
             } else {
@@ -3299,6 +3517,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
         $skippedItems = [];
         $imgCopied    = 0;
         $imgSkipped   = 0;
+        $imgMissing = [];
         $imgErrors    = [];
         // A step that can't start: whatever Fanatically rows it had read already
         // ($read) count as not imported.
@@ -3434,8 +3653,10 @@ final class FanaticallyImportSource implements ImportSourceInterface
             $imgFile  = (string) ($jl['image_file'] ?? '');
             $newImage = null;
             if ($migrator !== null && $imgFile !== '') {
-                $resolved = $this->resolveJoinedImagePath($imgFile, $options);
-                $newImage = $this->migrateImage($migrator, $resolved, 'joined', $options);
+                $newImage = $this->copyPicture(
+                    $migrator, $options, FanaticallyImagePlaces::joined($imgFile), 'joined',
+                    "Joined '" . ((string) ($jl['subject'] ?? '') ?: "#{$srcId}") . "'", $imgMissing,
+                );
                 if ($newImage !== null) {
                     $imgCopied++;
                 } else {
@@ -3485,7 +3706,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
         return [
             self::countedRow('Joined Listings', count($rows), $tally['created'], $tally['updated'], $tally['unchanged'],
                 ['warnings' => [], 'errors' => $errors, 'skipped_items' => $skippedItems]),
-            ['copied' => $imgCopied, 'skipped' => $imgSkipped, 'errors' => $imgErrors],
+            ['copied' => $imgCopied, 'skipped' => $imgSkipped, 'errors' => $imgErrors, 'missing_images' => $imgMissing, 'missing_advice' => self::MISSING_PICTURES_ADVICE],
         ];
     }
 
@@ -3503,6 +3724,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
         $skippedItems = [];
         $imgCopied    = 0;
         $imgSkipped   = 0;
+        $imgMissing = [];
         $imgErrors    = [];
 
         try {
@@ -3580,7 +3802,9 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 $imgFile  = (string) ($wl['image_file'] ?? '');
                 $newImage = null;
                 if ($migrator !== null && $imgFile !== '') {
-                    $newImage = $this->migrateImage($migrator, $this->resolveWishlistImagePath($imgFile, $options), 'wishlist', $options);
+                    $newImage = $this->copyPicture(
+                        $migrator, $options, FanaticallyImagePlaces::wish($imgFile), 'wishlist', "Wish '" . ($subject !== '' ? $subject : $url) . "'", $imgMissing,
+                    );
                     if ($newImage !== null) {
                         $imgCopied++;
                     } else {
@@ -3619,7 +3843,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
         return [
             self::countedRow('Wishlist', count($rows), $tally['created'], $tally['updated'], $tally['unchanged'],
                 ['warnings' => [], 'errors' => $errors, 'skipped_items' => $skippedItems]),
-            ['copied' => $imgCopied, 'skipped' => $imgSkipped, 'errors' => $imgErrors],
+            ['copied' => $imgCopied, 'skipped' => $imgSkipped, 'errors' => $imgErrors, 'missing_images' => $imgMissing, 'missing_advice' => self::MISSING_PICTURES_ADVICE],
         ];
     }
 
@@ -4476,153 +4700,213 @@ final class FanaticallyImportSource implements ImportSourceInterface
     }
 
     // -----------------------------------------------------------------------
-    // Image path resolution
+    // Pictures: finding each one, and saying why when it can't be copied
     // -----------------------------------------------------------------------
 
-    private function resolveListingImagePath(string $file, int $srcListingId, ImportOptions $options): string
-    {
-        $base = rtrim($options->imagePath, '/\\');
-        $bn   = basename($file);
-        foreach ([
-            $this->safeImagePath($base, $file),
-            $base . '/images/listings/' . $bn,
-            $base . '/images/' . $bn,
-        ] as $candidate) {
-            if ($candidate !== '' && is_file($candidate)) {
-                return $candidate;
-            }
-        }
-        $url = rtrim($options->imageUrl, '/');
-        if ($url !== '') {
-            return $url . '/images/listings/' . $bn;
-        }
-        return '';
-    }
+    /** What to do about the pictures in an image row's missing_images (ImportResult). */
+    public const MISSING_PICTURES_ADVICE = 'make the missing pictures available (add them to the ZIP of your '
+        . 'Fanatically images folder, or check the Server Path or site address) and run the import again.';
 
-    private function resolveAffiliateImagePath(string $file, ImportOptions $options): string
+    /**
+     * Where pictures are downloaded from (S1): the Live Site URL typed in the wizard,
+     * else the site address saved in Fanatically's settings, which the wizard says
+     * Luster uses. Read here, not through the source key, which doesn't read
+     * site_url when a Source ID is typed. '' when there's neither, or the saved one
+     * isn't an http(s) address.
+     */
+    private function pictureSite(PDO $source, string $p, ImportOptions $options): string
     {
-        $base = rtrim($options->imagePath, '/\\');
-        $bn   = basename($file);
-        foreach ([
-            $this->safeImagePath($base, $file),
-            $base . '/images/affiliates/' . $bn,
-            $base . '/images/' . $bn,
-        ] as $candidate) {
-            if ($candidate !== '' && is_file($candidate)) {
-                return $candidate;
-            }
+        $typed = rtrim(trim($options->imageUrl), '/');
+        if ($typed !== '') {
+            return $typed;
         }
-        $url = rtrim($options->imageUrl, '/');
-        if ($url !== '') {
-            return $url . '/images/affiliates/' . $bn;
+        try {
+            $st = $source->prepare("SELECT setting_value FROM `{$p}settings` WHERE setting_key = 'site_url'");
+            $st->execute();
+            $saved = trim((string) $st->fetchColumn());
+        } catch (\Throwable) {
+            return '';
         }
-        return '';
-    }
+        $scheme = strtolower((string) parse_url($saved, PHP_URL_SCHEME));
 
-    private function resolveCodeImagePath(string $file, string $sizeLabel, int $srcListingId, ImportOptions $options): string
-    {
-        $base      = rtrim($options->imagePath, '/\\');
-        $bn        = basename($file);
-        // Strip path separators and null bytes from DB-sourced size label before using in paths
-        $safeLabel = str_replace(['/', '\\', "\0", '..'], '', $sizeLabel);
-        foreach ([
-            $base . '/images/codes/' . $srcListingId . '/' . $safeLabel . '/' . $bn,
-            $base . '/images/codes/' . $srcListingId . '/' . $bn,
-            $base . '/images/codes/' . $bn,
-        ] as $candidate) {
-            if ($candidate !== '' && is_file($candidate)) {
-                return $candidate;
-            }
-        }
-        $url = rtrim($options->imageUrl, '/');
-        if ($url !== '') {
-            return $url . '/images/codes/' . $srcListingId . '/' . ($safeLabel !== '' ? $safeLabel . '/' : '') . $bn;
-        }
-        return '';
-    }
-
-    private function resolveJoinedImagePath(string $file, ImportOptions $options): string
-    {
-        $base = rtrim($options->imagePath, '/\\');
-        $bn   = basename($file);
-        foreach ([
-            $this->safeImagePath($base, $file),
-            $base . '/images/joined/' . $bn,
-            $base . '/images/' . $bn,
-        ] as $candidate) {
-            if ($candidate !== '' && is_file($candidate)) {
-                return $candidate;
-            }
-        }
-        $url = rtrim($options->imageUrl, '/');
-        if ($url !== '') {
-            return $url . '/images/joined/' . $bn;
-        }
-        return '';
-    }
-
-    private function resolveWishlistImagePath(string $file, ImportOptions $options): string
-    {
-        $base = rtrim($options->imagePath, '/\\');
-        $bn   = basename($file);
-        foreach ([
-            $this->safeImagePath($base, $file),
-            $base . '/images/wishlist/' . $bn,
-            $base . '/images/' . $bn,
-        ] as $candidate) {
-            if ($candidate !== '' && is_file($candidate)) {
-                return $candidate;
-            }
-        }
-        $url = rtrim($options->imageUrl, '/');
-        if ($url !== '') {
-            return $url . '/images/wishlist/' . $bn;
-        }
-        return '';
+        return in_array($scheme, ['http', 'https'], true) && (string) parse_url($saved, PHP_URL_HOST) !== ''
+            ? rtrim($saved, '/')
+            : '';
     }
 
     /**
-     * Returns "$base/$file" only if the resolved realpath stays within $base.
-     * Prevents DB-sourced filenames containing "../" from escaping the image root.
-     * Returns '' when the path would escape or the file does not exist yet (is_file
-     * is intentionally NOT called here — callers do that themselves).
+     * Finds one Fanatically picture (findPicture()) and stores a copy in
+     * uploads/{folder}. Returns the new file's name, or null with the reason added to
+     * $missing as "{label}: {reason}". An empty value has no picture to copy: null,
+     * and nothing is added. Nothing it does can stop the import: any error becomes
+     * that picture's reason.
+     *
+     * @param list<string> $missing
      */
-    private function safeImagePath(string $base, string $file): string
-    {
-        if ($base === '' || $file === '') {
-            return '';
+    private function copyPicture(
+        ImageMigrator $migrator, ImportOptions $options, FanaticallyImagePlaces $where, string $folder, string $label, array &$missing
+    ): ?string {
+        if ($where->isEmpty()) {
+            return null;
         }
-        $candidate = $base . '/' . ltrim($file, '/\\');
-        // Reject if any path component traverses upward
-        if (str_contains($candidate, '..')) {
-            return '';
+        try {
+            [$bytes, $reason] = $this->findPicture($migrator, $options, $where);
+            if ($bytes !== null) {
+                $file = $migrator->storeBytes($bytes, $folder, 'fn_');
+                if ($file !== null) {
+                    return $file;
+                }
+                $reason = self::shown($where) . " couldn't be saved in Luster's uploads folder";
+            }
+        } catch (\Throwable $e) {
+            // One picture's trouble (an uploads folder that can't be made, a ZIP that
+            // can't be read) is that picture's reason, never the end of the import.
+            $reason = self::shown($where) . " couldn't be copied: " . $e->getMessage();
         }
-        return $candidate;
+        $missing[] = "{$label}: {$reason}";
+
+        return null;
     }
 
     /**
-     * Calls ImageMigrator to copy/fetch an image.
-     * Returns the stored filename on success, null on failure.
+     * A picture's bytes, already checked to be a JPEG, PNG, GIF or WebP, or null and
+     * why not.
+     *
+     * - ZIP mode looks only in the ZIP (ZipImageIndex), and never downloads.
+     * - Otherwise each place under the Server Path first. A file there is the one:
+     *   it must stay inside the Server Path (realpath), and if it's too big or not a
+     *   picture, that's the answer. Then the site address (pictureSite()), at most
+     *   FanaticallyImagePlaces::MAX_URL_TRIES requests; a full address saved in
+     *   Fanatically is downloaded as it is. A page that isn't a picture, or a 404,
+     *   moves on to the next place. A site that doesn't answer at all ends this
+     *   picture, and after UNANSWERED_LIMIT in a row Luster stops trying it for the
+     *   rest of the import, so a dead old domain can't hold everything up. Any
+     *   answer, a 404 included, starts the count again.
+     *
+     * @return array{0: ?string, 1: string}
      */
-    private function migrateImage(ImageMigrator $migrator, string $source, string $subdir, ImportOptions $options): ?string
+    private function findPicture(ImageMigrator $migrator, ImportOptions $options, FanaticallyImagePlaces $where): array
     {
-        if ($source === '') {
+        $shown = self::shown($where);
+        if ($where->refused !== null) {
+            return [null, "{$shown} can't be used: {$where->refused}"];
+        }
+
+        if ($options->imageMode === 'zip') {
+            if ($this->zipIndex === null || $this->activeZip === null) {
+                return [null, "the ZIP couldn't be opened, so {$shown} wasn't looked for"];
+            }
+            if ($where->address !== null) {
+                return [null, "{$shown} is on another website, and a ZIP import doesn't download"];
+            }
+            $hit = $this->zipIndex->find($where->zipPlaces(), $where->looseName());
+            if ($hit['outcome'] === 'unusable') {
+                return [null, "{$shown} wasn't looked for: the ZIP can't be used, because {$this->zipIndex->unusable}. "
+                    . 'Upload a ZIP of just your Fanatically images folder'];
+            }
+            if ($hit['outcome'] === 'ambiguous') {
+                return [null, "{$shown} matches {$hit['found']} different files in the ZIP, so Luster didn't guess"];
+            }
+            if ($hit['index'] === null) {
+                return [null, "{$shown} wasn't found in the ZIP"];
+            }
+            $bytes = $migrator->zipEntryBytes($this->activeZip, $hit['index']);
+            if ($bytes === null) {
+                return [null, "{$shown} couldn't be read from the ZIP"];
+            }
+
+            return $migrator->isImage($bytes) ? [$bytes, ''] : [null, "{$shown} isn't a JPG, PNG, GIF or WebP"];
+        }
+
+        $root = trim($options->imagePath);
+        if ($where->address === null && $root !== '') {
+            foreach ($where->places as $place) {
+                $path = self::inImagePath($root, $place);
+                if ($path === null) {
+                    continue;
+                }
+                if (ImageMigrator::isOverTheCap($path)) {
+                    return [null, "{$shown} is over 10 MB"];
+                }
+                $bytes = $migrator->localBytes($path);
+
+                return $bytes !== null && $migrator->isImage($bytes)
+                    ? [$bytes, '']
+                    : [null, "{$shown} isn't a JPG, PNG, GIF or WebP"];
+            }
+        }
+
+        $urls = [];
+        if ($where->address !== null) {
+            $urls[] = $where->address;
+        } elseif ($this->pictureSite !== '') {
+            foreach ($where->urlPlaces() as $place) {
+                $urls[] = $this->pictureSite . '/' . implode('/', array_map('rawurlencode', explode('/', $place)));
+            }
+        }
+        if ($urls === []) {
+            return [null, $root !== ''
+                ? "{$shown} wasn't found in the Server Path, and there's no site address to download it from"
+                : "Luster had nowhere to look for {$shown}: no Server Path, site address or ZIP"];
+        }
+
+        $last = '';
+        foreach ($urls as $url) {
+            $host = strtolower((string) parse_url($url, PHP_URL_HOST));
+            if (isset($this->stoppedHosts[$host])) {
+                return [null, "Luster stopped trying {$host} after it didn't answer " . self::UNANSWERED_LIMIT . ' times in a row'];
+            }
+            $got = $migrator->download($url);
+            if (!$got['answered']) {
+                $this->unanswered[$host] = ($this->unanswered[$host] ?? 0) + 1;
+                if ($this->unanswered[$host] >= self::UNANSWERED_LIMIT) {
+                    $this->stoppedHosts[$host] = true;
+                }
+
+                return [null, $got['reason'] === 'refused'
+                    ? "{$shown} can't be downloaded: Luster only downloads from public web addresses"
+                    : "{$host} didn't answer, so {$shown} couldn't be downloaded"];
+            }
+            $this->unanswered[$host] = 0;
+            if ($got['bytes'] !== null && $migrator->isImage($got['bytes'])) {
+                return [$got['bytes'], ''];
+            }
+            $last = match ($got['reason']) {
+                ''          => "{$shown} isn't a JPG, PNG, GIF or WebP",
+                'too_big'   => "{$shown} is over 10 MB",
+                'status'    => in_array($got['status'], [404, 410], true)
+                    ? "{$shown} wasn't found at {$host}"
+                    : "{$host} answered {$got['status']} for {$shown}",
+                'redirects' => "{$host} redirected {$shown} too many times, or somewhere Luster won't download from",
+                default     => "{$shown} couldn't be downloaded from {$host}",
+            };
+        }
+
+        return [null, $last];
+    }
+
+    /** What Fanatically saved, short enough for a message. */
+    private static function shown(FanaticallyImagePlaces $where): string
+    {
+        return mb_strimwidth($where->stored, 0, 120, '…');
+    }
+
+    /**
+     * $place under the Server Path, when it's a file there that really is inside it
+     * (realpath, so a link can't lead out). Null otherwise.
+     */
+    private static function inImagePath(string $root, string $place): ?string
+    {
+        $rootReal = realpath($root);
+        if ($rootReal === false) {
+            return null;
+        }
+        $real = realpath($rootReal . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $place));
+        if ($real === false || !is_file($real)) {
             return null;
         }
 
-        try {
-            if ($options->imageMode === 'zip' && $this->activeZip !== null) {
-                return $migrator->copyFromZip($this->activeZip, basename($source), $subdir, 'fn_') ?: null;
-            }
-            if (is_file($source)) {
-                return $migrator->copyFromPath($source, $subdir, 'fn_') ?: null;
-            }
-            if (filter_var($source, FILTER_VALIDATE_URL)) {
-                return $migrator->fetchFromUrl($source, $subdir, 'fn_') ?: null;
-            }
-        } catch (\Throwable) {}
-
-        return null;
+        return str_starts_with($real, rtrim($rootReal, '\\/') . DIRECTORY_SEPARATOR) ? $real : null;
     }
 
     // -----------------------------------------------------------------------

@@ -282,6 +282,38 @@ $hasErr  = $result->hasErrors();
     </div>
   </div>
 <?php endif; ?>
+<?php
+  // Pictures an importer couldn't copy, each with why (the Fanatically importer's image rows).
+  $notCopied       = [];
+  $notCopiedAdvice = '';
+  foreach ($result->imageRows as $row) {
+      $rowMissing = $row['missing_images'] ?? [];
+      $notCopied  = array_merge($notCopied, $rowMissing);
+      if ($notCopiedAdvice === '' && $rowMissing !== []) {
+          $notCopiedAdvice = (string) ($row['missing_advice'] ?? '');
+      }
+  }
+  $notCopiedShown = array_slice($notCopied, 0, 20);
+?>
+<?php if ($notCopied !== []): ?>
+  <div class="callout callout-warn">
+    <?= View::icon('alert') ?>
+    <div>
+      <strong><?= count($notCopied) === 1 ? '1 picture wasn\'t copied.' : number_format(count($notCopied)) . ' pictures weren\'t copied.' ?></strong>
+      <ul style="margin:.35rem 0 0;padding-left:1.1rem">
+        <?php foreach ($notCopiedShown as $label): ?>
+          <li><?= View::e($label) ?></li>
+        <?php endforeach; ?>
+      </ul>
+      <?php if (count($notCopied) > count($notCopiedShown)): ?>
+        <span>&hellip; and <?= number_format(count($notCopied) - count($notCopiedShown)) ?> more &mdash; <a href="<?= $b ?>/admin/import/<?= $src ?>/report" class="link">download the full report</a>.</span>
+      <?php endif; ?>
+      <?php if ($notCopiedAdvice !== ''): ?>
+        <p style="margin:.5rem 0 0"><strong>To get them:</strong> <?= View::e($notCopiedAdvice) ?></p>
+      <?php endif; ?>
+    </div>
+  </div>
+<?php endif; ?>
 <!-- ──── ACTIONS ────────────────────────────────────────────────────── -->
 <div class="actions-row actions-row--wrap" style="justify-content:space-between;margin-top:1.5rem">
   <a href="<?= $b ?>/admin/import" class="btn btn-secondary">&larr; Run Another Import </a>
