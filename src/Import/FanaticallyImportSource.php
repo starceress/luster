@@ -183,7 +183,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
     /** Why a code that was about to be claimed is left alone: something else gave it an import_ref first. */
     private const CODE_CLAIM_LOST = 'It changed in Luster during the import, so it was left alone. Run the import again.';
 
-    /** Why a code that was about to get a new picture wasn't updated: it was deleted from Luster first. */
+    /** Why a code Overwrite was updating wasn't: it was deleted from Luster first. */
     private const CODE_GONE = "It was deleted from Luster during the import, so it wasn't updated. Run the import again to bring it back.";
 
     /** lstr_code_sizes.label, in characters. */
@@ -3466,8 +3466,9 @@ final class FanaticallyImportSource implements ImportSourceInterface
      * @param array<string,mixed> $columns Column => value, column names from this class only.
      *                                     A filename is a file this run just stored.
      * @throws \RuntimeException When the code to claim is gone or owned by now, or
-     *                           the code a new file is for is gone.
-     * @throws \Throwable        When the write fails.
+     *                           the code to update is gone.
+     * @throws \Throwable        When the write, or the check that the code is still
+     *                           there, fails.
      */
     private function updateCode(PDO $target, int $id, array $columns, ?string $claimRef): void
     {
@@ -3488,10 +3489,25 @@ final class FanaticallyImportSource implements ImportSourceInterface
         if ($claimRef !== null) {
             throw new \RuntimeException(self::CODE_CLAIM_LOST);
         }
-        if (array_key_exists('filename', $columns)) {
-            // Not saved, so the caller removes the new file (dropStoredPicture()).
+        // With a new file, no row means the code is gone, and the caller removes the
+        // file (dropStoredPicture()). Without one, a code whose values were all the
+        // same also counts as no row, so a check tells the two apart.
+        if (array_key_exists('filename', $columns) || !$this->codeStillThere($target, $id)) {
             throw new \RuntimeException(self::CODE_GONE);
         }
+    }
+
+    /**
+     * Whether a code is in lstr_codes.
+     *
+     * @throws \Throwable If it can't be checked, which isn't the same as it being gone.
+     */
+    private function codeStillThere(PDO $target, int $id): bool
+    {
+        $st = $target->prepare('SELECT 1 FROM lstr_codes WHERE id = :id');
+        $st->execute(['id' => $id]);
+
+        return $st->fetchColumn() !== false;
     }
 
     /**

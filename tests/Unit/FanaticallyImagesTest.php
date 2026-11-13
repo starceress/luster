@@ -7,6 +7,7 @@ namespace Luster\Tests\Unit;
 use Luster\Import\FanaticallyImportSource;
 use Luster\Import\ImportResult;
 use Luster\Tests\Unit\Support\FanaticallyImportFixture;
+use Luster\Tests\Unit\Support\TracingPdo;
 use PDO;
 use PHPUnit\Framework\TestCase;
 
@@ -1002,27 +1003,44 @@ final class FanaticallyImagesTest extends TestCase
         return ["a listing's code" => [1, "Code 'code.png'"], 'a collective code' => [0, "Collective code 'code.png'"]];
     }
 
-    /** @dataProvider codeKinds */
-    public function testACodeDeletedBeforeOverwriteSavesItsNewPictureKeepsNoFile(int $listingId, string $label): void
+    /**
+     * A site with one code (a listing's, or a collective one with listing 0), imported
+     * once with its picture into a Luster on a TracingPdo. Then each update of a code
+     * deletes it just before it runs, the way it would be deleted in Luster during an
+     * import: with a new file only ($withFile), or any update.
+     *
+     * @return array{0: PDO, 1: TracingPdo, 2: \Closure(string): string, 3: list<string>} source, Luster, ZIP of the picture plus a tail, uploads
+     */
+    private function codeDeletedDuringTheImport(int $listingId, bool $withFile): array
     {
         $src = $this->site();
         $this->addSourceListing($src, 1, 'Moon', 'https://fans.test/moon');
         $src->exec("INSERT INTO codes (id, listing_id, size_label, file_name) VALUES (1, {$listingId}, '88x31', 'code.png')");
-        $zip     = fn(string $tail): string => $this->zip(["images/codes/{$listingId}/88x31/code.png" => self::picture('code' . $tail)]);
-        $options = ['import_listings' => '1', 'import_codes' => '1'];
-        $tgt     = $this->luster($this->makeTracingPdo());
-        $this->import($src, $tgt, $options + ['_zip_path' => $zip('')]);
+        $zip = fn(string $tail): string => $this->zip(["images/codes/{$listingId}/88x31/code.png" => self::picture('code' . $tail)]);
+        $tgt = $this->luster($this->makeTracingPdo());
+        $this->import($src, $tgt, self::CODES + ['_zip_path' => $zip('')]);
         $files = $this->uploads();
         self::assertCount(1, $files, 'Set up: the code and its picture');
 
-        // Fanatically's picture is different now, so Overwrite stores a new file, and
-        // the code is deleted in Luster just before that file is saved to it.
-        $tgt->beforeStatement = static function (string $sql) use ($tgt): void {
-            if (preg_match('/^\s*UPDATE lstr_codes SET .*\bfilename = :filename/s', $sql) === 1) {
+        $update = $withFile ? '/^\s*UPDATE lstr_codes SET .*\bfilename = :filename/s' : '/^\s*UPDATE lstr_codes SET /';
+        $tgt->beforeStatement = static function (string $sql) use ($tgt, $update): void {
+            if (preg_match($update, $sql) === 1) {
                 $tgt->quiet('DELETE FROM lstr_codes');
             }
         };
-        $result = $this->import($src, $tgt, $options + ['conflict_strategy' => 'overwrite', '_zip_path' => $zip('-changed')]);
+
+        return [$src, $tgt, $zip, $files];
+    }
+
+    private const CODES = ['import_listings' => '1', 'import_codes' => '1'];
+
+    /** @dataProvider codeKinds */
+    public function testACodeDeletedBeforeOverwriteSavesItsNewPictureKeepsNoFile(int $listingId, string $label): void
+    {
+        [$src, $tgt, $zip, $files] = $this->codeDeletedDuringTheImport($listingId, true);
+
+        // Fanatically's picture is different now, so Overwrite stores a new file.
+        $result = $this->import($src, $tgt, self::CODES + ['conflict_strategy' => 'overwrite', '_zip_path' => $zip('-changed')]);
         $tgt->beforeStatement = null;
 
         self::assertSame($files, $this->uploads(), 'The new file is gone; the old one stays, as Overwrite always leaves it');
@@ -1032,5 +1050,22 @@ final class FanaticallyImagesTest extends TestCase
         $row = $this->resultRow($result, 'Codes');
         self::assertSame(0, $row['updated'], 'Not counted as updated');
         self::assertStringContainsString("{$label}: It was deleted from Luster during the import", implode("\n", $row['errors']));
+    }
+
+    /** @dataProvider codeKinds */
+    public function testACodeDeletedBeforeOverwriteUpdatesItIsReportedNotCounted(int $listingId, string $label): void
+    {
+        [$src, $tgt, $zip, $files] = $this->codeDeletedDuringTheImport($listingId, false);
+
+        // The same picture, so there's no new file: only the code's other values are saved.
+        $result = $this->import($src, $tgt, self::CODES + ['conflict_strategy' => 'overwrite', '_zip_path' => $zip('')]);
+        $tgt->beforeStatement = null;
+
+        self::assertSame(1, self::sumOf($result, 'already'), 'Set up: no new file');
+        self::assertSame($files, $this->uploads());
+        $row = $this->resultRow($result, 'Codes');
+        self::assertSame(0, $row['updated'], 'Not counted as updated');
+        self::assertStringContainsString("{$label}: It was deleted from Luster during the import", implode("\n", $row['errors']));
+        self::assertSame(0, (int) $tgt->query('SELECT COUNT(*) FROM lstr_codes')->fetchColumn(), 'Nothing brings it back during this import');
     }
 }
