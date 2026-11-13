@@ -234,10 +234,20 @@ $hasErr  = $result->hasErrors();
           <td class="table-num"><?= number_format($row['copied']) ?></td>
           <td class="table-num"><?= number_format($row['skipped']) ?></td>
           <td class="table-cell-notes">
+            <?php
+              // Pictures that weren't copied because they didn't need to be (the Fanatically importer's rows).
+              $pictureNotes = array_filter([
+                  (int) ($row['already'] ?? 0) > 0 ? number_format((int) $row['already']) . ' already there' : '',
+                  (int) ($row['kept'] ?? 0) > 0 ? number_format((int) $row['kept']) . ' kept as they were' : '',
+                  count($row['replaced_images'] ?? []) > 0 ? number_format(count($row['replaced_images'])) . ' replaced' : '',
+              ]);
+            ?>
             <?php foreach ($row['errors'] as $e): ?>
               <span style="color:var(--danger);display:inline-flex;align-items:center;gap:.3rem"><?= View::icon('alert') ?> <?= View::e($e) ?></span><br>
             <?php endforeach; ?>
-            <?php if (empty($row['errors'])): ?>
+            <?php if ($pictureNotes !== []): ?>
+              <span class="text-dim"><?= View::e(implode(' · ', $pictureNotes)) ?></span>
+            <?php elseif (empty($row['errors'])): ?>
               <span class="text-dim">&mdash;</span>
             <?php endif; ?>
           </td>
@@ -294,7 +304,29 @@ $hasErr  = $result->hasErrors();
       }
   }
   $notCopiedShown = array_slice($notCopied, 0, 20);
+  $replaced       = [];
+  foreach ($result->imageRows as $row) {
+      $replaced = array_merge($replaced, $row['replaced_images'] ?? []);
+  }
+  $replacedShown = array_slice($replaced, 0, 20);
 ?>
+<?php if ($replaced !== []): ?>
+  <div class="callout callout-info">
+    <?= View::icon('image') ?>
+    <div>
+      <strong><?= count($replaced) === 1 ? '1 picture was replaced' : number_format(count($replaced)) . ' pictures were replaced' ?> with Fanatically's.</strong>
+      Overwrite gives each record Fanatically's picture when the one in Luster is different. Your old file is still in Luster's uploads folder.
+      <ul style="margin:.35rem 0 0;padding-left:1.1rem">
+        <?php foreach ($replacedShown as $label): ?>
+          <li><?= View::e($label) ?></li>
+        <?php endforeach; ?>
+      </ul>
+      <?php if (count($replaced) > count($replacedShown)): ?>
+        <span>&hellip; and <?= number_format(count($replaced) - count($replacedShown)) ?> more &mdash; <a href="<?= $b ?>/admin/import/<?= $src ?>/report" class="link">download the full report</a>.</span>
+      <?php endif; ?>
+    </div>
+  </div>
+<?php endif; ?>
 <?php if ($notCopied !== []): ?>
   <div class="callout callout-warn">
     <?= View::icon('alert') ?>

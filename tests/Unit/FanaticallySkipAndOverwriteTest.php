@@ -414,30 +414,54 @@ final class FanaticallySkipAndOverwriteTest extends TestCase
         }
     }
 
-    /** @return list<string> Every file copied into this test's uploads folder */
+    /** @return list<string> Every file an import copied into this test's uploads folder (they start "fn_") */
     private function copiedFiles(): array
     {
         $files = [];
         foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($this->publicDir . '/uploads', \FilesystemIterator::SKIP_DOTS)) as $file) {
-            if ($file->isFile() && $file->getFilename() !== '.htaccess') {
+            if ($file->isFile() && str_starts_with($file->getFilename(), 'fn_')) {
                 $files[] = $file->getFilename();
             }
         }
         return $files;
     }
 
-    /** Imported once with no pictures to find, then given pictures of their own in Luster. */
+    private const PICTURE_FOLDERS = ['lstr_affiliates' => 'affiliates', 'lstr_joined' => 'joined', 'lstr_wishlist' => 'wishlist'];
+
+    /** The bytes of each kind's picture in Luster, or null when its file isn't there. @return array<string,?string> */
+    private function pictureBytes(PDO $tgt): array
+    {
+        $bytes = [];
+        foreach (self::pictures($tgt) as $kind => $file) {
+            $folder       = ['affiliate' => 'affiliates', 'joined' => 'joined', 'wish' => 'wishlist'][$kind];
+            $path         = $this->publicDir . "/uploads/{$folder}/" . (string) $file;
+            $bytes[$kind] = $file !== null && $file !== '' && is_file($path) ? (string) file_get_contents($path) : null;
+        }
+        return $bytes;
+    }
+
+    /** Imported once with no pictures to find, then given pictures of their own in Luster, really in uploads. */
     private function importedWithOldPictures(PDO $src): PDO
     {
         $tgt = $this->lusterWithPictureTables();
         $this->import($src, $tgt, 'skip', self::PICTURE_STEPS);
-        foreach (['lstr_affiliates', 'lstr_joined', 'lstr_wishlist'] as $table) {
+        foreach (self::PICTURE_FOLDERS as $table => $folder) {
             $tgt->exec("UPDATE {$table} SET image = 'old.png'");
+            if (!is_dir($this->publicDir . "/uploads/{$folder}")) {
+                mkdir($this->publicDir . "/uploads/{$folder}", 0777, true);
+            }
+            file_put_contents($this->publicDir . "/uploads/{$folder}/old.png", 'mine');
         }
         return $tgt;
     }
 
-    public function testSkipLeavesEveryPictureAndCopiesNothing(): void
+    /** @return int How many pictures each image row says it kept, added up */
+    private static function kept(ImportResult $result): int
+    {
+        return (int) array_sum(array_column($result->imageRows, 'kept'));
+    }
+
+    public function testKeepExistingKeepsEveryPictureLusterHasAndCopiesNothing(): void
     {
         $src = $this->siteWithPictures();
         $tgt = $this->importedWithOldPictures($src);
@@ -448,6 +472,34 @@ final class FanaticallySkipAndOverwriteTest extends TestCase
         self::assertSame(['affiliate' => 'old.png', 'joined' => 'old.png', 'wish' => 'old.png'], self::pictures($tgt));
         self::assertSame([], $this->copiedFiles(), 'Nothing is left unused in uploads');
         self::assertSame(0, $result->totalImagesCopied());
+        self::assertSame(3, self::kept($result));
+    }
+
+    public function testKeepExistingFillsInAMissingPictureAndChangesNothingElse(): void
+    {
+        $src = $this->siteWithPictures();
+        $tgt = $this->importedWithOldPictures($src);
+        // The affiliate's and the wish's files are gone; the joined listing never had one.
+        unlink($this->publicDir . '/uploads/affiliates/old.png');
+        unlink($this->publicDir . '/uploads/wishlist/old.png');
+        $tgt->exec('UPDATE lstr_joined SET image = NULL');
+        $tgt->exec("UPDATE lstr_affiliates SET name = 'Renamed in Luster'");
+        $before = $tgt->query('SELECT name, url, email FROM lstr_affiliates')->fetchAll();
+        $this->putPictures();
+
+        $result = $this->import($src, $tgt, 'skip', self::PICTURE_STEPS + ['image_path' => $this->siteDir]);
+
+        self::assertSame(['affiliate' => base64_decode(self::PNG), 'joined' => base64_decode(self::PNG), 'wish' => base64_decode(self::PNG)],
+            $this->pictureBytes($tgt), 'Each missing picture is filled in from Fanatically');
+        self::assertCount(3, $this->copiedFiles());
+        self::assertSame($before, $tgt->query('SELECT name, url, email FROM lstr_affiliates')->fetchAll(), 'Nothing else about it changes');
+        self::assertSame(3, $result->totalImagesCopied());
+
+        // Again: they're there now, so nothing is copied.
+        $again = $this->import($src, $tgt, 'skip', self::PICTURE_STEPS + ['image_path' => $this->siteDir]);
+        self::assertCount(3, $this->copiedFiles());
+        self::assertSame(0, $again->totalImagesCopied());
+        self::assertSame(3, self::kept($again));
     }
 
     public function testOverwriteOnlyChangesAPictureWhenANewOneWasCopied(): void
@@ -472,16 +524,24 @@ final class FanaticallySkipAndOverwriteTest extends TestCase
         $src->exec("UPDATE joined SET image_file = 'joined.png'");
         $src->exec("UPDATE wishlist SET image_file = 'wish.png'");
         $this->putPictures();
-        $this->import($src, $tgt, 'overwrite', $options);
+        $result = $this->import($src, $tgt, 'overwrite', $options);
         $copied = $this->copiedFiles();
         self::assertCount(3, $copied);
         foreach (self::pictures($tgt) as $kind => $picture) {
             self::assertNotSame('old.png', $picture, $kind);
             self::assertContains(basename((string) $picture), $copied, $kind);
         }
+        self::assertSame(["Affiliate 'Friend'", "Joined 'Joined'", "Wish 'Wish'"],
+            array_merge(...array_column($result->imageRows, 'replaced_images')), 'Each picture Overwrite replaced is named');
+
+        // The same again: Luster's pictures are Fanatically's now, so nothing is copied.
+        $again = $this->import($src, $tgt, 'overwrite', $options);
+        self::assertCount(3, $this->copiedFiles(), 'No second copy');
+        self::assertSame(0, $again->totalImagesCopied());
+        self::assertSame(3, (int) array_sum(array_column($again->imageRows, 'already')));
     }
 
-    public function testAnAffiliateOnSeveralListingsIsCopiedOnce(): void
+    public function testAnAffiliateOnSeveralListingsGetsAFileOfItsOwnOnEachRow(): void
     {
         $src = $this->siteWithPictures();
         $this->addSourceListing($src, 1, 'Moon', self::MOON);
@@ -492,8 +552,13 @@ final class FanaticallySkipAndOverwriteTest extends TestCase
 
         $this->import($src, $tgt, 'overwrite', ['import_listings' => '1', 'import_affiliates' => '1', 'image_path' => $this->siteDir]);
 
-        self::assertCount(1, $this->copiedFiles());
-        self::assertCount(1, array_unique($tgt->query('SELECT image FROM lstr_affiliates')->fetchAll(PDO::FETCH_COLUMN)));
+        // One file per row, so removing one row's picture never takes the others' (B2).
+        self::assertCount(3, $this->copiedFiles());
+        $images = $tgt->query('SELECT image FROM lstr_affiliates')->fetchAll(PDO::FETCH_COLUMN);
+        self::assertCount(3, array_unique($images));
+        foreach ($images as $image) {
+            self::assertSame(base64_decode(self::PNG), file_get_contents($this->publicDir . '/uploads/affiliates/' . $image));
+        }
         self::assertSame(3, (int) $tgt->query('SELECT COUNT(*) FROM lstr_affiliates')->fetchColumn());
     }
 }

@@ -566,14 +566,17 @@ final class FanaticallyListingCodesImportTest extends TestCase
     // Images
     // ------------------------------------------------------------------
 
-    public function testWithNoImageCopyingAnInsertStoresTheFilenameAndOverwriteKeepsTheFile(): void
+    public function testANewCodeWhosePictureIsntCopiedHasNoFileNameAndOverwriteKeepsTheFile(): void
     {
         $src = $this->sourceWithListing();
         $this->addCode($src, self::longName());
         $tgt = $this->makeOwnedTarget();
 
+        // Fanatically's name would point at a file Luster doesn't have, so it's left empty
+        // and the picture is listed as not copied; the code still keeps its name.
         $this->import($src, $tgt, self::SKIP);
-        self::assertSame(self::longName(), $this->codes($tgt)[0]['filename']);
+        self::assertSame('', $this->codes($tgt)[0]['filename']);
+        self::assertSame(self::longName(), $this->codes($tgt)[0]['import_source_file']);
 
         $tgt->exec("UPDATE lstr_codes SET filename = 'fn_real_migrated.png'");
         $this->import($src, $tgt, self::OVERWRITE);

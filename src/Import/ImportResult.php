@@ -44,7 +44,9 @@ final class ImportResult
      * @param list<array{type:string,imported:int,skipped:int,warnings:string[],errors:string[],skipped_items:array<array{label:string,reason:string}>}> $rows
      * An image row may also have missing_images (string[]): each picture that wasn't
      * copied and why, e.g. "Listing 'Moon': images/listings/moon.png wasn't found in the ZIP",
-     * with missing_advice (string), what to do about them (the Fanatically importer's rows).
+     * with missing_advice (string), what to do about them (the Fanatically importer's rows),
+     * which also have already and kept (ints: pictures that didn't need copying) and
+     * replaced_images (string[]: each record whose different picture Overwrite replaced).
      *
      * @param list<array{type:string,copied:int,skipped:int,errors:string[],missing_images?:string[],missing_advice?:string}> $imageRows
      * @param float  $duration  Elapsed seconds
@@ -160,9 +162,14 @@ final class ImportResult
                     $row['type'],
                     $row['copied'],
                     $row['skipped'],
-                );
+                ) . (isset($row['already']) || isset($row['kept'])
+                    ? sprintf('  already there: %d  kept: %d', (int) ($row['already'] ?? 0), (int) ($row['kept'] ?? 0))
+                    : '');
                 foreach ($row['errors'] as $e) {
                     $lines[] = '  ERROR: ' . $e;
+                }
+                foreach ($row['replaced_images'] ?? [] as $label) {
+                    $lines[] = '  REPLACED: ' . $label;
                 }
                 $notCopied = $row['missing_images'] ?? [];
                 foreach ($notCopied as $label) {

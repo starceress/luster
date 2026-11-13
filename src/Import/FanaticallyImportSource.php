@@ -183,6 +183,9 @@ final class FanaticallyImportSource implements ImportSourceInterface
     /** Why a code that was about to be claimed is left alone: something else gave it an import_ref first. */
     private const CODE_CLAIM_LOST = 'It changed in Luster during the import, so it was left alone. Run the import again.';
 
+    /** Why a code that was about to get a new picture wasn't updated: it was deleted from Luster first. */
+    private const CODE_GONE = "It was deleted from Luster during the import, so it wasn't updated. Run the import again to bring it back.";
+
     /** lstr_code_sizes.label, in characters. */
     private const CODE_SIZE_LABEL_LIMIT = 100;
 
@@ -981,7 +984,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
             if (self::hasSomethingToReport($ownersRow)) {
                 $rows[] = $ownersRow;
             }
-            if ($imgList['copied'] + $imgList['skipped'] > 0) {
+            if (PictureTally::worthShowing($imgList)) {
                 $imgRows[] = array_merge(['type' => 'Images (listings)'], $imgList);
             }
         }
@@ -1012,7 +1015,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
         if ($options->importAffiliates) {
             [$affRow, $imgAff] = $this->runAffiliates($source, $target, $options, $p, $listingIdMap, $migrator);
             $rows[] = $affRow;
-            if ($imgAff['copied'] + $imgAff['skipped'] > 0) {
+            if (PictureTally::worthShowing($imgAff)) {
                 $imgRows[] = array_merge(['type' => 'Images (affiliates)'], $imgAff);
             }
         }
@@ -1025,7 +1028,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
         if ($options->importCodes) {
             [$codeRow, $imgCodes] = $this->runCodes($source, $target, $options, $p, $listingIdMap, $migrator);
             $rows[] = $codeRow;
-            if ($imgCodes['copied'] + $imgCodes['skipped'] > 0) {
+            if (PictureTally::worthShowing($imgCodes)) {
                 $imgRows[] = array_merge(['type' => 'Images (codes)'], $imgCodes);
             }
         }
@@ -1038,7 +1041,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
         if ($options->importJoined) {
             [$joinRow, $imgJoin] = $this->runJoined($source, $target, $options, $p, $caps, $categoryIdMap, $migrator);
             $rows[] = $joinRow;
-            if ($imgJoin['copied'] + $imgJoin['skipped'] > 0) {
+            if (PictureTally::worthShowing($imgJoin)) {
                 $imgRows[] = array_merge(['type' => 'Images (joined)'], $imgJoin);
             }
         }
@@ -1052,7 +1055,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
             if (AddonAutoInstaller::ensureInstalled($target, WishlistAddon::class) || $this->wishlistAddonInstalled($target)) {
                 [$wlRow, $imgWl] = $this->runWishlist($source, $target, $options, $p, $migrator);
                 $rows[] = $wlRow;
-                if ($imgWl['copied'] + $imgWl['skipped'] > 0) {
+                if (PictureTally::worthShowing($imgWl)) {
                     $imgRows[] = array_merge(['type' => 'Images (wishlist)'], $imgWl);
                 }
             } else {
@@ -1624,10 +1627,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
         $listingDbtables = [];
         $listingOutcomes = []; // fanatic listing_id → 'created' | 'updated' | 'kept' (Skip)
         $listingNotes    = []; // "Title: ..." notes for the results page
-        $imgCopied       = 0;
-        $imgSkipped      = 0;
-        $imgMissing = [];
-        $imgErrors       = [];
+        $pictures = new PictureTally();
 
         [$regTable, $pkCol, $isOwned] = $this->targetRegistryInfo($targetSchema);
 
@@ -1807,6 +1807,15 @@ final class FanaticallyImportSource implements ImportSourceInterface
                     if ($fillError !== '') {
                         $errors[] = "Listing '{$label}': {$fillError}";
                     }
+                    // A missing picture is filled in too, and nothing else about it
+                    // changes (B1). With no settings row yet, one is made holding
+                    // just the picture (writePicture()).
+                    if ($migrator !== null) {
+                        $where = FanaticallyImagePlaces::listing((string) ($lst['image_file'] ?? ''));
+                        $this->pictureForSavedRecord($target, $migrator, $this->pictureFinder($migrator, $options, $where), $where,
+                            'listings', 'lstr_fanlisting_settings', 'image', 'fanlisting_id', $existingId, true, "Listing '{$label}'", $pictures,
+                            [$regTable, $pkCol]);
+                    }
                 }
                 // A blank filled in is a change. Otherwise it's left as it is: Skip,
                 // or a listing whose fields come from the lead (C9).
@@ -1950,20 +1959,13 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 // Insert/update lstr_fanlisting_settings
                 $this->upsertListingSettings($target, $newId, $approvedBy, $lst['last_updated'] ?? null, $globalSettings, (int) ($lst['for_adoption'] ?? 0), $description);
 
-                // Image migration for listing banner
-                $imageFile = (string) ($lst['image_file'] ?? '');
-                if ($migrator !== null && $imageFile !== '') {
-                    $result   = $this->copyPicture($migrator, $options, FanaticallyImagePlaces::listing($imageFile), 'listings', "Listing '{$title}'", $imgMissing);
-                    if ($result !== null) {
-                        try {
-                            $target->prepare(
-                                'UPDATE lstr_fanlisting_settings SET image=:image WHERE fanlisting_id=:fid'
-                            )->execute(['image' => $result, 'fid' => $newId]);
-                        } catch (\Throwable) {}
-                        $imgCopied++;
-                    } else {
-                        $imgSkipped++;
-                    }
+                // Its picture (B1): Fanatically's, unless Luster's is the same file. A
+                // save that fails is listed, and its new file only removed when nothing uses it.
+                if ($migrator !== null) {
+                    $where = FanaticallyImagePlaces::listing((string) ($lst['image_file'] ?? ''));
+                    $this->pictureForSavedRecord($target, $migrator, $this->pictureFinder($migrator, $options, $where), $where,
+                        'listings', 'lstr_fanlisting_settings', 'image', 'fanlisting_id', (int) $newId, false, "Listing '{$title}'", $pictures,
+                        [$regTable, $pkCol]);
                 }
 
             } catch (\Throwable $e) {
@@ -2017,11 +2019,11 @@ final class FanaticallyImportSource implements ImportSourceInterface
             self::countedRow('Owned Listings', count($srcListings), $tally['created'] ?? 0, $tally['updated'] ?? 0, $tally['unchanged'] ?? 0, [
                 'warnings' => array_merge([$this->sourceIdResultNote()], $refusals, self::sharedListingNotes($listingMatches, $labels), $joinNotes, $listingNotes),
                 'errors' => $errors, 'skipped_items' => $skippedItems,
-                'image_copied' => $imgCopied, 'image_skipped' => $imgSkipped, 'image_errors' => $imgErrors,
+                'image_copied' => $pictures->copied, 'image_skipped' => $pictures->notCopied, 'image_errors' => $pictures->errors,
             ]),
             $listingIdMap,
             $listingDbtables,
-            ['copied' => $imgCopied, 'skipped' => $imgSkipped, 'errors' => $imgErrors, 'missing_images' => $imgMissing, 'missing_advice' => self::MISSING_PICTURES_ADVICE],
+            $pictures->row(self::MISSING_PICTURES_ADVICE),
             $listingOutcomes,
         ];
     }
@@ -2200,10 +2202,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
         $tally          = ['created' => 0, 'updated' => 0, 'unchanged' => 0];
         $errors         = [];
         $skippedItems   = [];
-        $imgCopied      = 0;
-        $imgSkipped     = 0;
-        $imgMissing = [];
-        $imgErrors      = [];
+        $pictures = new PictureTally();
         $malformedCount = 0;
         // A step that can't start: the placements of every affiliate it had read
         // already ($read) count as not imported.
@@ -2272,11 +2271,12 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 continue;
             }
 
-            // Its picture is copied once, and only when a row is about to be written
-            // with it, so Skip never leaves an unused copy in uploads.
-            $imgFile     = (string) ($aff['image_file'] ?? '');
-            $newImage    = null;
-            $imageCopied = false;
+            // Its picture is found once (downloaded once, when it comes from the site)
+            // and stored once for each row it's written to, so every row owns its file
+            // (B2): the admin deletes a row's file when that row's picture changes.
+            $where        = FanaticallyImagePlaces::affiliate((string) ($aff['image_file'] ?? ''), array_map('intval', $decoded));
+            $find         = $migrator !== null ? $this->pictureFinder($migrator, $options, $where) : null;
+            $pictureLabel = "Affiliate '" . ((string) ($aff['subject'] ?? '') ?: $url) . "'";
 
             $values = [
                 'name'                  => (string) ($aff['subject'] ?? ''),
@@ -2315,19 +2315,15 @@ final class FanaticallyImportSource implements ImportSourceInterface
                     // placement). A row claimed for this placement gets its record.
                     $result = $claimed ? $writer->save('lstr_affiliates', $rowId, null, $record) : null;
                     $as     = 'unchanged';
-                } else {
-                    if (!$imageCopied && $migrator !== null && $imgFile !== '') {
-                        $imageCopied = true;
-                        $newImage    = $this->copyPicture(
-                            $migrator, $options, FanaticallyImagePlaces::affiliate($imgFile, array_map('intval', $decoded)), 'affiliates',
-                            "Affiliate '" . ((string) ($aff['subject'] ?? '') ?: $url) . "'", $imgMissing,
-                        );
-                        if ($newImage !== null) {
-                            $imgCopied++;
-                        } else {
-                            $imgSkipped++;
-                        }
+                    // Keep existing fills in a missing picture (B1). A row this run already
+                    // wrote for another placement has had its picture.
+                    if ($find !== null && !isset($rowForListing[$fid]) && ($result === null || $result['outcome'] === RecordedRowWriter::SAVED)) {
+                        $this->pictureForSavedRecord($target, $migrator, $find, $where, 'affiliates', 'lstr_affiliates', 'image', 'id', $rowId, true, $pictureLabel, $pictures);
                     }
+                } else {
+                    $newImage = $find !== null
+                        ? $this->pictureForRow($target, $migrator, $find, $where, 'affiliates', 'lstr_affiliates', 'image', $rowId, $pictureLabel, $pictures)
+                        : null;
                     $columns = $rowId !== null
                         // The address too: an affiliate found by its record may have moved since.
                         // Its picture only changes when a new one was copied.
@@ -2338,6 +2334,9 @@ final class FanaticallyImportSource implements ImportSourceInterface
                            'created_at' => (string) (($aff['added_at'] ?? null) ?: date('Y-m-d H:i:s'))] + $values;
                     $result = $writer->save('lstr_affiliates', $rowId, $columns, $record);
                     $as     = $rowId === null ? 'created' : 'updated';
+                    if ($newImage !== null && $result['outcome'] !== RecordedRowWriter::SAVED) {
+                        $this->dropStoredPicture($target, $newImage, 'lstr_affiliates', 'image', 'affiliates', $result['outcome'] === RecordedRowWriter::NOT_SAVED, $pictures);
+                    }
                 }
 
                 if ($result === null || $result['outcome'] === RecordedRowWriter::SAVED) {
@@ -2372,7 +2371,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
         return [
             self::countedRow('Affiliates', $read, $tally['created'], $tally['updated'], $tally['unchanged'],
                 ['warnings' => $warnings, 'errors' => $errors, 'skipped_items' => $skippedItems]),
-            ['copied' => $imgCopied, 'skipped' => $imgSkipped, 'errors' => $imgErrors, 'missing_images' => $imgMissing, 'missing_advice' => self::MISSING_PICTURES_ADVICE],
+            $pictures->row(self::MISSING_PICTURES_ADVICE),
         ];
     }
 
@@ -2520,10 +2519,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
         $tally         = ['created' => 0, 'updated' => 0, 'unchanged' => 0];
         $errors        = [];
         $skippedItems  = [];
-        $imgCopied     = 0;
-        $imgSkipped    = 0;
-        $imgMissing = [];
-        $imgErrors     = [];
+        $pictures = new PictureTally();
 
         // Per-listing code size ID maps: [listing_id][label] → lstr_code_sizes.id
         $codeSizeIdMap  = [];
@@ -2601,7 +2597,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
                     }
                     $outcome = $this->importCollectiveCode(
                         $target, $options, $code, $srcCodeId, $recorded[$srcCodeId] ?? null, $sizeLabel, $fileName,
-                        $ambiguousCollective, $storedCollective, $migrator, $imgCopied, $imgSkipped, $imgMissing,
+                        $ambiguousCollective, $storedCollective, $migrator, $pictures,
                     );
                     if ($outcome['outcome'] !== 'not_imported') {
                         $tally[$outcome['outcome']]++;
@@ -2640,6 +2636,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 }
                 if ($mine !== null && $options->conflictStrategy === 'skip') {
                     $tally['unchanged']++;
+                    $this->fillCodePicture($target, $migrator, $options, $mine['id'], $fileName, $srcListingId, $sizeLabel, $srcCodeId, $pictures);
                     continue;
                 }
 
@@ -2688,6 +2685,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
                     }
                     $knownCodes[$newListingId][$sizeKey] = self::withoutCode($knownCodes[$newListingId][$sizeKey], $existingCodeId);
                     $tally['unchanged']++;
+                    $this->fillCodePicture($target, $migrator, $options, $existingCodeId, $fileName, $srcListingId, $sizeLabel, $srcCodeId, $pictures);
                     continue;
                 }
 
@@ -2700,21 +2698,15 @@ final class FanaticallyImportSource implements ImportSourceInterface
                     $donorId = $this->upsertCodeDonor($target, $newListingId, $donorName, $donorUrl, $donorEmail, $codeDonorIdMap);
                 }
 
-                // Migrate image
-                $newImageFile = $fileName;
-                $copiedFile   = null;
+                // Its picture (B1). A new code whose picture can't be copied gets no file
+                // name (C5): Fanatically's would name a file Luster doesn't have.
+                $copiedFile = null;
                 if ($migrator !== null) {
-                    $copiedFile  = $this->copyPicture(
-                        $migrator, $options, FanaticallyImagePlaces::code($fileName, $srcListingId, $sizeLabel), 'codes',
-                        "Code '{$fileName}' (#{$srcCodeId}" . ($sizeLabel !== '' ? ", {$sizeLabel}" : '') . ')', $imgMissing,
-                    );
-                    if ($copiedFile !== null) {
-                        $newImageFile = $copiedFile;
-                        $imgCopied++;
-                    } else {
-                        $imgSkipped++;
-                    }
+                    $where      = FanaticallyImagePlaces::code($fileName, $srcListingId, $sizeLabel);
+                    $copiedFile = $this->pictureForRow($target, $migrator, $this->pictureFinder($migrator, $options, $where), $where,
+                        'codes', 'lstr_codes', 'filename', $existingCodeId, self::codeLabel($fileName, $srcCodeId, $sizeLabel, false), $pictures);
                 }
+                $newImageFile = $copiedFile ?? '';
 
                 $codeStatus = (int) ($code['is_approved'] ?? 1) === 1 ? 'approved' : 'pending';
                 [$codeW, $codeH] = $this->parseSize($sizeLabel);
@@ -2757,6 +2749,10 @@ final class FanaticallyImportSource implements ImportSourceInterface
                     $tally[$existingCodeId !== null ? 'updated' : 'created']++;
                 } catch (\Throwable $e) {
                     $errors[] = "Code '{$fileName}': " . $e->getMessage();
+                    if ($copiedFile !== null) {
+                        // One statement, so a failure changed nothing.
+                        $this->dropStoredPicture($target, $copiedFile, 'lstr_codes', 'filename', 'codes', true, $pictures);
+                    }
                 }
             }
 
@@ -2766,7 +2762,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
         return [
             self::countedRow('Codes', $read, $tally['created'], $tally['updated'], $tally['unchanged'],
                 ['warnings' => [], 'errors' => $errors, 'skipped_items' => $skippedItems]),
-            ['copied' => $imgCopied, 'skipped' => $imgSkipped, 'errors' => $imgErrors, 'missing_images' => $imgMissing, 'missing_advice' => self::MISSING_PICTURES_ADVICE],
+            $pictures->row(self::MISSING_PICTURES_ADVICE),
         ];
     }
 
@@ -3326,7 +3322,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
      */
     private function importCollectiveCode(
         PDO $target, ImportOptions $options, array $code, int $codeId, ?array $mine, string $sizeLabel, string $fileName,
-        array $ambiguous, array &$stored, ?ImageMigrator $migrator, int &$imgCopied, int &$imgSkipped, array &$imgMissing
+        array $ambiguous, array &$stored, ?ImageMigrator $migrator, PictureTally $pictures
     ): array {
         $decision = $this->collectiveCodeDecision($codeId, $mine, $fileName, $sizeLabel, $ambiguous, $stored);
         if ($decision['reason'] !== null) {
@@ -3346,21 +3342,17 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 }
                 $stored = self::withoutCode($stored, $existingCodeId);
             }
+            $this->fillCodePicture($target, $migrator, $options, $existingCodeId, $fileName, 0, $sizeLabel, $codeId, $pictures);
             return ['outcome' => 'unchanged', 'reason' => '', 'error' => ''];
         }
 
-        // Fanatically keeps collective images under its listing-0 folder.
+        // Fanatically keeps collective images under its listing-0 folder (B1, as a
+        // listing's code).
         $copiedFile = null;
         if ($migrator !== null) {
-            $copiedFile = $this->copyPicture(
-                $migrator, $options, FanaticallyImagePlaces::code($fileName, 0, $sizeLabel), 'codes',
-                "Collective code '{$fileName}' (#{$codeId}" . ($sizeLabel !== '' ? ", {$sizeLabel}" : '') . ')', $imgMissing,
-            );
-            if ($copiedFile !== null) {
-                $imgCopied++;
-            } else {
-                $imgSkipped++;
-            }
+            $where      = FanaticallyImagePlaces::code($fileName, 0, $sizeLabel);
+            $copiedFile = $this->pictureForRow($target, $migrator, $this->pictureFinder($migrator, $options, $where), $where,
+                'codes', 'lstr_codes', 'filename', $existingCodeId, self::codeLabel($fileName, $codeId, $sizeLabel, true), $pictures);
         }
 
         [$w, $h]    = $this->parseSize($sizeLabel);
@@ -3393,7 +3385,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 $fields = [
                     'fanlisting_id' => null, 'size_id' => null, 'donor_id' => null,
                     'name'          => mb_substr($fileName, 0, 150),
-                    'filename'      => $copiedFile ?? $fileName,
+                    'filename'      => $copiedFile ?? '',
                     'import_ref'    => $this->codeRef($codeId),
                 ] + $fields;
                 $cols = implode(', ', array_keys($fields));
@@ -3401,6 +3393,9 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 $target->prepare("INSERT INTO lstr_codes ({$cols}) VALUES ({$vals})")->execute($fields);
             }
         } catch (\Throwable $e) {
+            if ($copiedFile !== null) {
+                $this->dropStoredPicture($target, $copiedFile, 'lstr_codes', 'filename', 'codes', true, $pictures);
+            }
             return ['outcome' => 'not_imported', 'reason' => '', 'error' => "Collective code '{$fileName}': " . $e->getMessage()];
         }
 
@@ -3469,7 +3464,9 @@ final class FanaticallyImportSource implements ImportSourceInterface
      * meantime is left alone.
      *
      * @param array<string,mixed> $columns Column => value, column names from this class only.
-     * @throws \RuntimeException When the code to claim is gone or owned by now.
+     *                                     A filename is a file this run just stored.
+     * @throws \RuntimeException When the code to claim is gone or owned by now, or
+     *                           the code a new file is for is gone.
      * @throws \Throwable        When the write fails.
      */
     private function updateCode(PDO $target, int $id, array $columns, ?string $claimRef): void
@@ -3482,9 +3479,18 @@ final class FanaticallyImportSource implements ImportSourceInterface
 
         $st = $target->prepare("UPDATE lstr_codes SET {$set} WHERE {$where}");
         $st->execute($columns + ['id' => $id]);
-        // A claim always changes import_ref, so the row counts as changed whenever it matched.
-        if ($claimRef !== null && $st->rowCount() !== 1) {
+        // A claim always changes import_ref, and a new file's name is new and random,
+        // so in either case the row counts as changed whenever it matched. (Other
+        // values can match without changing, which MySQL counts as no row.)
+        if ($st->rowCount() === 1) {
+            return;
+        }
+        if ($claimRef !== null) {
             throw new \RuntimeException(self::CODE_CLAIM_LOST);
+        }
+        if (array_key_exists('filename', $columns)) {
+            // Not saved, so the caller removes the new file (dropStoredPicture()).
+            throw new \RuntimeException(self::CODE_GONE);
         }
     }
 
@@ -3515,10 +3521,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
         $tally        = ['created' => 0, 'updated' => 0, 'unchanged' => 0];
         $errors       = [];
         $skippedItems = [];
-        $imgCopied    = 0;
-        $imgSkipped   = 0;
-        $imgMissing = [];
-        $imgErrors    = [];
+        $pictures = new PictureTally();
         // A step that can't start: whatever Fanatically rows it had read already
         // ($read) count as not imported.
         $stopped      = static fn(string $error, int $read = 0): array => [
@@ -3611,6 +3614,12 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 } else {
                     $held[$rowId] = true;
                     $tally['unchanged']++;
+                    // Keep existing fills in a missing picture (B1).
+                    if ($migrator !== null) {
+                        $where = FanaticallyImagePlaces::joined((string) ($jl['image_file'] ?? ''));
+                        $this->pictureForSavedRecord($target, $migrator, $this->pictureFinder($migrator, $options, $where), $where,
+                            'joined', 'lstr_joined', 'image', 'id', $rowId, true, self::joinedLabel($jl, $srcId), $pictures);
+                    }
                 }
                 continue;
             }
@@ -3649,19 +3658,12 @@ final class FanaticallyImportSource implements ImportSourceInterface
             }
             $categoriesJson = $jsonEntries !== [] ? \Luster\Support\JoinedCategories::encode($jsonEntries) : null;
 
-            // Migrate image
-            $imgFile  = (string) ($jl['image_file'] ?? '');
+            // Its picture (B1).
             $newImage = null;
-            if ($migrator !== null && $imgFile !== '') {
-                $newImage = $this->copyPicture(
-                    $migrator, $options, FanaticallyImagePlaces::joined($imgFile), 'joined',
-                    "Joined '" . ((string) ($jl['subject'] ?? '') ?: "#{$srcId}") . "'", $imgMissing,
-                );
-                if ($newImage !== null) {
-                    $imgCopied++;
-                } else {
-                    $imgSkipped++;
-                }
+            if ($migrator !== null) {
+                $where    = FanaticallyImagePlaces::joined((string) ($jl['image_file'] ?? ''));
+                $newImage = $this->pictureForRow($target, $migrator, $this->pictureFinder($migrator, $options, $where), $where,
+                    'joined', 'lstr_joined', 'image', $rowId, self::joinedLabel($jl, $srcId), $pictures);
             }
 
             // The address too: a joined listing found by its record may have moved since.
@@ -3687,6 +3689,9 @@ final class FanaticallyImportSource implements ImportSourceInterface
             }
 
             $result = $writer->save('lstr_joined', $rowId, $columns, $record);
+            if ($newImage !== null && $result['outcome'] !== RecordedRowWriter::SAVED) {
+                $this->dropStoredPicture($target, $newImage, 'lstr_joined', 'image', 'joined', $result['outcome'] === RecordedRowWriter::NOT_SAVED, $pictures);
+            }
             if ($result['outcome'] === RecordedRowWriter::SAVED) {
                 $held[$result['id']] = true;
                 if ($rowId === null) {
@@ -3706,7 +3711,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
         return [
             self::countedRow('Joined Listings', count($rows), $tally['created'], $tally['updated'], $tally['unchanged'],
                 ['warnings' => [], 'errors' => $errors, 'skipped_items' => $skippedItems]),
-            ['copied' => $imgCopied, 'skipped' => $imgSkipped, 'errors' => $imgErrors, 'missing_images' => $imgMissing, 'missing_advice' => self::MISSING_PICTURES_ADVICE],
+            $pictures->row(self::MISSING_PICTURES_ADVICE),
         ];
     }
 
@@ -3722,10 +3727,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
         $tally        = ['created' => 0, 'updated' => 0, 'unchanged' => 0];
         $errors       = [];
         $skippedItems = [];
-        $imgCopied    = 0;
-        $imgSkipped   = 0;
-        $imgMissing = [];
-        $imgErrors    = [];
+        $pictures = new PictureTally();
 
         try {
             $st   = $source->query("SELECT * FROM `{$p}wishlist` ORDER BY id ASC");
@@ -3794,22 +3796,21 @@ final class FanaticallyImportSource implements ImportSourceInterface
 
             $record = $this->importRecord(ImportRecordRepo::WISHLIST, (string) $srcId);
             if ($rowId !== null && $options->conflictStrategy === 'skip') {
-                // Left as it is, picture included, and no picture is copied for it.
+                // Left as it is, except a missing picture is filled in (B1).
                 // A wish claimed for the first time gets its record.
                 $result = $claimed ? $writer->save('lstr_wishlist', $rowId, null, $record) : null;
                 $as     = 'unchanged';
+                if ($migrator !== null && ($result === null || $result['outcome'] === RecordedRowWriter::SAVED)) {
+                    $where = FanaticallyImagePlaces::wish((string) ($wl['image_file'] ?? ''));
+                    $this->pictureForSavedRecord($target, $migrator, $this->pictureFinder($migrator, $options, $where), $where,
+                        'wishlist', 'lstr_wishlist', 'image', 'id', $rowId, true, "Wish '" . ($subject !== '' ? $subject : $url) . "'", $pictures);
+                }
             } else {
-                $imgFile  = (string) ($wl['image_file'] ?? '');
                 $newImage = null;
-                if ($migrator !== null && $imgFile !== '') {
-                    $newImage = $this->copyPicture(
-                        $migrator, $options, FanaticallyImagePlaces::wish($imgFile), 'wishlist', "Wish '" . ($subject !== '' ? $subject : $url) . "'", $imgMissing,
-                    );
-                    if ($newImage !== null) {
-                        $imgCopied++;
-                    } else {
-                        $imgSkipped++;
-                    }
+                if ($migrator !== null) {
+                    $where    = FanaticallyImagePlaces::wish((string) ($wl['image_file'] ?? ''));
+                    $newImage = $this->pictureForRow($target, $migrator, $this->pictureFinder($migrator, $options, $where), $where,
+                        'wishlist', 'lstr_wishlist', 'image', $rowId, "Wish '" . ($subject !== '' ? $subject : $url) . "'", $pictures);
                 }
                 // The address too: a wish found by its record may have moved since.
                 // Overwrite only changes its picture when a new one was copied.
@@ -3819,6 +3820,9 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 }
                 $result  = $writer->save('lstr_wishlist', $rowId, $columns, $record);
                 $as      = $rowId === null ? 'created' : 'updated';
+                if ($newImage !== null && $result['outcome'] !== RecordedRowWriter::SAVED) {
+                    $this->dropStoredPicture($target, $newImage, 'lstr_wishlist', 'image', 'wishlist', $result['outcome'] === RecordedRowWriter::NOT_SAVED, $pictures);
+                }
             }
 
             if ($result === null || $result['outcome'] === RecordedRowWriter::SAVED) {
@@ -3843,7 +3847,7 @@ final class FanaticallyImportSource implements ImportSourceInterface
         return [
             self::countedRow('Wishlist', count($rows), $tally['created'], $tally['updated'], $tally['unchanged'],
                 ['warnings' => [], 'errors' => $errors, 'skipped_items' => $skippedItems]),
-            ['copied' => $imgCopied, 'skipped' => $imgSkipped, 'errors' => $imgErrors, 'missing_images' => $imgMissing, 'missing_advice' => self::MISSING_PICTURES_ADVICE],
+            $pictures->row(self::MISSING_PICTURES_ADVICE),
         ];
     }
 
@@ -4705,7 +4709,8 @@ final class FanaticallyImportSource implements ImportSourceInterface
 
     /** What to do about the pictures in an image row's missing_images (ImportResult). */
     public const MISSING_PICTURES_ADVICE = 'make the missing pictures available (add them to the ZIP of your '
-        . 'Fanatically images folder, or check the Server Path or site address) and run the import again.';
+        . 'Fanatically images folder, or check the Server Path or site address) and run the import again with '
+        . 'Keep existing: it fills in the missing pictures and leaves everything else as it is.';
 
     /**
      * Where pictures are downloaded from (S1): the Live Site URL typed in the wizard,
@@ -4735,37 +4740,265 @@ final class FanaticallyImportSource implements ImportSourceInterface
     }
 
     /**
-     * Finds one Fanatically picture (findPicture()) and stores a copy in
-     * uploads/{folder}. Returns the new file's name, or null with the reason added to
-     * $missing as "{label}: {reason}". An empty value has no picture to copy: null,
-     * and nothing is added. Nothing it does can stop the import: any error becomes
-     * that picture's reason.
+     * findPicture(), once: the first call looks, later ones get the same answer.
+     * An affiliate on several listings is found (or downloaded) once and stored once
+     * for each of its rows (B2), and a picture Keep existing doesn't need is never
+     * looked for at all. Never throws: an error is the picture's reason.
      *
-     * @param list<string> $missing
+     * @return \Closure(): array{0: ?string, 1: string}
      */
-    private function copyPicture(
-        ImageMigrator $migrator, ImportOptions $options, FanaticallyImagePlaces $where, string $folder, string $label, array &$missing
+    private function pictureFinder(ImageMigrator $migrator, ImportOptions $options, FanaticallyImagePlaces $where): \Closure
+    {
+        $found = null;
+
+        return function () use (&$found, $migrator, $options, $where): array {
+            if ($found === null) {
+                try {
+                    $found = $this->findPicture($migrator, $options, $where);
+                } catch (\Throwable $e) {
+                    // One picture's trouble (a ZIP that can't be read, say) is that
+                    // picture's reason, never the end of the import.
+                    $found = [null, self::shown($where) . " couldn't be copied: " . $e->getMessage()];
+                }
+            }
+
+            return $found;
+        };
+    }
+
+    /**
+     * What one record's picture should be after this import (B1). Returns a new file,
+     * already stored in uploads/{folder}, to write to the record, or null to leave
+     * its picture as it is.
+     *
+     * - A picture is "missing" when Luster's is empty or names a file that isn't in
+     *   uploads/{folder}.
+     * - $fillOnly (Keep existing, on a record Luster already has): only a missing
+     *   picture is filled in. One that's there is kept, and Fanatically's isn't even
+     *   looked for.
+     * - Otherwise (Overwrite, or a new record): Fanatically's picture, unless
+     *   Luster's file has the same bytes (SHA-256), when nothing is stored ("already
+     *   there"). A different picture is replaced and named in the results (S2).
+     * - When Fanatically's can't be found, the picture is left as it is, never
+     *   blanked, and the reason is listed.
+     *
+     * Nothing it does can stop the import: an error is that picture's reason.
+     */
+    private function pictureForRecord(
+        ImageMigrator $migrator, \Closure $find, FanaticallyImagePlaces $where, string $folder, string $current,
+        bool $fillOnly, string $label, PictureTally $tally
     ): ?string {
         if ($where->isEmpty()) {
             return null;
         }
-        try {
-            [$bytes, $reason] = $this->findPicture($migrator, $options, $where);
-            if ($bytes !== null) {
-                $file = $migrator->storeBytes($bytes, $folder, 'fn_');
-                if ($file !== null) {
-                    return $file;
-                }
-                $reason = self::shown($where) . " couldn't be saved in Luster's uploads folder";
-            }
-        } catch (\Throwable $e) {
-            // One picture's trouble (an uploads folder that can't be made, a ZIP that
-            // can't be read) is that picture's reason, never the end of the import.
-            $reason = self::shown($where) . " couldn't be copied: " . $e->getMessage();
+        $have = $this->uploadedFile($folder, $current);
+        if ($fillOnly && $have !== null) {
+            $tally->kept++;
+            return null;
         }
-        $missing[] = "{$label}: {$reason}";
 
-        return null;
+        [$bytes, $reason] = $find();
+        if ($bytes === null) {
+            $tally->notCopied($label, $reason);
+            return null;
+        }
+        if ($have !== null && hash_file('sha256', $have) === hash('sha256', $bytes)) {
+            $tally->already++;
+            return null;
+        }
+
+        try {
+            $file = $migrator->storeBytes($bytes, $folder, 'fn_');
+        } catch (\Throwable $e) {
+            $tally->notCopied($label, self::shown($where) . " couldn't be copied: " . $e->getMessage());
+            return null;
+        }
+        if ($file === null) {
+            $tally->notCopied($label, self::shown($where) . " couldn't be saved in Luster's uploads folder");
+            return null;
+        }
+        $tally->stored($file, $label, $have !== null);
+
+        return $file;
+    }
+
+    /**
+     * pictureForRecord() for a row that's about to be saved with every other column
+     * (Overwrite, or a new row): Luster's current picture is read first when the row
+     * is already there. Returns the new file for the row's picture column, or null to
+     * leave it out. The caller drops the file if the save fails (dropStoredPicture()).
+     */
+    private function pictureForRow(
+        PDO $target, ImageMigrator $migrator, \Closure $find, FanaticallyImagePlaces $where, string $folder,
+        string $table, string $column, ?int $rowId, string $label, PictureTally $tally
+    ): ?string {
+        if ($where->isEmpty()) {
+            return null;
+        }
+        $current = $rowId !== null ? $this->currentPicture($target, $table, $column, 'id', $rowId) : '';
+        if ($current === false) {
+            $tally->notCopied($label, "Luster couldn't read its picture, so it was left as it is");
+            return null;
+        }
+
+        return $this->pictureForRecord($migrator, $find, $where, $folder, $current, false, $label, $tally);
+    }
+
+    /**
+     * pictureForRecord() for a record that's already saved, with the picture written
+     * on its own (writePicture()): a listing's picture, and a missing picture Keep
+     * existing fills in on a record it otherwise leaves alone.
+     *
+     * @param array{0: string, 1: string}|null $addRowFrom See writePicture().
+     */
+    private function pictureForSavedRecord(
+        PDO $target, ImageMigrator $migrator, \Closure $find, FanaticallyImagePlaces $where, string $folder,
+        string $table, string $column, string $idColumn, int $id, bool $fillOnly, string $label, PictureTally $tally,
+        ?array $addRowFrom = null
+    ): void {
+        if ($where->isEmpty() || $this->transactionLeftOpen) {
+            return;
+        }
+        $current = $this->currentPicture($target, $table, $column, $idColumn, $id);
+        if ($current === false) {
+            $tally->notCopied($label, "Luster couldn't read its picture, so it was left as it is");
+            return;
+        }
+        $file = $this->pictureForRecord($migrator, $find, $where, $folder, $current, $fillOnly, $label, $tally);
+        if ($file !== null) {
+            $this->writePicture($target, $table, $column, $idColumn, $id, $file, $folder, $label, $tally, $addRowFrom);
+        }
+    }
+
+    /** Keep existing on a code Luster already has: only a missing picture is filled in (B1). */
+    private function fillCodePicture(
+        PDO $target, ?ImageMigrator $migrator, ImportOptions $options, int $codeId, string $fileName,
+        int $srcListingId, string $sizeLabel, int $srcCodeId, PictureTally $tally
+    ): void {
+        if ($migrator === null) {
+            return;
+        }
+        $where = FanaticallyImagePlaces::code($fileName, $srcListingId, $sizeLabel);
+        $this->pictureForSavedRecord($target, $migrator, $this->pictureFinder($migrator, $options, $where), $where,
+            'codes', 'lstr_codes', 'filename', 'id', $codeId, true, self::codeLabel($fileName, $srcCodeId, $sizeLabel, $srcListingId === 0), $tally);
+    }
+
+    private static function codeLabel(string $fileName, int $codeId, string $sizeLabel, bool $collective): string
+    {
+        return ($collective ? 'Collective code' : 'Code') . " '{$fileName}' (#{$codeId}" . ($sizeLabel !== '' ? ", {$sizeLabel}" : '') . ')';
+    }
+
+    /** @param array<string, mixed> $joined */
+    private static function joinedLabel(array $joined, int $srcId): string
+    {
+        return "Joined '" . ((string) ($joined['subject'] ?? '') ?: "#{$srcId}") . "'";
+    }
+
+    /** A record's picture as Luster has it ('' for none), or false when it can't be read. */
+    private function currentPicture(PDO $target, string $table, string $column, string $idColumn, int $id): string|false
+    {
+        try {
+            $st = $target->prepare("SELECT `{$column}` FROM `{$table}` WHERE `{$idColumn}` = :id");
+            $st->execute(['id' => $id]);
+            $value = $st->fetchColumn();
+        } catch (\Throwable) {
+            return false;
+        }
+
+        return $value === false || $value === null ? '' : (string) $value;
+    }
+
+    /** The file in uploads/{folder}, when $file is a plain file name that's there. Null otherwise. */
+    private function uploadedFile(string $folder, ?string $file): ?string
+    {
+        $file = (string) $file;
+        if ($file === '' || $file !== basename($file) || str_starts_with($file, '.')) {
+            return null;
+        }
+        $path = $this->publicDir . '/uploads/' . $folder . '/' . $file;
+
+        return is_file($path) ? $path : null;
+    }
+
+    /**
+     * Saves a new file as one record's picture with a single UPDATE. When that fails,
+     * or finds no record, it's listed and the file is dropped by B3's rules: a
+     * statement that didn't go through, or found nothing, changed nothing.
+     *
+     * $addRowFrom is for a listing's picture, whose record is its settings row: the
+     * registry table and its id column. A listing with no settings row yet gets one
+     * holding just the picture, with every other setting at Luster's default, the
+     * way Luster's own settings pages add one. It's made in one statement, and only
+     * while the listing is still in the registry, so a listing deleted during the
+     * import doesn't get a settings row back.
+     *
+     * @param array{0: string, 1: string}|null $addRowFrom [registry table, its id column], names from this class only.
+     */
+    private function writePicture(
+        PDO $target, string $table, string $column, string $idColumn, int $id, string $file, string $folder, string $label, PictureTally $tally,
+        ?array $addRowFrom = null
+    ): void {
+        try {
+            $st = $target->prepare("UPDATE `{$table}` SET `{$column}` = :file WHERE `{$idColumn}` = :id");
+            $st->execute(['file' => $file, 'id' => $id]);
+            if ($st->rowCount() > 0) {
+                return;
+            }
+            if ($addRowFrom !== null) {
+                [$registry, $registryId] = $addRowFrom;
+                $st = $target->prepare(
+                    "INSERT INTO `{$table}` (`{$idColumn}`, `{$column}`)
+                     SELECT `{$registryId}`, :file FROM `{$registry}` WHERE `{$registryId}` = :id"
+                );
+                $st->execute(['file' => $file, 'id' => $id]);
+                if ($st->rowCount() > 0) {
+                    return;
+                }
+            }
+            $tally->errors[] = "{$label}: Luster couldn't find its record to save the picture to.";
+        } catch (\Throwable $e) {
+            $tally->errors[] = "{$label}: Luster couldn't save its picture (" . $e->getMessage() . ').';
+        }
+        $this->dropStoredPicture($target, $file, $table, $column, $folder, true, $tally);
+    }
+
+    /**
+     * A file stored this run for a record whose save then failed (B3). It no longer
+     * counts as copied. It's deleted only when it's certain nothing uses it:
+     *  - the save is known to have changed nothing ($confirmedUndone: the writer's
+     *    NOT_SAVED, or one statement that didn't go through), and
+     *  - a check finds no record naming it in {table}.{column}. Its name is new and
+     *    random, so a record that does name it is the one the save was for.
+     * Otherwise it's kept and listed: the writer's STOP or LEFT_OPEN, a save left
+     * open, a lost run lock (no more SQL then), or a check that fails.
+     */
+    private function dropStoredPicture(
+        PDO $target, string $file, string $table, string $column, string $folder, bool $confirmedUndone, PictureTally $tally
+    ): void {
+        $tally->unstore($file, "its record wasn't saved, so the picture copied for it wasn't kept");
+        $keep = static function () use ($tally, $file, $folder): void {
+            $tally->errors[] = "Kept {$file} in uploads/{$folder}: Luster couldn't confirm nothing uses it.";
+        };
+        if (!$confirmedUndone || $this->mustStop()) {
+            $keep();
+            return;
+        }
+        try {
+            $st = $target->prepare("SELECT 1 FROM `{$table}` WHERE `{$column}` = :file LIMIT 1");
+            $st->execute(['file' => $file]);
+            $used = $st->fetchColumn() !== false;
+        } catch (\Throwable) {
+            $keep();
+            return;
+        }
+        if ($used) {
+            $keep();
+            return;
+        }
+        $path = $this->uploadedFile($folder, $file);
+        if ($path !== null) {
+            unlink($path);
+        }
     }
 
     /**

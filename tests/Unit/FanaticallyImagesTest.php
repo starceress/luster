@@ -79,9 +79,9 @@ final class FanaticallyImagesTest extends TestCase
         return $src;
     }
 
-    private function luster(): PDO
+    private function luster(?PDO $pdo = null): PDO
     {
-        $tgt = $this->makeOwnedTarget();
+        $tgt = $this->makeOwnedTarget($pdo);
         $tgt->exec("CREATE TABLE lstr_categories (
             id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL COLLATE NOCASE, slug TEXT NOT NULL DEFAULT '',
             parent_id INTEGER NULL, source TEXT NOT NULL DEFAULT 'custom', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)");
@@ -590,5 +590,447 @@ final class FanaticallyImagesTest extends TestCase
         $row = $this->previewRow($src, $this->luster(), $this->options(['import_listings' => '1']), 'Owned Listings');
 
         self::assertContains("Pictures: 1 will be downloaded from 93.184.215.14 during the import (the preview doesn't download anything).", $row['warnings']);
+    }
+    // ------------------------------------------------------------------
+    // Importing again (4B)
+    // ------------------------------------------------------------------
+
+    /** Moon with a picture, one of its codes, an affiliate on it, a joined listing and a wish, each with a picture. */
+    private function siteWithEverything(): PDO
+    {
+        $src = $this->site();
+        $this->addSourceListing($src, 1, 'Moon', 'https://fans.test/moon');
+        $src->exec("UPDATE listings SET image_file = 'images/listings/moon.png' WHERE id = 1");
+        $src->exec("INSERT INTO affiliates (id, subject, url, image_file, listing_ids) VALUES (1, 'Friend', 'https://friend.test', 'images/affiliates/1/friend.png', '[1]')");
+        $src->exec("INSERT INTO codes (id, listing_id, size_label, file_name) VALUES (1, 1, '88x31', 'code.png')");
+        $src->exec("INSERT INTO joined (id, subject, url, image_file) VALUES (1, 'Joined', 'https://joined.test', 'images/joined/j.png')");
+        $src->exec("INSERT INTO wishlist (id, subject, url, image_file) VALUES (1, 'Wish', 'https://wish.test', 'images/wishlist/w.png')");
+        return $src;
+    }
+
+    private const EVERYTHING = [
+        'import_listings' => '1', 'import_affiliates' => '1', 'import_codes' => '1', 'import_joined' => '1', 'import_wishlist' => '1',
+    ];
+
+    /** The pictures siteWithEverything() names, as a ZIP of the images folder. */
+    private function everythingZip(string $tail = ''): string
+    {
+        return $this->zip([
+            'images/listings/moon.png'       => self::picture('moon' . $tail),
+            'images/affiliates/1/friend.png' => self::picture('friend' . $tail),
+            'images/codes/1/88x31/code.png'  => self::picture('code' . $tail),
+            'images/joined/j.png'            => self::picture('joined' . $tail),
+            'images/wishlist/w.png'          => self::picture('wish' . $tail),
+        ]);
+    }
+
+    /** @return array<string, ?string> Each record's picture file name in Luster */
+    private static function everyPicture(PDO $tgt): array
+    {
+        return [
+            'listing'   => $tgt->query('SELECT image FROM lstr_fanlisting_settings')->fetchColumn() ?: null,
+            'affiliate' => $tgt->query('SELECT image FROM lstr_affiliates')->fetchColumn() ?: null,
+            'code'      => $tgt->query('SELECT filename FROM lstr_codes')->fetchColumn() ?: null,
+            'joined'    => $tgt->query('SELECT image FROM lstr_joined')->fetchColumn() ?: null,
+            'wish'      => $tgt->query('SELECT image FROM lstr_wishlist')->fetchColumn() ?: null,
+        ];
+    }
+
+    /** @return array<string, ?string> The bytes behind each record's picture, null when there's no file */
+    private function everyPictureBytes(PDO $tgt): array
+    {
+        $folders = ['listing' => 'listings', 'affiliate' => 'affiliates', 'code' => 'codes', 'joined' => 'joined', 'wish' => 'wishlist'];
+        $bytes   = [];
+        foreach (self::everyPicture($tgt) as $kind => $file) {
+            $bytes[$kind] = $this->stored($folders[$kind], $file);
+        }
+        return $bytes;
+    }
+
+    /** @return list<string> Every file in this test's uploads folder (not .htaccess) */
+    private function uploads(): array
+    {
+        $files = [];
+        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($this->publicDir . '/uploads', \FilesystemIterator::SKIP_DOTS)) as $file) {
+            if ($file->isFile() && $file->getFilename() !== '.htaccess') {
+                $files[] = $file->getFilename();
+            }
+        }
+        sort($files);
+        return $files;
+    }
+
+    private static function sumOf(ImportResult $result, string $key): int
+    {
+        return (int) array_sum(array_column($result->imageRows, $key));
+    }
+
+    private const EVERY_KIND = ['listing', 'affiliate', 'code', 'joined', 'wish'];
+
+    private static function expectedBytes(string $tail = ''): array
+    {
+        return [
+            'listing' => self::picture('moon' . $tail), 'affiliate' => self::picture('friend' . $tail), 'code' => self::picture('code' . $tail),
+            'joined'  => self::picture('joined' . $tail), 'wish' => self::picture('wish' . $tail),
+        ];
+    }
+
+    public function testKeepExistingFillsInEveryMissingPictureAndNothingElse(): void
+    {
+        $src = $this->siteWithEverything();
+        $tgt = $this->luster();
+
+        // First without the pictures: everything's imported, no picture is.
+        $first = $this->import($src, $tgt, self::EVERYTHING + ['_zip_path' => $this->zip(['readme.txt' => 'no pictures'])]);
+        self::assertSame(array_fill_keys(self::EVERY_KIND, null), self::everyPicture($tgt), 'A new code with no picture has no file name');
+        self::assertSame(5, $first->totalImagesFailed());
+        $tgt->exec("UPDATE lstr_affiliates SET name = 'Renamed in Luster'");
+        $tgt->exec("UPDATE owned SET title = 'Moon (mine)'");
+
+        // Again with them, keeping what Luster has: only the pictures change.
+        $again = $this->import($src, $tgt, self::EVERYTHING + ['_zip_path' => $this->everythingZip()]);
+
+        self::assertSame(self::expectedBytes(), $this->everyPictureBytes($tgt));
+        self::assertSame(5, $again->totalImagesCopied());
+        self::assertSame('Renamed in Luster', $tgt->query('SELECT name FROM lstr_affiliates')->fetchColumn());
+        self::assertSame('Moon (mine)', $tgt->query('SELECT title FROM owned')->fetchColumn());
+        self::assertStringContainsString('Keep existing: it fills in the missing pictures', $first->imageRows[0]['missing_advice']);
+
+        // And again: they're all there, so nothing is copied or looked for.
+        $files = $this->uploads();
+        $third = $this->import($src, $tgt, self::EVERYTHING + ['_zip_path' => $this->everythingZip('-changed')]);
+        self::assertSame($files, $this->uploads());
+        self::assertSame(self::expectedBytes(), $this->everyPictureBytes($tgt), 'Keep existing keeps a picture that is there');
+        self::assertSame(5, self::sumOf($third, 'kept'));
+    }
+
+    public function testKeepExistingFillsInACodeWhoseFileIsMissing(): void
+    {
+        // As an import before this change left it: Fanatically's name, no file in Luster.
+        $src = $this->siteWithEverything();
+        $tgt = $this->luster();
+        $this->import($src, $tgt, ['import_listings' => '1', 'import_codes' => '1', '_zip_path' => $this->zip(['x.txt' => ''])]);
+        $tgt->exec("UPDATE lstr_codes SET filename = 'code.png'");
+
+        $this->import($src, $tgt, ['import_listings' => '1', 'import_codes' => '1', '_zip_path' => $this->everythingZip()]);
+
+        self::assertSame(self::picture('code'), $this->stored('codes', $tgt->query('SELECT filename FROM lstr_codes')->fetchColumn() ?: null));
+    }
+
+    /** @return array<string, array{0: string}> */
+    public static function modes(): array
+    {
+        return ['a ZIP' => ['zip'], 'the Server Path' => ['path'], 'downloads' => ['url']];
+    }
+
+    /** @dataProvider modes */
+    public function testOverwriteTwiceStoresNoSecondCopy(string $mode): void
+    {
+        $src = $this->siteWithEverything();
+        self::siteAddress($src, self::SITE);
+        $files = [
+            'images/listings/moon.png' => 'moon', 'images/affiliates/1/friend.png' => 'friend', 'images/codes/1/88x31/code.png' => 'code',
+            'images/joined/j.png' => 'joined', 'images/wishlist/w.png' => 'wish',
+        ];
+        $web = [];
+        foreach ($files as $path => $tail) {
+            if ($mode === 'path') {
+                if (!is_dir(dirname($this->siteDir . '/' . $path))) {
+                    mkdir(dirname($this->siteDir . '/' . $path), 0777, true);
+                }
+                file_put_contents($this->siteDir . '/' . $path, self::picture($tail));
+            }
+            $web[self::SITE . '/' . $path] = self::picture($tail);
+        }
+        $options = self::EVERYTHING + ['conflict_strategy' => 'overwrite'] + match ($mode) {
+            'zip'  => [],
+            'path' => ['image_path' => $this->siteDir],
+            'url'  => [],
+        };
+        $tgt = $this->luster();
+
+        $this->import($src, $tgt, $options + ($mode === 'zip' ? ['_zip_path' => $this->everythingZip()] : []), $this->web($web));
+        $files = $this->uploads();
+        self::assertSame(self::expectedBytes(), $this->everyPictureBytes($tgt));
+
+        $this->requests = [];
+        $again = $this->import($src, $tgt, $options + ($mode === 'zip' ? ['_zip_path' => $this->everythingZip()] : []), $this->web($web));
+
+        self::assertSame($files, $this->uploads(), 'No second copy');
+        self::assertSame(0, $again->totalImagesCopied());
+        self::assertSame(5, self::sumOf($again, 'already'));
+        if ($mode === 'url') {
+            self::assertCount(5, $this->requests, 'Downloaded to compare, and not kept');
+        }
+    }
+
+    public function testOverwriteReplacesAPictureYouChangedNamesItAndLeavesYoursInUploads(): void
+    {
+        $src = $this->siteWithEverything();
+        $tgt = $this->luster();
+        $this->import($src, $tgt, self::EVERYTHING + ['_zip_path' => $this->everythingZip()]);
+        file_put_contents($this->publicDir . '/uploads/listings/mine.png', self::picture('mine'));
+        $tgt->exec("UPDATE lstr_fanlisting_settings SET image = 'mine.png'");
+
+        $result = $this->import($src, $tgt, self::EVERYTHING + ['conflict_strategy' => 'overwrite', '_zip_path' => $this->everythingZip()]);
+
+        self::assertSame(self::picture('moon'), $this->everyPictureBytes($tgt)['listing']);
+        self::assertSame(["Listing 'Moon'"], array_merge(...array_column($result->imageRows, 'replaced_images')));
+        self::assertSame(1, $result->totalImagesCopied(), 'Only the one that was different');
+        self::assertFileExists($this->publicDir . '/uploads/listings/mine.png', 'The replaced file is left where it was');
+    }
+
+    public function testOverwriteNeverBlanksAPictureFanaticallyCantGive(): void
+    {
+        $src = $this->siteWithEverything();
+        $tgt = $this->luster();
+        $this->import($src, $tgt, self::EVERYTHING + ['_zip_path' => $this->everythingZip()]);
+        $pictures = self::everyPicture($tgt);
+
+        $result = $this->import($src, $tgt, self::EVERYTHING + ['conflict_strategy' => 'overwrite', '_zip_path' => $this->zip(['x.txt' => ''])]);
+
+        self::assertSame($pictures, self::everyPicture($tgt));
+        self::assertCount(5, self::notCopied($result));
+    }
+
+    public function testFilesAnEarlierImportSharedStaySafe(): void
+    {
+        // As the released importer left an affiliate on three listings: three rows, one file.
+        $src = $this->site();
+        foreach ([1 => 'Moon', 2 => 'Sun', 3 => 'Star'] as $id => $title) {
+            $this->addSourceListing($src, $id, $title, 'https://fans.test/' . strtolower($title));
+        }
+        $src->exec("INSERT INTO affiliates (id, subject, url, image_file, listing_ids) VALUES (1, 'Friend', 'https://friend.test', 'images/affiliates/1/friend.png', '[1,2,3]')");
+        $zip = fn(): string => $this->zip(['images/affiliates/1/friend.png' => self::picture('friend')]);
+        $tgt = $this->luster();
+        $this->import($src, $tgt, ['import_listings' => '1', 'import_affiliates' => '1', '_zip_path' => $zip()]);
+        $tgt->exec('UPDATE lstr_affiliates SET image = (SELECT MIN(image) FROM lstr_affiliates)');
+        $shared = (string) $tgt->query('SELECT MIN(image) FROM lstr_affiliates')->fetchColumn();
+        self::assertSame(3, (int) $tgt->query("SELECT COUNT(*) FROM lstr_affiliates WHERE image = '{$shared}'")->fetchColumn(), 'Set up: three rows, one file');
+
+        // Importing again leaves them sharing: the file is Fanatically's already.
+        foreach (['skip', 'overwrite'] as $strategy) {
+            $this->import($src, $tgt, ['import_listings' => '1', 'import_affiliates' => '1', 'conflict_strategy' => $strategy, '_zip_path' => $zip()]);
+            self::assertSame([$shared], array_values(array_unique($tgt->query('SELECT image FROM lstr_affiliates')->fetchAll(PDO::FETCH_COLUMN))), $strategy);
+        }
+
+        // And removing one row's picture in the admin leaves the file for the others.
+        $root = $this->base;
+        file_put_contents($root . '/app.php', '<?php return ' . var_export(['enth_table_prefix' => '', 'app_url' => 'https://luster.test'], true) . ';');
+        $app = new \Luster\Core\Application($root, $root . '/app.php');
+        (new \ReflectionProperty(\Luster\Core\Database::class, 'pdo'))->setValue($app->getDatabase(), $tgt);
+        $tgt->exec('CREATE TABLE lstr_activity_log (id INTEGER PRIMARY KEY AUTOINCREMENT, admin_user_id INTEGER NULL,
+            action TEXT NOT NULL, description TEXT NOT NULL, ip_address TEXT NULL, created_at TEXT NULL)');
+        $sessionBefore = $_SESSION ?? null;
+        $_SESSION      = ['lstr_admin_id' => 1];
+        try {
+            $first = (int) $tgt->query('SELECT MIN(id) FROM lstr_affiliates')->fetchColumn();
+            (new \Luster\Controllers\Admin\AffiliateController($app))->deleteImage(
+                new \Luster\Core\Request([], ['_csrf' => $app->getCSRF()->token()], ['REQUEST_METHOD' => 'POST', 'REMOTE_ADDR' => '127.0.0.1']),
+                ['id' => (string) $first],
+            );
+        } finally {
+            $_SESSION = $sessionBefore ?? [];
+        }
+        self::assertNull($tgt->query("SELECT image FROM lstr_affiliates WHERE id = {$first}")->fetchColumn());
+        self::assertSame(self::picture('friend'), $this->stored('affiliates', $shared), 'Still there for the other two');
+    }
+
+    // ------------------------------------------------------------------
+    // A save that fails (B3)
+    // ------------------------------------------------------------------
+
+    /** A Luster on a TracingPdo, and a site with one affiliate whose picture is in the ZIP. */
+    private function affiliateSaveThatWillFail(): array
+    {
+        $src = $this->site();
+        $this->addSourceListing($src, 1, 'Moon', 'https://fans.test/moon');
+        $src->exec("INSERT INTO affiliates (id, subject, url, image_file, listing_ids) VALUES (1, 'Friend', 'https://friend.test', 'images/affiliates/1/friend.png', '[1]')");
+        $tgt = $this->luster($this->makeTracingPdo());
+        $this->import($src, $tgt, ['import_listings' => '1']);
+        file_put_contents($this->publicDir . '/uploads/keep-me.png', 'not the import\'s');
+
+        return [$src, $tgt, $this->zip(['images/affiliates/1/friend.png' => self::picture('friend')])];
+    }
+
+    /** @return list<string> The import's own files in uploads/affiliates */
+    private function affiliateFiles(): array
+    {
+        return array_map('basename', glob($this->publicDir . '/uploads/affiliates/fn_*') ?: []);
+    }
+
+    private const RECORD_INSERT = '/INSERT INTO `?lstr_import_records/';
+
+    public function testAFileWhoseSaveWasUndoneIsDeleted(): void
+    {
+        [$src, $tgt, $zip] = $this->affiliateSaveThatWillFail();
+        $tgt->failOn = self::RECORD_INSERT;
+
+        $result = $this->import($src, $tgt, ['import_listings' => '1', 'import_affiliates' => '1', '_zip_path' => $zip]);
+
+        self::assertSame(0, (int) $tgt->query('SELECT COUNT(*) FROM lstr_affiliates')->fetchColumn(), 'The writer undid the row');
+        self::assertSame([], $this->affiliateFiles(), 'Nothing uses it, so it is gone');
+        self::assertFileExists($this->publicDir . '/uploads/keep-me.png', 'Only that file');
+        self::assertSame(0, $result->totalImagesCopied());
+        self::assertStringContainsString("Affiliate 'Friend': its record wasn't saved", implode("\n", self::notCopied($result)));
+    }
+
+    public function testAFileARowStillNamesIsKept(): void
+    {
+        // Like MyISAM: the row stays after the rollback, and taking it out by hand fails (STOP).
+        [$src, $tgt, $zip] = $this->affiliateSaveThatWillFail();
+        $tgt->noTransactions = true;
+        $tgt->failWhen       = static fn(string $sql): bool => preg_match(self::RECORD_INSERT, $sql) === 1 || str_contains($sql, 'DELETE FROM `lstr_affiliates`');
+
+        $result = $this->import($src, $tgt, ['import_listings' => '1', 'import_affiliates' => '1', '_zip_path' => $zip]);
+        $tgt->failWhen = null;
+
+        $row = (string) $tgt->query('SELECT image FROM lstr_affiliates')->fetchColumn();
+        self::assertSame([$row], $this->affiliateFiles(), 'The row that stayed still has its picture');
+        self::assertStringContainsString("Kept {$row} in uploads/affiliates", implode("\n", array_merge(...array_column($result->imageRows, 'errors'))));
+    }
+
+    public function testAFileIsKeptWhenTheSaveIsLeftOpen(): void
+    {
+        [$src, $tgt, $zip] = $this->affiliateSaveThatWillFail();
+        $tgt->failOn       = self::RECORD_INSERT;
+        $tgt->failRollBack = true;
+
+        $result = $this->import($src, $tgt, ['import_listings' => '1', 'import_affiliates' => '1', '_zip_path' => $zip]);
+
+        $files = $this->affiliateFiles();
+        self::assertCount(1, $files, 'No SQL may run, so it is kept');
+        self::assertStringContainsString("Kept {$files[0]} in uploads/affiliates", implode("\n", array_merge(...array_column($result->imageRows, 'errors'))));
+        self::assertSame([], $tgt->statementsMatching('/SELECT 1 FROM `lstr_affiliates` WHERE `image`/'), 'Not even the check');
+    }
+
+    public function testAFileIsKeptWhenTheCheckFails(): void
+    {
+        [$src, $tgt, $zip] = $this->affiliateSaveThatWillFail();
+        $tgt->failWhen = static fn(string $sql): bool => preg_match(self::RECORD_INSERT, $sql) === 1 || str_contains($sql, 'SELECT 1 FROM `lstr_affiliates` WHERE `image`');
+
+        $this->import($src, $tgt, ['import_listings' => '1', 'import_affiliates' => '1', '_zip_path' => $zip]);
+        $tgt->failWhen = null;
+
+        self::assertCount(1, $this->affiliateFiles());
+    }
+
+    public function testAListingPictureThatCantBeSavedIsListedAndItsFileRemoved(): void
+    {
+        $src = $this->site();
+        $this->addSourceListing($src, 1, 'Moon', 'https://fans.test/moon');
+        $src->exec("UPDATE listings SET image_file = 'images/listings/moon.png' WHERE id = 1");
+        $tgt = $this->luster($this->makeTracingPdo());
+        $tgt->failOn = '/UPDATE `lstr_fanlisting_settings` SET `image`/';
+
+        $result = $this->import($src, $tgt, ['import_listings' => '1', '_zip_path' => $this->zip(['images/listings/moon.png' => self::picture('moon')])]);
+
+        self::assertSame(1, (int) $tgt->query('SELECT COUNT(*) FROM owned')->fetchColumn(), 'The listing is still imported');
+        self::assertSame([], glob($this->publicDir . '/uploads/listings/fn_*') ?: []);
+        self::assertStringContainsString("Listing 'Moon': Luster couldn't save its picture", implode("\n", array_merge(...array_column($result->imageRows, 'errors'))));
+        self::assertSame(0, $result->totalImagesCopied());
+    }
+
+    /** A site with one listing whose picture is moon.png, imported once into $tgt, whose settings row is then deleted. */
+    private function listingWithNoSettingsRow(PDO $tgt): PDO
+    {
+        $src = $this->site();
+        $this->addSourceListing($src, 1, 'Moon', 'https://fans.test/moon');
+        $src->exec("UPDATE listings SET image_file = 'images/listings/moon.png' WHERE id = 1");
+        $this->import($src, $tgt, ['import_listings' => '1']);
+        $tgt->exec('DELETE FROM lstr_fanlisting_settings');
+        self::assertSame('', (string) $src->query('SELECT description FROM listings')->fetchColumn(), 'Set up: no description to make the row with');
+
+        return $src;
+    }
+
+    /** @return array<string, array{0: string}> */
+    public static function strategies(): array
+    {
+        return ['Keep existing' => ['skip'], 'Overwrite' => ['overwrite']];
+    }
+
+    /** @dataProvider strategies */
+    public function testAListingWithNoSettingsRowGetsOneForItsPicture(string $strategy): void
+    {
+        $tgt = $this->luster();
+        $src = $this->listingWithNoSettingsRow($tgt);
+        $tgt->exec("UPDATE owned SET title = 'Moon (mine)'");
+        $listing = $tgt->query('SELECT * FROM owned')->fetch();
+
+        $result = $this->import($src, $tgt, [
+            'import_listings' => '1', 'conflict_strategy' => $strategy,
+            '_zip_path' => $this->zip(['images/listings/moon.png' => self::picture('moon')]),
+        ]);
+
+        self::assertSame(self::picture('moon'), $this->everyPictureBytes($tgt)['listing']);
+        self::assertSame(1, $result->totalImagesCopied());
+        self::assertSame([], self::notCopied($result));
+        self::assertSame([], array_merge(...array_column($result->imageRows, 'errors')));
+        if ($strategy === 'skip') {
+            self::assertEquals($listing, $tgt->query('SELECT * FROM owned')->fetch(), 'Nothing else about the listing changes');
+            self::assertEquals(
+                ['fanlisting_id' => 1, 'last_updated' => null, 'approved_by' => '', 'queue_updates' => 0, 'description' => null],
+                $tgt->query('SELECT fanlisting_id, last_updated, approved_by, queue_updates, description FROM lstr_fanlisting_settings')->fetch(),
+                'A row holding just the picture, with every other setting at its default',
+            );
+        }
+    }
+
+    public function testAListingDeletedDuringTheImportGetsNoSettingsRowBack(): void
+    {
+        $tgt = $this->luster($this->makeTracingPdo());
+        $src = $this->listingWithNoSettingsRow($tgt);
+        $tgt->beforeStatement = static function (string $sql) use ($tgt): void {
+            if (str_contains($sql, 'UPDATE `lstr_fanlisting_settings` SET `image`')) {
+                $tgt->quiet('DELETE FROM owned');
+            }
+        };
+
+        $result = $this->import($src, $tgt, ['import_listings' => '1', '_zip_path' => $this->zip(['images/listings/moon.png' => self::picture('moon')])]);
+        $tgt->beforeStatement = null;
+
+        self::assertSame(0, (int) $tgt->query('SELECT COUNT(*) FROM lstr_fanlisting_settings')->fetchColumn());
+        self::assertSame([], glob($this->publicDir . '/uploads/listings/fn_*') ?: [], 'Nothing uses it, so it is gone');
+        self::assertStringContainsString("Listing 'Moon': Luster couldn't find its record to save the picture to.", implode("\n", array_merge(...array_column($result->imageRows, 'errors'))));
+        self::assertSame(0, $result->totalImagesCopied());
+    }
+
+    /** @return array<string, array{0: int, 1: string}> */
+    public static function codeKinds(): array
+    {
+        return ["a listing's code" => [1, "Code 'code.png'"], 'a collective code' => [0, "Collective code 'code.png'"]];
+    }
+
+    /** @dataProvider codeKinds */
+    public function testACodeDeletedBeforeOverwriteSavesItsNewPictureKeepsNoFile(int $listingId, string $label): void
+    {
+        $src = $this->site();
+        $this->addSourceListing($src, 1, 'Moon', 'https://fans.test/moon');
+        $src->exec("INSERT INTO codes (id, listing_id, size_label, file_name) VALUES (1, {$listingId}, '88x31', 'code.png')");
+        $zip     = fn(string $tail): string => $this->zip(["images/codes/{$listingId}/88x31/code.png" => self::picture('code' . $tail)]);
+        $options = ['import_listings' => '1', 'import_codes' => '1'];
+        $tgt     = $this->luster($this->makeTracingPdo());
+        $this->import($src, $tgt, $options + ['_zip_path' => $zip('')]);
+        $files = $this->uploads();
+        self::assertCount(1, $files, 'Set up: the code and its picture');
+
+        // Fanatically's picture is different now, so Overwrite stores a new file, and
+        // the code is deleted in Luster just before that file is saved to it.
+        $tgt->beforeStatement = static function (string $sql) use ($tgt): void {
+            if (preg_match('/^\s*UPDATE lstr_codes SET .*\bfilename = :filename/s', $sql) === 1) {
+                $tgt->quiet('DELETE FROM lstr_codes');
+            }
+        };
+        $result = $this->import($src, $tgt, $options + ['conflict_strategy' => 'overwrite', '_zip_path' => $zip('-changed')]);
+        $tgt->beforeStatement = null;
+
+        self::assertSame($files, $this->uploads(), 'The new file is gone; the old one stays, as Overwrite always leaves it');
+        self::assertSame(0, $result->totalImagesCopied());
+        self::assertSame([], array_merge(...array_column($result->imageRows, 'replaced_images')));
+        self::assertStringContainsString("{$label} (#1, 88x31): its record wasn't saved", implode("\n", self::notCopied($result)));
+        $row = $this->resultRow($result, 'Codes');
+        self::assertSame(0, $row['updated'], 'Not counted as updated');
+        self::assertStringContainsString("{$label}: It was deleted from Luster during the import", implode("\n", $row['errors']));
     }
 }

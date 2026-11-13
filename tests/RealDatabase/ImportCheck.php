@@ -229,8 +229,10 @@ final class ImportCheck
         $target      = $db->pdo();
         $runLock     = new MemberTableClaims($db, 'realdb-check');
         $addressLock = new MemberAddressLock($db, 'realdb-check');
-        $import      = static function (\PDO $source, string $strategy) use ($target, $runLock, $addressLock, $choices): ImportResult {
-            $adapter = new FanaticallyImportSource();
+        // Any picture goes into the throwaway site's uploads folder, never this checkout's.
+        $publicDir   = $site->root . '/public';
+        $import      = static function (\PDO $source, string $strategy) use ($target, $runLock, $addressLock, $choices, $publicDir): ImportResult {
+            $adapter = new FanaticallyImportSource($publicDir);
             $adapter->useLocks($runLock, $addressLock);
             return $runLock->run(static fn(): ImportResult => $adapter->run($source, $target, ImportOptions::fromPost($choices($strategy))));
         };
@@ -401,6 +403,216 @@ final class ImportCheck
 
         self::fanaticallyAddressLock($report, $site, $sources['a'], $import, $addressLock->nameFor($moon, 'fan-a@example.com'));
         self::fanaticallyDeletes($report, $site);
+        self::fanaticallyPictures($report, $site, $sources['a'], $runLock, $addressLock, $moon, $keyOf('a'));
+    }
+
+    /**
+     * Importing site A's pictures again, on a real server, once its records are in
+     * Luster without them (the picture SQL: reading a record's picture, the one
+     * UPDATE that fills it in, and a new code's empty file name in a NOT NULL
+     * column). Keep existing fills in each one, an affiliate's two placements with
+     * a file each, and a second run keeps them. Overwrite finds them the same and
+     * stores nothing new, replaces and names one changed in Luster (whose file
+     * stays), and never blanks one Fanatically can't give. A listing with no
+     * settings row gets one for its picture.
+     */
+    private static function fanaticallyPictures(
+        Report $report,
+        LusterSite $site,
+        \PDO $source,
+        MemberTableClaims $runLock,
+        MemberAddressLock $addressLock,
+        int $moon,
+        string $key
+    ): void {
+        $png       = (string) base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==');
+        $publicDir = $site->root . '/public';
+        $oldSite   = $site->root . '/fanatically-a';
+        $given     = [
+            'images/listings/moon.png'           => 'moon',
+            'images/affiliates/1/friend.png'     => 'friend',
+            'images/codes/1/88x31/fn-button.png' => 'code',
+            'images/codes/0/88x31/fn-button.png' => 'collective code',
+            'images/joined/joined.png'           => 'joined',
+            'images/wishlist/dream.png'          => 'wish',
+        ];
+        foreach ($given as $path => $tail) {
+            if (!is_dir(dirname($oldSite . '/' . $path))) {
+                mkdir(dirname($oldSite . '/' . $path), 0777, true);
+            }
+            file_put_contents($oldSite . '/' . $path, $png . $tail);
+        }
+        $source->exec("UPDATE `fanatic_listings` SET image_file = 'images/listings/moon.png' WHERE id = 1");
+        $source->exec("UPDATE `fanatic_affiliates` SET image_file = 'images/affiliates/1/friend.png' WHERE id = 1");
+        $source->exec("UPDATE `fanatic_joined` SET image_file = 'images/joined/joined.png' WHERE id = 1");
+        $source->exec("UPDATE `fanatic_wishlist` SET image_file = 'images/wishlist/dream.png' WHERE id = 1");
+
+        $target = $site->luster()->pdo();
+        $import = static function (string $strategy) use ($report, $source, $target, $runLock, $addressLock, $publicDir, $oldSite): ?ImportResult {
+            $adapter = new FanaticallyImportSource($publicDir);
+            $adapter->useLocks($runLock, $addressLock);
+            $options = ImportOptions::fromPost([
+                'source'            => 'fanatically',
+                'conflict_strategy' => $strategy,
+                'fn_table_prefix'   => 'fanatic_',
+                'image_path'        => $oldSite,
+                'import_listings'   => '1',
+                'import_joined'     => '1',
+                'import_wishlist'   => '1',
+                'import_affiliates' => '1',
+                'import_codes'      => '1',
+            ]);
+            try {
+                return $runLock->run(static fn(): ImportResult => $adapter->run($source, $target, $options));
+            } catch (\Throwable $e) {
+                $report->fail("Fanatically pictures, {$strategy}: the import ran", get_class($e) . ': ' . $e->getMessage());
+                return null;
+            }
+        };
+
+        // Each of site A's records: its uploads folder and the file Luster has for it.
+        $refSource = FanaticallySourceKey::refSource($key);
+        $recorded  = static fn(string $table, string $entity): array => array_map('strval', array_column($site->rows(
+            "SELECT t.image FROM `{$table}` t JOIN lstr_import_records r ON r.target_id = t.id
+              WHERE r.entity = ? AND r.source = ? ORDER BY r.placement",
+            [$entity, $refSource]
+        ), 'image'));
+        $pictures = static function () use ($site, $moon, $key, $recorded): array {
+            $codes      = array_column($site->rows(
+                'SELECT import_ref, filename FROM lstr_codes WHERE import_ref IN (?, ?)',
+                [FanaticallySourceKey::codeRef($key, 1), FanaticallySourceKey::codeRef($key, 2)]
+            ), 'filename', 'import_ref');
+            $affiliates = $recorded('lstr_affiliates', ImportRecordRepo::AFFILIATE);
+            return [
+                'listing'         => ['listings', (string) $site->value('SELECT image FROM lstr_fanlisting_settings WHERE fanlisting_id = ?', [$moon])],
+                'affiliate 1'     => ['affiliates', $affiliates[0] ?? ''],
+                'affiliate 2'     => ['affiliates', $affiliates[1] ?? ''],
+                'code'            => ['codes', (string) ($codes[FanaticallySourceKey::codeRef($key, 1)] ?? '')],
+                'collective code' => ['codes', (string) ($codes[FanaticallySourceKey::codeRef($key, 2)] ?? '')],
+                'joined'          => ['joined', $recorded('lstr_joined', ImportRecordRepo::JOINED)[0] ?? ''],
+                'wish'            => ['wishlist', $recorded('lstr_wishlist', ImportRecordRepo::WISHLIST)[0] ?? ''],
+            ];
+        };
+        $names = static fn(): array => array_map(static fn(array $picture): string => $picture[1], $pictures());
+        // What's in each record's file, by the word each test picture ends with.
+        $shown = static function () use ($pictures, $publicDir, $png): array {
+            $shown = [];
+            foreach ($pictures() as $label => [$folder, $file]) {
+                $path  = "{$publicDir}/uploads/{$folder}/{$file}";
+                $bytes = $file !== '' && is_file($path) ? (string) file_get_contents($path) : null;
+                $shown[$label] = $bytes === null ? null : (str_starts_with($bytes, $png) ? substr($bytes, strlen($png)) : '(something else)');
+            }
+            return $shown;
+        };
+        $fanatically = [
+            'listing' => 'moon', 'affiliate 1' => 'friend', 'affiliate 2' => 'friend', 'code' => 'code',
+            'collective code' => 'collective code', 'joined' => 'joined', 'wish' => 'wish',
+        ];
+        $uploads = static function () use ($publicDir): array {
+            $base  = str_replace('\\', '/', $publicDir . '/uploads/');
+            $files = [];
+            foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($publicDir . '/uploads', \FilesystemIterator::SKIP_DOTS)) as $file) {
+                if ($file->isFile() && $file->getFilename() !== '.htaccess') {
+                    $files[] = substr(str_replace('\\', '/', $file->getPathname()), strlen($base));
+                }
+            }
+            sort($files);
+            return $files;
+        };
+        $sum  = static fn(ImportResult $result, string $key): int => (int) array_sum(array_column($result->imageRows, $key));
+        $list = static fn(ImportResult $result, string $key): array => array_merge([], ...array_column($result->imageRows, $key));
+
+        $codes = [$pictures()['code'][1], $pictures()['collective code'][1]];
+        $report->check('Fanatically pictures: before, site A\'s codes have an empty file name, not Fanatically\'s', $codes === ['', ''], json_encode($codes));
+        $start = $uploads();
+
+        // Keep existing fills in every missing picture.
+        if (($result = $import('skip')) === null) {
+            return;
+        }
+        $report->check('Fanatically pictures, Keep existing: no errors', !$result->hasErrors(), $result->toText());
+        $report->check('Fanatically pictures, Keep existing: every missing picture is filled in', $shown() === $fanatically, json_encode($shown()));
+        $filled = $names();
+        $report->check(
+            'Fanatically pictures, Keep existing: each record has a file of its own, the affiliate\'s two placements too',
+            count(array_unique($filled)) === 7 && $sum($result, 'copied') === 7 && count(array_diff($uploads(), $start)) === 7,
+            json_encode($filled) . ', copied ' . $sum($result, 'copied')
+        );
+        $after = $uploads();
+
+        // Again: they're all there, so they're kept and nothing is copied.
+        if (($result = $import('skip')) === null) {
+            return;
+        }
+        $report->check(
+            'Fanatically pictures, Keep existing again: every picture is kept, nothing is copied',
+            !$result->hasErrors() && $sum($result, 'copied') === 0 && $sum($result, 'kept') === 7 && $names() === $filled && $uploads() === $after,
+            'copied ' . $sum($result, 'copied') . ', kept ' . $sum($result, 'kept') . ' ' . $result->toText()
+        );
+
+        // Overwrite: Luster's are the same, so there's no second copy.
+        if (($result = $import('overwrite')) === null) {
+            return;
+        }
+        $report->check(
+            'Fanatically pictures, Overwrite: pictures that are the same aren\'t copied again',
+            !$result->hasErrors() && $sum($result, 'copied') === 0 && $sum($result, 'already') === 7 && $list($result, 'replaced_images') === []
+                && $names() === $filled && $uploads() === $after,
+            'copied ' . $sum($result, 'copied') . ', already there ' . $sum($result, 'already') . ' ' . $result->toText()
+        );
+
+        // Overwrite replaces a picture changed in Luster, names it, and leaves the owner's file.
+        file_put_contents("{$publicDir}/uploads/listings/owner-upload.png", $png . 'mine');
+        $target->prepare("UPDATE lstr_fanlisting_settings SET image = 'owner-upload.png' WHERE fanlisting_id = ?")->execute([$moon]);
+        if (($result = $import('overwrite')) === null) {
+            return;
+        }
+        $report->check(
+            'Fanatically pictures, Overwrite: a picture changed in Luster is replaced and named, and the owner\'s file stays',
+            !$result->hasErrors() && $shown() === $fanatically && $sum($result, 'copied') === 1
+                && $list($result, 'replaced_images') === ["Listing 'FN Moon'"] && is_file("{$publicDir}/uploads/listings/owner-upload.png"),
+            json_encode($shown()) . ' ' . $result->toText()
+        );
+
+        // A picture Fanatically can't give is never blanked.
+        $joined = $names()['joined'];
+        unlink($oldSite . '/images/joined/joined.png');
+        if (($result = $import('overwrite')) === null) {
+            return;
+        }
+        $report->check(
+            'Fanatically pictures, Overwrite: a picture Fanatically can\'t give is listed and Luster\'s stays',
+            !$result->hasErrors() && $names()['joined'] === $joined && $shown()['joined'] === 'joined' && count($list($result, 'missing_images')) === 1,
+            json_encode($list($result, 'missing_images')) . ' ' . $result->toText()
+        );
+
+        // A listing with no settings row, and no description in Fanatically to make one
+        // with: Keep existing makes one holding just its picture (one INSERT ... SELECT).
+        $target->prepare('DELETE FROM lstr_fanlisting_settings WHERE fanlisting_id = ?')->execute([$moon]);
+        if (($result = $import('skip')) === null) {
+            return;
+        }
+        $justThePicture = (int) $site->value(
+            "SELECT COUNT(*) FROM lstr_fanlisting_settings
+              WHERE fanlisting_id = ? AND description IS NULL AND last_updated IS NULL AND approved_by = '' AND queue_updates = 0",
+            [$moon]
+        );
+        $report->check(
+            'Fanatically pictures, Keep existing: a listing with no settings row gets one holding just its picture',
+            !$result->hasErrors() && $shown()['listing'] === 'moon' && $sum($result, 'copied') === 1 && $justThePicture === 1,
+            json_encode($site->rows('SELECT * FROM lstr_fanlisting_settings WHERE fanlisting_id = ?', [$moon])) . ' ' . $result->toText()
+        );
+
+        // And Overwrite puts Fanatically's settings back, without copying the picture again.
+        if (($result = $import('overwrite')) === null) {
+            return;
+        }
+        $lastUpdated = (string) $site->value('SELECT last_updated FROM lstr_fanlisting_settings WHERE fanlisting_id = ?', [$moon]);
+        $report->check(
+            'Fanatically pictures, Overwrite: that listing gets its settings back, and its picture isn\'t copied again',
+            !$result->hasErrors() && $sum($result, 'copied') === 0 && $shown()['listing'] === 'moon' && $lastUpdated === '2024-02-02',
+            "last_updated {$lastUpdated}, copied " . $sum($result, 'copied') . ' ' . $result->toText()
+        );
     }
 
     /**

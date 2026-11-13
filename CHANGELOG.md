@@ -254,6 +254,19 @@ release page.
     zipping just your `images` folder, rather than picking from part of the ZIP.
   - A picture that can't be saved into Luster's uploads folder is listed with the reason, and the
     rest of the import carries on.
+- **Importing from Fanatically again is kinder to your pictures.**
+  - Keep existing now fills in any picture that's missing, and changes nothing else. So if the
+    first import couldn't find some pictures, run it again with a ZIP of them and Keep existing.
+  - Overwrite doesn't make a second copy of a picture that's already the same. Before, every run
+    left another copy in Luster's uploads folder.
+  - Overwrite still replaces a picture you changed in Luster, and now the results list each one it
+    replaced. Your old file stays in the uploads folder.
+  - A picture Fanatically can't give is never blanked out in Luster.
+  - An affiliate on several of your listings gets its own copy of its button on each one.
+  - A new code whose picture couldn't be copied no longer points at a file Luster doesn't have. It's
+    listed so you can import its picture later.
+  - If saving a record fails after its picture was copied, the copy is removed, but only once
+    Luster is sure nothing uses it. Otherwise it stays and the results say so.
 
 **Changed:**
 - **Bulk Email from a listing's page starts with that listing's name as the subject.** Press Bulk
