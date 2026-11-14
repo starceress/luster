@@ -54,6 +54,25 @@ final class Browser
         return $this->send();
     }
 
+    /**
+     * Sends a form with a file in it, the way a browser sends an upload.
+     *
+     * @param array<string, string> $fields
+     */
+    public function upload(string $path, string $fileField, string $filePath, array $fields = []): Page
+    {
+        $fields += ['_csrf' => $this->csrf];
+        $fields[$fileField] = new \CURLFile($filePath, 'application/zip', basename($filePath));
+
+        curl_setopt_array($this->curl, [
+            CURLOPT_URL        => $this->baseUrl . $path,
+            CURLOPT_POST       => true,
+            CURLOPT_POSTFIELDS => $fields,
+        ]);
+
+        return $this->send();
+    }
+
     private function send(): Page
     {
         $body = curl_exec($this->curl);

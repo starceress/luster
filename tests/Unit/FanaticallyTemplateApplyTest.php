@@ -10,16 +10,22 @@ use Luster\Core\Database;
 use Luster\Core\Request;
 use Luster\Core\Response;
 use Luster\Import\ZipTemplateReader;
+use Luster\Repositories\EmailTemplateRepo;
+use Luster\Repositories\ListingRepo;
+use Luster\Repositories\TemplateRevisionRepo;
+use Luster\Support\EmailTemplateChanges;
 use Luster\Tests\Unit\Support\TracingPdo;
 use PHPUnit\Framework\TestCase;
 
 /**
- * The template rescue's upload, preview and apply steps.
+ * The template rescue's upload, preview, folder matching and apply steps.
  *
- * templateApply() must not trust a template preview saved before an update. A
- * preview lasts an hour; if Luster's translation rules changed in between
- * (Fanatically's lost-password email became manual-only), the stale "importable"
- * flag must not let it through. The upload reads whole-site ZIPs file by file.
+ * Each picked file goes to its own place in Luster (a listing's template, a
+ * collective template, a global email), and the whole selection is saved together
+ * or not at all. templateApply() must not trust a preview saved before an update
+ * (Fanatically's lost-password email became manual-only), a destination changed
+ * since the preview, or a listing deleted since. The upload reads whole-site ZIPs
+ * file by file.
  *
  * Runs in a separate process because it defines the global LUSTER_BASE (the
  * preview cache lives under LUSTER_BASE/storage/cache).
@@ -30,8 +36,9 @@ final class FanaticallyTemplateApplyTest extends TestCase
 
     private string $base = '';
     private TracingPdo $pdo;
+    private Application $app;
 
-    /** Builds the app, an empty email/revision store, and the fake base dir. */
+    /** Builds the app, the tables the import reads and writes, and the fake base dir. */
     private function makeController(): ImportController
     {
         $this->base = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'lstr_tpl_apply_test_' . uniqid('', true);
@@ -43,19 +50,26 @@ final class FanaticallyTemplateApplyTest extends TestCase
             touch($this->base . '/public/assets/js/' . $script);
         }
         define('LUSTER_BASE', $this->base);
+        // What Luster notes in the error log goes to a file, not the test's output.
+        ini_set('error_log', $this->base . '/error.log');
 
         $cfgPath = $this->base . '/app.php';
         file_put_contents($cfgPath, '<?php return ' . var_export(['app_url' => 'https://luster.test'], true) . ';');
         // Real repo root, so the admin views render; the preview cache lives under LUSTER_BASE.
-        $app = new Application(dirname(__DIR__, 2), $cfgPath);
+        $this->app = new Application(dirname(__DIR__, 2), $cfgPath);
 
-        // TracingPdo records every statement, so the tests can prove the email
-        // table is never touched. (Checking row counts alone wouldn't: SQLite
-        // can't run the MySQL-only email save, so no row would appear anyway.)
+        // TracingPdo records every statement, so the tests can prove what's never
+        // touched. The tables have the unique keys the real ones do, so a plain
+        // INSERT into a row that's already there fails the same way.
         $this->pdo = TracingPdo::memory();
         $this->pdo->exec("CREATE TABLE lstr_email_templates (
             id INTEGER PRIMARY KEY AUTOINCREMENT, fanlisting_id INTEGER NOT NULL, type TEXT NOT NULL,
-            enabled INTEGER NOT NULL DEFAULT 1, subject TEXT NOT NULL DEFAULT '', body TEXT NOT NULL DEFAULT '')");
+            enabled INTEGER NOT NULL DEFAULT 1, subject TEXT NOT NULL DEFAULT '', body TEXT NOT NULL DEFAULT '',
+            UNIQUE (fanlisting_id, type))");
+        $this->pdo->exec("CREATE TABLE lstr_email_template_revisions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, fanlisting_id INTEGER NOT NULL, type TEXT NOT NULL,
+            had_row INTEGER NOT NULL DEFAULT 1, enabled INTEGER NOT NULL DEFAULT 1, subject TEXT NOT NULL DEFAULT '',
+            body TEXT NOT NULL DEFAULT '', left_fingerprint TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)");
         $this->pdo->exec("CREATE TABLE owned (listingid INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL DEFAULT '',
             url TEXT NOT NULL DEFAULT '', email TEXT NOT NULL DEFAULT '', subject TEXT NOT NULL DEFAULT '',
             status INTEGER NOT NULL DEFAULT 2, dbtable TEXT NOT NULL DEFAULT '', additional TEXT NOT NULL DEFAULT '',
@@ -63,12 +77,16 @@ final class FanaticallyTemplateApplyTest extends TestCase
         $this->pdo->exec("CREATE TABLE lstr_template_revisions (
             id INTEGER PRIMARY KEY AUTOINCREMENT, fanlisting_id INTEGER NOT NULL, template_key TEXT NOT NULL,
             value TEXT NULL, saved_by_admin_id INTEGER NOT NULL DEFAULT 0, saved_at TEXT NULL)");
+        $this->pdo->exec('CREATE TABLE lstr_site_settings (setting_key TEXT PRIMARY KEY, setting_value TEXT NULL)');
+        $this->pdo->exec('CREATE TABLE lstr_fanlisting_settings (fanlisting_id INTEGER PRIMARY KEY, stats_template TEXT NULL,
+            join_form_template TEXT NULL, update_form_template TEXT NULL, reset_form_template TEXT NULL,
+            affiliates_section_template TEXT NULL, codes_template TEXT NULL, last_updated TEXT NULL)');
 
         $prop = new \ReflectionProperty(Database::class, 'pdo');
         $prop->setAccessible(true);
-        $prop->setValue($app->getDatabase(), $this->pdo);
+        $prop->setValue($this->app->getDatabase(), $this->pdo);
 
-        return new ImportController($app);
+        return new ImportController($this->app);
     }
 
     protected function tearDown(): void
@@ -87,8 +105,8 @@ final class FanaticallyTemplateApplyTest extends TestCase
     }
 
     /**
-     * Writes a preview cache the way templatePreview() does, with a stored
-     * translation that may no longer match today's rules.
+     * Writes a preview cache the way the upload does, with a stored translation
+     * that may no longer match today's rules.
      *
      * @param array<string, mixed> $storedTranslation
      */
@@ -132,7 +150,6 @@ final class FanaticallyTemplateApplyTest extends TestCase
                 'unmapped_count'        => 0,
                 'contains_php'          => false,
                 'unsupported_structure' => false,
-                'key_scope'             => 'listing',
             ], $storedTranslation)],
         ];
         $cache = $this->base . '/storage/cache/tpl_rescue_' . self::HANDLE;
@@ -140,73 +157,6 @@ final class FanaticallyTemplateApplyTest extends TestCase
         file_put_contents($cache . '.entries', json_encode($entry, JSON_THROW_ON_ERROR) . "\n");
 
         $_SESSION = ['lstr_admin_id' => 1, 'lstr_tpl_rescue_handle' => self::HANDLE];
-    }
-
-    /** Posts the apply form with the row picked (rows are picked by number). */
-    private function apply(ImportController $controller, int $row = 0): Response
-    {
-        $this->pdo->statements = [];
-        $request = new Request([], ['listing_id' => '1', 'selected' => [(string) $row]], ['REQUEST_METHOD' => 'POST'], [], []);
-        return $controller->templateApply($request, []);
-    }
-
-    /**
-     * Statements the apply step ran against the email templates or revisions tables.
-     *
-     * @return list<string>
-     */
-    private function templateWrites(): array
-    {
-        return array_values(array_filter(
-            $this->pdo->statements,
-            static fn(string $sql): bool => str_contains($sql, 'lstr_email_templates') || str_contains($sql, 'lstr_template_revisions'),
-        ));
-    }
-
-    /** @runInSeparateProcess */
-    public function testPreviewFromBeforeTheUpdateCannotImportTheLostPasswordEmail(): void
-    {
-        $controller = $this->makeController();
-        $path       = 'templates/email/lostpassword.txt';
-        $source     = "Hi {name},\n\nYour password is: {password}\n\n{owner_name}";
-
-        // What the old translator stored: importable, aimed at Luster's reset email.
-        $this->writePreview($path, $source, [
-            'translated_content'  => "Hi {fan_name},\n\nYour password is: {fan_password}\n\n{owner_name}",
-            'target_template_key' => 'email:reset',
-            'importable'          => true,
-        ]);
-
-        $response = $this->apply($controller);
-
-        self::assertSame([], $this->templateWrites(), 'The reset email must not be read or written');
-        self::assertArrayNotHasKey('lstr_flash_success', $_SESSION);
-
-        // Follow the redirect: the preview page has to tell the owner what to do.
-        self::assertStringEndsWith('/admin/import/fanatically/templates/preview', (string) $response->getRedirectUrl());
-        $page = $controller->templatePreview(new Request([], [], ['REQUEST_METHOD' => 'GET'], [], []), [])->getBody();
-        self::assertStringContainsString('lostpassword.txt', $page);
-        self::assertStringContainsString('Upload the ZIP again', $page);
-        self::assertArrayNotHasKey('lstr_flash_error', $_SESSION, 'The message is shown once, then cleared');
-    }
-
-    /** @runInSeparateProcess */
-    public function testPreviewWhoseTranslationNoLongerMatchesIsSkipped(): void
-    {
-        $controller = $this->makeController();
-        $path       = 'templates/email/join.txt';
-
-        // Still importable today, but the preview showed different output.
-        $this->writePreview($path, 'Dear {name},', [
-            'translated_content'  => 'Dear {name_from_an_older_mapping},',
-            'target_template_key' => 'email:join',
-            'importable'          => true,
-        ]);
-
-        $this->apply($controller);
-
-        self::assertSame([], $this->templateWrites());
-        self::assertStringContainsString('join.txt', (string) ($_SESSION['lstr_flash_error'] ?? ''));
     }
 
     /**
@@ -240,6 +190,186 @@ final class FanaticallyTemplateApplyTest extends TestCase
         return $controller->templatePreview(new Request([], [], ['REQUEST_METHOD' => 'GET'], [], []), [])->getBody();
     }
 
+    /** @return array<string, mixed> the saved preview's rows file */
+    private function meta(): array
+    {
+        $path = $this->base . '/storage/cache/tpl_rescue_' . $_SESSION['lstr_tpl_rescue_handle'] . '.json';
+        return json_decode((string) file_get_contents($path), true, 512, JSON_THROW_ON_ERROR);
+    }
+
+    /** A row's number, found by its path. */
+    private function rowOf(string $path): int
+    {
+        foreach ($this->meta()['rows'] as $row) {
+            if ($row['source_path'] === $path) {
+                return (int) $row['id'];
+            }
+        }
+        self::fail('No preview row for ' . $path);
+    }
+
+    private function addListing(string $subject, string $url): int
+    {
+        $this->pdo->prepare('INSERT INTO owned (title, subject, url) VALUES (:t, :s, :u)')->execute(['t' => $subject, 's' => $subject, 'u' => $url]);
+        return (int) $this->pdo->lastInsertId();
+    }
+
+    /**
+     * Saves folder matches the way the preview's folder form posts them.
+     *
+     * @param array<string, int> $matches folder => listing id (0 = don't import)
+     */
+    private function matchFolders(ImportController $controller, array $matches): Response
+    {
+        $page = $this->previewPage($controller);
+        preg_match_all('~<code class="mono-sm">([^<]*)</code></td>\s*<td>\s*<div class="select-wrap">\s*<select name="listing\[(\d+)\]"~', $page, $menus, PREG_SET_ORDER);
+        $post = ['listing' => []];
+        foreach ($menus as [, $folder, $index]) {
+            $post['listing'][$index] = (string) ($matches[html_entity_decode($folder, ENT_QUOTES)] ?? 0);
+        }
+
+        return $controller->templateFolders(new Request([], $post, ['REQUEST_METHOD' => 'POST'], [], []), []);
+    }
+
+    /**
+     * The apply form as the preview page fills it, with the given rows ticked.
+     *
+     * @param list<int> $rows
+     * @return array{pick: array<string, string>, expect: array<string, string>}
+     */
+    private function formFor(ImportController $controller, array $rows): array
+    {
+        $page = $this->previewPage($controller);
+        preg_match_all('~name="pick\[([^\]"]+)\]" value="(\d+)"~', $page, $picks, PREG_SET_ORDER);
+        preg_match_all('~name="expect\[([^\]"]+)\]" value="([0-9a-f]{64})"~', $page, $expects, PREG_SET_ORDER);
+
+        $form = ['pick' => [], 'expect' => []];
+        foreach ($picks as [, $dest, $row]) {
+            if (in_array((int) $row, $rows, true)) {
+                $form['pick'][$dest] = $row;
+            }
+        }
+        self::assertCount(count($rows), $form['pick'], 'Every row asked for can be ticked on the page');
+        foreach ($expects as [, $dest, $fingerprint]) {
+            $form['expect'][$dest] = $fingerprint;
+        }
+
+        return $form;
+    }
+
+    /** @param array<string, mixed> $post */
+    private function post(ImportController $controller, array $post): Response
+    {
+        $this->pdo->statements = [];
+        return $controller->templateApply(new Request([], $post, ['REQUEST_METHOD' => 'POST'], [], []), []);
+    }
+
+    /** @param list<int> $rows */
+    private function submit(ImportController $controller, array $rows): Response
+    {
+        return $this->post($controller, $this->formFor($controller, $rows));
+    }
+
+    /**
+     * Statements the apply step ran against the email templates or revisions tables.
+     *
+     * @return list<string>
+     */
+    private function templateWrites(): array
+    {
+        return array_values(array_filter(
+            $this->pdo->statements,
+            static fn(string $sql): bool => str_contains($sql, 'lstr_email_templates') || str_contains($sql, 'lstr_template_revisions'),
+        ));
+    }
+
+    private function setting(string $key): string|false|null
+    {
+        $stmt = $this->pdo->prepare('SELECT setting_value FROM lstr_site_settings WHERE setting_key = :k');
+        $stmt->execute(['k' => $key]);
+        return $stmt->fetchColumn();
+    }
+
+    private function listingTemplate(int $listingId, string $column = 'stats_template'): string|false|null
+    {
+        $stmt = $this->pdo->prepare("SELECT {$column} FROM lstr_fanlisting_settings WHERE fanlisting_id = :id");
+        $stmt->execute(['id' => $listingId]);
+        return $stmt->fetchColumn();
+    }
+
+    /** @return array<string, mixed>|false */
+    private function email(int $listingId, string $type): array|false
+    {
+        $stmt = $this->pdo->prepare('SELECT enabled, subject, body FROM lstr_email_templates WHERE fanlisting_id = :f AND type = :t');
+        $stmt->execute(['f' => $listingId, 't' => $type]);
+        return $stmt->fetch();
+    }
+
+    private function assertNothingSaved(): void
+    {
+        self::assertNotContains('COMMIT', $this->pdo->statements);
+        self::assertFalse($this->pdo->inTransaction(), 'The transaction is never left open');
+        self::assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM lstr_site_settings')->fetchColumn());
+        self::assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM lstr_fanlisting_settings')->fetchColumn());
+        self::assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM lstr_email_template_revisions')->fetchColumn());
+        self::assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM lstr_template_revisions')->fetchColumn());
+        self::assertArrayNotHasKey('lstr_flash_success', $_SESSION);
+    }
+
+    // -------------------------------------------------------------------------
+    // A preview from before an update
+    // -------------------------------------------------------------------------
+
+    /** @runInSeparateProcess */
+    public function testPreviewFromBeforeTheUpdateCannotImportTheLostPasswordEmail(): void
+    {
+        $controller = $this->makeController();
+        $path       = 'templates/email/lostpassword.txt';
+        $source     = "Hi {name},\n\nYour password is: {password}\n\n{owner_name}";
+
+        // What the old translator stored: importable, aimed at Luster's reset email.
+        $this->writePreview($path, $source, [
+            'translated_content'  => "Hi {fan_name},\n\nYour password is: {fan_password}\n\n{owner_name}",
+            'target_template_key' => 'email:reset',
+            'importable'          => true,
+        ]);
+
+        $response = $this->submit($controller, [0]);
+
+        self::assertSame([], $this->templateWrites(), 'The reset email must not be read or written');
+        self::assertArrayNotHasKey('lstr_flash_success', $_SESSION);
+
+        // Follow the redirect: the preview page has to tell the owner what to do.
+        self::assertStringEndsWith('/admin/import/fanatically/templates/preview', (string) $response->getRedirectUrl());
+        $page = $this->previewPage($controller);
+        self::assertStringContainsString('so templates/email/lostpassword.txt would come out differently now', $page);
+        self::assertStringContainsString('Upload the ZIP again', $page);
+        self::assertArrayNotHasKey('lstr_flash_error', $_SESSION, 'The message is shown once, then cleared');
+    }
+
+    /** @runInSeparateProcess */
+    public function testPreviewWhoseTranslationNoLongerMatchesImportsNothing(): void
+    {
+        $controller = $this->makeController();
+        $path       = 'templates/email/join.txt';
+
+        // Still importable today, but the preview showed different output.
+        $this->writePreview($path, 'Dear {name},', [
+            'translated_content'  => 'Dear {name_from_an_older_mapping},',
+            'target_template_key' => 'email:join',
+            'importable'          => true,
+        ]);
+
+        $this->submit($controller, [0]);
+
+        self::assertSame([], $this->templateWrites());
+        self::assertStringContainsString('join.txt', (string) ($_SESSION['lstr_flash_error'] ?? ''));
+    }
+
+    // -------------------------------------------------------------------------
+    // Reading the ZIP and the preview page
+    // -------------------------------------------------------------------------
+
     /** @runInSeparateProcess */
     public function testAWholeSiteZipIsPreviewedFileByFileWithWhereEachOneSits(): void
     {
@@ -269,9 +399,18 @@ final class FanaticallyTemplateApplyTest extends TestCase
         foreach (['site/fanatically/templates/display/stats.php', 'site/moon/templates/stats.php', 'site/star/templates/stats.php'] as $path) {
             self::assertStringContainsString('<code class="mono-sm">' . $path . '</code>', $page, $path . ' is shown by its full path');
         }
-        self::assertSame(3, substr_count($page, 'class="importable-cb"'), 'The three Stats files are offered, nothing else');
         self::assertStringContainsString('Listing folder: site/moon', $page);
         self::assertStringContainsString('Listing folder: site/star', $page);
+
+        // Nothing can be ticked yet: the site-wide Stats would be a Global Template,
+        // which waits for the pins, and the two folders aren't matched to listings.
+        self::assertStringNotContainsString('class="importable-cb"', $page);
+        self::assertStringContainsString('Global Templates: Stats', $page);
+        self::assertStringContainsString('can&#039;t save this as a Global Template yet', $page);
+        self::assertStringContainsString('<select name="listing[0]"', $page);
+        self::assertStringContainsString('<select name="listing[1]"', $page);
+        self::assertStringContainsString('Save the folder matches', $page);
+        self::assertStringContainsString('Not matched to a listing', $page);
 
         // The untouched files are listed apart and never offered, a stock collective
         // version and stylesheet included (not sent to "copy by hand").
@@ -292,11 +431,15 @@ final class FanaticallyTemplateApplyTest extends TestCase
         ]);
         self::assertStringNotContainsString('class="importable-cb"', $this->previewPage($controller));
 
-        // Row 0 is that join.txt, posted anyway.
-        $this->apply($controller, 0);
+        // Row 0 is that join.txt, posted anyway, with what the global Join email holds.
+        $this->post($controller, [
+            'pick'   => ['email:0:join' => '0'],
+            'expect' => ['email:0:join' => EmailTemplateChanges::fingerprint(null)],
+        ]);
 
         self::assertSame([], $this->templateWrites());
         self::assertArrayNotHasKey('lstr_flash_success', $_SESSION);
+        self::assertStringContainsString('doesn\'t match the preview', (string) ($_SESSION['lstr_flash_error'] ?? ''));
     }
 
     /**
@@ -421,8 +564,9 @@ final class FanaticallyTemplateApplyTest extends TestCase
     }
 
     /**
-     * Long names full of "&" grow fivefold as HTML. Rows are picked by number and
-     * long paths are shortened on the page, so it stays small.
+     * Long names full of "&" grow fivefold as HTML. Rows are picked by number,
+     * long paths are shortened on the page, and only the first 200 folders get a
+     * menu of every listing, so it stays small.
      *
      * @runInSeparateProcess
      */
@@ -430,6 +574,9 @@ final class FanaticallyTemplateApplyTest extends TestCase
     {
         $controller = $this->makeController();
         ini_set('memory_limit', '128M');
+        for ($i = 1; $i <= 50; $i++) {
+            $this->addListing('Listing ' . $i . ' & friends', 'https://site.net/fl' . $i . '/');
+        }
         $folder  = str_repeat('&', 740);
         $zipPath = $this->zipOf(ZipTemplateReader::MAX_TEMPLATE_FILES, static fn(int $i): string => $folder . $i . '/templates/stats.php', static fn(int $i): string => '<p>{title}</p>');
 
@@ -438,37 +585,41 @@ final class FanaticallyTemplateApplyTest extends TestCase
         self::assertStringEndsWith('/admin/import/fanatically/templates/preview', (string) $response->getRedirectUrl());
         $page = $this->previewPage($controller);
 
-        self::assertSame(ZipTemplateReader::MAX_TEMPLATE_FILES, substr_count($page, 'class="importable-cb"'));
+        self::assertSame(ZipTemplateReader::MAX_TEMPLATE_FILES, substr_count($page, 'templates/stats.php</code>'), 'Every file is listed');
+        self::assertSame(200, substr_count($page, '<select name="listing['));
+        self::assertStringContainsString("the templates in the other 4800 aren't offered", $page);
         self::assertStringContainsString('&amp;&amp;...&amp;&amp;', $page, 'Long paths are shortened in the middle');
         self::assertLessThan(80 * 1024 * 1024, memory_get_peak_usage() - $before);
     }
 
+    // -------------------------------------------------------------------------
+    // A damaged preview
+    // -------------------------------------------------------------------------
+
     /**
-     * Two importable templates, the saved texts cut short after the first, both
-     * picked: nothing may be saved from an incomplete preview.
+     * Two importable templates going to two places, the saved texts then damaged,
+     * both picked: nothing may be saved from an incomplete preview.
      *
-     * @return array{0: ImportController, 1: string} the controller, and the saved texts' path
+     * @return array{0: ImportController, 1: array{pick: array<string, string>, expect: array<string, string>}, 2: string} the controller, the form, the saved texts' path
      */
-    private function previewWithTwoCollectiveRows(): array
+    private function previewWithTwoOfferedRows(): array
     {
         $controller = $this->makeController();
-        $this->pdo->exec('CREATE TABLE lstr_site_settings (setting_key TEXT PRIMARY KEY, setting_value TEXT NULL)');
-        $this->pdo->upsertKey = 'setting_key';
         $this->upload($controller, [
             'templates/display/collective-stats.php' => '<p>{owned_count}</p>',
-            'templates/display/stats.php'            => '<p>{title}</p>',
+            'templates/email/join.txt'               => 'Dear {name},',
         ]);
         self::assertSame(2, substr_count($this->previewPage($controller), 'class="importable-cb"'));
+        $form = $this->formFor($controller, [0, 1]);
 
-        return [$controller, $this->base . '/storage/cache/tpl_rescue_' . $_SESSION['lstr_tpl_rescue_handle'] . '.entries'];
+        return [$controller, $form, $this->base . '/storage/cache/tpl_rescue_' . $_SESSION['lstr_tpl_rescue_handle'] . '.entries'];
     }
 
     private function assertNothingImportedFromADamagedPreview(Response $response): void
     {
-        self::assertNotContains('COMMIT', $this->pdo->statements);
         self::assertContains('ROLLBACK', $this->pdo->statements);
-        self::assertFalse($this->pdo->query("SELECT setting_value FROM lstr_site_settings WHERE setting_key = 'collective_stats_template'")->fetchColumn());
-        self::assertArrayNotHasKey('lstr_flash_success', $_SESSION);
+        $this->assertNothingSaved();
+        self::assertFalse($this->email(0, 'join'));
         self::assertStringContainsString('saved preview is incomplete or damaged', (string) ($_SESSION['lstr_flash_error'] ?? ''));
         self::assertStringEndsWith('/admin/import/fanatically/templates', (string) $response->getRedirectUrl());
         self::assertArrayNotHasKey('lstr_tpl_rescue_handle', $_SESSION, 'A damaged preview is thrown away');
@@ -477,47 +628,44 @@ final class FanaticallyTemplateApplyTest extends TestCase
     /** @runInSeparateProcess */
     public function testAPreviewMissingAPickedFileImportsNothing(): void
     {
-        [$controller, $entries] = $this->previewWithTwoCollectiveRows();
+        [$controller, $form, $entries] = $this->previewWithTwoOfferedRows();
         $lines = (string) file_get_contents($entries);
         file_put_contents($entries, substr($lines, 0, (int) strpos($lines, "\n") + 1));
 
-        $this->pdo->statements = [];
-        $response = $controller->templateApply(new Request([], ['listing_id' => '1', 'selected' => ['0', '1']], ['REQUEST_METHOD' => 'POST'], [], []), []);
-
-        $this->assertNothingImportedFromADamagedPreview($response);
+        $this->assertNothingImportedFromADamagedPreview($this->post($controller, $form));
     }
 
     /** @runInSeparateProcess */
     public function testAPreviewWithAHalfWrittenLineImportsNothing(): void
     {
-        [$controller, $entries] = $this->previewWithTwoCollectiveRows();
+        [$controller, $form, $entries] = $this->previewWithTwoOfferedRows();
         $lines = (string) file_get_contents($entries);
         file_put_contents($entries, substr($lines, 0, (int) strpos($lines, "\n") + 20));
 
-        $this->pdo->statements = [];
-        $response = $controller->templateApply(new Request([], ['listing_id' => '1', 'selected' => ['0', '1']], ['REQUEST_METHOD' => 'POST'], [], []), []);
-
-        $this->assertNothingImportedFromADamagedPreview($response);
+        $this->assertNothingImportedFromADamagedPreview($this->post($controller, $form));
     }
 
     /** The form posts row numbers; the apply imports exactly the row picked. @runInSeparateProcess */
     public function testRowsArePickedByTheirNumber(): void
     {
         $controller = $this->makeController();
-        $this->pdo->exec('CREATE TABLE lstr_site_settings (setting_key TEXT PRIMARY KEY, setting_value TEXT NULL)');
-        $this->pdo->upsertKey = 'setting_key';
         $this->upload($controller, [
-            'templates/display/stats.php'            => '<p>{title}</p>',
+            'templates/email/join.txt'               => 'Dear {name},',
             'templates/display/collective-stats.php' => '<p>{owned_count}</p>',
         ]);
-        $page = $this->previewPage($controller);
-        self::assertSame(1, preg_match('~value="(\d+)" class="importable-cb"></td>\s*<td>\s*<code class="mono-sm">templates/display/collective-stats\.php</code>~', $page, $m));
 
-        $this->apply($controller, (int) $m[1]);
+        $response = $this->submit($controller, [$this->rowOf('templates/display/collective-stats.php')]);
 
-        self::assertSame('1 template imported successfully.', $_SESSION['lstr_flash_success'] ?? null);
-        self::assertSame('<p>{owned_active}</p>', $this->pdo->query("SELECT setting_value FROM lstr_site_settings WHERE setting_key = 'collective_stats_template'")->fetchColumn());
-        self::assertSame([], $this->pdo->statementsMatching('/lstr_fanlisting_settings/'), 'The Stats row wasn\'t picked, so nothing touched a listing');
+        self::assertSame('Imported 1 template: Collective: Stats.', $_SESSION['lstr_flash_success'] ?? null);
+        self::assertStringEndsWith('/admin/import/fanatically/templates', (string) $response->getRedirectUrl());
+        self::assertSame('<p>{owned_active}</p>', $this->setting('collective_stats_template'));
+        self::assertSame([], $this->pdo->statementsMatching('/lstr_email_templates/'), 'The join email wasn\'t picked, so nothing touched an email');
+        self::assertArrayNotHasKey('lstr_tpl_rescue_handle', $_SESSION, 'A finished import\'s preview is cleaned up');
+
+        // History keeps what was there (nothing), under the collective's id, so the
+        // collective Templates page's History can bring it back.
+        $history = $this->pdo->query('SELECT fanlisting_id, template_key, value FROM lstr_template_revisions')->fetchAll();
+        self::assertSame([['fanlisting_id' => TemplateRevisionRepo::COLLECTIVE_ID, 'template_key' => 'collective_stats_template', 'value' => null]], $history);
     }
 
     /** @runInSeparateProcess */
@@ -546,6 +694,7 @@ final class FanaticallyTemplateApplyTest extends TestCase
             'target_template_key' => 'email:join',
             'importable'          => true,
         ]);
+        $form = $this->formFor($controller, [0]);
 
         // Only PDOException used to be caught: anything else escaped with the
         // transaction still open.
@@ -555,7 +704,7 @@ final class FanaticallyTemplateApplyTest extends TestCase
             }
         };
 
-        $response = $this->apply($controller);
+        $response = $this->post($controller, $form);
         $this->pdo->beforeStatement = null;
 
         self::assertFalse($this->pdo->inTransaction(), 'The transaction is never left open');
@@ -564,5 +713,516 @@ final class FanaticallyTemplateApplyTest extends TestCase
         self::assertStringEndsWith('/admin/import/fanatically/templates/preview', (string) $response->getRedirectUrl());
         self::assertStringContainsString('Nothing was imported', (string) ($_SESSION['lstr_flash_error'] ?? ''));
         self::assertArrayNotHasKey('lstr_flash_success', $_SESSION);
+    }
+
+    // -------------------------------------------------------------------------
+    // Listing folders: matched, then saved to their listing
+    // -------------------------------------------------------------------------
+
+    /** @runInSeparateProcess */
+    public function testEachListingFolderGoesToTheListingItsMatchedTo(): void
+    {
+        $controller = $this->makeController();
+        $moon       = $this->addListing('Moon', 'https://site.net/fanlistings/moon/');
+        $star       = $this->addListing('Star', 'https://site.net/fanlistings/star/index.php');
+        $this->upload($controller, [
+            'public_html/fanlistings/moon/templates/stats.php' => '<p>Moon: {title}</p>',
+            'public_html/fanlistings/star/templates/stats.php' => '<p>Star: {title}</p>',
+        ]);
+
+        // Each folder's menu starts on the listing whose address ends in its name.
+        $page = $this->previewPage($controller);
+        self::assertStringNotContainsString('class="importable-cb"', $page, 'Nothing imports from a folder before its match is saved');
+        self::assertMatchesRegularExpression('~fanlistings/moon</code>.*?<option value="' . $moon . '" selected>Moon</option>~s', $page);
+        self::assertMatchesRegularExpression('~fanlistings/star</code>.*?<option value="' . $star . '" selected>Star</option>~s', $page);
+
+        $this->matchFolders($controller, ['public_html/fanlistings/moon' => $moon, 'public_html/fanlistings/star' => $star]);
+        self::assertSame('Folder matches saved: 2 of 2 folders will be imported.', $_SESSION['lstr_flash_success'] ?? null);
+
+        $page = $this->previewPage($controller);
+        self::assertStringContainsString('Moon: Stats', $page);
+        self::assertStringContainsString('Star: Stats', $page);
+        self::assertStringNotContainsString('Not matched to a listing', $page);
+
+        $this->submit($controller, [
+            $this->rowOf('public_html/fanlistings/moon/templates/stats.php'),
+            $this->rowOf('public_html/fanlistings/star/templates/stats.php'),
+        ]);
+
+        self::assertSame('Imported 2 templates: Moon: Stats, Star: Stats.', $_SESSION['lstr_flash_success'] ?? null);
+        self::assertSame('<p>Moon: {listing_title}</p>', $this->listingTemplate($moon));
+        self::assertSame('<p>Star: {listing_title}</p>', $this->listingTemplate($star));
+        // No settings row yet: one INSERT per listing, only while it's in the registry.
+        self::assertCount(2, $this->pdo->statementsMatching('/INSERT INTO lstr_fanlisting_settings \(fanlisting_id, stats_template\)\s+SELECT listingid/'));
+        $history = $this->pdo->query('SELECT fanlisting_id, template_key FROM lstr_template_revisions ORDER BY fanlisting_id')->fetchAll();
+        self::assertSame([['fanlisting_id' => $moon, 'template_key' => 'stats_template'], ['fanlisting_id' => $star, 'template_key' => 'stats_template']], $history);
+    }
+
+    /** @runInSeparateProcess */
+    public function testAFolderSetToDontImportBringsNothingOver(): void
+    {
+        $controller = $this->makeController();
+        $moon       = $this->addListing('Moon', 'https://site.net/moon/');
+        $this->upload($controller, ['moon/templates/stats.php' => '<p>{title}</p>']);
+
+        $this->matchFolders($controller, ['moon' => 0]);
+        $page = $this->previewPage($controller);
+
+        self::assertStringNotContainsString('class="importable-cb"', $page);
+        self::assertStringContainsString('Not matched to a listing', $page);
+        self::assertMatchesRegularExpression('~<option value="0">Don\'t import</option>\s*<option value="' . $moon . '">Moon</option>~', $page, 'The saved choice is kept, not the suggestion');
+
+        // Posting the listing anyway is refused: it isn't on the preview.
+        $this->post($controller, ['pick' => ['listing:' . $moon . ':stats_template' => '0'], 'expect' => ['listing:' . $moon . ':stats_template' => str_repeat('0', 64)]]);
+        $this->assertNothingSaved();
+    }
+
+    /**
+     * Each folder's menu lists every listing, so 200 folders and 1,000 listings with
+     * long names made tens of MB of menus. Past a limit, the listings are listed once
+     * and each folder gets a box instead.
+     *
+     * @runInSeparateProcess
+     */
+    public function testManyFoldersAndManyListingsStayWithinMemory(): void
+    {
+        $controller = $this->makeController();
+        ini_set('memory_limit', '128M');
+        $this->pdo->beginTransaction();
+        for ($i = 1; $i <= 1000; $i++) {
+            $this->addListing(str_pad('Listing ' . $i . ' & friends ', 150, 'x'), 'https://site.net/l' . $i . '/');
+        }
+        $this->pdo->commit();
+        $zipPath = $this->zipOf(200, static fn(int $i): string => "f{$i}/templates/stats.php", static fn(int $i): string => '<p>{title}</p>');
+
+        $before = memory_get_usage();
+        $this->uploadZip($controller, $zipPath);
+        $page = $this->previewPage($controller);
+
+        self::assertStringContainsString('<datalist id="tpl-rescue-listings">', $page);
+        self::assertStringNotContainsString('<select name="listing[', $page);
+        self::assertSame(200, substr_count($page, 'list="tpl-rescue-listings"'));
+        self::assertSame(1000, substr_count($page, '<option value="'), 'Each listing is listed once');
+        self::assertLessThan(2 * 1024 * 1024, strlen($page));
+        self::assertLessThan(40 * 1024 * 1024, memory_get_peak_usage() - $before);
+    }
+
+    /**
+     * In a box, a choice from the list ("Name (#12)") or a name only one listing has
+     * picks that listing, and an empty box doesn't import the folder. A name no
+     * listing has, or two do, saves nothing and says which folders.
+     *
+     * @runInSeparateProcess
+     */
+    public function testAFolderBoxTakesAChoiceOrAUniqueNameAndRefusesTheRest(): void
+    {
+        $controller = $this->makeController();
+        $ids        = [];
+        for ($i = 1; $i <= 100; $i++) {
+            $ids[$i] = $this->addListing(str_pad('Listing ' . $i . ' ', 250, 'x'), 'https://site.net/l' . $i . '/');
+        }
+        $twin = str_pad('Twin ', 250, 'y');
+        $this->addListing($twin, 'https://site.net/twin-a/');
+        $this->addListing($twin, 'https://site.net/twin-b/');
+        $files = [];
+        for ($i = 0; $i < 40; $i++) {
+            $files["f{$i}/templates/stats.php"] = '<p>' . $i . ' {title}</p>';
+        }
+        $this->upload($controller, $files);
+        self::assertStringContainsString('each folder has a box instead of a menu', $this->previewPage($controller));
+
+        $name = static fn(int $i): string => str_pad('Listing ' . $i . ' ', 250, 'x');
+        $post = ['listing_name' => array_fill(0, 40, '')];
+        $post['listing_name'][0] = $name(1) . ' (#' . $ids[1] . ')';
+        $post['listing_name'][1] = '  ' . strtoupper($name(2)) . ' ';
+        $post['listing_name'][2] = 'Nobody at all';
+        $post['listing_name'][3] = $twin;
+        $controller->templateFolders(new Request([], $post, ['REQUEST_METHOD' => 'POST'], [], []), []);
+
+        $message = (string) ($_SESSION['lstr_flash_error'] ?? '');
+        self::assertStringContainsString('Nothing was saved', $message);
+        self::assertStringContainsString('f2, f3.', $message);
+        self::assertArrayNotHasKey('mapping', $this->meta());
+
+        $post['listing_name'][2] = '';
+        $post['listing_name'][3] = '';
+        $controller->templateFolders(new Request([], $post, ['REQUEST_METHOD' => 'POST'], [], []), []);
+
+        self::assertSame('Folder matches saved: 2 of 40 folders will be imported.', $_SESSION['lstr_flash_success'] ?? null);
+        self::assertSame([$ids[1], $ids[2]], array_slice($this->meta()['mapping'], 0, 2));
+        $page = $this->previewPage($controller);
+        self::assertStringContainsString('value="' . $name(1) . ' (#' . $ids[1] . ')" list="tpl-rescue-listings"', $page, 'The saved choice is shown in its box');
+        self::assertStringContainsString('<strong>' . $name(2) . ': Stats</strong>', $page);
+    }
+
+    /**
+     * A box holds a name, never a listing number: a listing called "24" is found by
+     * that name, not mistaken for listing #24, all the way to where its template is
+     * saved. A menu only sends numbers.
+     *
+     * @runInSeparateProcess
+     */
+    public function testABoxWithANumberForANameMeansThatName(): void
+    {
+        $controller = $this->makeController();
+        $named24    = $this->addListing('24', 'https://site.net/a/');
+        for ($i = 2; $i <= 24; $i++) {
+            $last = $this->addListing('Listing ' . $i, 'https://site.net/l' . $i . '/');
+        }
+        self::assertSame([1, 24], [$named24, $last]);
+        $this->upload($controller, ['zz/templates/stats.php' => '<p>{title}</p>']);
+        $folders = static fn(array $post): Request => new Request([], $post, ['REQUEST_METHOD' => 'POST'], [], []);
+        $saved   = fn(): ?array => $this->meta()['mapping'] ?? null;
+
+        // A menu's 24 is listing #24.
+        $controller->templateFolders($folders(['listing' => ['24']]), []);
+        self::assertSame([24], $saved());
+
+        // A box's 24 is the listing called 24, and so is its choice from the list.
+        $controller->templateFolders($folders(['listing_name' => ['24']]), []);
+        self::assertSame([1], $saved());
+        $controller->templateFolders($folders(['listing_name' => ['Listing 24 (#24)']]), []);
+        self::assertSame([24], $saved());
+        $controller->templateFolders($folders(['listing_name' => ['24 (#1)']]), []);
+        self::assertSame([1], $saved());
+
+        // A number that's only another listing's id names nothing.
+        $controller->templateFolders($folders(['listing_name' => ['2']]), []);
+        self::assertStringContainsString('couldn\'t tell which listing you meant for zz', (string) ($_SESSION['lstr_flash_error'] ?? ''));
+        self::assertSame([1], $saved(), 'Nothing was saved');
+
+        // All the way through: the Stats goes to the listing called 24.
+        $page = $this->previewPage($controller);
+        self::assertStringContainsString('<strong>24: Stats</strong>', $page);
+        $this->submit($controller, [$this->rowOf('zz/templates/stats.php')]);
+        self::assertSame('<p>{listing_title}</p>', $this->listingTemplate($named24));
+        self::assertFalse($this->listingTemplate(24), 'Listing #24 is left alone');
+
+        // A listing actually named like another's choice makes that text name two listings.
+        $this->pdo->exec("UPDATE owned SET subject = '24 (#1)', title = '24 (#1)' WHERE listingid = 2");
+        $this->upload($controller, ['zz/templates/stats.php' => '<p>{title}</p>']);
+        $controller->templateFolders($folders(['listing_name' => ['24 (#1)']]), []);
+        self::assertStringContainsString('couldn\'t tell which listing you meant', (string) ($_SESSION['lstr_flash_error'] ?? ''));
+        self::assertNull($saved());
+
+        // A form with both, or neither, for a folder isn't this page's form.
+        $controller->templateFolders($folders(['listing' => ['1'], 'listing_name' => ['24']]), []);
+        self::assertNull($saved());
+        $controller->templateFolders($folders([]), []);
+        self::assertNull($saved());
+    }
+
+    /**
+     * The suggestion is only a starting point: the longest match on the end of a
+     * listing's address wins, a tie suggests nothing, and a listing at the top of
+     * its site never matches.
+     *
+     * @runInSeparateProcess
+     */
+    public function testTheFolderSuggestionTakesTheLongestUniqueMatch(): void
+    {
+        $controller = $this->makeController();
+        $long       = $this->addListing('Moon (fanlistings)', 'https://site.net/fanlistings/moon/');
+        $this->addListing('Moon (top)', 'https://site.net/moon/');
+        $this->addListing('Home', 'https://site.net/');
+        $this->addListing('Sun one', 'https://one.net/sun/');
+        $this->addListing('Sun two', 'https://two.net/sun/');
+        $listings = (new ListingRepo($this->app->getDatabase(), $this->app->getConfig()))->getAll();
+
+        $suggest = new \ReflectionMethod(ImportController::class, 'tplRescueSuggest');
+        $suggest->setAccessible(true);
+
+        self::assertSame($long, $suggest->invoke($controller, 'public_html/fanlistings/moon', $listings));
+        self::assertSame(0, $suggest->invoke($controller, 'sun', $listings), 'Two listings end in sun/');
+        self::assertSame(0, $suggest->invoke($controller, 'nothing-like-it', $listings));
+        self::assertSame(0, $suggest->invoke($controller, '', $listings));
+    }
+
+    /** @runInSeparateProcess */
+    public function testTwoFoldersMatchedToOneListingMakeTheOwnerPickOne(): void
+    {
+        $controller = $this->makeController();
+        $moon       = $this->addListing('Moon', 'https://site.net/moon/');
+        $this->upload($controller, [
+            'moon/templates/stats.php'     => '<p>New: {title}</p>',
+            'old-moon/templates/stats.php' => '<p>Old: {title}</p>',
+        ]);
+        $this->matchFolders($controller, ['moon' => $moon, 'old-moon' => $moon]);
+
+        // One place, two files: a choice, with "Don't import" picked to begin with.
+        $page = $this->previewPage($controller);
+        self::assertSame(1, substr_count($page, '<strong>Moon: Stats</strong>'));
+        self::assertSame(2, preg_match_all('~type="radio" name="pick\[listing:' . $moon . ':stats_template\]" value="\d+"~', $page));
+        self::assertMatchesRegularExpression('~name="pick\[listing:' . $moon . ':stats_template\]" value="" checked> Don\'t import~', $page);
+
+        $this->submit($controller, [$this->rowOf('old-moon/templates/stats.php')]);
+
+        self::assertSame('<p>Old: {listing_title}</p>', $this->listingTemplate($moon));
+    }
+
+    /** @runInSeparateProcess */
+    public function testAListingDeletedSinceThePreviewImportsNothing(): void
+    {
+        $controller = $this->makeController();
+        $moon       = $this->addListing('Moon', 'https://site.net/moon/');
+        $this->upload($controller, [
+            'moon/templates/stats.php'               => '<p>{title}</p>',
+            'templates/display/collective-stats.php' => '<p>{owned_count}</p>',
+        ]);
+        $this->matchFolders($controller, ['moon' => $moon]);
+        $form = $this->formFor($controller, [$this->rowOf('moon/templates/stats.php'), $this->rowOf('templates/display/collective-stats.php')]);
+
+        $this->pdo->quiet("DELETE FROM owned WHERE listingid = {$moon}");
+        $response = $this->post($controller, $form);
+
+        $this->assertNothingSaved();
+        self::assertStringContainsString('something changed since the preview: Listing #' . $moon . ': Stats (the listing was deleted)', (string) ($_SESSION['lstr_flash_error'] ?? ''));
+        self::assertStringEndsWith('/admin/import/fanatically/templates/preview', (string) $response->getRedirectUrl());
+        self::assertArrayHasKey('lstr_tpl_rescue_handle', $_SESSION, 'The preview stays, to look again');
+    }
+
+    /**
+     * A listing's templates share one settings row, so two of them into a listing
+     * with no row yet must be one INSERT holding both (two would collide). Only
+     * Stats translates from a listing folder until the item and form rules come,
+     * so this runs the save step itself.
+     *
+     * @runInSeparateProcess
+     */
+    public function testTwoTemplatesIntoOneListingWithNoSettingsRowAreOneInsert(): void
+    {
+        $controller = $this->makeController();
+        $moon       = $this->addListing('Moon', 'https://site.net/moon/');
+        $nothing    = hash('sha256', 'nothing saved');
+        $dest       = static fn(string $column): array => [
+            'id' => 'listing:' . $moon . ':' . $column, 'type' => 'listing', 'key' => $column, 'scope' => $moon, 'gated' => null, 'candidates' => [0],
+        ];
+        $destinations = ['listing:' . $moon . ':stats_template' => $dest('stats_template'), 'listing:' . $moon . ':codes_template' => $dest('codes_template')];
+
+        $save = new \ReflectionMethod(ImportController::class, 'tplRescueSave');
+        $save->setAccessible(true);
+        $db = $this->app->getDatabase();
+        $db->beginTransaction();
+        $refused = $save->invoke(
+            $controller,
+            $db,
+            new ListingRepo($db, $this->app->getConfig()),
+            $destinations,
+            ['listing:' . $moon . ':stats_template' => '<p>stats</p>', 'listing:' . $moon . ':codes_template' => '{each_code}{/each_code}'],
+            ['listing:' . $moon . ':stats_template' => $nothing, 'listing:' . $moon . ':codes_template' => $nothing],
+            1,
+            [$moon => 'Moon'],
+        );
+        $db->commit();
+
+        self::assertSame([], $refused);
+        self::assertCount(1, $this->pdo->statementsMatching('/INSERT INTO lstr_fanlisting_settings/'));
+        self::assertSame('<p>stats</p>', $this->listingTemplate($moon));
+        self::assertSame('{each_code}{/each_code}', $this->listingTemplate($moon, 'codes_template'));
+    }
+
+    // -------------------------------------------------------------------------
+    // Site-wide templates and emails
+    // -------------------------------------------------------------------------
+
+    /** @runInSeparateProcess */
+    public function testASiteWideStatsIsShownButCantBeSavedAsAGlobalTemplateYet(): void
+    {
+        $controller = $this->makeController();
+        $this->upload($controller, ['templates/display/stats.php' => '<p>{title}</p>']);
+
+        $page = $this->previewPage($controller);
+        self::assertStringContainsString('Global Templates: Stats', $page);
+        self::assertStringContainsString('can&#039;t save this as a Global Template yet', $page);
+        self::assertStringNotContainsString('class="importable-cb"', $page);
+        self::assertStringNotContainsString('name="expect[', $page);
+        self::assertStringContainsString('download?id=0', $page, 'It can still be downloaded to copy by hand');
+
+        $this->post($controller, [
+            'pick'   => ['site:listing_default_stats_template' => '0'],
+            'expect' => ['site:listing_default_stats_template' => hash('sha256', 'nothing saved')],
+        ]);
+        $this->assertNothingSaved();
+        self::assertStringContainsString('doesn\'t match the preview', (string) ($_SESSION['lstr_flash_error'] ?? ''));
+    }
+
+    /** @runInSeparateProcess */
+    public function testASiteWideEmailBecomesTheGlobalEmailAndCanBeUndone(): void
+    {
+        $controller = $this->makeController();
+        $moon       = $this->addListing('Moon', 'https://site.net/moon/');
+        // Moon has its own Join email, which still wins there.
+        $this->pdo->prepare("INSERT INTO lstr_email_templates (fanlisting_id, type, subject, body) VALUES (:id, 'join', 'Moon joined', 'Moon body')")->execute(['id' => $moon]);
+        $this->upload($controller, ['templates/email/join.txt' => 'Dear {name},']);
+
+        $page = $this->previewPage($controller);
+        self::assertStringContainsString('Global email: Join Confirmation', $page);
+        self::assertStringContainsString('1 listing has its own Join Confirmation email, which still wins there.', $page);
+
+        $this->submit($controller, [0]);
+
+        self::assertSame('Imported 1 template: Global email: Join Confirmation.', $_SESSION['lstr_flash_success'] ?? null);
+        self::assertSame(['enabled' => 1, 'subject' => EmailTemplateRepo::defaultSubject('join'), 'body' => 'Dear {fan_name},'], $this->email(0, 'join'));
+        self::assertSame(['enabled' => 1, 'subject' => 'Moon joined', 'body' => 'Moon body'], $this->email($moon, 'join'), 'A listing\'s own email is left alone');
+
+        // The Emails page's undo takes it back to nothing.
+        $undo = (new EmailTemplateChanges($this->app->getDatabase()))->undoable();
+        self::assertCount(1, $undo);
+        self::assertSame(EmailTemplateChanges::DONE, (new EmailTemplateChanges($this->app->getDatabase()))->undo($undo[0]['id']));
+        self::assertFalse($this->email(0, 'join'));
+    }
+
+    /**
+     * A row with a blank subject is passed over when an email is sent, so the
+     * imported words would never be used. It gets the built-in subject; a subject
+     * the owner wrote is kept.
+     *
+     * @runInSeparateProcess
+     */
+    public function testAnEmailWithABlankSubjectGetsTheBuiltInOneAndAWrittenOneIsKept(): void
+    {
+        $controller = $this->makeController();
+        $this->pdo->exec("INSERT INTO lstr_email_templates (fanlisting_id, type, enabled, subject, body) VALUES (0, 'join', 0, '', 'Old join')");
+        $this->pdo->exec("INSERT INTO lstr_email_templates (fanlisting_id, type, subject, body) VALUES (0, 'update', 'Updated at our place', 'Old update')");
+        $this->upload($controller, [
+            'templates/email/join.txt'   => 'Dear {name},',
+            'templates/email/update.txt' => 'Updated, {name}',
+        ]);
+
+        $page = $this->previewPage($controller);
+        self::assertStringContainsString('This email is turned off in Luster. Importing changes its words and leaves it off.', $page);
+        self::assertStringContainsString('the Emails page can undo it', $page);
+
+        $this->submit($controller, [$this->rowOf('templates/email/join.txt'), $this->rowOf('templates/email/update.txt')]);
+
+        self::assertSame(['enabled' => 0, 'subject' => EmailTemplateRepo::defaultSubject('join'), 'body' => 'Dear {fan_name},'], $this->email(0, 'join'));
+        self::assertSame(['enabled' => 1, 'subject' => 'Updated at our place', 'body' => 'Updated, {fan_name}'], $this->email(0, 'update'));
+    }
+
+    // -------------------------------------------------------------------------
+    // Something changed between the preview and the save
+    // -------------------------------------------------------------------------
+
+    /** @runInSeparateProcess */
+    public function testADestinationChangedSinceThePreviewImportsNothing(): void
+    {
+        [$controller, $form] = $this->previewWithTwoOfferedRows();
+
+        // Another admin saves the collective Stats after the preview was shown.
+        $this->pdo->quiet("INSERT INTO lstr_site_settings (setting_key, setting_value) VALUES ('collective_stats_template', '<p>mine</p>')");
+        $response = $this->post($controller, $form);
+
+        self::assertContains('ROLLBACK', $this->pdo->statements);
+        self::assertSame('<p>mine</p>', $this->setting('collective_stats_template'), 'Their template stays');
+        self::assertFalse($this->email(0, 'join'), 'Nothing else was saved either');
+        self::assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM lstr_email_template_revisions')->fetchColumn());
+        self::assertStringContainsString('Nothing was imported, because something changed since the preview: Collective: Stats', (string) ($_SESSION['lstr_flash_error'] ?? ''));
+        self::assertStringEndsWith('/admin/import/fanatically/templates/preview', (string) $response->getRedirectUrl());
+        self::assertArrayHasKey('lstr_tpl_rescue_handle', $_SESSION);
+    }
+
+    /** @runInSeparateProcess */
+    public function testAListingTemplateOrEmailEditedSinceThePreviewImportsNothing(): void
+    {
+        $controller = $this->makeController();
+        $moon       = $this->addListing('Moon', 'https://site.net/moon/');
+        $this->pdo->exec("INSERT INTO lstr_fanlisting_settings (fanlisting_id, stats_template) VALUES ({$moon}, '<p>before</p>')");
+        $this->upload($controller, [
+            'moon/templates/stats.php' => '<p>{title}</p>',
+            'templates/email/join.txt' => 'Dear {name},',
+        ]);
+        $this->matchFolders($controller, ['moon' => $moon]);
+        self::assertStringContainsString('its History keeps the old one', $this->previewPage($controller));
+        $form = $this->formFor($controller, [$this->rowOf('moon/templates/stats.php'), $this->rowOf('templates/email/join.txt')]);
+
+        // Moon's Stats is edited, and a global Join email saved, after the preview.
+        $this->pdo->quiet("UPDATE lstr_fanlisting_settings SET stats_template = '<p>edited</p>' WHERE fanlisting_id = {$moon}");
+        $this->pdo->quiet("INSERT INTO lstr_email_templates (fanlisting_id, type, subject, body) VALUES (0, 'join', 'Hi', 'Mine')");
+        $this->post($controller, $form);
+
+        self::assertSame('<p>edited</p>', $this->listingTemplate($moon));
+        self::assertSame(['enabled' => 1, 'subject' => 'Hi', 'body' => 'Mine'], $this->email(0, 'join'));
+        self::assertNotContains('COMMIT', $this->pdo->statements);
+        $message = (string) ($_SESSION['lstr_flash_error'] ?? '');
+        self::assertStringContainsString('Moon: Stats', $message);
+        self::assertStringContainsString('Global email: Join Confirmation', $message);
+    }
+
+    /**
+     * Another save creates the row after the apply's locked read found none: the
+     * apply's plain INSERT fails as a duplicate, and nothing is saved, instead of
+     * writing over it.
+     *
+     * @runInSeparateProcess
+     */
+    public function testARowCreatedJustBeforeTheSaveIsNotWrittenOver(): void
+    {
+        [$controller, $form] = $this->previewWithTwoOfferedRows();
+
+        $pdo = $this->pdo;
+        $pdo->beforeStatement = static function (string $sql) use ($pdo): void {
+            if (str_starts_with($sql, 'INSERT INTO lstr_site_settings')) {
+                $pdo->quiet("INSERT INTO lstr_site_settings (setting_key, setting_value) VALUES ('collective_stats_template', '<p>theirs</p>')");
+            }
+        };
+        $this->post($controller, $form);
+        $this->pdo->beforeStatement = null;
+
+        // One connection can't keep their row through the rollback (the real-database
+        // check shows that with two); what matters here is that the apply refused.
+        self::assertSame([], $this->pdo->statementsMatching('/ON DUPLICATE KEY|ON CONFLICT/'), 'Never an upsert');
+        self::assertCount(1, $this->pdo->statementsMatching('/^INSERT INTO lstr_site_settings/'));
+        self::assertFalse($this->email(0, 'join'));
+        self::assertNotContains('COMMIT', $this->pdo->statements);
+        self::assertStringContainsString('something changed since the preview: Collective: Stats', (string) ($_SESSION['lstr_flash_error'] ?? ''));
+    }
+
+    /** History is written strictly: when it can't be, nothing is saved. @runInSeparateProcess */
+    public function testAHistoryThatCantBeWrittenRollsBackEverything(): void
+    {
+        [$controller, $form] = $this->previewWithTwoOfferedRows();
+
+        $this->pdo->failOn = '/INSERT INTO `lstr_template_revisions`/';
+        $this->post($controller, $form);
+        $this->pdo->failOn = null;
+
+        $this->assertNothingSaved();
+        self::assertFalse($this->email(0, 'join'));
+        self::assertStringContainsString('saving the templates failed', (string) ($_SESSION['lstr_flash_error'] ?? ''));
+    }
+
+    /** @runInSeparateProcess */
+    public function testWithoutTheHistoryTableNothingIsSaved(): void
+    {
+        [$controller, $form] = $this->previewWithTwoOfferedRows();
+        $this->pdo->exec('DROP TABLE lstr_template_revisions');
+
+        $this->post($controller, $form);
+
+        self::assertNotContains('COMMIT', $this->pdo->statements);
+        self::assertFalse($this->setting('collective_stats_template'));
+        self::assertFalse($this->email(0, 'join'));
+        self::assertStringContainsString('Luster needs Migration 95', (string) ($_SESSION['lstr_flash_error'] ?? ''));
+    }
+
+    /** @runInSeparateProcess */
+    public function testARollbackThatFailsSaysSoAndKeepsThePreview(): void
+    {
+        [$controller, $form] = $this->previewWithTwoOfferedRows();
+
+        $this->pdo->failOn       = '/INSERT INTO `lstr_template_revisions`/';
+        $this->pdo->failRollBack = true;
+        $response = $this->post($controller, $form);
+        $this->pdo->failOn       = null;
+        $this->pdo->failRollBack = false;
+
+        $message = (string) ($_SESSION['lstr_flash_error'] ?? '');
+        self::assertStringContainsString('couldn\'t be sure it undid everything', $message);
+        self::assertStringContainsString('Collective: Stats', $message);
+        self::assertStringContainsString('Global email: Join Confirmation', $message);
+        self::assertStringEndsWith('/admin/import/fanatically/templates/preview', (string) $response->getRedirectUrl());
+        self::assertArrayHasKey('lstr_tpl_rescue_handle', $_SESSION);
+        self::assertArrayNotHasKey('lstr_flash_success', $_SESSION);
+        self::assertStringContainsString('rolling back failed', (string) file_get_contents($this->base . '/error.log'));
     }
 }

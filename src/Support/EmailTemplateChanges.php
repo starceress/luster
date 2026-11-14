@@ -72,6 +72,33 @@ final class EmailTemplateChanges
     }
 
     /**
+     * Puts a new body in a template, inside a transaction the caller already has open
+     * and will commit or roll back itself. That's for a change that's one part of a
+     * bigger save, like the Fanatically template import: nothing here commits, and
+     * CHANGED leaves it to the caller to roll everything back.
+     *
+     * The subject stays as it is. A row with a blank subject is passed over when an
+     * email is sent, so it gets $subjectIfBlank (the built-in subject), or the new
+     * body would never be used. A new row gets it too.
+     *
+     * @return self::DONE|self::CHANGED
+     */
+    public function replaceBodyWithin(int $listingId, string $type, string $expected, string $body, string $subjectIfBlank): string
+    {
+        if (!$this->db->pdo()->inTransaction()) {
+            throw new \LogicException('replaceBodyWithin() runs inside the caller\'s transaction, and none is open.');
+        }
+
+        $current = $this->fetch($listingId, $type, $this->db->forUpdate());
+        if (self::fingerprint($current) !== $expected) {
+            return self::CHANGED;
+        }
+        $subject = $current !== null && trim($current->subject) !== '' ? $current->subject : $subjectIfBlank;
+
+        return $this->store($listingId, $type, $current, (object) ['subject' => $subject, 'body' => $body]);
+    }
+
+    /**
      * @param object{subject: string, body: string}|null $new Null deletes the row.
      * @return self::DONE|self::CHANGED
      */
@@ -83,31 +110,44 @@ final class EmailTemplateChanges
                 return self::CHANGED;
             }
 
-            $after = $new === null ? null : (object) [
-                'enabled' => $current === null ? true : $current->enabled,
-                'subject' => $new->subject,
-                'body'    => $new->body,
-            ];
-
-            $this->db->prepare('DELETE FROM lstr_email_template_revisions WHERE fanlisting_id = :fid AND type = :type')
-                ->execute(['fid' => $listingId, 'type' => $type]);
-            $this->db->prepare(
-                'INSERT INTO lstr_email_template_revisions (fanlisting_id, type, had_row, enabled, subject, body, left_fingerprint)
-                 VALUES (:fid, :type, :had_row, :enabled, :subject, :body, :left_fingerprint)'
-            )->execute([
-                'fid'              => $listingId,
-                'type'             => $type,
-                'had_row'          => $current === null ? 0 : 1,
-                'enabled'          => $current === null || $current->enabled ? 1 : 0,
-                'subject'          => $current->subject ?? '',
-                'body'             => $current->body ?? '',
-                'left_fingerprint' => self::fingerprint($after),
-            ]);
-
-            $this->write($listingId, $type, $current !== null, $after);
-
-            return self::DONE;
+            return $this->store($listingId, $type, $current, $new);
         });
+    }
+
+    /**
+     * Writes the change and keeps what it replaced as the template's one undo. The
+     * caller has read $current with a lock and checked it's what it expected.
+     *
+     * @param object{enabled: bool, subject: string, body: string}|null $current
+     * @param object{subject: string, body: string}|null $new Null deletes the row.
+     * @return self::DONE
+     */
+    private function store(int $listingId, string $type, ?object $current, ?object $new): string
+    {
+        $after = $new === null ? null : (object) [
+            'enabled' => $current === null ? true : $current->enabled,
+            'subject' => $new->subject,
+            'body'    => $new->body,
+        ];
+
+        $this->db->prepare('DELETE FROM lstr_email_template_revisions WHERE fanlisting_id = :fid AND type = :type')
+            ->execute(['fid' => $listingId, 'type' => $type]);
+        $this->db->prepare(
+            'INSERT INTO lstr_email_template_revisions (fanlisting_id, type, had_row, enabled, subject, body, left_fingerprint)
+             VALUES (:fid, :type, :had_row, :enabled, :subject, :body, :left_fingerprint)'
+        )->execute([
+            'fid'              => $listingId,
+            'type'             => $type,
+            'had_row'          => $current === null ? 0 : 1,
+            'enabled'          => $current === null || $current->enabled ? 1 : 0,
+            'subject'          => $current->subject ?? '',
+            'body'             => $current->body ?? '',
+            'left_fingerprint' => self::fingerprint($after),
+        ]);
+
+        $this->write($listingId, $type, $current !== null, $after);
+
+        return self::DONE;
     }
 
     /** @return self::DONE|self::CHANGED|self::GONE */

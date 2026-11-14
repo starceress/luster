@@ -49,22 +49,32 @@ final class TemplateRevisionRepo
     public function record(int $listingId, string $key, ?string $oldValue, int $adminId): void
     {
         try {
-            $stmt = $this->db->prepare(
-                'INSERT INTO `lstr_template_revisions`
-                 (fanlisting_id, template_key, value, saved_by_admin_id)
-                 VALUES (:lid, :key, :val, :admin)'
-            );
-            $stmt->execute([
-                'lid'   => $listingId,
-                'key'   => $key,
-                'val'   => $oldValue,
-                'admin' => $adminId,
-            ]);
-
-            $this->prune($listingId, $key);
+            $this->recordStrict($listingId, $key, $oldValue, $adminId);
         } catch (\PDOException) {
             // Table absent (pre-migration) — ignore silently.
         }
+    }
+
+    /**
+     * record() for a save that must not happen without its history: every failure
+     * is raised, so the caller can roll its save back. The Fanatically template
+     * import uses it, inside its own transaction.
+     */
+    public function recordStrict(int $listingId, string $key, ?string $oldValue, int $adminId): void
+    {
+        $stmt = $this->db->prepare(
+            'INSERT INTO `lstr_template_revisions`
+             (fanlisting_id, template_key, value, saved_by_admin_id)
+             VALUES (:lid, :key, :val, :admin)'
+        );
+        $stmt->execute([
+            'lid'   => $listingId,
+            'key'   => $key,
+            'val'   => $oldValue,
+            'admin' => $adminId,
+        ]);
+
+        $this->prune($listingId, $key);
     }
 
     /**
@@ -76,14 +86,34 @@ final class TemplateRevisionRepo
      */
     public function recordChanged(int $listingId, array $oldValues, array $newValues, int $adminId): void
     {
-        $normalize = static fn(?string $v): string => $v === null ? '' : trim(str_replace("\r\n", "\n", $v));
-
         foreach ($oldValues as $key => $oldValue) {
-            $newValue = $newValues[$key] ?? null;
-            if ($normalize($oldValue) !== $normalize($newValue)) {
+            if (self::differs($oldValue, $newValues[$key] ?? null)) {
                 $this->record($listingId, $key, $oldValue, $adminId);
             }
         }
+    }
+
+    /**
+     * recordChanged() that raises every failure (see recordStrict()).
+     *
+     * @param array<string, ?string> $oldValues
+     * @param array<string, ?string> $newValues
+     */
+    public function recordChangedStrict(int $listingId, array $oldValues, array $newValues, int $adminId): void
+    {
+        foreach ($oldValues as $key => $oldValue) {
+            if (self::differs($oldValue, $newValues[$key] ?? null)) {
+                $this->recordStrict($listingId, $key, $oldValue, $adminId);
+            }
+        }
+    }
+
+    /** Whether a save changes a template, ignoring line endings and outer spaces. */
+    private static function differs(?string $oldValue, ?string $newValue): bool
+    {
+        $normalize = static fn(?string $v): string => $v === null ? '' : trim(str_replace("\r\n", "\n", $v));
+
+        return $normalize($oldValue) !== $normalize($newValue);
     }
 
     /**

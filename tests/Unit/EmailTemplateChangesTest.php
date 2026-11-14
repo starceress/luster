@@ -238,6 +238,62 @@ final class EmailTemplateChangesTest extends TestCase
         self::assertSame(0, $list[0]['listing_id']);
     }
 
+    // --- replaceBodyWithin(): one part of a bigger save
+
+    public function testABodyChangeWithinTheCallersTransactionLeavesTheCommitToIt(): void
+    {
+        $this->seed('Kept subject', 'Old body');
+        $this->pdo->beginTransaction();
+
+        $outcome = $this->changes->replaceBodyWithin(0, 'join', $this->currentFingerprint(), 'New body', 'Built-in subject');
+
+        self::assertSame(EmailTemplateChanges::DONE, $outcome);
+        self::assertTrue($this->pdo->inTransaction(), 'It neither commits nor rolls back');
+        self::assertNotContains('COMMIT', $this->pdo->statements);
+        $this->pdo->rollBack();
+        self::assertSame('Old body', $this->templates()[0]['body'], 'So the caller\'s rollback takes it back');
+        self::assertSame(0, $this->revisionCount());
+    }
+
+    public function testABodyChangeKeepsTheSubjectAndFillsABlankOne(): void
+    {
+        $this->seed('Kept subject', 'Old', 1, 0, 'join');
+        $this->seed('', 'Old', 0, 0, 'update');
+        $this->pdo->beginTransaction();
+        $this->changes->replaceBodyWithin(0, 'join', $this->currentFingerprint(0, 'join'), 'New join', 'Built-in join');
+        $this->changes->replaceBodyWithin(0, 'update', $this->currentFingerprint(0, 'update'), 'New update', 'Built-in update');
+        $this->changes->replaceBodyWithin(0, 'remove', EmailTemplateChanges::fingerprint(null), 'New remove', 'Built-in remove');
+        $this->pdo->commit();
+
+        self::assertSame([
+            ['fanlisting_id' => 0, 'type' => 'join', 'subject' => 'Kept subject', 'body' => 'New join', 'enabled' => 1],
+            ['fanlisting_id' => 0, 'type' => 'remove', 'subject' => 'Built-in remove', 'body' => 'New remove', 'enabled' => 1],
+            ['fanlisting_id' => 0, 'type' => 'update', 'subject' => 'Built-in update', 'body' => 'New update', 'enabled' => 0],
+        ], $this->templates(), 'A switched-off email stays off');
+
+        // Each one can be undone from the Emails page.
+        self::assertCount(3, $this->changes->undoable());
+    }
+
+    public function testABodyChangeOverAnEditMadeSinceIsRefusedAndWritesNothing(): void
+    {
+        $this->seed('Subject', 'Old');
+        $seen = $this->currentFingerprint();
+        $this->pdo->quiet("UPDATE lstr_email_templates SET body = 'Edited since'");
+        $this->pdo->beginTransaction();
+
+        self::assertSame(EmailTemplateChanges::CHANGED, $this->changes->replaceBodyWithin(0, 'join', $seen, 'New', 'Built-in'));
+        $this->pdo->commit();
+        self::assertSame('Edited since', $this->templates()[0]['body']);
+        self::assertSame(0, $this->revisionCount());
+    }
+
+    public function testABodyChangeNeedsTheCallersTransaction(): void
+    {
+        $this->expectException(\LogicException::class);
+        $this->changes->replaceBodyWithin(0, 'join', EmailTemplateChanges::fingerprint(null), 'New', 'Built-in');
+    }
+
     public function testBeforeTheMigrationTheListIsJustEmpty(): void
     {
         $this->pdo->quiet('DROP TABLE lstr_email_template_revisions');

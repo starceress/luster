@@ -1473,6 +1473,9 @@ body:not(:has(:target)) .mini-nav-item[href="#panel-general"], body:has(#panel-g
 
 .tpl-filter-label { font-weight: 600; white-space: nowrap; }
 
+/* Fanatically template import: the files that could fill one place, one under another. */
+.tpl-rescue-choice + .tpl-rescue-choice { margin-top: .75rem; }
+
 #tpl-filter-panel { position: sticky; top: calc(100px + 1rem); z-index: 40; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); box-shadow: var(--shadow); }
 
 .composer-side { display: flex; flex-direction: column; gap: .25rem; order: 2; }

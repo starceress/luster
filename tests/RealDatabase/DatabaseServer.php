@@ -83,14 +83,20 @@ final class DatabaseServer
         return $name;
     }
 
-    public function connect(string $database = ''): PDO
+    /**
+     * A new connection. $class can be a PDO subclass, for a check that has to do
+     * something at an exact point in the code it runs (HookedPdo).
+     *
+     * @param class-string<PDO> $class
+     */
+    public function connect(string $database = '', string $class = PDO::class): PDO
     {
         $dsn = "mysql:host={$this->host};port={$this->port};charset=utf8mb4";
         if ($database !== '') {
             $dsn .= ";dbname={$database}";
         }
 
-        return new PDO($dsn, $this->user, $this->password, [
+        return new $class($dsn, $this->user, $this->password, [
             PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
             PDO::ATTR_EMULATE_PREPARES   => false,

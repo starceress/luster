@@ -78,6 +78,18 @@ final class ListingRepo
         $this->pkCol = $this->isOwnedSchema ? 'listingid' : 'id';
     }
 
+    /**
+     * The listing registry's table and id column, already checked, for a query
+     * that has to name them itself (an INSERT ... SELECT that only adds a row for a
+     * listing that still exists, or a locking read of one).
+     *
+     * @return array{0: string, 1: string}
+     */
+    public function registry(): array
+    {
+        return [$this->table, $this->pkCol];
+    }
+
     // -----------------------------------------------------------------------
     // Reads
     // -----------------------------------------------------------------------

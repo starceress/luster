@@ -100,4 +100,31 @@ SQL;
         self::assertCount(0, $repo->getHistory(TemplateRevisionRepo::GLOBAL_DEFAULTS_ID, 'listing_default_members_template'));
         self::assertCount(1, $repo->getHistory(TemplateRevisionRepo::COLLECTIVE_ID, 'listing_default_members_template'));
     }
+
+    // --- strict history, for a save that must not happen without it
+
+    public function testStrictHistoryRaisesWhatTheOrdinaryOneSwallows(): void
+    {
+        $repo = new TemplateRevisionRepo(SqliteDatabase::make('CREATE TABLE unrelated (id INTEGER)'));
+
+        $repo->record(1, 'stats_template', 'old', 1);
+        $repo->recordChanged(1, ['stats_template' => 'old'], ['stats_template' => 'new'], 1);
+
+        $this->expectException(\PDOException::class);
+        $repo->recordChangedStrict(1, ['stats_template' => 'old'], ['stats_template' => 'new'], 1);
+    }
+
+    public function testStrictHistoryRecordsOnlyWhatChangesAndKeepsTheLimit(): void
+    {
+        $repo = new TemplateRevisionRepo(SqliteDatabase::make(self::DDL));
+
+        $repo->recordChangedStrict(1, ['stats_template' => "same\r\n", 'codes_template' => null], ['stats_template' => 'same', 'codes_template' => 'new'], 1);
+        self::assertCount(0, $repo->getHistory(1, 'stats_template'), 'Only line endings differ');
+        self::assertCount(1, $repo->getHistory(1, 'codes_template'));
+
+        for ($i = 0; $i < TemplateRevisionRepo::MAX_REVISIONS + 2; $i++) {
+            $repo->recordStrict(1, 'codes_template', 'v' . $i, 1);
+        }
+        self::assertCount(TemplateRevisionRepo::MAX_REVISIONS, $repo->getHistory(1, 'codes_template'));
+    }
 }

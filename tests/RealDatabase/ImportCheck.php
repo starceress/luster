@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace Luster\Tests\RealDatabase;
 
 use Luster\Addons\Wishlist\WishlistRepo;
+use Luster\Controllers\Admin\ImportController;
+use Luster\Core\Application;
+use Luster\Core\Database;
 use Luster\Import\EnthusiastImportSource;
 use Luster\Import\FanaticallyImportSource;
 use Luster\Import\FanaticallySourceKey;
@@ -14,6 +17,8 @@ use Luster\Import\ImportSourceInterface;
 use Luster\Import\ListingAdminImportSource;
 use Luster\Import\SqlDumpLoader;
 use Luster\Repositories\ImportRecordRepo;
+use Luster\Repositories\ListingRepo;
+use Luster\Repositories\TemplateRevisionRepo;
 use Luster\Support\FanaticallyBridgeResolver;
 use Luster\Support\MemberAddressLock;
 use Luster\Support\MemberTableClaims;
@@ -37,6 +42,7 @@ final class ImportCheck
         self::sqlDumps($report, $site);
         self::fanatically($report, $server, $site);
         self::fanaticallyBridge($report, $site);
+        self::fanaticallyTemplates($report, $server, $site);
 
         FreshInstallCheck::checkNothingWasLogged($report, $site);
     }
@@ -738,6 +744,243 @@ final class ImportCheck
         } finally {
             $site->pdo()->exec("DELETE FROM lstr_listing_external_refs WHERE external_id IN ('9001', '9002', '9003')");
         }
+    }
+
+    /**
+     * Fanatically template rescue on a real server. A ZIP goes through the real
+     * pages: its fanlisting folder is matched to a listing, and that listing's Stats,
+     * the collective Stats and the global Join email are saved together, with their
+     * history. An edit made after the preview refuses the whole set. A 65,535-byte
+     * template is saved in full (the most a TEXT column holds) and a bigger one is
+     * never offered. Then the races SQLite can't show, on two connections: the
+     * apply's locked read holds until it commits, and a row created after that read
+     * is never written over.
+     */
+    private static function fanaticallyTemplates(Report $report, DatabaseServer $server, LusterSite $site): void
+    {
+        $repo     = new ListingRepo($site->luster(), $site->config());
+        $listings = $repo->getAll();
+        if (!$report->check('template rescue: there is a listing to import into', $listings !== [])) {
+            return;
+        }
+        $moon    = $listings[0]->id;
+        $oldUrl  = $listings[0]->url;
+        $pdo     = $site->pdo();
+        $zipPath = $site->root . '/rdb-templates.zip';
+        [$registry, $registryId] = $repo->registry();
+        $setUrl = $pdo->prepare("UPDATE {$registry} SET url = ? WHERE {$registryId} = ?");
+
+        $stored = static fn(string $sql, array $params = []): mixed => $site->value($sql, $params);
+        $collective = static fn(): mixed => $stored("SELECT setting_value FROM lstr_site_settings WHERE setting_key = 'collective_stats_template'");
+
+        try {
+            $setUrl->execute(['https://example.test/fanlistings/rdbmoon/', $moon]);
+            // No settings row for Moon, so its template has to add one (INSERT ... SELECT).
+            $pdo->prepare('DELETE FROM lstr_fanlisting_settings WHERE fanlisting_id = ?')->execute([$moon]);
+            $pdo->exec("DELETE FROM lstr_site_settings WHERE setting_key = 'collective_stats_template'");
+            $pdo->exec("DELETE FROM lstr_email_templates WHERE fanlisting_id = 0 AND type = 'join'");
+            $historyFrom = (int) $stored('SELECT COALESCE(MAX(id), 0) FROM lstr_template_revisions');
+
+            // Translated, {title} becomes {listing_title}: 65,535 bytes for Moon, one more for Star.
+            $full = '<p>' . str_repeat('x', 65_513) . '{listing_title}</p>';
+            $zip  = new \ZipArchive();
+            $zip->open($zipPath, \ZipArchive::CREATE | \ZipArchive::OVERWRITE);
+            $zip->addFromString('fanatically/templates/display/collective-stats.php', '<p>{owned_count}</p>');
+            $zip->addFromString('fanatically/templates/email/join.txt', 'Dear {name},');
+            $zip->addFromString('fanlistings/rdbmoon/templates/stats.php', '<p>' . str_repeat('x', 65_513) . '{title}</p>');
+            $zip->addFromString('fanlistings/rdbstar/templates/stats.php', '<p>' . str_repeat('x', 65_514) . '{title}</p>');
+            $zip->close();
+
+            $site->browser->get('/public/admin/import/fanatically/templates');
+            $page = $site->browser->upload('/public/admin/import/fanatically/templates', 'template_zip', $zipPath);
+            if (!$report->check('template rescue: the ZIP is previewed', $page->contains('fanlistings/rdbmoon/templates/stats.php'), $page->excerpt())) {
+                return;
+            }
+            $report->check(
+                'template rescue: a template over 65,535 bytes is listed, never offered',
+                $page->contains('fanlistings/rdbstar/templates/stats.php') && substr_count($page->body, '<select name="listing[') === 1,
+                $page->excerpt(),
+            );
+            $menu = preg_match('~fanlistings/rdbmoon</code></td>\s*<td>\s*<div class="select-wrap">\s*<select name="listing\[(\d+)\]"[^>]*>(.*?)</select>~s', $page->body, $m) === 1;
+            $report->check(
+                'template rescue: the folder is suggested for the listing whose address ends in it',
+                $menu && str_contains($m[2], '<option value="' . $moon . '" selected>'),
+                $page->excerpt(),
+            );
+            if (!$menu) {
+                return;
+            }
+
+            $page = $site->browser->post('/public/admin/import/fanatically/templates/folders', ['listing' => [$m[1] => (string) $moon]]);
+            $form = self::templateForm($page);
+            $wanted = ['email:0:join', 'listing:' . $moon . ':stats_template', 'site:collective_stats_template'];
+            $offered = array_keys($form['pick']);
+            sort($offered);
+            if (!$report->check('template rescue: the matched folder, the collective Stats and the Join email are offered', $offered === $wanted, implode(', ', $offered) . ' | ' . $page->excerpt())) {
+                return;
+            }
+
+            // Another admin saves the collective Stats after the preview was shown.
+            $pdo->exec("INSERT INTO lstr_site_settings (setting_key, setting_value) VALUES ('collective_stats_template', '<p>edited</p>')");
+            $page = $site->browser->post('/public/admin/import/fanatically/templates/apply', $form);
+            $report->check(
+                'template rescue: an edit made after the preview refuses the whole set',
+                $page->contains('something changed since the preview') && $collective() === '<p>edited</p>'
+                    && $stored('SELECT COUNT(*) FROM lstr_fanlisting_settings WHERE fanlisting_id = ?', [$moon]) === 0
+                    && $stored("SELECT COUNT(*) FROM lstr_email_templates WHERE fanlisting_id = 0 AND type = 'join'") === 0,
+                $page->excerpt(),
+            );
+
+            $pdo->exec("DELETE FROM lstr_site_settings WHERE setting_key = 'collective_stats_template'");
+            $page = $site->browser->post('/public/admin/import/fanatically/templates/apply', self::templateForm($site->browser->get('/public/admin/import/fanatically/templates/preview')));
+            $report->check('template rescue: the three save together', $page->contains('Imported 3 templates'), $page->excerpt());
+            $saved = (string) $stored('SELECT stats_template FROM lstr_fanlisting_settings WHERE fanlisting_id = ?', [$moon]);
+            $report->check('template rescue: a 65,535-byte template is saved in full', $saved === $full, strlen($saved) . ' bytes');
+            $report->check('template rescue: the collective Stats is saved', $collective() === '<p>{owned_active}</p>', (string) $collective());
+            $join = $site->rows("SELECT subject, body FROM lstr_email_templates WHERE fanlisting_id = 0 AND type = 'join'");
+            $report->check(
+                'template rescue: the Join email becomes the global one, with a subject so it\'s used',
+                count($join) === 1 && $join[0]['body'] === 'Dear {fan_name},' && trim((string) $join[0]['subject']) !== '',
+                var_export($join, true),
+            );
+            $history = $site->rows('SELECT fanlisting_id, template_key FROM lstr_template_revisions WHERE id > ? ORDER BY template_key', [$historyFrom]);
+            $report->check(
+                'template rescue: history is kept under the collective\'s and the listing\'s ids',
+                $history === [
+                    ['fanlisting_id' => TemplateRevisionRepo::COLLECTIVE_ID, 'template_key' => 'collective_stats_template'],
+                    ['fanlisting_id' => $moon, 'template_key' => 'stats_template'],
+                ],
+                var_export($history, true),
+            );
+            $report->check(
+                'template rescue: the Join email can be undone from the Emails page',
+                $stored("SELECT had_row FROM lstr_email_template_revisions WHERE fanlisting_id = 0 AND type = 'join'") === 0,
+            );
+
+            self::templateRaces($report, $server, $site, $collective);
+        } catch (\Throwable $e) {
+            $report->fail('template rescue: the check runs', get_class($e) . ': ' . $e->getMessage() . ' at ' . $e->getFile() . ':' . $e->getLine());
+        } finally {
+            $setUrl->execute([$oldUrl, $moon]);
+            if (is_file($zipPath)) {
+                unlink($zipPath);
+            }
+        }
+    }
+
+    /**
+     * The apply form as a preview page fills it, with every offered row ticked.
+     *
+     * @return array{pick: array<string, string>, expect: array<string, string>}
+     */
+    private static function templateForm(Page $page): array
+    {
+        preg_match_all('~name="pick\[([^\]"]+)\]" value="(\d+)"~', $page->body, $picks, PREG_SET_ORDER);
+        preg_match_all('~name="expect\[([^\]"]+)\]" value="([0-9a-f]{64})"~', $page->body, $expects, PREG_SET_ORDER);
+        $form = ['pick' => [], 'expect' => []];
+        foreach ($picks as [, $dest, $row]) {
+            $form['pick'][$dest] = $row;
+        }
+        foreach ($expects as [, $dest, $fingerprint]) {
+            $form['expect'][$dest] = $fingerprint;
+        }
+
+        return $form;
+    }
+
+    /**
+     * The template import's save step on connection A, with connection B acting at
+     * an exact point inside it (HookedPdo), on the collective Stats.
+     *
+     * 1. Between A's locked read and its UPDATE, B's save of that row waits and
+     *    times out: the read's lock holds until A commits.
+     * 2. With no row, and no gap lock (READ COMMITTED), B adds and commits the row
+     *    between A's read and its INSERT: A's INSERT fails as a duplicate, A is
+     *    refused, and B's row is what's left.
+     * 3. With no row, at MySQL's usual REPEATABLE READ, B's INSERT waits on the gap
+     *    A's read locked, and times out.
+     *
+     * @param \Closure(): mixed $collective the collective Stats as stored now
+     */
+    private static function templateRaces(Report $report, DatabaseServer $server, LusterSite $site, \Closure $collective): void
+    {
+        $controller = new ImportController(new Application($site->root, $site->root . '/config/app.php'));
+        $save       = new \ReflectionMethod(ImportController::class, 'tplRescueSave');
+        $save->setAccessible(true);
+        $print = new \ReflectionMethod(ImportController::class, 'tplRescueFingerprint');
+        $print->setAccessible(true);
+
+        $id   = 'site:collective_stats_template';
+        $dest = [$id => ['id' => $id, 'type' => 'site', 'key' => 'collective_stats_template', 'scope' => TemplateRevisionRepo::COLLECTIVE_ID, 'gated' => null, 'candidates' => [0]]];
+
+        $other = $server->connect($site->database);
+        $other->exec('SET SESSION innodb_lock_wait_timeout = 1');
+        $waits = static function (string $sql) use ($other): bool {
+            try {
+                $other->exec($sql);
+                return false;
+            } catch (\PDOException $e) {
+                return (int) ($e->errorInfo[1] ?? 0) === 1205; // lock wait timeout
+            }
+        };
+        $apply = static function (?\Closure $hook, string $expected, ?string $isolation = null) use ($server, $site, $controller, $save, $dest, $id): array {
+            /** @var HookedPdo $hooked */
+            $hooked = $server->connect($site->database, HookedPdo::class);
+            $a      = new Database($site->config());
+            $prop   = new \ReflectionProperty(Database::class, 'pdo');
+            $prop->setAccessible(true);
+            $prop->setValue($a, $hooked);
+            if ($isolation !== null) {
+                $hooked->exec("SET TRANSACTION ISOLATION LEVEL {$isolation}");
+            }
+            $hooked->beforeStatement = $hook;
+
+            $a->beginTransaction();
+            $refused = $save->invoke($controller, $a, new ListingRepo($a, $site->config()), $dest, [$id => '<p>A</p>'], [$id => $expected], 1, []);
+            $refused === [] ? $a->commit() : $a->rollBack();
+
+            return $refused;
+        };
+
+        // 1. A row that's there.
+        $waited  = null;
+        $refused = $apply(static function (string $sql) use (&$waited, $waits): void {
+            if ($waited === null && str_starts_with($sql, 'UPDATE lstr_site_settings')) {
+                $waited = $waits("UPDATE lstr_site_settings SET setting_value = '<p>B</p>' WHERE setting_key = 'collective_stats_template'");
+            }
+        }, $print->invoke(null, $collective()));
+        $report->check(
+            'template rescue race: another save waits while the apply holds the row it checked',
+            $waited === true && $refused === [] && $collective() === '<p>A</p>',
+            var_export([$waited, $refused, $collective()], true),
+        );
+
+        // 2. No row, no gap lock: B gets in between.
+        $site->pdo()->exec("DELETE FROM lstr_site_settings WHERE setting_key = 'collective_stats_template'");
+        $refused = $apply(static function (string $sql) use ($other): void {
+            if (str_starts_with($sql, 'INSERT INTO lstr_site_settings')) {
+                $other->exec("INSERT INTO lstr_site_settings (setting_key, setting_value) VALUES ('collective_stats_template', '<p>B</p>')");
+            }
+        }, $print->invoke(null, null), 'READ COMMITTED');
+        $report->check(
+            'template rescue race: a row created after the check is never written over',
+            $refused === ['Collective: Stats'] && $collective() === '<p>B</p>',
+            var_export([$refused, $collective()], true),
+        );
+
+        // 3. No row, the usual isolation: B waits on the gap.
+        $site->pdo()->exec("DELETE FROM lstr_site_settings WHERE setting_key = 'collective_stats_template'");
+        $waited  = null;
+        $refused = $apply(static function (string $sql) use (&$waited, $waits): void {
+            if ($waited === null && str_starts_with($sql, 'INSERT INTO lstr_site_settings')) {
+                $waited = $waits("INSERT INTO lstr_site_settings (setting_key, setting_value) VALUES ('collective_stats_template', '<p>B</p>')");
+            }
+        }, $print->invoke(null, null));
+        $report->check(
+            'template rescue race: a new row waits on the gap the apply checked',
+            $waited === true && $refused === [] && $collective() === '<p>A</p>',
+            var_export([$waited, $refused, $collective()], true),
+        );
     }
 
     /** @param array<string, string> $choices What the owner picked in the wizard. */

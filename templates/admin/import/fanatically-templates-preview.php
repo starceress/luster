@@ -3,11 +3,13 @@
  Luster -- https://luster.nu | https://github.com/starceress/luster
  Copyright (c) 2026 Star (https://dreamesque.net)
 
- Fanatically template rescue -- step 2. Shows every template found in the ZIP by
- its path, where it sits (site-wide, a listing's folder, a collective version)
- and whether it's Fanatically's own default or an edit. Importable templates can be
- applied to the collective or a specific listing; the rest can be downloaded for
- copying by hand, and Fanatically's untouched defaults are listed apart.
+ Fanatically template rescue -- step 2. First, which Luster listing each fanlisting
+ folder in the ZIP belongs to (saved on its own). Then every place in Luster the
+ ZIP's templates can go, one row per place: the owner ticks a file for it, or picks
+ one when two of their files could go there. Everything ticked is saved together,
+ or nothing is. The rest is listed below: templates from folders that aren't
+ matched, files to copy by hand, Fanatically's untouched defaults, and files Luster
+ couldn't read.
 
  Rows are picked and downloaded by their number, and very long paths are shortened
  on the page, so the page stays small however long the ZIP's names are.
@@ -19,10 +21,15 @@ use Luster\Import\ZipTemplateReader;
 $b    = rtrim(View::e($base_url), '/');
 $csrf = View::e($csrf_token);
 
-$importable    = array_filter($rows, fn($t) => $t['importable']);
-$stock         = array_filter($rows, fn($t) => !empty($t['stock']));
-$previewOnly   = array_filter($rows, fn($t) => !$t['importable'] && empty($t['stock']));
-$hasImportable = !empty($importable);
+$stock       = array_filter($rows, fn($t) => !empty($t['stock']));
+$previewOnly = array_filter($rows, fn($t) => !$t['importable'] && empty($t['stock']));
+$canImport   = ($read_error ?? null) === null;
+$offered     = array_filter($destinations, fn($d) => $canImport && $d['gated'] === null && $d['fingerprint'] !== null);
+
+$listingNames = [];
+foreach ($listings as $lst) {
+    $listingNames[$lst->id] = $lst->subject !== '' ? $lst->subject : $lst->title;
+}
 
 // A long path keeps its start and its file name.
 $shortPath = static function(string $path): string {
@@ -34,37 +41,6 @@ $tokenSummary = static function(array $t): string {
     $count = (int) ($t['unmapped_count'] ?? count((array) ($t['unmapped_tokens'] ?? [])));
     $kept  = (array) ($t['unmapped_tokens'] ?? []);
     return implode(', ', $kept) . ($count > count($kept) ? ' and ' . ($count - count($kept)) . ' more' : '');
-};
-
-$labelFor = static function(string $key): string {
-    static $map = [
-        'stats_template'                => 'Stats',
-        'collective_stats_template'     => 'Collective Stats',
-        'owned_template'                => 'Owned Listings',
-        'joined_template'               => 'Joined Listings',
-        'members_template'              => 'Members List',
-        'affiliates_section_template'   => 'Affiliates Section',
-        'newsfeed_template'             => 'News Feed',
-        'codes_template'                => 'Codes',
-        'codes_submit_form_template'    => 'Codes Submit Form',
-        'join_form_template'            => 'Join Form',
-        'affiliate_apply_form_template' => 'Affiliate Apply Form',
-        'adopt_form_template'           => 'Adopt Form',
-        'contact_form_template'         => 'Contact Form',
-        'contact_sent_template'         => 'Contact Sent',
-        'update_form_template'          => 'Update Form',
-        'reset_form_template'           => 'Reset Form',
-        'wishlist_template'             => 'Wishlist',
-        'join'                          => 'Email: Join Confirmation',
-        'approve'                       => 'Email: Approval',
-        'update'                        => 'Email: Update Confirmation',
-        'remove'                        => 'Email: Removal',
-        'reset'                         => 'Email: Password Reset',
-        'notify_join'                   => 'Email: Admin Join Notification',
-        'code_approved'                 => 'Email: Code Approved',
-    ];
-    $key = str_starts_with($key, 'email:') ? substr($key, 6) : $key;
-    return $map[$key] ?? str_replace('_', ' ', ucfirst($key));
 };
 
 $referenceLabel = static function(?string $reference): string {
@@ -90,8 +66,14 @@ $whereLabel = static function(array $t) use ($shortPath): string {
   <a href="<?= $b ?>/admin/import/fanatically/templates" class="link">&larr; Upload another ZIP</a>
 </div>
 
+<?php if (($success ?? '') !== ''): ?>
+  <div class="alert alert-success"><?= View::e($success) ?></div>
+<?php endif; ?>
 <?php if (($error ?? '') !== ''): ?>
   <div class="alert alert-error"><?= View::e($error) ?></div>
+<?php endif; ?>
+<?php if (!$canImport): ?>
+  <div class="alert alert-error"><?= View::e($read_error) ?></div>
 <?php endif; ?>
 
 <?php if (empty($rows) && empty($rejected)): ?>
@@ -116,94 +98,156 @@ $whereLabel = static function(array $t) use ($shortPath): string {
   </div>
 </div>
 
-<form method="POST" action="<?= $b ?>/admin/import/fanatically/templates/apply">
+<?php if (!empty($folders)): ?>
+<h2 class="section-heading">Your fanlisting folders</h2>
+<form method="POST" action="<?= $b ?>/admin/import/fanatically/templates/folders">
   <input type="hidden" name="_csrf" value="<?= $csrf ?>">
-
-  <?php if ($hasImportable): ?>
-  <?php
-    $hasListingKeys    = !empty(array_filter($importable, fn($t) => ($t['key_scope'] ?? 'listing') === 'listing'));
-    $hasCollectiveKeys = !empty(array_filter($importable, fn($t) => ($t['key_scope'] ?? 'listing') === 'collective'));
-  ?>
   <div class="card card--gradient">
     <div class="card-body">
-      <?php if ($hasListingKeys): ?>
-      <div class="field-row">
-        <label class="field-label" for="listing_id">Target listing</label>
-        <div>
-          <div class="select-wrap">
-            <select name="listing_id" id="listing_id" class="form">
-              <option value="">— choose a listing (required for per-listing &amp; email templates) —</option>
-              <?php foreach ($listings as $lst): ?>
-                <option value="<?= (int) $lst->id ?>"><?= View::e($lst->subject) ?></option>
-              <?php endforeach; ?>
-            </select>
-          </div>
-          <p class="form-hint">Per-listing and email templates are applied to the selected listing. Leave blank to import collective templates only.</p>
-        </div>
-      </div>
+      <p class="form-hint">A fanlisting folder's templates go to the Luster listing you pick for it. Luster suggests the listing whose address ends in the folder's name, so check each one. A folder set to "Don't import" brings nothing over.</p>
+      <?php if ($folder_picker === 'list'): ?>
+        <p class="form-hint">You have a lot of listings, so each folder has a box instead of a menu: start typing a listing's name and pick it from the list, or leave the box empty to not import that folder.</p>
       <?php endif; ?>
-      <?php if ($hasCollectiveKeys): ?>
-      <div class="field-row">
-        <label class="field-label">Collective templates</label>
-        <div>
-          <p class="form-hint">Collective templates (collective stats, owned listings, joined listings) are always applied to the collective regardless of the listing chosen above.</p>
-        </div>
-      </div>
+      <?php if (!$folders_confirmed): ?>
+        <p class="form-hint"><strong>Save the folder matches to import these folders' templates.</strong></p>
+      <?php endif; ?>
+      <?php if ((int) $more_folders > 0): ?>
+        <p class="form-hint">Luster matches up to <?= (int) $max_folders ?> fanlisting folders from one ZIP, so the templates in the other <?= (int) $more_folders ?> aren't offered. Zip those folders separately to import them.</p>
       <?php endif; ?>
     </div>
-  </div>
-  <?php endif; ?>
-
-  <?php if ($hasImportable): ?>
-  <h2 class="section-heading">Templates ready to import</h2>
-  <div class="card card--gradient">
     <div class="table-wrap">
     <table class="data-table">
       <thead>
         <tr>
-          <th><input type="checkbox" id="select-all-importable" title="Select all"></th>
-          <th>Source file</th>
-          <th>Luster template</th>
-          <th>Saves to</th>
-          <th>Status</th>
+          <th>Folder in your ZIP</th>
+          <th>Luster listing</th>
         </tr>
       </thead>
       <tbody>
-      <?php foreach ($importable as $t): ?>
+      <?php foreach ($folders as $f): ?>
         <tr>
-          <td><input type="checkbox" name="selected[]" value="<?= (int) $t['id'] ?>" class="importable-cb"></td>
+          <td><code class="mono-sm"><?= View::e($f['folder'] === '' ? '(top of the ZIP)' : $shortPath($f['folder'])) ?></code></td>
           <td>
-            <code class="mono-sm"><?= View::e($shortPath((string) $t['source_path'])) ?></code>
-            <div class="form-hint"><?= View::e($whereLabel($t)) ?></div>
-            <?php if (($t['state'] ?? '') === FanaticallyStockTemplates::CHANGED && ($t['reference'] ?? '') === FanaticallyStockTemplates::NOT_SHIPPED): ?>
-              <span class="badge badge-info" title="Fanatically doesn't ship this file, so it's your own">yours</span>
-            <?php elseif (($t['state'] ?? '') === FanaticallyStockTemplates::CHANGED): ?>
-              <span class="badge badge-info" title="Differs from <?= View::e($referenceLabel($t['reference'] ?? null)) ?>">changed</span>
-            <?php elseif (($t['state'] ?? '') === FanaticallyStockTemplates::DISAGREE): ?>
-              <span class="badge badge-pending">can't tell</span>
-              <div class="form-hint">It matches <?= View::e($referenceLabel($t['reference'] ?? null)) ?> but not <?= View::e($referenceLabel($t['conflict'] ?? null)) ?>, so Luster can't tell whether you changed it.</div>
+            <?php if ($folder_picker === 'list'): ?>
+              <input type="text" name="listing_name[<?= (int) $f['index'] ?>]" value="<?= View::e($f['choice']) ?>" list="tpl-rescue-listings" class="form" autocomplete="off" aria-label="Luster listing for this folder" placeholder="Don't import">
             <?php else: ?>
-              <span class="badge badge-pending">can't tell</span>
-              <div class="form-hint">Luster can't tell whether you changed this.</div>
+            <div class="select-wrap">
+              <select name="listing[<?= (int) $f['index'] ?>]" class="form" aria-label="Luster listing for this folder">
+                <option value="0">Don't import</option>
+                <?php foreach ($listingNames as $id => $name): ?>
+                  <option value="<?= (int) $id ?>"<?= (int) $f['listing_id'] === (int) $id ? ' selected' : '' ?>><?= View::e($name) ?></option>
+                <?php endforeach; ?>
+              </select>
+            </div>
             <?php endif; ?>
           </td>
-          <td><code class="mono-sm"><?= View::e($labelFor($t['target_template_key'] ?? '')) ?></code></td>
+        </tr>
+      <?php endforeach; ?>
+      </tbody>
+    </table>
+    </div>
+    <?php if ($folder_picker === 'list'): ?>
+      <datalist id="tpl-rescue-listings">
+        <?php foreach ($listing_choices as $choice): ?>
+          <option value="<?= View::e($choice) ?>"></option>
+        <?php endforeach; ?>
+      </datalist>
+    <?php endif; ?>
+  </div>
+  <div class="composer-footer">
+    <button type="submit" class="btn btn-secondary">Save folder matches</button>
+  </div>
+</form>
+<?php endif; ?>
+
+<?php if (!empty($destinations)): ?>
+<form method="POST" action="<?= $b ?>/admin/import/fanatically/templates/apply">
+  <input type="hidden" name="_csrf" value="<?= $csrf ?>">
+
+  <h2 class="section-heading">Templates ready to import</h2>
+  <div class="card card--gradient">
+    <div class="card-body">
+      <p class="form-hint">Each row is one place in Luster. Tick the ones to bring over, and where two of your files could go to the same place, pick one. Everything you tick is saved together, or nothing is.</p>
+    </div>
+    <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th><?php if ($offered !== []): ?><input type="checkbox" id="select-all-importable" title="Select all"><?php endif; ?></th>
+          <th>Saves to</th>
+          <th>From your ZIP</th>
+          <th>Now in Luster</th>
+        </tr>
+      </thead>
+      <tbody>
+      <?php foreach ($destinations as $d): ?>
+        <?php
+          $offer  = isset($offered[$d['id']]);
+          $choose = $offer && count($d['candidates']) > 1;
+        ?>
+        <tr>
           <td>
-            <?php if (($t['key_scope'] ?? 'listing') === 'collective'): ?>
-              <span class="badge badge-info">Collective</span>
-            <?php elseif (str_starts_with($t['target_template_key'] ?? '', 'email:')): ?>
-              <span class="badge badge-info">Listing email</span>
-            <?php else: ?>
-              <span class="badge badge-info">Listing</span>
+            <?php if ($offer): ?>
+              <input type="hidden" name="expect[<?= View::e($d['id']) ?>]" value="<?= View::e($d['fingerprint']) ?>">
+              <?php if (!$choose): ?>
+                <input type="checkbox" name="pick[<?= View::e($d['id']) ?>]" value="<?= (int) $d['candidates'][0] ?>" class="importable-cb" aria-label="Import <?= View::e($d['label']) ?>">
+              <?php endif; ?>
             <?php endif; ?>
           </td>
           <td>
-            <?php if ((int) ($t['unmapped_count'] ?? 0) > 0): ?>
-              <span class="badge badge-redirect" title="Unmapped tokens: <?= View::e($tokenSummary($t)) ?>">
-                <?= (int) $t['unmapped_count'] ?> unmapped
-              </span>
+            <strong><?= View::e($d['label']) ?></strong>
+            <?php foreach ($d['notes'] as $note): ?>
+              <p class="form-hint"><?= View::e($note) ?></p>
+            <?php endforeach; ?>
+            <?php if ($d['gated'] !== null): ?>
+              <p class="form-hint"><?= View::e($d['gated']) ?></p>
+            <?php endif; ?>
+          </td>
+          <td>
+            <?php foreach ($d['candidates'] as $rowId): ?>
+              <?php $t = $rows[$rowId]; ?>
+              <div class="tpl-rescue-choice">
+                <?php if ($choose): ?>
+                  <label class="radio-label">
+                    <input type="radio" name="pick[<?= View::e($d['id']) ?>]" value="<?= (int) $rowId ?>">
+                    <code class="mono-sm"><?= View::e($shortPath((string) $t['source_path'])) ?></code>
+                  </label>
+                <?php else: ?>
+                  <code class="mono-sm"><?= View::e($shortPath((string) $t['source_path'])) ?></code>
+                <?php endif; ?>
+                <div class="form-hint"><?= View::e($whereLabel($t)) ?></div>
+                <?php if (($t['state'] ?? '') === FanaticallyStockTemplates::CHANGED && ($t['reference'] ?? '') === FanaticallyStockTemplates::NOT_SHIPPED): ?>
+                  <span class="badge badge-info" title="Fanatically doesn't ship this file, so it's your own">yours</span>
+                <?php elseif (($t['state'] ?? '') === FanaticallyStockTemplates::CHANGED): ?>
+                  <span class="badge badge-info" title="Differs from <?= View::e($referenceLabel($t['reference'] ?? null)) ?>">changed</span>
+                <?php elseif (($t['state'] ?? '') === FanaticallyStockTemplates::DISAGREE): ?>
+                  <span class="badge badge-pending">can't tell</span>
+                  <div class="form-hint">It matches <?= View::e($referenceLabel($t['reference'] ?? null)) ?> but not <?= View::e($referenceLabel($t['conflict'] ?? null)) ?>, so Luster can't tell whether you changed it.</div>
+                <?php else: ?>
+                  <span class="badge badge-pending">can't tell</span>
+                  <div class="form-hint">Luster can't tell whether you changed this.</div>
+                <?php endif; ?>
+                <?php if ((int) ($t['unmapped_count'] ?? 0) > 0): ?>
+                  <span class="badge badge-redirect" title="Unmapped tokens: <?= View::e($tokenSummary($t)) ?>"><?= (int) $t['unmapped_count'] ?> unmapped</span>
+                <?php endif; ?>
+                <?php if (!$offer): ?>
+                  <a href="<?= $b ?>/admin/import/fanatically/templates/download?id=<?= (int) $rowId ?>" class="btn btn-xs btn-ghost">Download</a>
+                <?php endif; ?>
+              </div>
+            <?php endforeach; ?>
+            <?php if ($choose): ?>
+              <label class="radio-label tpl-rescue-choice">
+                <input type="radio" name="pick[<?= View::e($d['id']) ?>]" value="" checked> Don't import
+              </label>
+            <?php endif; ?>
+          </td>
+          <td>
+            <?php if (!$d['replaces']): ?>
+              Nothing saved here yet
+            <?php elseif ($d['type'] === 'email'): ?>
+              Your own email. Importing replaces its words, and the Emails page can undo it.
             <?php else: ?>
-              <span class="badge badge-current">Ready</span>
+              Your own template. Importing replaces it, and its History keeps the old one.
             <?php endif; ?>
           </td>
         </tr>
@@ -212,16 +256,48 @@ $whereLabel = static function(array $t) use ($shortPath): string {
     </table>
     </div>
   </div>
-  <?php endif; ?>
 
-  <?php if ($hasImportable): ?>
+  <?php if ($offered !== []): ?>
   <div class="composer-footer">
     <button type="submit" class="btn btn-primary">Import selected</button>
     <a href="<?= $b ?>/admin/import/fanatically/templates" class="btn btn-ghost">Cancel</a>
   </div>
   <?php endif; ?>
-
 </form>
+<?php endif; ?>
+
+<?php if (!empty($unmatched)): ?>
+<h2 class="section-heading">Not matched to a listing</h2>
+<div class="card card--gradient">
+  <div class="card-body">
+    <p class="form-hint">These come from fanlisting folders that aren't matched to a Luster listing, so they have nowhere to go yet. Match the folder above to import them.</p>
+  </div>
+  <div class="table-wrap">
+  <table class="data-table">
+    <thead>
+      <tr>
+        <th>Source file</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>
+    <?php foreach ($unmatched as $rowId): ?>
+      <?php $t = $rows[$rowId]; ?>
+      <tr>
+        <td>
+          <code class="mono-sm"><?= View::e($shortPath((string) $t['source_path'])) ?></code>
+          <div class="form-hint"><?= View::e($whereLabel($t)) ?></div>
+        </td>
+        <td>
+          <a href="<?= $b ?>/admin/import/fanatically/templates/download?id=<?= (int) $rowId ?>" class="btn btn-xs btn-ghost">Download</a>
+        </td>
+      </tr>
+    <?php endforeach; ?>
+    </tbody>
+  </table>
+  </div>
+</div>
+<?php endif; ?>
 
 <?php if (!empty($previewOnly)): ?>
 <h2 class="section-heading">Copy by hand (download to adapt)</h2>

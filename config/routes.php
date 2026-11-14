@@ -711,6 +711,8 @@ return [
             ImportController::class, 'templateImport');
         $router->get('/admin/import/fanatically/templates/preview',
             ImportController::class, 'templatePreview');
+        $router->post('/admin/import/fanatically/templates/folders',
+            ImportController::class, 'templateFolders');
         $router->get('/admin/import/fanatically/templates/download',
             ImportController::class, 'templateDownload');
         $router->post('/admin/import/fanatically/templates/apply',
