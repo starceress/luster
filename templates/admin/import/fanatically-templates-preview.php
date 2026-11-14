@@ -230,6 +230,12 @@ $whereLabel = static function(array $t) use ($shortPath): string {
                 <?php if (isset($same_rows[$rowId])): ?>
                   <div class="form-hint">Comes out the same as the site-wide one. If you import both, this is only saved where the listing already has a template of its own.</div>
                 <?php endif; ?>
+                <?php if (!empty($t['comments_removed'])): ?>
+                  <div class="form-hint">Comments removed (Fanatically never showed them).</div>
+                <?php endif; ?>
+                <?php if (!empty($t['left_out'])): ?>
+                  <div class="form-hint">Leaves out what Luster can't show: <?= View::e(implode(', ', (array) $t['left_out'])) ?>.</div>
+                <?php endif; ?>
                 <?php if (($t['state'] ?? '') === FanaticallyStockTemplates::CHANGED && ($t['reference'] ?? '') === FanaticallyStockTemplates::NOT_SHIPPED): ?>
                   <span class="badge badge-info" title="Fanatically doesn't ship this file, so it's your own">yours</span>
                 <?php elseif (($t['state'] ?? '') === FanaticallyStockTemplates::CHANGED): ?>

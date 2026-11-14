@@ -867,6 +867,36 @@ final class FanaticallyImportSourceTest extends TestCase
         self::assertSame('New Title', $row['title'], 'Overwrite strategy should update existing listing title');
     }
 
+    /**
+     * Fanatically shows the title wherever a listing's subject is blank, and Luster
+     * needs a subject, so a blank one (or "0": Fanatically's test is empty()) comes
+     * over as the title, on a new listing and an Overwrite alike. A Stats template
+     * saying "the fanlisting for {subject}" then reads the same in Luster.
+     */
+    public function testABlankSubjectComesOverAsTheTitleFanaticallyShowed(): void
+    {
+        $src = $this->makePdo();
+        $tgt = $this->makePdo();
+        $this->seedFanaticallySource($src);
+        $this->seedTarget($tgt);
+
+        $add = $src->prepare("INSERT INTO listings (title, subject, url, status, approved_by, for_adoption) VALUES (?, ?, ?, 'current', '', 0)");
+        $add->execute(['Moon', '', 'https://example.com/moon']);
+        $add->execute(['Zero', '0', 'https://example.com/zero']);
+        $add->execute(['Star', 'Stars', 'https://example.com/star']);
+        $add->execute(['Sun', '', 'https://example.com/fl']);
+        $tgt->exec("INSERT INTO owned (dbtable, title, subject, url) VALUES ('existing_fl', 'Old Title', 'Old Subject', 'https://example.com/fl')");
+
+        $this->adapter()->run($src, $tgt, $this->makeOptions(['import_listings' => '1', 'conflict_strategy' => 'overwrite']));
+
+        self::assertSame([
+            'https://example.com/fl'   => 'Sun',
+            'https://example.com/moon' => 'Moon',
+            'https://example.com/star' => 'Stars',
+            'https://example.com/zero' => 'Zero',
+        ], $tgt->query('SELECT url, subject FROM owned ORDER BY url')->fetchAll(PDO::FETCH_KEY_PAIR));
+    }
+
     // -----------------------------------------------------------------------
     // Date migration — opened_date and last_updated
     // -----------------------------------------------------------------------

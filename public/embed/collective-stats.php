@@ -260,67 +260,48 @@ if ($_lusterCStatsTemplate !== null) {
         $_lusterCStatsTemplate,
     );
 
-    $_lusterSiteName = (string) $_lusterApp->getConfig()->get('site_name', 'Collective');
-
-    $_lusterHtml = str_replace(
-        [
-            '{site_name}',
-            '{owned_active}',
-            '{owned_upcoming}',
-            '{owned_pending}',
-            '{owned_tfl_count}',
-            '{owned_tafl_count}',
-            '{joined_active}',
-            '{joined_pending}',
-            '{joined_tfl_count}',
-            '{joined_tafl_count}',
-            '{members_total}',
-            '{members_approved}',
-            '{members_pending}',
-            '{countries_count}',
-            '{owned_newest_title}',
-            '{owned_newest_subject}',
-            '{owned_newest_url}',
-            '{owned_random_title}',
-            '{owned_random_subject}',
-            '{owned_random_url}',
-            '{collective_last_updated}',
-            '{joined_total_cats}',
-            '{affiliates_sitewide}',
-            '{affiliates_total}',
-            '{tfl_url}',
-            '{tafl_url}',
-        ],
-        [
-            $_lusterE($_lusterSiteName),
-            (string) $luster_owned_active,
-            (string) $luster_owned_upcoming,
-            (string) $luster_owned_pending,
-            (string) $luster_owned_tfl_count,
-            (string) $luster_owned_tafl_count,
-            (string) $luster_joined_active,
-            (string) $luster_joined_pending,
-            (string) $luster_joined_tfl_count,
-            (string) $luster_joined_tafl_count,
-            (string) $luster_members_total,
-            (string) $luster_members_approved,
-            (string) $luster_members_pending,
-            (string) $_lusterCountriesCount,
-            $_lusterE(!empty($_lusterOwnedNewest) ? $_lusterOwnedNewest[0]->title   : ''),
-            $_lusterE(!empty($_lusterOwnedNewest) ? $_lusterOwnedNewest[0]->subject : ''),
-            $_lusterE(!empty($_lusterOwnedNewest) ? $_lusterOwnedNewest[0]->url     : ''),
-            $_lusterE($_lusterOwnedRandom !== null ? $_lusterOwnedRandom->title   : ''),
-            $_lusterE($_lusterOwnedRandom !== null ? $_lusterOwnedRandom->subject : ''),
-            $_lusterE($_lusterOwnedRandom !== null ? $_lusterOwnedRandom->url     : ''),
-            $_lusterE($luster_collective_last_updated),
-            (string) $luster_joined_total_cats,
-            (string) $luster_affiliates_sitewide,
-            (string) $luster_affiliates_total,
-            'https://thefanlistings.org/',
-            'https://www.animefanlistings.com/',
-        ],
+    // Settings > General: Website Name, Website Public URL, Display Name. The
+    // {if_site_name} block shows when a Website Name is saved.
+    $_lusterConfig   = $_lusterApp->getConfig();
+    $_lusterSiteName = (string) $_lusterConfig->get('site_name', 'Collective');
+    $_lusterCStatsTemplate = (string) preg_replace(
+        '/\{if_site_name\}(.*?)\{\/if_site_name\}/s',
+        (string) $_lusterConfig->get('site_name', '') !== '' ? '$1' : '',
         $_lusterCStatsTemplate,
     );
+
+    // strtr() fills every token in one pass, so text a token brings in (the site
+    // or owner's name, a listing's title) is never read again as another token.
+    $_lusterHtml = strtr($_lusterCStatsTemplate, [
+        '{site_name}'               => $_lusterE($_lusterSiteName),
+        '{site_url}'                => $_lusterE((string) $_lusterConfig->get('site_url', '')),
+        '{owner_name}'              => $_lusterE((string) $_lusterConfig->get('owner_name', '')),
+        '{owned_active}'            => (string) $luster_owned_active,
+        '{owned_upcoming}'          => (string) $luster_owned_upcoming,
+        '{owned_pending}'           => (string) $luster_owned_pending,
+        '{owned_tfl_count}'         => (string) $luster_owned_tfl_count,
+        '{owned_tafl_count}'        => (string) $luster_owned_tafl_count,
+        '{joined_active}'           => (string) $luster_joined_active,
+        '{joined_pending}'          => (string) $luster_joined_pending,
+        '{joined_tfl_count}'        => (string) $luster_joined_tfl_count,
+        '{joined_tafl_count}'       => (string) $luster_joined_tafl_count,
+        '{members_total}'           => (string) $luster_members_total,
+        '{members_approved}'        => (string) $luster_members_approved,
+        '{members_pending}'         => (string) $luster_members_pending,
+        '{countries_count}'         => (string) $_lusterCountriesCount,
+        '{owned_newest_title}'      => $_lusterE(!empty($_lusterOwnedNewest) ? $_lusterOwnedNewest[0]->title   : ''),
+        '{owned_newest_subject}'    => $_lusterE(!empty($_lusterOwnedNewest) ? $_lusterOwnedNewest[0]->subject : ''),
+        '{owned_newest_url}'        => $_lusterE(!empty($_lusterOwnedNewest) ? $_lusterOwnedNewest[0]->url     : ''),
+        '{owned_random_title}'      => $_lusterE($_lusterOwnedRandom !== null ? $_lusterOwnedRandom->title   : ''),
+        '{owned_random_subject}'    => $_lusterE($_lusterOwnedRandom !== null ? $_lusterOwnedRandom->subject : ''),
+        '{owned_random_url}'        => $_lusterE($_lusterOwnedRandom !== null ? $_lusterOwnedRandom->url     : ''),
+        '{collective_last_updated}' => $_lusterE($luster_collective_last_updated),
+        '{joined_total_cats}'       => (string) $luster_joined_total_cats,
+        '{affiliates_sitewide}'     => (string) $luster_affiliates_sitewide,
+        '{affiliates_total}'        => (string) $luster_affiliates_total,
+        '{tfl_url}'                 => 'https://thefanlistings.org/',
+        '{tafl_url}'                => 'https://www.animefanlistings.com/',
+    ]);
 } else {
     // Built-in default layout
     ob_start();

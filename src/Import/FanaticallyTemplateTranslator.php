@@ -23,18 +23,25 @@ namespace Luster\Import;
  * explicit path-to-type allowlist; the broad ZipTemplateReader category ('display',
  * 'email', 'per-listing') is not sufficient.
  *
+ * A page template is got ready first (FanaticallyPageCleanup): the comments
+ * Fanatically never showed come out, then the parts Luster can't show and that only
+ * ever added something (LEFT_OUT), and both are reported. Emails are left as they are.
+ *
  * An entry is importable only when:
  *  - every token in the source is in its type's map (unmappedTokens is empty), and
  *    the destination fills every Luster token the map gives
  *  - containsPhp is false
  *  - unsupportedStructure is false
  *  - targetTemplateKey is not null
+ *  - nothing Luster leaves out sits inside an HTML tag, and a page's conditions
+ *    open and close in order, otherwise manualOnlyReason says which
  *  - the destination has what it needs (TemplateContracts::missing() is null),
  *    otherwise manualOnlyReason says what's missing
  *  - translated output is within MAX_TEMPLATE_BYTES
  *
  * Entries failing any condition are preview_only: they may be viewed and downloaded
- * but must never be written to Luster template storage.
+ * (the download gives the owner's original, comments and all) but must never be
+ * written to Luster template storage.
  */
 final class FanaticallyTemplateTranslator
 {
@@ -154,20 +161,41 @@ final class FanaticallyTemplateTranslator
     private const TOKEN_MAPS = [
         'stats' => [
             '{title}'           => '{listing_title}',
-            '{subject}'         => '{listing_subject}',
+            // Fanatically shows the title when the subject is blank, and so does this
+            // Luster token, when the page is drawn. {listing_subject} wouldn't do: a
+            // subject can still be blank after an import that kept a listing as it
+            // was, or on a listing a site-wide template reaches.
+            '{subject}'         => '{listing_subject_or_title}',
+            '{description}'     => '{listing_description}',
             '{member_count}'    => '{stat_approved}',
             '{pending_count}'   => '{stat_pending}',
             '{countries_count}' => '{stat_countries}',
             '{newest_member}'   => '{stat_newmembers}',
             '{last_updated}'    => '{stat_updated}',
             '{opened_date}'     => '{stat_opened}',
-            '{if_approved_by}'  => '{if_approved_by}',
-            '{/if_approved_by}' => '{/if_approved_by}',
-            // No exact Luster match: {approved_by} (Fanatically's is a link with the network's
-            // full name), {owner_name} and {collective_name} (the stats page doesn't fill them),
-            // {description}, {collective_url}, {fff_badge}, {previous_owners}, and the
-            // conditions {if_description}, {if_last_updated}, {if_opened_date},
-            // {if_newest_member}, {if_affiliates}, {if_collective}, {if_fff_badge}.
+            // Fanatically's {approved_by} is the network's full name as a link;
+            // Luster's {approved_by} is an acronym, and {approved_by_link} the link.
+            '{approved_by}'     => '{approved_by_link}',
+            '{owner_name}'      => '{owner_name}',
+            '{collective_name}' => '{site_name}',
+            '{collective_url}'  => '{site_url}',
+            '{previous_owners}' => '{previous_owners}',
+            '{if_description}'      => '{if_listing_description}',
+            '{/if_description}'     => '{/if_listing_description}',
+            '{if_last_updated}'     => '{if_stat_updated}',
+            '{/if_last_updated}'    => '{/if_stat_updated}',
+            '{if_opened_date}'      => '{if_stat_opened}',
+            '{/if_opened_date}'     => '{/if_stat_opened}',
+            '{if_newest_member}'    => '{if_stat_newmembers}',
+            '{/if_newest_member}'   => '{/if_stat_newmembers}',
+            '{if_approved_by}'      => '{if_approved_by}',
+            '{/if_approved_by}'     => '{/if_approved_by}',
+            '{if_collective}'       => '{if_site_name}',
+            '{/if_collective}'      => '{/if_site_name}',
+            '{if_previous_owners}'  => '{if_previous_owners}',
+            '{/if_previous_owners}' => '{/if_previous_owners}',
+            // Left out (LEFT_OUT): the FFF badge. No exact Luster match: {total_count},
+            // {affiliate_count} and {if_affiliates} (the stats page doesn't count them).
         ],
 
         'collective_stats' => [
@@ -179,6 +207,8 @@ final class FanaticallyTemplateTranslator
             '{affiliate_count}'      => '{affiliates_sitewide}',
             '{total_affiliate_count}'=> '{affiliates_total}',
             '{collective_name}'      => '{site_name}',
+            '{collective_url}'       => '{site_url}',
+            '{owner_name}'           => '{owner_name}',
             '{newest_owned_url}'     => '{owned_newest_url}',
             '{random_owned_url}'     => '{owned_random_url}',
             '{if_upcoming}'          => '{if_owned_upcoming}',
@@ -189,14 +219,13 @@ final class FanaticallyTemplateTranslator
             '{/if_total_affiliates}' => '{/if_affiliates_total}',
             '{if_pending_members}'   => '{if_pending}',
             '{/if_pending_members}'  => '{/if_pending}',
+            '{if_collective}'        => '{if_site_name}',
+            '{/if_collective}'       => '{/if_site_name}',
             // No exact Luster match: {newest_owned_name} and {random_owned_name} (Fanatically
             // shows the subject, or the title when the subject is blank; Luster's
-            // {owned_*_subject} is blank then, and {owned_*_title} is always the title),
-            // {owner_name} (the collective stats page doesn't fill it),
-            // {wishlist_count}, {collective_url}, {newest_owned_image}, {random_owned_image},
-            // {random_joined_*}, {latest_joined_*}, {fff_collective_badge}, and the conditions
-            // {if_newest_owned}, {if_random_owned}, {if_wishlist}, {if_collective},
-            // {if_random_joined}, {if_latest_joined}, {if_fff_collective_badge}.
+            // {owned_*_subject} is blank then, and {owned_*_title} is always the title).
+            // Inside their own conditions they're left out with them (LEFT_OUT), like the
+            // wishlist count, random and latest joined, the pictures and the FFF badge.
         ],
 
         'owned_listings' => [
@@ -356,6 +385,48 @@ final class FanaticallyTemplateTranslator
     ];
 
     /**
+     * The parts of a page Luster can't show and that only ever added something to
+     * it, so they're left out and named instead of stopping the whole file (Star's
+     * S2). Conditions go as whole blocks, contents and all; values only where they
+     * stand in the text (FanaticallyPageCleanup::leaveOut()). Anything not listed
+     * here and not in the type's map still stops the file, so a typo is never
+     * quietly removed. Each one is named in the owner's words for the preview.
+     *
+     * The newest and random owned lines go with their conditions: the names inside
+     * them have no exact Luster match (TOKEN_MAPS).
+     *
+     * @var array<string, array{conditions: array<string, string>, values: array<string, string>}>
+     */
+    private const LEFT_OUT = [
+        'stats' => [
+            'conditions' => ['fff_badge' => 'the FansFansFans badge'],
+            'values'     => ['fff_badge' => 'the FansFansFans badge'],
+        ],
+        'collective_stats' => [
+            'conditions' => [
+                'fff_collective_badge' => 'the FansFansFans badge',
+                'wishlist'             => 'the wishlist count',
+                'newest_owned'         => 'the newest fanlisting line',
+                'random_owned'         => 'the random fanlisting line',
+                'random_joined'        => 'a random joined fanlisting',
+                'latest_joined'        => 'the newest joined fanlisting',
+            ],
+            'values' => [
+                'fff_collective_badge' => 'the FansFansFans badge',
+                'wishlist_count'       => 'the wishlist count',
+                'newest_owned_image'   => "the newest fanlisting's picture",
+                'random_owned_image'   => "the random fanlisting's picture",
+                'random_joined_name'   => 'a random joined fanlisting',
+                'random_joined_url'    => 'a random joined fanlisting',
+                'random_joined_image'  => 'a random joined fanlisting',
+                'latest_joined_name'   => 'the newest joined fanlisting',
+                'latest_joined_url'    => 'the newest joined fanlisting',
+                'latest_joined_image'  => 'the newest joined fanlisting',
+            ],
+        ],
+    ];
+
+    /**
      * Tokens that indicate an unsupported structure when present in a template body.
      * Keyed by template type.
      *
@@ -425,9 +496,28 @@ final class FanaticallyTemplateTranslator
             );
         }
 
-        $unsupported = $this->detectUnsupportedStructure($type, $content);
+        // A page first loses what Fanatically never showed (its comments), then what
+        // Luster can't show. What's left is what gets checked and translated. Emails
+        // are taken as they are.
+        $isPage          = !str_starts_with($type, 'email_');
+        $working         = $content;
+        $commentsRemoved = false;
+        $leftOut         = [];
+        $inTag           = [];
+        if ($isPage) {
+            [$working, $commentsRemoved] = FanaticallyPageCleanup::stripComments($type, $content);
+            $containsPhp                 = $this->detectPhp($working);
+            if (isset(self::LEFT_OUT[$type])) {
+                $cleaned = FanaticallyPageCleanup::leaveOut($working, self::LEFT_OUT[$type]['conditions'], self::LEFT_OUT[$type]['values']);
+                $working = $cleaned['content'];
+                $leftOut = $cleaned['left_out'];
+                $inTag   = $cleaned['in_tag'];
+            }
+        }
+
+        $unsupported = $this->detectUnsupportedStructure($type, $working);
         $tokenMap    = self::TOKEN_MAPS[$type] ?? [];
-        $unmapped    = $this->unmappedTokens($content, $tokenMap, $targetKey);
+        $unmapped    = $this->unmappedTokens($working, $tokenMap, $targetKey);
 
         if ($containsPhp || $unsupported) {
             return new TranslationResult(
@@ -437,18 +527,30 @@ final class FanaticallyTemplateTranslator
                 unsupportedStructure: $unsupported,
                 targetTemplateKey:    $targetKey,
                 importable:           false,
+                commentsRemoved:      $commentsRemoved,
+                leftOut:              $leftOut,
             );
         }
 
         // strtr() replaces every token in one pass, so one mapping's result is never
         // mapped again. str_replace() with arrays runs the pairs one after another, so
         // a value that's also a later key would be changed twice.
-        $translated = $tokenMap === [] ? $content : strtr($content, $tokenMap);
+        $translated = $tokenMap === [] ? $working : strtr($working, $tokenMap);
 
-        // Every token can be filled, but the destination may still be missing something
-        // it can't work without: a form, a list block, a set-password link.
-        $missing   = TemplateContracts::missing($targetKey, $translated);
-        $overLimit = strlen($translated) > self::MAX_TEMPLATE_BYTES;
+        // Every token can be filled, but the page may still be one Luster can't show
+        // as it is: a left-out token in a tag, conditions out of order, or a
+        // destination missing what it can't work without (a form, a list block, a
+        // set-password link).
+        $stray = $isPage ? FanaticallyPageCleanup::unbalancedCondition($translated) : null;
+        if ($inTag !== []) {
+            $reason = $this->inTagReason($inTag);
+        } elseif ($stray !== null) {
+            $reason = $this->unbalancedReason($stray, $tokenMap);
+        } else {
+            $reason = TemplateContracts::missing($targetKey, $translated);
+        }
+        $overLimit  = strlen($translated) > self::MAX_TEMPLATE_BYTES;
+        $importable = $unmapped === [] && $reason === null && !$overLimit;
 
         return new TranslationResult(
             translatedContent:    $translated,
@@ -456,8 +558,41 @@ final class FanaticallyTemplateTranslator
             containsPhp:          false,
             unsupportedStructure: false,
             targetTemplateKey:    $targetKey,
-            importable:           $unmapped === [] && $missing === null && !$overLimit,
-            manualOnlyReason:     $missing,
+            importable:           $importable,
+            manualOnlyReason:     $reason,
+            commentsRemoved:      $commentsRemoved,
+            leftOut:              $leftOut,
+        );
+    }
+
+    /**
+     * Why a page with a left-out token inside an HTML tag can't come over.
+     *
+     * @param list<string> $tokens
+     */
+    private function inTagReason(array $tokens): string
+    {
+        return sprintf(
+            'Luster can\'t show %s, and here %s inside an HTML tag (or a script or style), so leaving %s out would break the tag. Copy this one by hand.',
+            implode(', ', $tokens),
+            count($tokens) === 1 ? 'it\'s' : 'they\'re',
+            count($tokens) === 1 ? 'it' : 'them',
+        );
+    }
+
+    /**
+     * Why a page whose conditions don't open and close in order can't come over,
+     * naming the tag as the owner wrote it.
+     *
+     * @param array<string, string> $tokenMap
+     */
+    private function unbalancedReason(string $tag, array $tokenMap): string
+    {
+        $written = array_search($tag, $tokenMap, true);
+
+        return sprintf(
+            'Its %s block doesn\'t open and close in order (it\'s never closed, closed before it\'s opened, or crosses another block), so Luster would show a stray tag on the page. Fix that block and upload again, or copy this one by hand.',
+            is_string($written) ? $written : $tag,
         );
     }
 

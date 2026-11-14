@@ -70,6 +70,20 @@ final class Listing
     ) {}
 
     /**
+     * The subject, or the title when the subject is blank, for a page that must
+     * always name the listing (the Stats page's {listing_subject_or_title}).
+     *
+     * Luster asks for a subject when a listing is saved, but one brought in by an
+     * import, or kept as it was during one, can still be blank. This fills the gap
+     * when the page is drawn and never changes what's saved. Fanatically showed
+     * the title the same way, so its {subject} translates to this.
+     */
+    public function subjectOrTitle(): string
+    {
+        return trim($this->subject) !== '' ? $this->subject : $this->title;
+    }
+
+    /**
      * Returns a clone of this Listing with $lifecycle applied. Used by
      * callers that batch-fetch lstr_listing_lifecycle status separately
      * from the main listing query (mirrors the MemberStatsService pattern).

@@ -810,6 +810,9 @@ $srcBadge = static function (string $key) use ($ct): string {
           <p class="form-hint" style="margin-bottom:.75rem" data-token-search-help>Summary numbers for the whole collective. These are template tokens, not PHP variables for sample pages.</p>
           <table class="et-token-table et-token-table--compact"><tbody>
             <?= $tok('collective_stats_template', '{site_name}',         '{site_name}',         'The collective/site name.') ?>
+            <?= $tok('collective_stats_template', '{site_url}',          '{site_url}',          'Your website&rsquo;s public address (Website Public URL in Settings).') ?>
+            <?= $tok('collective_stats_template', '{owner_name}',        '{owner_name}',        'Your display name (Display Name in Settings).') ?>
+            <?= $tok('collective_stats_template', '{if_site_name}{/if_site_name}', '{if_site_name}...{/if_site_name}', 'Shows only when a Website Name is saved in Settings.') ?>
             <?= $tok('collective_stats_template', '{owned_active}',      '{owned_active}',      'How many owned listings are currently open.') ?>
             <?= $tok('collective_stats_template', '{owned_upcoming}',    '{owned_upcoming}',    'How many owned listings are marked upcoming.') ?>
             <?= $tok('collective_stats_template', '{owned_pending}',     '{owned_pending}',     'How many owned listings are marked pending.') ?>

@@ -1837,7 +1837,10 @@ final class FanaticallyImportSource implements ImportSourceInterface
             }
 
             $title   = (string) ($lst['title']   ?? '');
-            $subject = (string) ($lst['subject']  ?? '');
+            // Fanatically shows the title wherever a listing's subject is blank, and
+            // Luster needs a subject, so a blank one is saved as the title: what
+            // Fanatically showed. Fanatically's own test is empty(), so "0" is blank too.
+            $subject = !empty($lst['subject']) ? (string) $lst['subject'] : $title;
 
             // Overwrite: reuse the existing listing's actual dbtable so that member
             // rows land in the correct table, not a freshly generated orphan.

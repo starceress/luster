@@ -30,6 +30,7 @@ final class SampleTemplateData
     public const LISTING_TITLE   = 'Silver Crystal';
     public const LISTING_SUBJECT = 'Sailor Moon';
     public const LISTING_URL     = 'https://example.com/silver-crystal';
+    public const LISTING_DESCRIPTION = 'A fanlisting for everyone who loves the Silver Crystal.';
 
     public const LISTING_TITLE_A = 'Silver Crystal';
     public const LISTING_TITLE_B = 'Jedi Order';

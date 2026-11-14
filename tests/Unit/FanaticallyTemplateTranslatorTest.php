@@ -46,14 +46,25 @@ final class FanaticallyTemplateTranslatorTest extends TestCase
         self::assertStringContainsString('{listing_title}', $r->translatedContent);
     }
 
-    public function testStatsApprovedByIsNotTakenForLustersOwnApprovedBy(): void
+    public function testStatsSubjectBecomesTheSubjectOrTheTitle(): void
     {
-        // Fanatically's {approved_by} is a link with the network's full name; Luster's is
-        // an acronym. Same name, different meaning, so it must not pass on its name.
+        // Fanatically shows the title when a listing's subject is blank. A subject
+        // can still be blank in Luster (an import that kept a listing as it was, or
+        // a site-wide template), so this goes to the token that falls back to the
+        // title when the page is drawn, never to the bare {listing_subject}.
+        $r = $this->translate('templates/display/stats.php', 'display', 'Fanlisting for {subject}');
+        self::assertTrue($r->importable);
+        self::assertSame('Fanlisting for {listing_subject_or_title}', $r->translatedContent);
+    }
+
+    public function testStatsApprovedByBecomesTheLinkNotLustersAcronym(): void
+    {
+        // Fanatically's {approved_by} is a link with the network's full name; Luster's
+        // {approved_by} is an acronym. Same name, different meaning, so it goes to
+        // Luster's {approved_by_link}, never to its {approved_by}.
         $r = $this->translate('templates/display/stats.php', 'display', 'Network: {approved_by}');
-        self::assertFalse($r->importable);
-        self::assertSame(['{approved_by}'], $r->unmappedTokens);
-        self::assertStringNotContainsString('{network_status}', $r->translatedContent);
+        self::assertTrue($r->importable);
+        self::assertSame('Network: {approved_by_link}', $r->translatedContent);
     }
 
     public function testStatsApprovedByConditionStillMaps(): void
@@ -63,19 +74,24 @@ final class FanaticallyTemplateTranslatorTest extends TestCase
         self::assertSame('{if_approved_by}Approved{/if_approved_by}', $r->translatedContent);
     }
 
-    /** @dataProvider statsTokensTheStatsPageDoesNotFill */
-    public function testStatsOwnerAndCollectiveNameAreNotImportable(string $token): void
+    /** @dataProvider statsCollectiveTokens */
+    public function testStatsCollectiveLineBecomesTheSettingsOne(string $token, string $luster): void
     {
-        // public/embed/stats.php fills neither, so they'd show on the page as typed.
+        // The stats page fills Settings > General's Website Name, Website Public URL
+        // and Display Name, which mean the same as Fanatically's collective settings.
         $r = $this->translate('templates/display/stats.php', 'display', '<p>' . $token . '</p>');
-        self::assertFalse($r->importable);
-        self::assertSame([$token], $r->unmappedTokens);
+        self::assertTrue($r->importable);
+        self::assertSame('<p>' . $luster . '</p>', $r->translatedContent);
     }
 
-    /** @return array<string, array{string}> */
-    public static function statsTokensTheStatsPageDoesNotFill(): array
+    /** @return array<string, array{string, string}> */
+    public static function statsCollectiveTokens(): array
     {
-        return ['owner name' => ['{owner_name}'], 'collective name' => ['{collective_name}']];
+        return [
+            'owner name'      => ['{owner_name}', '{owner_name}'],
+            'collective name' => ['{collective_name}', '{site_name}'],
+            'collective url'  => ['{collective_url}', '{site_url}'],
+        ];
     }
 
     public function testStatsImportableWhenAllTokensMapped(): void
@@ -89,9 +105,10 @@ final class FanaticallyTemplateTranslatorTest extends TestCase
 
     public function testStatsNotImportableWithUnmappedToken(): void
     {
-        $r = $this->translate('templates/display/stats.php', 'display', '<p>{description}</p>');
+        // The stats page doesn't count approved and pending together.
+        $r = $this->translate('templates/display/stats.php', 'display', '<p>{total_count}</p>');
         self::assertFalse($r->importable);
-        self::assertContains('{description}', $r->unmappedTokens);
+        self::assertContains('{total_count}', $r->unmappedTokens);
     }
 
     // -----------------------------------------------------------------------
@@ -144,6 +161,8 @@ final class FanaticallyTemplateTranslatorTest extends TestCase
     /** @dataProvider collectiveStatsWithNoLusterMatch */
     public function testCollectiveStatsTokensWithNoLusterMatchAreNotImportable(string $token): void
     {
+        // Anything not mapped and not on the left-out list still stops the file, so a
+        // typo is never quietly removed.
         $r = $this->translate('templates/display/collective-stats.php', 'display', $token . 'x' . str_replace('{', '{/', $token));
         self::assertFalse($r->importable);
         self::assertContains($token, $r->unmappedTokens);
@@ -153,9 +172,8 @@ final class FanaticallyTemplateTranslatorTest extends TestCase
     public static function collectiveStatsWithNoLusterMatch(): array
     {
         return [
-            'newest owned condition' => ['{if_newest_owned}'],
-            'random owned condition' => ['{if_random_owned}'],
-            'owner name'             => ['{owner_name}'],
+            'a typo of a left-out condition' => ['{if_newest_owner}'],
+            'an unknown condition'           => ['{if_featured}'],
         ];
     }
 
@@ -549,6 +567,256 @@ final class FanaticallyTemplateTranslatorTest extends TestCase
         self::assertArrayHasKey($type, $paths, "Add {$type}'s file to pathFor()");
 
         return $paths[$type];
+    }
+
+    // -----------------------------------------------------------------------
+    // Comments Fanatically never showed (5B, B1)
+    // -----------------------------------------------------------------------
+
+    public function testCommentsFanaticallyNeverShowedAreRemovedFromAPage(): void
+    {
+        // Fanatically's own files list every tag in a comment at the top, most of
+        // them ones that page doesn't use. Fanatically removed comments before showing
+        // a page, so they don't stop the import.
+        $source = "<!--\nAVAILABLE TAGS\n{title} {form} {total_count}\n-->\n<p>{member_count} fans</p><!-- a note -->";
+
+        $r = $this->translate('templates/display/stats.php', 'display', $source);
+
+        self::assertTrue($r->importable);
+        self::assertTrue($r->commentsRemoved);
+        self::assertSame("\n<p>{stat_approved} fans</p>", $r->translatedContent);
+        self::assertFalse($this->translate('templates/display/stats.php', 'display', '<p>{member_count}</p>')->commentsRemoved);
+    }
+
+    public function testPhpCommentBlocksGoOnlyWhereFanaticallyRemovedThem(): void
+    {
+        // Stats, owned, joined and rules also remove a PHP comment block; the others don't.
+        $stats = $this->translate('templates/display/stats.php', 'display', '<?php /* my notes */ ?><p>{member_count}</p>');
+        self::assertTrue($stats->importable);
+        self::assertSame('<p>{stat_approved}</p>', $stats->translatedContent);
+
+        $collective = $this->translate('templates/display/collective-stats.php', 'display', '<?php /* my notes */ ?><p>{owned_count}</p>');
+        self::assertFalse($collective->importable);
+        self::assertTrue($collective->containsPhp);
+    }
+
+    public function testPhpInsideACommentWasNeverShownSoItGoesWithIt(): void
+    {
+        $r = $this->translate('templates/display/collective-stats.php', 'display', '<!-- <?php echo 1; ?> --><p>{owned_count}</p>');
+        self::assertTrue($r->importable);
+        self::assertFalse($r->containsPhp);
+    }
+
+    public function testEmailsAreLeftAsTheyAre(): void
+    {
+        $r = $this->translate('templates/email/join.txt', 'email', '<!-- not a comment in an email --> Dear {name},');
+        self::assertSame('<!-- not a comment in an email --> Dear {fan_name},', $r->translatedContent);
+        self::assertFalse($r->commentsRemoved);
+    }
+
+    // -----------------------------------------------------------------------
+    // What Luster can't show is left out and named (5B, B4)
+    // -----------------------------------------------------------------------
+
+    public function testAnFffBadgeBlockIsLeftOutWholeAndNamed(): void
+    {
+        $r = $this->translate('templates/display/stats.php', 'display', '<p>{member_count}</p>{if_fff_badge}<div class="fff">{fff_badge}</div>{/if_fff_badge}');
+
+        self::assertTrue($r->importable);
+        self::assertSame('<p>{stat_approved}</p>', $r->translatedContent);
+        self::assertSame(['the FansFansFans badge'], $r->leftOut);
+    }
+
+    public function testALeftOutValueStandingInTheTextIsTakenOut(): void
+    {
+        $r = $this->translate('templates/display/stats.php', 'display', '<p>{member_count}</p> {fff_badge}');
+        self::assertTrue($r->importable);
+        self::assertSame('<p>{stat_approved}</p> ', $r->translatedContent);
+        self::assertSame(['the FansFansFans badge'], $r->leftOut);
+    }
+
+    /**
+     * Taking a value out of a tag, a script or a style would leave it broken, so
+     * the file stays copy-by-hand and the token is named.
+     *
+     * @dataProvider leftOutValuesInsideMarkup
+     */
+    public function testALeftOutValueInsideMarkupRefusesTheFile(string $path, string $source, string $token): void
+    {
+        $r = $this->translate($path, 'display', $source);
+        self::assertFalse($r->importable);
+        self::assertStringContainsString('Luster can\'t show ' . $token . ', and here it\'s inside an HTML tag', (string) $r->manualOnlyReason);
+    }
+
+    /** @return array<string, array{string, string, string}> */
+    public static function leftOutValuesInsideMarkup(): array
+    {
+        $stats      = 'templates/display/stats.php';
+        $collective = 'templates/display/collective-stats.php';
+
+        return [
+            'an image address'           => [$stats, '<img src="{fff_badge}" alt="">', '{fff_badge}'],
+            'a link after a quoted >'    => [$collective, '<a title="a > b" href="{random_joined_url}">x</a>', '{random_joined_url}'],
+            'a script'                   => [$stats, '<script>var badge = "{fff_badge}";</script>', '{fff_badge}'],
+            'a style'                    => [$collective, '<style>.x { background: url({latest_joined_image}); }</style>', '{latest_joined_image}'],
+            'a tag that never ends'      => [$stats, '<p>{member_count}</p><img src="{fff_badge}"', '{fff_badge}'],
+        ];
+    }
+
+    /**
+     * A left-out condition inside a tag would leave the tag empty if its block
+     * were taken out (<img src="">, <a href="">), so the file stays a manual copy
+     * and the condition is named.
+     *
+     * @dataProvider leftOutConditionsInsideMarkup
+     */
+    public function testALeftOutConditionInsideMarkupRefusesTheFile(string $path, string $source, string $condition): void
+    {
+        $r = $this->translate($path, 'display', $source);
+
+        self::assertFalse($r->importable);
+        self::assertStringContainsString('Luster can\'t show ' . $condition . ', ', (string) $r->manualOnlyReason);
+        self::assertStringContainsString('inside an HTML tag', (string) $r->manualOnlyReason);
+        self::assertSame([], $r->leftOut);
+    }
+
+    /** @return array<string, array{string, string, string}> */
+    public static function leftOutConditionsInsideMarkup(): array
+    {
+        $stats      = 'templates/display/stats.php';
+        $collective = 'templates/display/collective-stats.php';
+
+        return [
+            'a badge picture'            => [$stats, '<p>{member_count}</p><img src="{if_fff_badge}{fff_badge}{/if_fff_badge}">', '{if_fff_badge}'],
+            'a random joined link'       => [$collective, '<a href="{if_random_joined}{random_joined_url}{/if_random_joined}">Random</a>', '{if_random_joined}'],
+            'a newest owned title'       => [$collective, '<a href="{newest_owned_url}" title="{if_newest_owned}newest{/if_newest_owned}">x</a>', '{if_newest_owned}'],
+            'a script'                   => [$stats, '<script>var b = "{if_fff_badge}on{/if_fff_badge}";</script>', '{if_fff_badge}'],
+        ];
+    }
+
+    /**
+     * A big Stats page that's within every limit comes over, and quickly: checking
+     * each token against every tag took over ten seconds on this one, enough for
+     * a few such files to time the import out. The limit is far above the time it
+     * takes now, so a slow machine doesn't fail it.
+     */
+    public function testABigStatsPageWithinTheLimitsComesOverQuickly(): void
+    {
+        $source = str_repeat('<i>x</i>{fff_badge}', 8_000); // about 150 KB in, 64 KB out
+        $start  = microtime(true);
+
+        $r = $this->translate('templates/display/stats.php', 'display', $source);
+
+        self::assertLessThan(5.0, microtime(true) - $start);
+        self::assertTrue($r->importable, (string) $r->manualOnlyReason);
+        self::assertSame(str_repeat('<i>x</i>', 8_000), $r->translatedContent);
+        self::assertSame(['the FansFansFans badge'], $r->leftOut);
+    }
+
+    public function testACollectiveStatsLikeFanaticallysComesOverWithWhatsLeftOutNamed(): void
+    {
+        $source = '{if_collective}<p><a href="{collective_url}">{collective_name}</a> by {owner_name}</p>{/if_collective}'
+            . '<p>{owned_count} owned</p>'
+            . '{if_wishlist}<p>Wishlist: {wishlist_count}</p>{/if_wishlist}'
+            . '{if_newest_owned}<p>Newest: <a href="{newest_owned_url}">{newest_owned_name}</a></p>{/if_newest_owned}'
+            . '{if_random_joined}<p><a href="{random_joined_url}">{random_joined_name}</a></p>{/if_random_joined}'
+            . '<p>{newest_owned_image}</p>'
+            . '{if_fff_collective_badge}{fff_collective_badge}{/if_fff_collective_badge}';
+
+        $r = $this->translate('templates/display/collective-stats.php', 'display', $source);
+
+        self::assertTrue($r->importable, implode(', ', $r->unmappedTokens) . ' ' . $r->manualOnlyReason);
+        self::assertSame(
+            '{if_site_name}<p><a href="{site_url}">{site_name}</a> by {owner_name}</p>{/if_site_name}<p>{owned_active} owned</p><p></p>',
+            $r->translatedContent,
+        );
+        self::assertSame(
+            ['the FansFansFans badge', 'the wishlist count', 'the newest fanlisting line', 'a random joined fanlisting', "the newest fanlisting's picture"],
+            $r->leftOut,
+        );
+    }
+
+    public function testAnythingNotOnTheLeftOutListStillStopsTheFile(): void
+    {
+        $r = $this->translate('templates/display/stats.php', 'display', '{if_fff_badge}x{/if_fff_badge}{fff_badges}');
+        self::assertFalse($r->importable);
+        self::assertSame(['{fff_badges}'], $r->unmappedTokens);
+    }
+
+    // -----------------------------------------------------------------------
+    // Conditions must open and close in order
+    // -----------------------------------------------------------------------
+
+    /** @dataProvider conditionsOutOfOrder */
+    public function testConditionsThatDontOpenAndCloseInOrderAreRefused(string $source, string $named): void
+    {
+        $r = $this->translate('templates/display/stats.php', 'display', $source);
+        self::assertFalse($r->importable);
+        self::assertStringContainsString('Its ' . $named . ' block doesn\'t open and close in order', (string) $r->manualOnlyReason);
+    }
+
+    /** @return array<string, array{string, string}> */
+    public static function conditionsOutOfOrder(): array
+    {
+        return [
+            'never closed'             => ['{if_description}<p>{description}</p>', '{if_description}'],
+            'closed before it opens'   => ['{/if_opened_date}x{if_opened_date}', '{/if_opened_date}'],
+            'crossing another'         => ['{if_description}a{if_opened_date}b{/if_description}c{/if_opened_date}', '{/if_description}'],
+            'inside itself'            => ['{if_description}a{if_description}b{/if_description}{/if_description}', '{if_description}'],
+            'left behind by a removal' => ['{if_fff_badge}{if_approved_by}{/if_fff_badge}x{/if_approved_by}', '{/if_approved_by}'],
+        ];
+    }
+
+    public function testConditionsInOrderComeOver(): void
+    {
+        $source = '{if_description}a{if_opened_date}b{/if_opened_date}{/if_description}{if_description}c{/if_description}';
+        $r      = $this->translate('templates/display/stats.php', 'display', $source);
+        self::assertTrue($r->importable);
+    }
+
+    // -----------------------------------------------------------------------
+    // Fanatically's own files
+    // -----------------------------------------------------------------------
+
+    /**
+     * Fanatically 1.2.3's own Stats and collective Stats, with a line of the owner's
+     * added, come over whole apart from what Luster leaves out. This only runs where
+     * the Fanatically download sits in the checkout as fanatically.zip, since its
+     * files can't be shipped with Luster; the tests above cover the same shapes
+     * everywhere.
+     *
+     * @dataProvider fanaticallysOwnPages
+     * @param list<string> $leftOut
+     */
+    public function testFanaticallysOwnStatsPagesComeOver(string $file, string $added, array $leftOut): void
+    {
+        $zipPath = dirname(__DIR__, 2) . '/fanatically.zip';
+        if (!is_file($zipPath) || !class_exists(\ZipArchive::class)) {
+            self::markTestSkipped('Needs the Fanatically download as fanatically.zip in the checkout.');
+        }
+        $zip = new \ZipArchive();
+        self::assertTrue($zip->open($zipPath));
+        $text = $zip->getFromName('admin/default-templates/display/' . $file);
+        $zip->close();
+        self::assertIsString($text);
+
+        $r = $this->translate('templates/display/' . $file, 'display', $text . "\n" . $added);
+
+        self::assertTrue($r->importable, implode(', ', $r->unmappedTokens) . ' ' . $r->manualOnlyReason);
+        self::assertTrue($r->commentsRemoved);
+        self::assertSame($leftOut, $r->leftOut);
+    }
+
+    /** @return array<string, array{string, string, list<string>}> */
+    public static function fanaticallysOwnPages(): array
+    {
+        return [
+            'stats'            => ['stats.php', '<p>Thanks for visiting {title}!</p>', ['the FansFansFans badge']],
+            'collective stats' => ['collective-stats.php', '<p>{owned_count} and counting!</p>', [
+                'the FansFansFans badge', 'the wishlist count', 'the newest fanlisting line',
+                'the random fanlisting line', 'a random joined fanlisting', 'the newest joined fanlisting',
+            ]],
+        ];
     }
 
     public function testTranslationResultIsReadonly(): void

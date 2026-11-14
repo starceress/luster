@@ -39,21 +39,24 @@ final class TemplateContracts
      * @var array<string, array{values: list<string>, conditions: list<string>, needs: list<string>, needs_one_of: list<string>, why: string}>
      */
     private const PAGES = [
-        // public/embed/stats.php
+        // public/embed/stats.php ({previous_owners} through PreviousOwnersRenderer)
         'stats_template' => [
-            'values'       => ['listing_title', 'listing_subject', 'listing_url', 'stat_opened', 'stat_updated',
-                               'stat_approved', 'stat_pending', 'stat_countries', 'stat_newmembers'],
-            'conditions'   => ['approved_by'],
+            'values'       => ['listing_title', 'listing_subject', 'listing_subject_or_title', 'listing_url',
+                               'listing_description', 'stat_opened', 'stat_updated', 'stat_approved', 'stat_pending',
+                               'stat_countries', 'stat_newmembers', 'approved_by_link', 'site_name', 'site_url',
+                               'owner_name', 'previous_owners'],
+            'conditions'   => ['approved_by', 'listing_description', 'stat_updated', 'stat_opened', 'stat_newmembers',
+                               'site_name', 'previous_owners'],
             'needs'        => [],
             'needs_one_of' => [],
             'why'          => '',
         ],
         // public/embed/collective-stats.php
         'collective_stats_template' => [
-            'values'       => ['site_name', 'owned_active', 'owned_upcoming', 'joined_active', 'members_approved',
-                               'members_pending', 'affiliates_sitewide', 'affiliates_total', 'owned_newest_subject',
-                               'owned_newest_url', 'owned_random_subject', 'owned_random_url'],
-            'conditions'   => ['owned_upcoming', 'pending', 'affiliates_sitewide', 'affiliates_total'],
+            'values'       => ['site_name', 'site_url', 'owner_name', 'owned_active', 'owned_upcoming', 'joined_active',
+                               'members_approved', 'members_pending', 'affiliates_sitewide', 'affiliates_total',
+                               'owned_newest_subject', 'owned_newest_url', 'owned_random_subject', 'owned_random_url'],
+            'conditions'   => ['owned_upcoming', 'pending', 'affiliates_sitewide', 'affiliates_total', 'site_name'],
             'needs'        => [],
             'needs_one_of' => [],
             'why'          => '',

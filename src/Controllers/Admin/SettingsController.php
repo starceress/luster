@@ -824,6 +824,11 @@ final class SettingsController extends AdminController
             $affiliatesTotal > 0 ? '$1' : '',
             $tpl,
         );
+        $tpl = (string) preg_replace(
+            '/\{if_site_name\}(.*?)\{\/if_site_name\}/s',
+            (string) $config->get('site_name', '') !== '' ? '$1' : '',
+            $tpl,
+        );
 
         $siteName = (string) $config->get('site_name', 'Collective');
 
@@ -842,6 +847,8 @@ final class SettingsController extends AdminController
                 '{owned_newest_title}', '{owned_newest_subject}', '{owned_newest_url}',
                 '{owned_random_title}', '{owned_random_subject}', '{owned_random_url}',
                 '{tfl_url}', '{tafl_url}',
+                // Last, so the owner's own text is never read again as a token.
+                '{site_url}', '{owner_name}',
             ],
             [
                 $e($siteName),
@@ -873,6 +880,8 @@ final class SettingsController extends AdminController
                 $e($random !== null ? $random->url     : ''),
                 'https://thefanlistings.org/',
                 'https://www.animefanlistings.com/',
+                $e((string) $config->get('site_url', '')),
+                $e((string) $config->get('owner_name', '')),
             ],
             $tpl,
         );

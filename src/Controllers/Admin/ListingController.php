@@ -44,6 +44,7 @@ use Luster\Support\MemberStorageUnavailable;
 use Luster\Repositories\PreviousOwnersRepo;
 use Luster\Repositories\SiteSettingsRepo;
 use Luster\Support\AffiliateRowRenderer;
+use Luster\Support\ApprovedByLink;
 use Luster\Support\CodesTemplateRenderer;
 use Luster\Support\DateFormatter;
 use Luster\Support\FormTemplateRenderer;
@@ -2351,23 +2352,37 @@ final class ListingController extends AdminController
         $updatedDate = DateFormatter::mostRecent($memberDate, $adminDate);
         $updatedStr  = $updatedDate ?? 'N/A';
 
+        $description = $settingsRepo->getDescription((int) $listing->id);
+        $siteName    = (string) $config->get('site_name', '');
+
         $values = [
-            'stat_opened'     => $listing->opened ?? '',
-            'stat_updated'    => $updatedStr,
-            'stat_approved'   => (string) $approved,
-            'stat_pending'    => (string) $pending,
-            'stat_countries'  => (string) $countries,
-            'stat_newmembers' => $newestFormatted,
-            'stat_growth'     => '0.00 members/day',
-            'listing_title'   => $listing->title,
-            'listing_subject' => $listing->subject ?? $listing->title,
-            'listing_url'     => $listing->url,
+            'stat_opened'         => $listing->opened ?? '',
+            'stat_updated'        => $updatedStr,
+            'stat_approved'       => (string) $approved,
+            'stat_pending'        => (string) $pending,
+            'stat_countries'      => (string) $countries,
+            'stat_newmembers'     => $newestFormatted,
+            'stat_growth'         => '0.00 members/day',
+            'listing_title'       => $listing->title,
+            'listing_subject'     => $listing->subject ?? $listing->title,
+            // Shared with the live page (public/embed/stats.php), so they can't differ.
+            'listing_subject_or_title' => $listing->subjectOrTitle(),
+            'listing_url'         => $listing->url,
+            'listing_description' => $description,
+            'site_name'           => $siteName,
+            'site_url'            => (string) $config->get('site_url', ''),
+            'owner_name'          => (string) $config->get('owner_name', ''),
         ];
         $conditions = [
-            'approved_by'  => $approvedBy !== '',
-            'tfl'          => $hasTflCategory,
-            'tafl'         => $hasTaflCategory,
-            'stat_pending' => $pending > 0,
+            'approved_by'         => $approvedBy !== '',
+            'tfl'                 => $hasTflCategory,
+            'tafl'                => $hasTaflCategory,
+            'stat_pending'        => $pending > 0,
+            'listing_description' => $description !== '',
+            'stat_updated'        => $updatedDate !== null,
+            'stat_opened'         => ($listing->opened ?? '') !== '',
+            'stat_newmembers'     => $newestFormatted !== '',
+            'site_name'           => $siteName !== '',
         ];
         $previousOwners = (new PreviousOwnersRepo($db))->getForListing((int) $listing->id);
         return self::renderStatsTemplate($tpl, $values, $conditions, $approvedBy, $hasTflCategory, $hasTaflCategory, $approvalUrl, $previousOwners);
@@ -2419,9 +2434,10 @@ final class ListingController extends AdminController
 
         $rendered = TemplateEngine::render($tpl, escaped: $values, raw: $rawValues, conditions: $conditions);
         $rendered = str_replace(
-            ['{approved_by}', '{network_name}', '{tfl_url}', '{tafl_url}', '{approval_url}'],
+            ['{approved_by}', '{approved_by_link}', '{network_name}', '{tfl_url}', '{tafl_url}', '{approval_url}'],
             [
                 $network,
+                ApprovedByLink::html($approvedBy, $approvalUrl),
                 $networkName,
                 htmlspecialchars($tflUrl, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
                 htmlspecialchars($taflUrl, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
@@ -3889,41 +3905,64 @@ final class ListingController extends AdminController
         // regardless of how much higher the approved count is.
         $sampleNewest = self::formatNewestMembers($sliced, $sampleApprovedCount, $newestLimit);
 
-        $sampleValues = [
-            'stat_opened'     => '2020-01-15',
-            'stat_updated'    => '2026-06-10',
-            'stat_approved'   => (string) $sampleApprovedCount,
-            'stat_pending'    => '3',
-            'stat_countries'  => '12',
-            'stat_newmembers' => $sampleNewest,
-            'stat_growth'     => '0.71 members/day',
-            'listing_title'   => SampleTemplateData::LISTING_TITLE,
-            'listing_subject' => SampleTemplateData::LISTING_SUBJECT,
-            'listing_url'     => SampleTemplateData::LISTING_URL,
+        // The site's own name, address and owner, as the real page shows them.
+        $config   = $this->app->getConfig();
+        $siteName = (string) $config->get('site_name', '');
+        $site     = [
+            'site_name'  => $siteName,
+            'site_url'   => (string) $config->get('site_url', ''),
+            'owner_name' => (string) $config->get('owner_name', ''),
         ];
+
+        $sampleValues = [
+            'stat_opened'         => '2020-01-15',
+            'stat_updated'        => '2026-06-10',
+            'stat_approved'       => (string) $sampleApprovedCount,
+            'stat_pending'        => '3',
+            'stat_countries'      => '12',
+            'stat_newmembers'     => $sampleNewest,
+            'stat_growth'         => '0.71 members/day',
+            'listing_title'       => SampleTemplateData::LISTING_TITLE,
+            'listing_subject'     => SampleTemplateData::LISTING_SUBJECT,
+            'listing_subject_or_title' => SampleTemplateData::LISTING_SUBJECT,
+            'listing_url'         => SampleTemplateData::LISTING_URL,
+            'listing_description' => SampleTemplateData::LISTING_DESCRIPTION,
+        ] + $site;
         $sampleConditions = [
-            'approved_by'  => true,
-            'tfl'          => true,
-            'tafl'         => false,
-            'stat_pending' => true,
+            'approved_by'         => true,
+            'tfl'                 => true,
+            'tafl'                => false,
+            'stat_pending'        => true,
+            'listing_description' => true,
+            'stat_updated'        => true,
+            'stat_opened'         => true,
+            'stat_newmembers'     => $sampleNewest !== '',
+            'site_name'           => $siteName !== '',
         ];
         $emptyValues = [
-            'stat_opened'     => '',
-            'stat_updated'    => 'N/A',
-            'stat_approved'   => '0',
-            'stat_pending'    => '0',
-            'stat_countries'  => '0',
-            'stat_newmembers' => '',
-            'stat_growth'     => '0.00 members/day',
-            'listing_title'   => SampleTemplateData::LISTING_TITLE,
-            'listing_subject' => SampleTemplateData::LISTING_SUBJECT,
-            'listing_url'     => SampleTemplateData::LISTING_URL,
-        ];
+            'stat_opened'         => '',
+            'stat_updated'        => 'N/A',
+            'stat_approved'       => '0',
+            'stat_pending'        => '0',
+            'stat_countries'      => '0',
+            'stat_newmembers'     => '',
+            'stat_growth'         => '0.00 members/day',
+            'listing_title'       => SampleTemplateData::LISTING_TITLE,
+            'listing_subject'     => SampleTemplateData::LISTING_SUBJECT,
+            'listing_subject_or_title' => SampleTemplateData::LISTING_SUBJECT,
+            'listing_url'         => SampleTemplateData::LISTING_URL,
+            'listing_description' => '',
+        ] + $site;
         $emptyConditions = [
-            'approved_by'  => false,
-            'tfl'          => false,
-            'tafl'         => false,
-            'stat_pending' => false,
+            'approved_by'         => false,
+            'tfl'                 => false,
+            'tafl'                => false,
+            'stat_pending'        => false,
+            'listing_description' => false,
+            'stat_updated'        => false,
+            'stat_opened'         => false,
+            'stat_newmembers'     => false,
+            'site_name'           => $siteName !== '',
         ];
 
         // Two sample owners — one with a URL, one without — so the preview also

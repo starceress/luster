@@ -2035,7 +2035,10 @@ final class ImportController extends AdminController
             $session->set('lstr_flash_error', 'Requested template file not found in the current session.');
             return Response::redirect($b . '/admin/import/fanatically/templates/preview');
         }
-        $text = (string) $this->tplRescueRow($entry, new FanaticallyTemplateTranslator())['translated_content'];
+        // A file that imports downloads as it would be saved. One that can't comes as
+        // the owner wrote it, comments and all, to copy over by hand.
+        $row  = $this->tplRescueRow($entry, new FanaticallyTemplateTranslator());
+        $text = !empty($row['importable']) ? (string) $row['translated_content'] : (string) ($entry['content'] ?? '');
 
         // Two folders' stats.php mustn't download under one name.
         $path = (string) $t['source_path'];
@@ -2465,6 +2468,8 @@ final class ImportController extends AdminController
                 'target_template_key'   => null,
                 'importable'            => false,
                 'manual_only_reason'    => $hold,
+                'comments_removed'      => false,
+                'left_out'              => [],
             ];
         }
 
@@ -2482,6 +2487,9 @@ final class ImportController extends AdminController
             'target_template_key'   => $result->targetTemplateKey,
             'importable'            => $result->importable,
             'manual_only_reason'    => $result->manualOnlyReason,
+            // What the translation took out, for the preview to say before it's ticked.
+            'comments_removed'      => $result->commentsRemoved,
+            'left_out'              => $result->leftOut,
         ];
     }
 

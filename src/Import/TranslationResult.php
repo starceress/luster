@@ -27,6 +27,12 @@ namespace Luster\Import;
  * differently (Fanatically's lost-password email), or the translation lacks
  * something its destination needs (a form, a list block, a set-password link;
  * see TemplateContracts::missing()). Such entries are always preview_only.
+ *
+ * commentsRemoved says the translation dropped comments Fanatically never showed,
+ * and leftOut names the parts Luster can't show that were taken out (an FFF
+ * badge...), so the preview can say so before the owner ticks it. translatedContent
+ * is always the translation; the preview's download gives the owner's original
+ * instead when the file can't come over.
  */
 final class TranslationResult
 {
@@ -39,5 +45,8 @@ final class TranslationResult
         public readonly ?string $targetTemplateKey,
         public readonly bool    $importable,
         public readonly ?string $manualOnlyReason = null,
+        public readonly bool    $commentsRemoved = false,
+        /** @var list<string> */
+        public readonly array   $leftOut = [],
     ) {}
 }

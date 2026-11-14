@@ -19,6 +19,7 @@ use Luster\Repositories\ListingSettingsRepo;
 use Luster\Repositories\MemberRepo;
 use Luster\Repositories\PreviousOwnersRepo;
 use Luster\Repositories\SiteSettingsRepo;
+use Luster\Support\ApprovedByLink;
 use Luster\Support\DateFormatter;
 use Luster\Support\ListingTemplateResolver;
 use Luster\Support\MemberStorageUnavailable;
@@ -265,7 +266,28 @@ $_lusterNetworkName = implode(' & ', $_lusterNetworkNames);
 $_lusterTflUrl  = ($_lusterApprovedBy === 'tfl'  && $_lusterApprovalUrl !== '') ? $_lusterApprovalUrl : 'https://thefanlistings.org/';
 $_lusterTaflUrl = ($_lusterApprovedBy === 'tafl' && $_lusterApprovalUrl !== '') ? $_lusterApprovalUrl : 'https://www.animefanlistings.com/';
 
-// Conditional blocks — must run before flat str_replace
+// {site_name} / {site_url} / {owner_name}: Settings > General (Website Name,
+// Website Public URL, Display Name), the same values the emails use.
+$_lusterConfig   = $_lusterApp->getConfig();
+$_lusterSiteName = (string) $_lusterConfig->get('site_name', '');
+$_lusterSiteUrl  = (string) $_lusterConfig->get('site_url', '');
+$_lusterOwner    = (string) $_lusterConfig->get('owner_name', '');
+
+// Conditional blocks — must run before the tokens are filled in
+$_lusterConditions = [
+    'listing_description' => $luster_description !== '',
+    'stat_updated'        => $_lusterUpdatedDate !== null,
+    'stat_opened'         => $_lusterListing->joined !== null,
+    'stat_newmembers'     => $_lusterNewMembers !== '',
+    'site_name'           => $_lusterSiteName !== '',
+];
+foreach ($_lusterConditions as $_lusterCondition => $_lusterShown) {
+    $_lusterTemplate = (string) preg_replace(
+        '/\{if_' . $_lusterCondition . '\}(.*?)\{\/if_' . $_lusterCondition . '\}/s',
+        $_lusterShown ? '$1' : '',
+        $_lusterTemplate,
+    );
+}
 $_lusterTemplate = (string) preg_replace(
     '/\{if_approved_by\}(.*?)\{\/if_approved_by\}/s',
     $_lusterApprovedBy !== '' ? '$1' : '',
@@ -287,45 +309,32 @@ $_lusterTemplate = (string) preg_replace(
     $_lusterTemplate,
 );
 
-$_lusterHtml = str_replace(
-    [
-        '{stat_opened}',
-        '{stat_updated}',
-        '{stat_approved}',
-        '{stat_pending}',
-        '{stat_countries}',
-        '{stat_newmembers}',
-        '{stat_growth}',
-        '{stat_growth_rate}',
-        '{listing_title}',
-        '{listing_subject}',
-        '{listing_url}',
-        '{approved_by}',
-        '{network_name}',
-        '{tfl_url}',
-        '{tafl_url}',
-        '{approval_url}',
-    ],
-    [
-        $_lusterOpened,
-        $_lusterUpdated,
-        (string) $_lusterApproved,
-        (string) $_lusterPending,
-        (string) $_lusterCountries,
-        $_lusterNewMembers,
-        $_lusterGrowth . ' members/day',
-        $_lusterGrowth,
-        htmlspecialchars($_lusterListing->title,   ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
-        htmlspecialchars($_lusterListing->subject, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
-        htmlspecialchars($_lusterListing->url,     ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
-        $_lusterNetwork,
-        $_lusterNetworkName,
-        htmlspecialchars($_lusterTflUrl,      ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
-        htmlspecialchars($_lusterTaflUrl,     ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
-        htmlspecialchars($_lusterApprovalUrl, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
-    ],
-    $_lusterTemplate,
-);
+// strtr() fills every token in one pass, so text a token brings in (a title, a
+// description, the owner's name) is never read again as another token.
+$_lusterHtml = strtr($_lusterTemplate, [
+    '{stat_opened}'         => $_lusterOpened,
+    '{stat_updated}'        => $_lusterUpdated,
+    '{stat_approved}'       => (string) $_lusterApproved,
+    '{stat_pending}'        => (string) $_lusterPending,
+    '{stat_countries}'      => (string) $_lusterCountries,
+    '{stat_newmembers}'     => $_lusterNewMembers,
+    '{stat_growth}'         => $_lusterGrowth . ' members/day',
+    '{stat_growth_rate}'    => $_lusterGrowth,
+    '{listing_title}'       => htmlspecialchars($_lusterListing->title,   ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
+    '{listing_subject}'     => htmlspecialchars($_lusterListing->subject, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
+    '{listing_subject_or_title}' => htmlspecialchars($_lusterListing->subjectOrTitle(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
+    '{listing_url}'         => htmlspecialchars($_lusterListing->url,     ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
+    '{listing_description}' => $luster_description,
+    '{approved_by}'         => $_lusterNetwork,
+    '{approved_by_link}'    => ApprovedByLink::html($_lusterApprovedBy, $_lusterApprovalUrl),
+    '{network_name}'        => $_lusterNetworkName,
+    '{tfl_url}'             => htmlspecialchars($_lusterTflUrl,      ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
+    '{tafl_url}'            => htmlspecialchars($_lusterTaflUrl,     ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
+    '{approval_url}'        => htmlspecialchars($_lusterApprovalUrl, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
+    '{site_name}'           => htmlspecialchars($_lusterSiteName,    ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
+    '{site_url}'            => htmlspecialchars($_lusterSiteUrl,     ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
+    '{owner_name}'          => htmlspecialchars($_lusterOwner,       ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
+]);
 
 // Previous Owners — the true final step, after every other stats token
 // substitution above has completed. See the shield() call in section 5.

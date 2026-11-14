@@ -73,6 +73,8 @@ final class TemplateContractsCheck
         }
 
         self::checkOwnedNames($report, $site, $listing);
+        self::checkStatsValues($report, $site, $listing);
+        self::checkSubjectOrTitle($report, $site, $listing);
         self::checkPinsRenderTheSame($report, $site, $listing);
 
         FreshInstallCheck::checkNothingWasLogged($report, $site);
@@ -137,6 +139,122 @@ final class TemplateContractsCheck
             foreach ($original as $row) {
                 $set->execute(['title' => $row['title'], 'subject' => $row['subject'], 'url' => $row['url'], 'id' => (int) $row['listingid']]);
             }
+        }
+    }
+
+    /**
+     * The Stats tokens added for Fanatically's Stats must draw the right values,
+     * not just something: the description (escaped), the approving network as a
+     * link to the saved approval page, the site's name, address and owner from
+     * Settings, and each "only when" condition both ways, checked against the value
+     * it stands for. Drawn with everything set, then with nothing, and all of it put
+     * back afterwards.
+     */
+    private static function checkStatsValues(Report $report, LusterSite $site, int $listing): void
+    {
+        $e      = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $config = $site->config();
+        $tpl    = "<p>values-check</p>\n[D:{if_listing_description}{listing_description}{/if_listing_description}]"
+            . "[A:{approved_by_link}][S:{if_site_name}{site_name}|{site_url}|{owner_name}{/if_site_name}]"
+            . "[O:{if_stat_opened}yes{/if_stat_opened}|{stat_opened}][U:{if_stat_updated}yes{/if_stat_updated}|{stat_updated}]"
+            . "[N:{if_stat_newmembers}yes{/if_stat_newmembers}|{stat_newmembers}]";
+
+        $pdo          = $site->pdo();
+        $beforeTpl    = self::save($site, 'stats_template', 'listing', $listing, $tpl); // makes the settings row if needed
+        $settings     = $site->rows('SELECT description, approved_by, approval_url FROM lstr_fanlisting_settings WHERE fanlisting_id = ?', [$listing])[0];
+        $opened       = $site->value('SELECT opened FROM owned WHERE listingid = ?', [$listing]);
+        $setSettings  = $pdo->prepare('UPDATE lstr_fanlisting_settings SET description = :d, approved_by = :a, approval_url = :u WHERE fanlisting_id = :id');
+        $setOpened    = $pdo->prepare('UPDATE owned SET opened = :o WHERE listingid = :id');
+
+        $states = [
+            'everything set' => ['d' => 'Values <check> & co', 'a' => 'tfl', 'u' => 'https://example.com/approved?x=1&y=2', 'o' => '2020-01-15'],
+            'nothing set'    => ['d' => '', 'a' => '', 'u' => '', 'o' => null],
+        ];
+        try {
+            foreach ($states as $state => $v) {
+                $setSettings->execute(['d' => $v['d'], 'a' => $v['a'], 'u' => $v['u'], 'id' => $listing]);
+                $setOpened->execute(['o' => $v['o'], 'id' => $listing]);
+                $page = $site->browser->get('/embed-host.php?embed=stats&listing=' . $listing);
+
+                $part     = static fn(string $tag): ?string => preg_match('~\[' . $tag . ':(.*?)\]~s', $page->body, $m) === 1 ? $m[1] : null;
+                $link     = $v['a'] === 'tfl' ? '<a href="' . $e($v['u']) . '">The Fanlistings Network</a>' : '';
+                $siteLine = $e((string) $config->get('site_name', '')) . '|' . $e((string) $config->get('site_url', '')) . '|' . $e((string) $config->get('owner_name', ''));
+
+                $report->check("stats values, {$state}: the description, escaped", $part('D') === $e($v['d']), (string) $part('D') . ' | ' . $page->excerpt());
+                $report->check("stats values, {$state}: the approving network as a link", $part('A') === $link, (string) $part('A'));
+                $report->check("stats values, {$state}: the site's name, address and owner", $part('S') === $siteLine, (string) $part('S'));
+                // Each block shows exactly when its value isn't the page's "nothing" word.
+                foreach (['O' => 'Unknown', 'U' => 'N/A', 'N' => ''] as $tag => $nothing) {
+                    $pieces = explode('|', (string) $part($tag), 2);
+                    $shown  = $pieces[0] === 'yes';
+                    $value  = $pieces[1] ?? '';
+                    $report->check("stats values, {$state}: {$tag} shows only when its value is there", $part($tag) !== null && $shown === ($value !== $nothing), (string) $part($tag));
+                }
+                $report->check("stats values, {$state}: the opened date's block follows the listing", str_starts_with((string) $part('O'), $v['o'] === null ? '|' : 'yes|'), (string) $part('O'));
+            }
+        } finally {
+            $setSettings->execute(['d' => $settings['description'], 'a' => $settings['approved_by'], 'u' => $settings['approval_url'], 'id' => $listing]);
+            $setOpened->execute(['o' => $opened, 'id' => $listing]);
+            self::save($site, 'stats_template', 'listing', $listing, $beforeTpl);
+        }
+
+        // The collective Stats page fills the same three from Settings.
+        $before = self::save($site, 'collective_stats_template', 'collective', $listing, '<p>values-check</p>[S:{if_site_name}{site_name}|{site_url}|{owner_name}{/if_site_name}]');
+        try {
+            $page = $site->browser->get('/embed-host.php?embed=collective-stats&listing=' . $listing);
+        } finally {
+            self::save($site, 'collective_stats_template', 'collective', $listing, $before);
+        }
+        $expected = '[S:' . $e((string) $config->get('site_name', '')) . '|' . $e((string) $config->get('site_url', '')) . '|' . $e((string) $config->get('owner_name', '')) . ']';
+        $report->check("collective stats values: the site's name, address and owner", str_contains($page->body, $expected), $page->excerpt());
+    }
+
+    /**
+     * Fanatically's Stats {subject} shows the title when the subject is blank, and
+     * a Luster listing's subject can still be blank (an import that kept the
+     * listing as it was, or a site-wide template). So a translated Stats page must
+     * say "Fanlisting for Moon", never "Fanlisting for ", on the live page and in
+     * the listing's Preview, without the saved subject being filled in. Drawn with
+     * a subject, then a blank one, and all of it put back afterwards.
+     */
+    private static function checkSubjectOrTitle(Report $report, LusterSite $site, int $listing): void
+    {
+        $e      = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $result = (new FanaticallyTemplateTranslator())->translate('templates/display/stats.php', 'display', '<p>subject-check</p>[F:Fanlisting for {subject}]');
+        if (!$report->check('subject or title: a Stats page using {subject} comes over', $result->importable,
+            'unmapped: ' . implode(' ', $result->unmappedTokens) . '; reason: ' . (string) $result->manualOnlyReason)) {
+            return;
+        }
+
+        $original = $site->rows('SELECT title, subject FROM owned WHERE listingid = ?', [$listing])[0];
+        $set      = $site->pdo()->prepare('UPDATE owned SET title = :t, subject = :s WHERE listingid = :id');
+        $title    = 'Moon & Stars';
+        $before   = self::save($site, 'stats_template', 'listing', $listing, $result->translatedContent);
+
+        try {
+            foreach (['a subject' => 'Sailor <Moon>', 'a blank subject' => ''] as $state => $subject) {
+                $set->execute(['t' => $title, 's' => $subject, 'id' => $listing]);
+                $expected = '[F:Fanlisting for ' . $e($subject !== '' ? $subject : $title) . ']';
+
+                $page = $site->browser->get('/embed-host.php?embed=stats&listing=' . $listing);
+                $report->check("subject or title, {$state}: the live page names the listing", str_contains($page->body, $expected),
+                    'wanted ' . $expected . ' | ' . $page->excerpt());
+
+                // The Preview of the same template from the listing's Templates tab.
+                $site->browser->get('/public/admin/listings/' . $listing . '/edit');
+                $preview = $site->browser->post('/public/admin/listings/' . $listing . '/templates/preview', [
+                    'template_type' => 'stats',
+                    'template_html' => $result->translatedContent,
+                ]);
+                $report->check("subject or title, {$state}: the Preview names the listing the same way", str_contains($preview->body, $expected),
+                    'wanted ' . $expected . ' | ' . $preview->excerpt());
+
+                $saved = (string) $site->value('SELECT subject FROM owned WHERE listingid = ?', [$listing]);
+                $report->check("subject or title, {$state}: the saved subject is left as it was", $saved === $subject, 'saved: "' . $saved . '"');
+            }
+        } finally {
+            $set->execute(['t' => $original['title'], 's' => $original['subject'], 'id' => $listing]);
+            self::save($site, 'stats_template', 'listing', $listing, $before);
         }
     }
 

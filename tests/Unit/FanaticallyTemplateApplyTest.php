@@ -474,6 +474,34 @@ final class FanaticallyTemplateApplyTest extends TestCase
     }
 
     /**
+     * A page loses its comments and what Luster can't show before it's translated,
+     * and the preview says both before it's ticked. A file that imports downloads as
+     * it would be saved; one that can't downloads as the owner wrote it.
+     *
+     * @runInSeparateProcess
+     */
+    public function testThePreviewSaysWhatATranslationTookOut(): void
+    {
+        $controller = $this->makeController();
+        $this->upload($controller, [
+            'templates/display/stats.php'            => "<!-- my notes -->\n<p>{member_count}</p>{if_fff_badge}{fff_badge}{/if_fff_badge}",
+            'templates/display/collective-stats.php' => "<!-- keep me -->\n<p>{owned_count} {nonsense}</p>",
+        ]);
+
+        $page = html_entity_decode($this->previewPage($controller), ENT_QUOTES);
+        self::assertStringContainsString('Comments removed (Fanatically never showed them).', $page);
+        self::assertStringContainsString("Leaves out what Luster can't show: the FansFansFans badge.", $page);
+
+        $download = function (string $path) use ($controller): string {
+            ob_start();
+            $controller->templateDownload(new Request(['id' => (string) $this->rowOf($path)], [], ['REQUEST_METHOD' => 'GET'], [], []), []);
+            return (string) ob_get_clean();
+        };
+        self::assertSame("\n<p>{stat_approved}</p>", $download('templates/display/stats.php'));
+        self::assertSame("<!-- keep me -->\n<p>{owned_count} {nonsense}</p>", $download('templates/display/collective-stats.php'));
+    }
+
+    /**
      * The largest ZIP Luster accepts (the most template files, the most text) goes
      * through the upload and the preview inside a modest memory limit.
      *
