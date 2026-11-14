@@ -23,6 +23,7 @@ use Luster\Import\BellaBuffsImportSource;
 use Luster\Import\CodeSortImportSource;
 use Luster\Import\EnthusiastImportSource;
 use Luster\Import\FanaticallyImportSource;
+use Luster\Import\FanaticallyStockTemplates;
 use Luster\Import\FanaticallyTemplateTranslator;
 use Luster\Import\FanUpdateImportSource;
 use Luster\Import\ImageMigrator;
@@ -79,6 +80,23 @@ final class ImportController extends AdminController
     private const SESSION_BB_PENDING  = 'lstr_import_bb_pending';
 
     private const SUPPORTED_SOURCES = ['enthusiast', 'listing-admin', 'fanupdate', 'codesort', 'bellabuffs', 'fanatically'];
+
+    /** The largest template rescue ZIP accepted, the same as the picture ZIP. */
+    private const TPL_RESCUE_MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
+
+    /**
+     * The saved preview's rows at most, as JSON. The reader's caps keep them well
+     * below it (no file texts, a few short token warnings each); this backstop
+     * refuses a ZIP rather than let the preview page outgrow memory.
+     */
+    private const TPL_RESCUE_MAX_PREVIEW_BYTES = 16 * 1024 * 1024;
+
+    /** Unrecognised tokens kept per file for the preview, and how long each may be. */
+    private const TPL_RESCUE_TOKENS_KEPT = 5;
+    private const TPL_RESCUE_TOKEN_CHARS = 64;
+
+    /** No escaped slashes or Unicode, which would grow the saved preview for nothing. */
+    private const TPL_RESCUE_JSON = JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE;
 
     // Template keys that map to SiteSettingsRepo (collective scope) rather than
     // ListingSettingsRepo or EmailTemplateRepo. Add new collective keys here when
@@ -1647,8 +1665,8 @@ final class ImportController extends AdminController
         }
 
         $file = (array) $file;
-        if ($file['size'] > 20 * 1024 * 1024) {
-            $session->set('lstr_flash_error', 'ZIP file must be 20 MB or smaller.');
+        if ($file['size'] > self::TPL_RESCUE_MAX_UPLOAD_BYTES) {
+            $session->set('lstr_flash_error', 'ZIP file must be 50 MB or smaller. Zip your Fanatically templates folder and your fanlisting folders, not the whole site.');
             return Response::redirect($b . '/admin/import/fanatically/templates');
         }
 
@@ -1662,52 +1680,73 @@ final class ImportController extends AdminController
         $reader = new ZipTemplateReader();
         $ok     = $reader->read($file['tmp_name']);
         if (!$ok) {
-            $session->set('lstr_flash_error', 'Could not read ZIP archive: ' . $reader->getParseError());
+            $session->set('lstr_flash_error', 'Luster can\'t use this ZIP. ' . $reader->getParseError());
             return Response::redirect($b . '/admin/import/fanatically/templates');
         }
 
-        $entries          = $reader->getEntries();
-        $rejected         = $reader->getRejected();
-        $defaultComparison = $reader->compareToDefaults();
+        $rejected = $reader->getRejected();
 
-        if (empty($entries)) {
-            $session->set('lstr_flash_error', 'No recognised template files found in the ZIP archive.');
+        if ($reader->getEntries() === [] && $rejected === []) {
+            $session->set('lstr_flash_error', 'No Fanatically template files were found in the ZIP. Zip your Fanatically templates folder, or the whole Fanatically folder.');
             return Response::redirect($b . '/admin/import/fanatically/templates');
         }
 
-        $translator   = new FanaticallyTemplateTranslator();
-        $translations = [];
-        foreach ($entries as $entry) {
-            $path   = $entry['sourcePath'];
-            $result = $translator->translate($path, $entry['category'], $entry['content']);
-            $cmpResult = $defaultComparison[$path] ?? 'no_defaults_file';
-            $translations[$path] = [
-                'source_path'           => $path,
-                'category'              => $entry['category'],
-                'translated_content'    => $result->translatedContent,
-                'unmapped_tokens'       => $result->unmappedTokens,
-                'contains_php'          => $result->containsPhp,
-                'unsupported_structure' => $result->unsupportedStructure,
-                'target_template_key'   => $result->targetTemplateKey,
-                'importable'            => $result->importable,
-                'manual_only_reason'    => $result->manualOnlyReason,
-                'changed_from_default'  => $cmpResult !== 'matches_default',
-                'key_scope'             => $result->importable ? $this->getTemplateKeyScope($result->targetTemplateKey) : null,
-            ];
+        // Two files. The file texts go in their own, one JSON line each, written one
+        // at a time: the preview page never reads them, and the apply and the
+        // download read them a line at a time. The preview's rows keep a fingerprint
+        // of each translation instead of its text, and a few token warnings each.
+        $handle      = bin2hex(random_bytes(16));
+        $entriesPath = $this->tplRescueEntriesPath($handle);
+        $translator  = new FanaticallyTemplateTranslator();
+        $rows        = [];
+        $out         = fopen($entriesPath, 'xb');
+        if ($out === false) {
+            $session->set('lstr_flash_error', 'Luster couldn\'t save the preview. Check that storage/cache can be written to, then upload the ZIP again.');
+            return Response::redirect($b . '/admin/import/fanatically/templates');
         }
+        try {
+            foreach ($reader->getEntries() as $id => $entry) {
+                $rows[] = $this->tplRescuePreviewRow($id, $entry, $translator);
+                $line   = json_encode($entry, self::TPL_RESCUE_JSON) . "\n";
+                // A short write (a full disk) is as bad as a failed one.
+                if (fwrite($out, $line) !== strlen($line)) {
+                    throw new \RuntimeException('Luster couldn\'t save the preview.');
+                }
+            }
+            if (!fclose($out)) {
+                throw new \RuntimeException('Luster couldn\'t save the preview.');
+            }
+            $installRoot = $reader->getInstallRoot();
+            $shipped     = $reader->getShippedDefaultCount();
+            unset($reader);
 
-        $adminId = (int) $session->get('lstr_admin_id');
-        $handle  = bin2hex(random_bytes(16));
-        $payload = json_encode([
-            'admin_id'     => $adminId,
-            'created_at'   => time(),
-            'entries'      => $entries,
-            'rejected'     => $rejected,
-            'translations' => $translations,
-        ], JSON_THROW_ON_ERROR);
+            $meta = json_encode([
+                'admin_id'     => (int) $session->get('lstr_admin_id'),
+                'created_at'   => time(),
+                'install_root' => $installRoot,
+                'shipped'      => $shipped,
+                'rows'         => $rows,
+                'rejected'     => $rejected,
+            ], self::TPL_RESCUE_JSON);
+            unset($rows, $rejected);
 
-        $cachePath = LUSTER_BASE . '/storage/cache/tpl_rescue_' . $handle . '.json';
-        file_put_contents($cachePath, $payload, LOCK_EX);
+            // The rows are bounded by the reader's caps; this is the backstop.
+            if (strlen($meta) > self::TPL_RESCUE_MAX_PREVIEW_BYTES) {
+                $this->removeTplRescueFiles($handle);
+                $session->set('lstr_flash_error', 'Luster can\'t use this ZIP. Its file names are too long altogether to preview. Zip your Fanatically templates folder and your fanlisting folders, not the whole site.');
+                return Response::redirect($b . '/admin/import/fanatically/templates');
+            }
+            if (file_put_contents($this->tplRescueMetaPath($handle), $meta, LOCK_EX) !== strlen($meta)) {
+                throw new \RuntimeException('Luster couldn\'t save the preview.');
+            }
+        } catch (\Throwable $e) {
+            if (is_resource($out)) {
+                fclose($out);
+            }
+            $this->removeTplRescueFiles($handle);
+            $session->set('lstr_flash_error', 'Luster couldn\'t save the preview (' . $e->getMessage() . '). Check that storage/cache can be written to, then upload the ZIP again.');
+            return Response::redirect($b . '/admin/import/fanatically/templates');
+        }
 
         $session->set('lstr_tpl_rescue_handle', $handle);
 
@@ -1735,8 +1774,10 @@ final class ImportController extends AdminController
         $listings = (new ListingRepo($db, $this->app->getConfig()))->getAll();
 
         return $this->adminLayout('admin/import/fanatically-templates-preview.php', 'Import Fanatically Templates — Preview', 'import', [
-            'translations' => $payload['translations'],
+            'rows'         => $payload['rows'],
             'rejected'     => $payload['rejected'],
+            'install_root' => $payload['install_root'] ?? null,
+            'shipped'      => (int) ($payload['shipped'] ?? 0),
             'listings'     => $listings,
             'error'        => $error,
         ]);
@@ -1754,26 +1795,46 @@ final class ImportController extends AdminController
             return Response::redirect($b . '/admin/import/fanatically/templates');
         }
 
-        $pathParam = trim((string) $request->query('path', ''));
-        if ($pathParam === '' || !isset($payload['translations'][$pathParam])) {
+        $id = filter_var($request->query('id', ''), FILTER_VALIDATE_INT);
+        $t  = is_int($id) ? ($payload['rows'][$id] ?? null) : null;
+        if (!is_array($t)) {
             $session->set('lstr_flash_error', 'Requested template file not found in the current session.');
             return Response::redirect($b . '/admin/import/fanatically/templates/preview');
         }
-
-        $t = $payload['translations'][$pathParam];
         if ($t['importable']) {
             $session->set('lstr_flash_error', 'That template can be imported directly; download is only for preview-only entries.');
             return Response::redirect($b . '/admin/import/fanatically/templates/preview');
         }
 
-        $basename = basename($pathParam);
-        $safe     = preg_replace('/[^a-zA-Z0-9._-]/', '_', $basename);
+        $entry = null;
+        try {
+            foreach ($this->tplRescueEntries((string) $session->get('lstr_tpl_rescue_handle')) as $entryId => $candidate) {
+                if ($entryId === $id) {
+                    $entry = $candidate;
+                    break;
+                }
+            }
+        } catch (\Throwable) {
+            $entry = null;
+        }
+        if ($entry === null || ($entry['path'] ?? null) !== $t['source_path']) {
+            $session->set('lstr_flash_error', 'Requested template file not found in the current session.');
+            return Response::redirect($b . '/admin/import/fanatically/templates/preview');
+        }
+        $text = (string) $this->tplRescueRow($entry, new FanaticallyTemplateTranslator())['translated_content'];
+
+        // Two folders' stats.php mustn't download under one name.
+        $path = (string) $t['source_path'];
+        $name = ($t['level'] ?? null) === ZipTemplateReader::LEVEL_LISTING
+            ? basename((string) ($t['folder'] ?? '')) . '-' . basename($path)
+            : basename($path);
+        $safe = substr((string) preg_replace('/[^a-zA-Z0-9._-]/', '_', ltrim($name, '-')), -120);
 
         header('Content-Type: text/plain; charset=utf-8');
         header('Content-Disposition: attachment; filename="' . $safe . '"');
         header('X-Content-Type-Options: nosniff');
         header('Cache-Control: no-store');
-        echo $t['translated_content'];
+        echo $text;
         return Response::html('');
     }
 
@@ -1791,9 +1852,15 @@ final class ImportController extends AdminController
 
         // Listing ID is required for per-listing and email keys; collective keys ignore it.
         $listingId = (int) $request->post('listing_id', 0);
-        $selected  = (array) ($request->postAll()['selected'] ?? []);
+        $selected  = [];
+        foreach ((array) ($request->postAll()['selected'] ?? []) as $value) {
+            $id = filter_var($value, FILTER_VALIDATE_INT);
+            if (is_int($id) && isset($payload['rows'][$id])) {
+                $selected[$id] = true;
+            }
+        }
 
-        if (empty($selected)) {
+        if ($selected === []) {
             $session->set('lstr_flash_error', 'No templates were selected for import.');
             return Response::redirect($b . '/admin/import/fanatically/templates/preview');
         }
@@ -1813,42 +1880,38 @@ final class ImportController extends AdminController
         // between. So each selected file is translated again with today's rules,
         // and only imported when it's still allowed AND comes out exactly as the
         // owner saw it in the preview. Anything else is skipped and reported.
-        $translator    = new FanaticallyTemplateTranslator();
-        $entriesByPath = [];
-        foreach ((array) ($payload['entries'] ?? []) as $entry) {
-            if (is_array($entry) && isset($entry['sourcePath'])) {
-                $entriesByPath[(string) $entry['sourcePath']] = $entry;
-            }
-        }
+        $translator          = new FanaticallyTemplateTranslator();
         $changedSincePreview = [];
+        $found               = [];
 
         $db->beginTransaction();
         try {
-            foreach ($selected as $path) {
-                $path = (string) $path;
-                if (!isset($payload['translations'][$path])) {
+            foreach ($this->tplRescueEntries((string) $session->get('lstr_tpl_rescue_handle')) as $id => $entry) {
+                if (!isset($selected[$id])) {
                     continue;
                 }
-                $t = $payload['translations'][$path];
+                $found[$id] = true;
+                $t = $payload['rows'][$id];
+                // The saved texts must line up with the preview's rows.
+                if (($entry['path'] ?? null) !== $t['source_path']) {
+                    throw new \UnexpectedValueException('A saved file doesn\'t match its preview row.');
+                }
                 if (!$t['importable'] || $t['target_template_key'] === null) {
                     continue;
                 }
 
-                $entry   = $entriesByPath[$path] ?? null;
-                $current = $entry !== null
-                    ? $translator->translate($path, (string) ($entry['category'] ?? ''), (string) ($entry['content'] ?? ''))
-                    : null;
-                if ($current === null
-                    || !$current->importable
-                    || $current->targetTemplateKey !== $t['target_template_key']
-                    || $current->translatedContent !== $t['translated_content']
+                $current = $this->tplRescueRow($entry, $translator);
+                if (!$current['importable']
+                    || $current['target_template_key'] === null
+                    || $current['target_template_key'] !== $t['target_template_key']
+                    || !hash_equals((string) ($t['translated_sha256'] ?? ''), hash('sha256', (string) $current['translated_content']))
                 ) {
-                    $changedSincePreview[] = basename($path);
+                    $changedSincePreview[] = (string) $t['source_path'];
                     continue;
                 }
 
-                $key      = $current->targetTemplateKey;
-                $content  = $current->translatedContent;
+                $key      = (string) $current['target_template_key'];
+                $content  = (string) $current['translated_content'];
                 $keyScope = $this->getTemplateKeyScope($key);
 
                 if ($keyScope === 'collective') {
@@ -1888,12 +1951,24 @@ final class ImportController extends AdminController
                 }
                 // Per-listing/email keys with no listing selected are silently skipped.
             }
+            // Checked before committing: a picked file missing from the saved texts
+            // means the preview is incomplete, and nothing may be saved from it.
+            if (array_diff_key($selected, $found) !== []) {
+                throw new \UnexpectedValueException('A picked file is missing from the saved preview.');
+            }
             $db->commit();
         } catch (\Throwable $e) {
             // Any failure, not only a database one, so a save never stays half done
             // with its transaction open.
             if ($db->pdo()->inTransaction()) {
                 $db->rollBack();
+            }
+            if ($e instanceof \UnexpectedValueException || $e instanceof \JsonException) {
+                // An incomplete or damaged preview can't be used again.
+                $this->removeTplRescueFiles((string) $session->get('lstr_tpl_rescue_handle'));
+                $session->remove('lstr_tpl_rescue_handle');
+                $session->set('lstr_flash_error', 'Nothing was imported, because the saved preview is incomplete or damaged. Upload the ZIP again.');
+                return Response::redirect($b . '/admin/import/fanatically/templates');
             }
             $session->set('lstr_flash_error', 'Nothing was imported, because saving the templates failed: ' . $e->getMessage());
             return Response::redirect($b . '/admin/import/fanatically/templates/preview');
@@ -1903,7 +1978,7 @@ final class ImportController extends AdminController
             '%d template%s couldn\'t be imported because Luster\'s import rules changed since you uploaded the ZIP: %s. Upload the ZIP again to see the current preview.',
             count($changedSincePreview),
             count($changedSincePreview) === 1 ? '' : 's',
-            implode(', ', $changedSincePreview),
+            $this->tplRescueNameList($changedSincePreview),
         );
 
         $totalSaved = $savedCollective + $savedListing;
@@ -1917,9 +1992,8 @@ final class ImportController extends AdminController
             $session->set('lstr_flash_error', $changedNote);
         }
 
-        // Clean up temp file on success.
-        $handle = $session->get('lstr_tpl_rescue_handle');
-        $this->removeTplRescueFile(LUSTER_BASE . '/storage/cache/tpl_rescue_' . $handle . '.json');
+        // Clean up the saved preview on success.
+        $this->removeTplRescueFiles((string) $session->get('lstr_tpl_rescue_handle'));
         $session->remove('lstr_tpl_rescue_handle');
 
         $session->set('lstr_flash_success', $totalSaved . ' template' . ($totalSaved === 1 ? '' : 's') . ' imported successfully.');
@@ -1941,7 +2015,8 @@ final class ImportController extends AdminController
     // -------------------------------------------------------------------------
 
     /**
-     * Loads and validates the template rescue payload from the session-bound cache file.
+     * Loads and validates the template rescue preview (its rows, not the file texts)
+     * from the session-bound cache file.
      *
      * Returns [payload_array, null] on success, or [null, error_string] on failure.
      *
@@ -1954,8 +2029,9 @@ final class ImportController extends AdminController
             return [null, 'No template rescue session found. Please upload a ZIP file to start.'];
         }
 
-        $cachePath = LUSTER_BASE . '/storage/cache/tpl_rescue_' . $handle . '.json';
-        if (!is_file($cachePath)) {
+        $cachePath = $this->tplRescueMetaPath($handle);
+        if (!is_file($cachePath) || !is_file($this->tplRescueEntriesPath($handle))) {
+            $this->removeTplRescueFiles($handle);
             $session->remove('lstr_tpl_rescue_handle');
             return [null, 'Template rescue session has expired. Please upload the ZIP again.'];
         }
@@ -1970,14 +2046,16 @@ final class ImportController extends AdminController
         } catch (\JsonException) {
             return [null, 'Template rescue session file is corrupt. Please upload the ZIP again.'];
         }
+        unset($raw);
 
         $adminId = (int) $session->get('lstr_admin_id');
-        if (($payload['admin_id'] ?? -1) !== $adminId) {
+        if (!is_array($payload) || ($payload['admin_id'] ?? -1) !== $adminId) {
             return [null, 'Template rescue session does not belong to the current admin account.'];
         }
 
-        if (($payload['created_at'] ?? 0) < time() - 3600) {
-            $this->removeTplRescueFile($cachePath);
+        // A preview saved by an older version has no rows: start again.
+        if (($payload['created_at'] ?? 0) < time() - 3600 || !is_array($payload['rows'] ?? null)) {
+            $this->removeTplRescueFiles($handle);
             $session->remove('lstr_tpl_rescue_handle');
             return [null, 'Template rescue session has expired (over 1 hour old). Please upload the ZIP again.'];
         }
@@ -1985,15 +2063,179 @@ final class ImportController extends AdminController
         return [$payload, null];
     }
 
-    /**
-     * Removes a template rescue session file. It's only a cache, so a file that can't
-     * be removed is noted in the error log and never stops the page.
-     */
-    private function removeTplRescueFile(string $path): void
+    /** The saved preview: rows, rejected files, where the install is. */
+    private function tplRescueMetaPath(string $handle): string
     {
-        if (is_file($path) && !unlink($path)) {
-            error_log('[Luster] Template rescue: could not remove ' . basename($path));
+        return LUSTER_BASE . '/storage/cache/tpl_rescue_' . $handle . '.json';
+    }
+
+    /** The saved file texts, one JSON line per file, in row order. */
+    private function tplRescueEntriesPath(string $handle): string
+    {
+        return LUSTER_BASE . '/storage/cache/tpl_rescue_' . $handle . '.entries';
+    }
+
+    /**
+     * The saved files, one at a time, by row id. Only one is held in memory at once.
+     *
+     * @return \Generator<int, array<string, mixed>>
+     */
+    private function tplRescueEntries(string $handle): \Generator
+    {
+        $in = preg_match('/^[0-9a-f]{32}$/', $handle) === 1 ? fopen($this->tplRescueEntriesPath($handle), 'rb') : false;
+        if ($in === false) {
+            // The texts are gone or unreadable: the preview is incomplete.
+            throw new \UnexpectedValueException('Luster couldn\'t read the saved preview. Upload the ZIP again.');
         }
+        try {
+            $id = 0;
+            while (($line = fgets($in)) !== false) {
+                $entry = json_decode($line, true, 512, JSON_THROW_ON_ERROR);
+                yield $id++ => is_array($entry) ? $entry : [];
+            }
+        } finally {
+            fclose($in);
+        }
+    }
+
+    /**
+     * Removes a template rescue session's files. They're only a cache, so a file that
+     * can't be removed is noted in the error log and never stops the page.
+     */
+    private function removeTplRescueFiles(string $handle): void
+    {
+        if (preg_match('/^[0-9a-f]{32}$/', $handle) !== 1) {
+            return;
+        }
+        foreach ([$this->tplRescueMetaPath($handle), $this->tplRescueEntriesPath($handle)] as $path) {
+            if (is_file($path) && !unlink($path)) {
+                error_log('[Luster] Template rescue: could not remove ' . basename($path));
+            }
+        }
+    }
+
+    /**
+     * One file's row as the preview keeps it: tplRescueRow() without the text (a
+     * fingerprint instead), and with only the first few unrecognised tokens, each
+     * cut short, plus how many there were. A file can have hundreds, and keeping
+     * every one for every file could outgrow what Luster can hold.
+     *
+     * @param array<string, mixed> $entry
+     * @return array<string, mixed>
+     */
+    private function tplRescuePreviewRow(int $id, array $entry, FanaticallyTemplateTranslator $translator): array
+    {
+        $row = $this->tplRescueRow($entry, $translator);
+
+        $tokens = (array) $row['unmapped_tokens'];
+        $kept   = [];
+        foreach (array_slice($tokens, 0, self::TPL_RESCUE_TOKENS_KEPT) as $token) {
+            $token  = (string) $token;
+            $kept[] = mb_strlen($token) > self::TPL_RESCUE_TOKEN_CHARS
+                ? mb_substr($token, 0, self::TPL_RESCUE_TOKEN_CHARS - 3) . '...'
+                : $token;
+        }
+
+        $row['id']                = $id;
+        $row['unmapped_tokens']   = $kept;
+        $row['unmapped_count']    = count($tokens);
+        $row['translated_sha256'] = hash('sha256', (string) $row['translated_content']);
+        unset($row['translated_content']);
+
+        return $row;
+    }
+
+    /**
+     * Paths for a message: the first few, each cut short, and how many more.
+     *
+     * @param list<string> $paths
+     */
+    private function tplRescueNameList(array $paths): string
+    {
+        $shown = [];
+        foreach (array_slice($paths, 0, 10) as $path) {
+            $shown[] = mb_strlen($path) > 120 ? '...' . mb_substr($path, -117) : $path;
+        }
+        $more = count($paths) - count($shown);
+
+        return implode(', ', $shown) . ($more > 0 ? ' and ' . $more . ' more' : '');
+    }
+
+    /**
+     * One file's preview row: what it is, whether it's Fanatically's stock text, and
+     * its translation. The apply builds the row again from the stored file and only
+     * imports it when it still comes out as the owner saw it, so both must use this.
+     *
+     * Not offered for import, whatever the translator says: Fanatically's untouched
+     * defaults (Luster keeps its own), files Luster doesn't know or that Fanatically
+     * never used where they are, the stylesheet, and collective versions.
+     *
+     * @param array<string, mixed> $entry  one of ZipTemplateReader::getEntries()
+     * @return array<string, mixed>
+     */
+    private function tplRescueRow(array $entry, FanaticallyTemplateTranslator $translator): array
+    {
+        $category = (string) ($entry['category'] ?? '');
+        $kind     = (string) ($entry['kind'] ?? '');
+        $level    = (string) ($entry['level'] ?? '');
+        $content  = (string) ($entry['content'] ?? '');
+        $state    = (string) ($entry['state'] ?? FanaticallyStockTemplates::UNKNOWN);
+
+        // Stock first: an untouched stylesheet or collective version is still
+        // Fanatically's own default, and listed with the others.
+        $stock = !empty($entry['known']) && $state === FanaticallyStockTemplates::UNCHANGED;
+
+        $hold = null;
+        if (empty($entry['known'])) {
+            $hold = (string) ($entry['note'] ?? 'Luster doesn\'t know this file.');
+        } elseif (!$stock && $category === 'style') {
+            $hold = 'Fanatically\'s stylesheet styles its own class names (fan-...), not Luster\'s (fl-...), so Luster doesn\'t apply it. Download it to copy any styles you want into your site\'s stylesheet.';
+        } elseif (!$stock && $level === ZipTemplateReader::LEVEL_COLLECTIVE) {
+            $hold = 'This is Fanatically\'s collective version of ' . $kind . '. Luster can\'t import collective versions yet, so download it to copy by hand.';
+        }
+
+        $row = [
+            'source_path' => (string) ($entry['path'] ?? ''),
+            'category'    => $category,
+            'kind'        => $kind,
+            'level'       => $level,
+            'folder'      => $entry['folder'] ?? null,
+            'known'       => !empty($entry['known']),
+            'state'       => $state,
+            'reference'   => $entry['reference'] ?? null,
+            'conflict'    => $entry['conflict'] ?? null,
+            'stock'       => $stock,
+        ];
+
+        if ($hold !== null || $row['stock']) {
+            return $row + [
+                'translated_content'    => $content,
+                'unmapped_tokens'       => [],
+                'contains_php'          => false,
+                'unsupported_structure' => false,
+                'target_template_key'   => null,
+                'importable'            => false,
+                'manual_only_reason'    => $hold,
+                'key_scope'             => null,
+            ];
+        }
+
+        $result = $translator->translate(
+            ($category === 'email' ? 'templates/email/' : 'templates/display/') . $kind,
+            $category,
+            $content
+        );
+
+        return $row + [
+            'translated_content'    => $result->translatedContent,
+            'unmapped_tokens'       => $result->unmappedTokens,
+            'contains_php'          => $result->containsPhp,
+            'unsupported_structure' => $result->unsupportedStructure,
+            'target_template_key'   => $result->targetTemplateKey,
+            'importable'            => $result->importable,
+            'manual_only_reason'    => $result->manualOnlyReason,
+            'key_scope'             => $result->importable ? $this->getTemplateKeyScope($result->targetTemplateKey) : null,
+        ];
     }
 
     /**

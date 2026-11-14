@@ -58,6 +58,7 @@ final class FanaticallyTemplateTranslator
         'templates/display/codes.php'             => 'codes',
         'templates/display/collective-stats.php'  => 'collective_stats',
         'templates/display/owned-listings.php'    => 'owned_listings',
+        'templates/display/owned-listings-past.php' => 'owned_listings_past',
         'templates/display/owned-listing-item.php'=> 'owned_listing_item',
         'templates/display/joined.php'            => 'joined_listings',
         'templates/display/affiliate-item.php'    => 'affiliate_item',
@@ -85,6 +86,7 @@ final class FanaticallyTemplateTranslator
         'templates/email/kim-approved.txt'        => 'email_kim_approved',
         'templates/email/kim-suggestion.txt'      => 'email_kim_suggestion',
         'templates/email/admin-overdue-listings.txt' => 'email_admin_overdue',
+        'templates/email/admin-member-update.txt' => 'email_admin_member_update',
     ];
 
     /**
@@ -103,6 +105,7 @@ final class FanaticallyTemplateTranslator
         'codes'              => 'codes_template',
         'collective_stats'   => 'collective_stats_template',
         'owned_listings'     => 'owned_template',
+        'owned_listings_past' => null,           // Past listings page: no translation rules for it yet
         'owned_listing_item' => null,            // Row template; structurally incompatible
         'joined_listings'    => 'joined_template',
         'affiliate_item'     => null,            // Row template; structurally incompatible
@@ -130,6 +133,7 @@ final class FanaticallyTemplateTranslator
         'email_kim_approved'          => null,
         'email_kim_suggestion'        => null,
         'email_admin_overdue'         => null,
+        'email_admin_member_update'   => null,   // Admin notice of a member's update: Luster has no such email
     ];
 
     /**
