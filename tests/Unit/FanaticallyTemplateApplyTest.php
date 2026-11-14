@@ -9,6 +9,7 @@ use Luster\Core\Application;
 use Luster\Core\Database;
 use Luster\Core\Request;
 use Luster\Core\Response;
+use Luster\Import\TemplateRescueScope;
 use Luster\Import\ZipTemplateReader;
 use Luster\Repositories\EmailTemplateRepo;
 use Luster\Repositories\ListingRepo;
@@ -235,7 +236,7 @@ final class FanaticallyTemplateApplyTest extends TestCase
      * The apply form as the preview page fills it, with the given rows ticked.
      *
      * @param list<int> $rows
-     * @return array{pick: array<string, string>, expect: array<string, string>}
+     * @return array{pick: array<string, string>, expect: array<string, string>, scope: string}
      */
     private function formFor(ImportController $controller, array $rows): array
     {
@@ -243,7 +244,7 @@ final class FanaticallyTemplateApplyTest extends TestCase
         preg_match_all('~name="pick\[([^\]"]+)\]" value="(\d+)"~', $page, $picks, PREG_SET_ORDER);
         preg_match_all('~name="expect\[([^\]"]+)\]" value="([0-9a-f]{64})"~', $page, $expects, PREG_SET_ORDER);
 
-        $form = ['pick' => [], 'expect' => []];
+        $form = ['pick' => [], 'expect' => [], 'scope' => $this->scopeOf($page)];
         foreach ($picks as [, $dest, $row]) {
             if (in_array((int) $row, $rows, true)) {
                 $form['pick'][$dest] = $row;
@@ -255,6 +256,13 @@ final class FanaticallyTemplateApplyTest extends TestCase
         }
 
         return $form;
+    }
+
+    /** What a preview page's import form was drawn from (its upload and folder matches). */
+    private function scopeOf(string $page): string
+    {
+        self::assertSame(1, preg_match('~name="scope" value="([0-9a-f]{64})"~', $page, $m), 'The import form says what it was drawn from');
+        return $m[1];
     }
 
     /** @param array<string, mixed> $post */
@@ -402,11 +410,12 @@ final class FanaticallyTemplateApplyTest extends TestCase
         self::assertStringContainsString('Listing folder: site/moon', $page);
         self::assertStringContainsString('Listing folder: site/star', $page);
 
-        // Nothing can be ticked yet: the site-wide Stats would be a Global Template,
-        // which waits for the pins, and the two folders aren't matched to listings.
-        self::assertStringNotContainsString('class="importable-cb"', $page);
-        self::assertStringContainsString('Global Templates: Stats', $page);
-        self::assertStringContainsString('can&#039;t save this as a Global Template yet', $page);
+        // The site-wide Stats can become the Global Template, and the two folders'
+        // Stats go to their listings. All three wait for the folders to be matched:
+        // the matches say which listings the Global Template won't reach.
+        self::assertSame(0, substr_count($page, 'class="importable-cb"'));
+        self::assertStringContainsString('<strong>Global Templates: Stats</strong>', $page);
+        self::assertStringContainsString('Save the folder matches first: 2 of your fanlisting folders have their own Stats', $page);
         self::assertStringContainsString('<select name="listing[0]"', $page);
         self::assertStringContainsString('<select name="listing[1]"', $page);
         self::assertStringContainsString('Save the folder matches', $page);
@@ -995,7 +1004,7 @@ final class FanaticallyTemplateApplyTest extends TestCase
         $moon       = $this->addListing('Moon', 'https://site.net/moon/');
         $nothing    = hash('sha256', 'nothing saved');
         $dest       = static fn(string $column): array => [
-            'id' => 'listing:' . $moon . ':' . $column, 'type' => 'listing', 'key' => $column, 'scope' => $moon, 'gated' => null, 'candidates' => [0],
+            'id' => 'listing:' . $moon . ':' . $column, 'type' => 'listing', 'key' => $column, 'scope' => $moon, 'candidates' => [0],
         ];
         $destinations = ['listing:' . $moon . ':stats_template' => $dest('stats_template'), 'listing:' . $moon . ':codes_template' => $dest('codes_template')];
 
@@ -1003,7 +1012,7 @@ final class FanaticallyTemplateApplyTest extends TestCase
         $save->setAccessible(true);
         $db = $this->app->getDatabase();
         $db->beginTransaction();
-        $refused = $save->invoke(
+        $saved = $save->invoke(
             $controller,
             $db,
             new ListingRepo($db, $this->app->getConfig()),
@@ -1015,7 +1024,7 @@ final class FanaticallyTemplateApplyTest extends TestCase
         );
         $db->commit();
 
-        self::assertSame([], $refused);
+        self::assertSame(['refused' => [], 'pinned' => []], $saved);
         self::assertCount(1, $this->pdo->statementsMatching('/INSERT INTO lstr_fanlisting_settings/'));
         self::assertSame('<p>stats</p>', $this->listingTemplate($moon));
         self::assertSame('{each_code}{/each_code}', $this->listingTemplate($moon, 'codes_template'));
@@ -1026,24 +1035,382 @@ final class FanaticallyTemplateApplyTest extends TestCase
     // -------------------------------------------------------------------------
 
     /** @runInSeparateProcess */
-    public function testASiteWideStatsIsShownButCantBeSavedAsAGlobalTemplateYet(): void
+    public function testASiteWideStatsBecomesTheGlobalTemplate(): void
     {
         $controller = $this->makeController();
+        $this->addListing('Moon', 'https://site.net/moon/');
+        $this->pdo->exec("INSERT INTO lstr_fanlisting_settings (fanlisting_id, stats_template) VALUES (1, '<p>mine</p>')");
         $this->upload($controller, ['templates/display/stats.php' => '<p>{title}</p>']);
 
         $page = $this->previewPage($controller);
-        self::assertStringContainsString('Global Templates: Stats', $page);
-        self::assertStringContainsString('can&#039;t save this as a Global Template yet', $page);
-        self::assertStringNotContainsString('class="importable-cb"', $page);
-        self::assertStringNotContainsString('name="expect[', $page);
-        self::assertStringContainsString('download?id=0', $page, 'It can still be downloaded to copy by hand');
+        self::assertStringContainsString('<strong>Global Templates: Stats</strong>', $page);
+        self::assertStringContainsString('1 listing has its own Stats template, which still wins there.', $page);
 
+        $this->submit($controller, [0]);
+
+        self::assertSame('Imported 1 template: Global Templates: Stats.', $_SESSION['lstr_flash_success'] ?? null);
+        self::assertSame('<p>{listing_title}</p>', $this->setting('listing_default_stats_template'));
+        self::assertSame('<p>mine</p>', $this->listingTemplate(1), 'A listing\'s own template is left alone');
+        $history = $this->pdo->query('SELECT fanlisting_id, template_key, value FROM lstr_template_revisions')->fetchAll();
+        self::assertSame([['fanlisting_id' => TemplateRevisionRepo::GLOBAL_DEFAULTS_ID, 'template_key' => 'listing_default_stats_template', 'value' => null]], $history, 'Global Templates History can bring it back');
+    }
+
+    // -------------------------------------------------------------------------
+    // A Global Template, and the listings it shouldn't reach (pins)
+    // -------------------------------------------------------------------------
+
+    /**
+     * A whole site where the site-wide Stats is customised and each listing folder
+     * holds something different. Returns each listing's number.
+     *
+     * - Moon's folder: Fanatically's standard Stats (pinned to Luster's standard one)
+     * - Star's folder: a Stats that can't come over (pinned to its current look)
+     * - Sun's folder: the same as the site-wide one
+     * - Sky's folder: its own Stats, which translates
+     * - Own's folder: Fanatically's standard Stats, but Own has a Luster template of its own
+     * - Plain: no folder (shows the Global Template, as it showed the site-wide one)
+     *
+     * @return array<string, int>
+     */
+    private function siteWithPins(ImportController $controller, ?string $currentGlobal): array
+    {
+        $ids = [];
+        foreach (['Moon', 'Star', 'Sun', 'Sky', 'Own', 'Plain'] as $name) {
+            $ids[$name] = $this->addListing($name, 'https://site.net/' . strtolower($name) . '/');
+        }
+        $this->pdo->exec("INSERT INTO lstr_fanlisting_settings (fanlisting_id, stats_template) VALUES ({$ids['Own']}, '<p>mine</p>')");
+        if ($currentGlobal !== null) {
+            $this->pdo->prepare("INSERT INTO lstr_site_settings (setting_key, setting_value) VALUES ('listing_default_stats_template', ?)")->execute([$currentGlobal]);
+        }
+
+        $stock = '<p>Stock {title}</p>';
+        $this->upload($controller, [
+            'fanatically/admin/default-templates/display/stats.php' => $stock,
+            'fanatically/templates/display/stats.php'               => '<p>Site: {title}</p>',
+            'moon/templates/stats.php'                               => $stock,
+            'star/templates/stats.php'                               => '<p>{title} {not_a_fanatically_token}</p>',
+            'sun/templates/stats.php'                                => '<p>Site: {title}</p>',
+            'sky/templates/stats.php'                                => '<p>Sky: {title}</p>',
+            'own/templates/stats.php'                                => $stock,
+        ]);
+        $this->matchFolders($controller, ['moon' => $ids['Moon'], 'star' => $ids['Star'], 'sun' => $ids['Sun'], 'sky' => $ids['Sky'], 'own' => $ids['Own']]);
+
+        return $ids;
+    }
+
+    /** @runInSeparateProcess */
+    public function testAGlobalTemplateKeepsListingsWithTheirOwnFanaticallyVersionLookingTheSame(): void
+    {
+        $controller = $this->makeController();
+        $ids        = $this->siteWithPins($controller, '<p>old global</p>');
+
+        $page = $this->previewPage($controller);
+        self::assertStringContainsString("Won't reach Moon: its folder had Fanatically's standard Stats, so Moon gets Luster's standard Stats as its own.", html_entity_decode($page, ENT_QUOTES));
+        self::assertStringContainsString("Won't reach Star: its folder's Stats can't come over, so Star keeps the Stats it shows now.", html_entity_decode($page, ENT_QUOTES));
+        self::assertStringNotContainsString("Won't reach Own", html_entity_decode($page, ENT_QUOTES), 'Its own Luster template wins anyway');
+        self::assertStringNotContainsString('looks a little different from the built-in version', $page, 'Stats looks the same either way');
+        self::assertStringContainsString('name="expect[listing:' . $ids['Moon'] . ':stats_template]"', $page);
+        self::assertStringContainsString('name="expect[listing:' . $ids['Star'] . ':stats_template]"', $page);
+        self::assertStringContainsString('Comes out the same as the site-wide one.', $page);
+        self::assertStringContainsString('Not ticking this means Sky uses the site-wide Stats, if you import that.', $page);
+
+        $this->submit($controller, [$this->rowOf('fanatically/templates/display/stats.php'), $this->rowOf('sun/templates/stats.php')]);
+
+        self::assertSame(
+            'Imported 2 templates: Global Templates: Stats, Sun: Stats. Kept Moon: Stats, Star: Stats looking the way they did, with a template of their own.',
+            $_SESSION['lstr_flash_success'] ?? null,
+        );
+        self::assertSame('<p>Site: {listing_title}</p>', $this->setting('listing_default_stats_template'));
+        self::assertSame(TemplateRescueScope::standardText('stats_template'), $this->listingTemplate($ids['Moon']));
+        self::assertSame('<p>old global</p>', $this->listingTemplate($ids['Star']), 'Star keeps what it showed until now');
+        self::assertFalse($this->listingTemplate($ids['Sun']), 'Sun already shows the same through the Global Template');
+        self::assertFalse($this->listingTemplate($ids['Sky']), 'Sky\'s row wasn\'t ticked');
+        self::assertSame('<p>mine</p>', $this->listingTemplate($ids['Own']));
+        self::assertFalse($this->listingTemplate($ids['Plain']));
+
+        $history = $this->pdo->query('SELECT fanlisting_id, template_key, value FROM lstr_template_revisions ORDER BY fanlisting_id')->fetchAll();
+        self::assertSame([
+            ['fanlisting_id' => $ids['Moon'], 'template_key' => 'stats_template', 'value' => null],
+            ['fanlisting_id' => $ids['Star'], 'template_key' => 'stats_template', 'value' => null],
+            ['fanlisting_id' => TemplateRevisionRepo::GLOBAL_DEFAULTS_ID, 'template_key' => 'listing_default_stats_template', 'value' => '<p>old global</p>'],
+        ], $history, 'Every pin can be undone from History');
+    }
+
+    /**
+     * With no Global Template saved before, a listing that can't bring its own over
+     * was showing Luster's standard Stats, so that's what it keeps. A row the same
+     * as the site-wide one is saved where the listing has a template of its own.
+     *
+     * @runInSeparateProcess
+     */
+    public function testWithNoGlobalTemplateBeforeAPinKeepsTheStandardLook(): void
+    {
+        $controller = $this->makeController();
+        $ids        = $this->siteWithPins($controller, null);
+        $this->pdo->exec("INSERT INTO lstr_fanlisting_settings (fanlisting_id, stats_template) VALUES ({$ids['Sun']}, '<p>sun own</p>')");
+
+        $this->submit($controller, [$this->rowOf('fanatically/templates/display/stats.php'), $this->rowOf('sun/templates/stats.php')]);
+
+        self::assertSame(TemplateRescueScope::standardText('stats_template'), $this->listingTemplate($ids['Star']));
+        self::assertSame('<p>Site: {listing_title}</p>', $this->listingTemplate($ids['Sun']), 'Sun had its own, so the import replaces it');
+    }
+
+    /** @runInSeparateProcess */
+    public function testNothingIsPinnedWhenTheGlobalTemplateIsntImported(): void
+    {
+        $controller = $this->makeController();
+        $ids        = $this->siteWithPins($controller, '<p>old global</p>');
+
+        $this->submit($controller, [$this->rowOf('sky/templates/stats.php'), $this->rowOf('sun/templates/stats.php')]);
+
+        self::assertSame('Imported 2 templates: Sun: Stats, Sky: Stats.', $_SESSION['lstr_flash_success'] ?? null);
+        self::assertSame('<p>old global</p>', $this->setting('listing_default_stats_template'));
+        self::assertFalse($this->listingTemplate($ids['Moon']));
+        self::assertFalse($this->listingTemplate($ids['Star']));
+        self::assertSame('<p>Site: {listing_title}</p>', $this->listingTemplate($ids['Sun']), 'Without the Global Template, Sun\'s row is its own');
+    }
+
+    /** @runInSeparateProcess */
+    public function testAPinnedListingChangedSinceThePreviewImportsNothing(): void
+    {
+        $controller = $this->makeController();
+        $ids        = $this->siteWithPins($controller, '<p>old global</p>');
+        $form       = $this->formFor($controller, [$this->rowOf('fanatically/templates/display/stats.php')]);
+
+        // Moon gets a template of its own, and Own loses its, after the preview.
+        $this->pdo->quiet("INSERT INTO lstr_fanlisting_settings (fanlisting_id, stats_template) VALUES ({$ids['Moon']}, '<p>moon now</p>')");
+        $this->pdo->quiet("UPDATE lstr_fanlisting_settings SET stats_template = NULL WHERE fanlisting_id = {$ids['Own']}");
+        $this->post($controller, $form);
+
+        self::assertNotContains('COMMIT', $this->pdo->statements);
+        self::assertSame('<p>old global</p>', $this->setting('listing_default_stats_template'));
+        self::assertFalse($this->listingTemplate($ids['Star']));
+        $message = (string) ($_SESSION['lstr_flash_error'] ?? '');
+        self::assertStringContainsString('Moon: Stats', $message);
+        self::assertStringContainsString('Own: Stats', $message);
+    }
+
+    /** A listing file Luster couldn't read can't come over either. @runInSeparateProcess */
+    public function testAnUnreadableListingFileIsPinnedToItsCurrentLook(): void
+    {
+        $controller = $this->makeController();
+        $moon       = $this->addListing('Moon', 'https://site.net/moon/');
+        $this->pdo->exec("INSERT INTO lstr_site_settings (setting_key, setting_value) VALUES ('listing_default_stats_template', '<p>old global</p>')");
+        $this->upload($controller, [
+            'templates/display/stats.php' => '<p>Site: {title}</p>',
+            'moon/templates/stats.php'    => "<p>\x01</p>",
+        ]);
+        self::assertStringContainsString('plain text (UTF-8)', $this->previewPage($controller));
+        $this->matchFolders($controller, ['moon' => $moon]);
+
+        $this->submit($controller, [$this->rowOf('templates/display/stats.php')]);
+
+        self::assertSame('<p>old global</p>', $this->listingTemplate($moon));
+    }
+
+    /**
+     * Where saving Luster's standard text looks different from the built-in page,
+     * the pin says so before it's saved. Only Stats imports from Fanatically until
+     * the form rules come, so this asks the preview step itself, about Join.
+     *
+     * @runInSeparateProcess
+     */
+    public function testAPinThatLooksALittleDifferentSaysSo(): void
+    {
+        $controller = $this->makeController();
+        $moon       = $this->addListing('Moon', 'https://site.net/moon/');
+        $current    = new \ReflectionMethod(ImportController::class, 'tplRescueCurrent');
+        $current->setAccessible(true);
+        $dest = ['site:listing_default_join_form_template' => [
+            'id' => 'site:listing_default_join_form_template', 'type' => 'site', 'key' => 'listing_default_join_form_template',
+            'scope' => TemplateRevisionRepo::GLOBAL_DEFAULTS_ID, 'candidates' => [0],
+        ]];
+        $pins = ['join_form_template' => [$moon => ['kind' => TemplateRescueScope::STOCK, 'paths' => ['moon/templates/join.php']]]];
+
+        $found = $current->invoke($controller, $this->app->getDatabase(), $dest, [$moon => 'Moon'], $pins);
+
+        self::assertSame('listing:' . $moon . ':join_form_template', $found['site:listing_default_join_form_template']['pins'][0]['expect_id']);
+        self::assertStringContainsString("Moon's Join Form will be Luster's standard one saved as its own template, which looks a little different", $found['site:listing_default_join_form_template']['pins'][0]['note']);
+        self::assertNotContains('join_form_template', TemplateRescueScope::PIN_RENDERS_THE_SAME);
+    }
+
+    /**
+     * Until the folder matches are saved, Luster can't tell which listings a Global
+     * Template shouldn't reach, so it isn't offered, and a form posting it anyway is
+     * refused. Before, it imported, and Moon took it without a pin.
+     *
+     * @runInSeparateProcess
+     */
+    public function testAGlobalTemplateWaitsUntilTheFolderMatchesAreSaved(): void
+    {
+        $controller = $this->makeController();
+        $moon       = $this->addListing('Moon', 'https://site.net/moon/');
+        $stock      = '<p>Stock {title}</p>';
+        $this->upload($controller, [
+            'fanatically/admin/default-templates/display/stats.php' => $stock,
+            'fanatically/templates/display/stats.php'               => '<p>Site: {title}</p>',
+            'fanatically/templates/display/collective-stats.php'    => '<p>{owned_count}</p>',
+            'moon/templates/stats.php'                               => $stock,
+        ]);
+        $global = 'site:listing_default_stats_template';
+
+        $page = $this->previewPage($controller);
+        self::assertStringNotContainsString('name="pick[' . $global . ']"', $page);
+        self::assertStringContainsString('Save the folder matches first: 1 of your fanlisting folders has its own Stats', html_entity_decode($page, ENT_QUOTES));
+        self::assertStringContainsString('name="pick[site:collective_stats_template]"', $page, 'A template no folder has its own version of doesn\'t wait');
+
+        // Posted anyway, with what the page would have sent for it.
         $this->post($controller, [
-            'pick'   => ['site:listing_default_stats_template' => '0'],
-            'expect' => ['site:listing_default_stats_template' => hash('sha256', 'nothing saved')],
+            'pick'   => [$global => (string) $this->rowOf('fanatically/templates/display/stats.php')],
+            'expect' => [$global => hash('sha256', 'nothing saved')],
+            'scope'  => $this->scopeOf($page),
         ]);
         $this->assertNothingSaved();
-        self::assertStringContainsString('doesn\'t match the preview', (string) ($_SESSION['lstr_flash_error'] ?? ''));
+        self::assertStringContainsString("Nothing was imported, because Global Templates: Stats can't be saved yet. Save the folder matches first", (string) ($_SESSION['lstr_flash_error'] ?? ''));
+
+        // Once Moon's folder is matched, it's offered, and saved with Moon's pin.
+        $this->matchFolders($controller, ['moon' => $moon]);
+        $this->submit($controller, [$this->rowOf('fanatically/templates/display/stats.php')]);
+        self::assertSame('<p>Site: {listing_title}</p>', $this->setting('listing_default_stats_template'));
+        self::assertSame(TemplateRescueScope::standardText('stats_template'), $this->listingTemplate($moon));
+    }
+
+    /**
+     * Luster matches up to 200 folders from one ZIP. A folder past that with its own
+     * Stats can never be matched, so Luster could never keep its listing's look: the
+     * Global Stats can't come from this ZIP, even with the other 200 matched.
+     *
+     * @runInSeparateProcess
+     */
+    public function testAGlobalTemplateWithAFolderPastTheLimitCantBeImported(): void
+    {
+        $controller = $this->makeController();
+        $stock      = '<p>Stock {title}</p>';
+        $files      = [
+            'fanatically/admin/default-templates/display/stats.php' => $stock,
+            'fanatically/templates/display/stats.php'               => '<p>Site: {title}</p>',
+        ];
+        $ids = [];
+        $this->pdo->beginTransaction();
+        for ($i = 1; $i <= 201; $i++) {
+            $ids[]                                   = $this->addListing('Listing ' . $i, 'https://site.net/f' . $i . '/');
+            $files['f' . $i . '/templates/stats.php'] = $stock;
+        }
+        $this->pdo->commit();
+        $this->upload($controller, $files);
+
+        // Every folder on the page matched to a listing of its own.
+        $controller->templateFolders(new Request([], ['listing' => array_map('strval', array_slice($ids, 0, 200))], ['REQUEST_METHOD' => 'POST'], [], []), []);
+        self::assertSame('Folder matches saved: 200 of 200 folders will be imported.', $_SESSION['lstr_flash_success'] ?? null);
+
+        $page = html_entity_decode($this->previewPage($controller), ENT_QUOTES);
+        self::assertStringNotContainsString('name="pick[site:listing_default_stats_template]"', $page);
+        self::assertStringContainsString('1 of your fanlisting folders with its own Stats is past the 200 Luster can match from one ZIP', $page);
+        self::assertStringNotContainsString("Won't reach", $page, 'No pins are shown for a Global Template that can\'t be saved');
+
+        $this->post($controller, [
+            'pick'   => ['site:listing_default_stats_template' => (string) $this->rowOf('fanatically/templates/display/stats.php')],
+            'expect' => ['site:listing_default_stats_template' => hash('sha256', 'nothing saved')],
+            'scope'  => $this->scopeOf($page),
+        ]);
+        $this->assertNothingSaved();
+        self::assertStringContainsString('is past the 200 Luster can match', (string) ($_SESSION['lstr_flash_error'] ?? ''));
+    }
+
+    /**
+     * "Don't import" is the owner's answer for a folder: its listing gets no pin, so
+     * the Global Template's row says it'll reach whichever listing that folder is.
+     *
+     * @runInSeparateProcess
+     */
+    public function testAFolderSetToDontImportIsNamedOnTheGlobalTemplate(): void
+    {
+        $controller = $this->makeController();
+        $moon       = $this->addListing('Moon', 'https://site.net/moon/');
+        $stock      = '<p>Stock {title}</p>';
+        $this->upload($controller, [
+            'fanatically/admin/default-templates/display/stats.php' => $stock,
+            'fanatically/templates/display/stats.php'               => '<p>Site: {title}</p>',
+            'moon/templates/stats.php'                               => $stock,
+        ]);
+        $this->matchFolders($controller, ['moon' => 0]);
+
+        $page = html_entity_decode($this->previewPage($controller), ENT_QUOTES);
+        self::assertStringContainsString('The folder moon is set to "Don\'t import" but has its own Stats, so if it belongs to one of your listings, that listing will show this one.', $page);
+        self::assertStringNotContainsString("Won't reach", $page);
+
+        $this->submit($controller, [$this->rowOf('fanatically/templates/display/stats.php')]);
+        self::assertSame('Imported 1 template: Global Templates: Stats.', $_SESSION['lstr_flash_success'] ?? null);
+        self::assertFalse($this->listingTemplate($moon), 'No pin: the owner said not to import that folder');
+    }
+
+    /**
+     * The import form is tied to the folder matches it was drawn from. Here, the
+     * preview says the Global Stats won't reach Moon; another tab moves Moon's
+     * folder to Star, which has its own Stats; the first form mustn't save the Global
+     * Stats without Moon's pin. Saving the same matches again changes nothing the
+     * form promised, so then it still works.
+     *
+     * @runInSeparateProcess
+     */
+    public function testAFormDrawnBeforeTheFolderMatchesChangedImportsNothing(): void
+    {
+        $controller = $this->makeController();
+        $moon       = $this->addListing('Moon', 'https://site.net/moon/');
+        $star       = $this->addListing('Star', 'https://site.net/star/');
+        $this->pdo->exec("INSERT INTO lstr_fanlisting_settings (fanlisting_id, stats_template) VALUES ({$star}, '<p>star own</p>')");
+        $stock = '<p>Stock {title}</p>';
+        $this->upload($controller, [
+            'fanatically/admin/default-templates/display/stats.php' => $stock,
+            'fanatically/templates/display/stats.php'               => '<p>Site: {title}</p>',
+            'moon/templates/stats.php'                               => $stock,
+        ]);
+        $this->matchFolders($controller, ['moon' => $moon]);
+        self::assertStringContainsString("Won't reach Moon", html_entity_decode($this->previewPage($controller), ENT_QUOTES));
+        $form = $this->formFor($controller, [$this->rowOf('fanatically/templates/display/stats.php')]);
+
+        // Another tab: Moon's folder is Star's after all.
+        $this->matchFolders($controller, ['moon' => $star]);
+        $this->post($controller, $form);
+
+        self::assertNotContains('COMMIT', $this->pdo->statements);
+        self::assertFalse($this->setting('listing_default_stats_template'));
+        self::assertFalse($this->listingTemplate($moon));
+        self::assertSame('<p>star own</p>', $this->listingTemplate($star));
+        self::assertStringContainsString('the folder matches changed (or another ZIP was uploaded) after this page was shown', (string) ($_SESSION['lstr_flash_error'] ?? ''));
+
+        // Back to Moon: the matches the form was drawn from, so what it said holds.
+        $this->matchFolders($controller, ['moon' => $moon]);
+        $this->post($controller, $form);
+        self::assertSame('<p>Site: {listing_title}</p>', $this->setting('listing_default_stats_template'));
+        self::assertSame(TemplateRescueScope::standardText('stats_template'), $this->listingTemplate($moon));
+    }
+
+    /**
+     * A form drawn from an earlier upload imports nothing, even when the new ZIP is
+     * the same one. A form that doesn't say what it was drawn from is refused too.
+     *
+     * @runInSeparateProcess
+     */
+    public function testAFormFromAnEarlierUploadImportsNothing(): void
+    {
+        $controller = $this->makeController();
+        $files      = ['templates/display/collective-stats.php' => '<p>{owned_count}</p>'];
+        $this->upload($controller, $files);
+        $old = $this->formFor($controller, [0]);
+
+        $this->upload($controller, $files);
+        $this->post($controller, $old);
+        $this->assertNothingSaved();
+        self::assertStringContainsString('or another ZIP was uploaded', (string) ($_SESSION['lstr_flash_error'] ?? ''));
+
+        $form = $this->formFor($controller, [0]);
+        unset($form['scope']);
+        $this->post($controller, $form);
+        $this->assertNothingSaved();
+
+        $this->submit($controller, [0]);
+        self::assertSame('<p>{owned_active}</p>', $this->setting('collective_stats_template'));
     }
 
     /** @runInSeparateProcess */

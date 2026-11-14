@@ -37,6 +37,7 @@ use Luster\Import\LegacyConfigReader;
 use Luster\Import\MemberConfirmationChanged;
 use Luster\Import\SqlDumpLoader;
 use Luster\Import\TemplateRescueConflict;
+use Luster\Import\TemplateRescueScope;
 use Luster\Import\ZipTemplateReader;
 use Luster\Repositories\ActivityRepo;
 use Luster\Repositories\EmailTemplateRepo;
@@ -134,14 +135,6 @@ final class ImportController extends AdminController
      * with folders plus listings, never folders times listings.
      */
     private const TPL_RESCUE_MENU_BYTES = 1024 * 1024;
-
-    /**
-     * Why a site-wide page template isn't offered yet. It would become Luster's
-     * Global Template, which reaches every listing without its own, so it waits
-     * until a listing that had its own Fanatically version (stock, or one that
-     * can't come over) can be kept looking the way it did.
-     */
-    private const TPL_RESCUE_GLOBAL_GATE = 'Luster can\'t save this as a Global Template yet. First it has to make sure listings that had their own Fanatically version keep looking the way they did. For now, download it to copy by hand.';
 
     /** What each destination is called on the page. */
     private const TPL_RESCUE_LABELS = [
@@ -1840,7 +1833,7 @@ final class ImportController extends AdminController
 
         // Folder matches first: a listing folder's templates go wherever the owner
         // said that folder belongs, so the destinations depend on them.
-        [$folders, $moreFolders] = $this->tplRescueFolders($rows);
+        [$folders, $moreFolders] = $this->tplRescueFolders($rows, $payload['rejected']);
         $folderListings = $this->tplRescueFolderListings($payload, $folders);
         $choices        = $this->tplRescueListingChoices($listingNames);
         $folderRows     = [];
@@ -1864,20 +1857,50 @@ final class ImportController extends AdminController
         }
         $picker = count($folders) * $menuBytes > self::TPL_RESCUE_MENU_BYTES ? 'list' : 'menu';
 
+        // A Global Template waits until every folder with its own version of it is
+        // matched or set to "Don't import", since that decides which listings it
+        // won't reach. Its pins aren't shown until then: they'd be a guess.
+        $deciding     = TemplateRescueScope::foldersDeciding($rows, $payload['rejected'], self::TPL_RESCUE_LISTING_COLUMNS);
+        $blocks       = $this->tplRescueGlobalBlocks($deciding, $folders, $folderListings);
         $destinations = $this->tplRescueDestinations($rows, $folderListings ?? []);
+        $pins         = array_diff_key(
+            TemplateRescueScope::pins($rows, $payload['rejected'], $folderListings ?? [], self::TPL_RESCUE_LISTING_COLUMNS),
+            $blocks,
+        );
         $readError    = null;
         try {
-            $current = $this->tplRescueCurrent($db, $destinations, $listingNames);
+            $current = $this->tplRescueCurrent($db, $destinations, $listingNames, $pins);
         } catch (\Throwable $e) {
             $current   = [];
             $readError = 'Luster couldn\'t read your current templates, so nothing can be imported right now (' . $e->getMessage() . ').';
         }
         foreach ($destinations as $id => $dest) {
-            $destinations[$id] += ['label' => $this->tplRescueDestinationLabel($dest, $listingNames)] + ($current[$id] ?? [
+            $destinations[$id] += ['label' => $this->tplRescueDestinationLabel($dest, $listingNames), 'blocked' => null] + ($current[$id] ?? [
                 'fingerprint' => null,
                 'replaces'    => false,
                 'notes'       => [],
+                'pins'        => [],
             ]);
+        }
+        foreach ($deciding as $column => $deciders) {
+            $id = 'site:listing_default_' . $column;
+            if (!isset($destinations[$id])) {
+                continue;
+            }
+            if (isset($blocks[$column])) {
+                $destinations[$id]['blocked'] = $blocks[$column];
+                continue;
+            }
+            // A folder set to "Don't import" gets no pin, so its listing, if it's one
+            // of the owner's, will show the Global Template. Said before it's saved.
+            $leftOut = array_values(array_filter($deciders, static fn(string $folder): bool => !isset($folderListings[$folder])));
+            $what    = self::TPL_RESCUE_LABELS[$column];
+            $names   = array_map(static fn(string $folder): string => $folder === '' ? '(top of the ZIP)' : $folder, $leftOut);
+            if (count($leftOut) === 1) {
+                $destinations[$id]['notes'][] = sprintf('The folder %s is set to "Don\'t import" but has its own %s, so if it belongs to one of your listings, that listing will show this one.', $this->tplRescueNameList($names), $what);
+            } elseif ($leftOut !== []) {
+                $destinations[$id]['notes'][] = sprintf('These folders are set to "Don\'t import" but have their own %s, so a listing one of them belongs to will show this one: %s.', $what, $this->tplRescueNameList($names));
+            }
         }
 
         // Listing folders' templates with nowhere to go: the folder isn't matched.
@@ -1902,6 +1925,8 @@ final class ImportController extends AdminController
             'more_folders'      => $moreFolders,
             'max_folders'       => self::TPL_RESCUE_MAX_FOLDERS,
             'destinations'      => $destinations,
+            'scope'             => self::tplRescueScopeFingerprint((string) $session->get('lstr_tpl_rescue_handle'), $payload),
+            'same_rows'         => TemplateRescueScope::sameAsSiteWide($rows, self::TPL_RESCUE_LISTING_COLUMNS),
             'unmatched'         => $unmatched,
             'error'             => $error,
             'success'           => $success,
@@ -1928,7 +1953,7 @@ final class ImportController extends AdminController
 
         // Menus send a listing's number (listing[]), boxes the words typed in
         // (listing_name[]), so a listing named "24" is never read as listing #24.
-        [$folders] = $this->tplRescueFolders($payload['rows']);
+        [$folders] = $this->tplRescueFolders($payload['rows'], $payload['rejected']);
         $post      = $request->postAll();
         $menus     = is_array($post['listing'] ?? null) ? $post['listing'] : [];
         $boxes     = is_array($post['listing_name'] ?? null) ? $post['listing_name'] : [];
@@ -2031,11 +2056,14 @@ final class ImportController extends AdminController
      * Step 3 — saves the picked templates, each to its own destination, all in one
      * transaction: everything is saved, or nothing is.
      *
-     * The form posts one pick per destination (pick[<destination>] = row number) and
-     * the fingerprint of what the preview showed there (expect[<destination>]).
-     * Nothing is saved when a pick doesn't match the preview as it stands, when a
-     * translation would come out differently now, when a destination changed since
-     * the preview, or when a listing was deleted. See tplRescueSave().
+     * The form posts one pick per destination (pick[<destination>] = row number), the
+     * fingerprint of what the preview showed there (expect[<destination>]), and what
+     * the page was drawn from (scope: tplRescueScopeFingerprint()). Nothing is saved
+     * when a pick doesn't match the preview as it stands, when the folder matches
+     * changed after the page was drawn, when a Global Template still waits for its
+     * folders (tplRescueGlobalBlocks()), when a translation would come out
+     * differently now, when a destination changed since the preview, or when a
+     * listing was deleted. See tplRescueSave().
      */
     public function templateApply(Request $request, array $params): Response
     {
@@ -2054,9 +2082,15 @@ final class ImportController extends AdminController
         $listingRepo  = new ListingRepo($db, $this->app->getConfig());
         $listingNames = $this->tplRescueListingNames($listingRepo->getAll());
 
-        [$folders]      = $this->tplRescueFolders($payload['rows']);
-        $folderListings = $this->tplRescueFolderListings($payload, $folders) ?? [];
+        [$folders]      = $this->tplRescueFolders($payload['rows'], $payload['rejected']);
+        $matches        = $this->tplRescueFolderListings($payload, $folders); // null until saved
+        $folderListings = $matches ?? [];
         $destinations   = $this->tplRescueDestinations($payload['rows'], $folderListings);
+        $blocks         = $this->tplRescueGlobalBlocks(
+            TemplateRescueScope::foldersDeciding($payload['rows'], $payload['rejected'], self::TPL_RESCUE_LISTING_COLUMNS),
+            $folders,
+            $matches,
+        );
 
         $post   = $request->postAll();
         $picks  = is_array($post['pick'] ?? null) ? $post['pick'] : [];
@@ -2070,7 +2104,7 @@ final class ImportController extends AdminController
             $dest   = $destinations[$destId] ?? null;
             $rowId  = is_string($value) ? filter_var($value, FILTER_VALIDATE_INT) : false;
             $seen   = $expect[$destId] ?? null;
-            if ($dest === null || $dest['gated'] !== null || !is_int($rowId) || !in_array($rowId, $dest['candidates'], true)
+            if ($dest === null || !is_int($rowId) || !in_array($rowId, $dest['candidates'], true)
                 || !is_string($seen) || preg_match('/^[0-9a-f]{64}$/', $seen) !== 1) {
                 // The folder matches changed in another tab, or the form is old.
                 $session->set('lstr_flash_error', 'Nothing was imported, because what was sent doesn\'t match the preview as it is now. Check the preview, then import again.');
@@ -2082,6 +2116,32 @@ final class ImportController extends AdminController
         if ($chosen === []) {
             $session->set('lstr_flash_error', 'No templates were selected for import.');
             return Response::redirect($preview);
+        }
+
+        // The page was drawn from this upload and these folder matches. If the
+        // matches were changed (or a new ZIP uploaded) in another tab since, what it
+        // promised, like which listings a Global Template won't reach, may not be
+        // what would be saved now. So nothing is saved from it.
+        $scope = $post['scope'] ?? null;
+        if (!is_string($scope) || !hash_equals(self::tplRescueScopeFingerprint($handle, $payload), $scope)) {
+            $session->set('lstr_flash_error', 'Nothing was imported, because the folder matches changed (or another ZIP was uploaded) after this page was shown, so what it said about your listings may not be true any more. Check the preview again, then import.');
+            return Response::redirect($preview);
+        }
+
+        // A Global Template waits until every folder with its own version of it is
+        // decided. The preview doesn't offer one that's waiting, so this only stops a
+        // form that wasn't drawn by it.
+        foreach ($chosen as $destId) {
+            $dest   = $destinations[$destId];
+            $column = $dest['type'] === 'site' && str_starts_with($dest['key'], 'listing_default_') ? substr($dest['key'], strlen('listing_default_')) : null;
+            if ($column !== null && isset($blocks[$column])) {
+                $session->set('lstr_flash_error', sprintf(
+                    'Nothing was imported, because %s can\'t be saved yet. %s',
+                    $this->tplRescueDestinationLabel($dest, $listingNames),
+                    $blocks[$column],
+                ));
+                return Response::redirect($preview);
+            }
         }
 
         // The preview is saved for an hour, and Luster may have been updated in
@@ -2111,7 +2171,6 @@ final class ImportController extends AdminController
                 $dest    = $this->tplRescueDestinationOf($current, $folderListings);
                 if ($dest === null
                     || $dest['id'] !== $chosen[$id]
-                    || $dest['gated'] !== null
                     || !hash_equals((string) ($t['translated_sha256'] ?? ''), hash('sha256', (string) $current['translated_content']))
                 ) {
                     $changed[] = (string) $t['source_path'];
@@ -2131,11 +2190,32 @@ final class ImportController extends AdminController
                 ));
             }
 
-            $refused = $this->tplRescueSave($db, $listingRepo, $destinations, $contents, $expect, (int) $session->get('lstr_admin_id'), $listingNames);
-            if ($refused !== []) {
+            // A listing folder row that comes out the same as the site-wide one adds
+            // nothing where the listing has no template of its own, when both import.
+            $same      = TemplateRescueScope::sameAsSiteWide($payload['rows'], self::TPL_RESCUE_LISTING_COLUMNS);
+            $sameDests = [];
+            foreach ($chosen as $rowId => $destId) {
+                $dest = $destinations[$destId];
+                if ($dest['type'] === 'listing' && isset($same[$rowId]) && in_array('site:listing_default_' . $dest['key'], $chosen, true)) {
+                    $sameDests[$destId] = true;
+                }
+            }
+
+            $saved = $this->tplRescueSave(
+                $db,
+                $listingRepo,
+                $destinations,
+                $contents,
+                $expect,
+                (int) $session->get('lstr_admin_id'),
+                $listingNames,
+                TemplateRescueScope::pins($payload['rows'], $payload['rejected'], $folderListings, self::TPL_RESCUE_LISTING_COLUMNS),
+                $sameDests,
+            );
+            if ($saved['refused'] !== []) {
                 throw new TemplateRescueConflict(sprintf(
                     'Nothing was imported, because something changed since the preview: %s. Check the preview again, then import.',
-                    $this->tplRescueNameList($refused),
+                    $this->tplRescueNameList($saved['refused']),
                 ));
             }
             $db->commit();
@@ -2169,7 +2249,12 @@ final class ImportController extends AdminController
             count($labels),
             count($labels) === 1 ? '' : 's',
             $this->tplRescueNameList(array_values($labels)),
-        ));
+        ) . ($saved['pinned'] === [] ? '' : sprintf(
+            ' Kept %s looking the way %s did, with a template of %s own.',
+            $this->tplRescueNameList($saved['pinned']),
+            count($saved['pinned']) === 1 ? 'it' : 'they',
+            count($saved['pinned']) === 1 ? 'its' : 'their',
+        )));
 
         return Response::redirect($b . '/admin/import/fanatically/templates');
     }
@@ -2481,18 +2566,22 @@ final class ImportController extends AdminController
     }
 
     /**
-     * The fanlisting folders with a template to import, in the order the ZIP lists
-     * them, up to TPL_RESCUE_MAX_FOLDERS (each gets a menu of every listing).
+     * The fanlisting folders worth matching to a listing, in the order the ZIP lists
+     * them, up to TPL_RESCUE_MAX_FOLDERS: ones with a template that imports, and ones
+     * whose file decides how a site-wide template that imports reaches that listing
+     * (Fanatically's own default, or a file that can't come over; TemplateRescueScope).
      *
      * @param list<array<string, mixed>> $rows
+     * @param list<array<string, mixed>> $rejected
      * @return array{0: list<string>, 1: int} the folders, and how many more there were
      */
-    private function tplRescueFolders(array $rows): array
+    private function tplRescueFolders(array $rows, array $rejected): array
     {
-        $folders = [];
-        foreach ($rows as $row) {
-            if (!empty($row['importable']) && ($row['level'] ?? '') === ZipTemplateReader::LEVEL_LISTING) {
-                $folders[(string) ($row['folder'] ?? '')] = true;
+        $siteWide = TemplateRescueScope::siteWide($rows, self::TPL_RESCUE_LISTING_COLUMNS);
+        $folders  = [];
+        foreach (TemplateRescueScope::listingFiles($rows, $rejected, self::TPL_RESCUE_LISTING_COLUMNS) as $file) {
+            if ($file['state'] === 'import' || isset($siteWide[$file['column']])) {
+                $folders[$file['folder']] = true;
             }
         }
         // A folder called "12" is an int key now.
@@ -2524,6 +2613,53 @@ final class ImportController extends AdminController
         }
 
         return $listings;
+    }
+
+    /**
+     * Why a site-wide template can't be saved as the Global Template yet, for each
+     * one that can't. Every fanlisting folder with its own version of it decides how
+     * it reaches that folder's listing (TemplateRescueScope::foldersDeciding()), so
+     * it waits until the folder matches are saved. A folder past
+     * TPL_RESCUE_MAX_FOLDERS can never be matched, so then it can't come from this
+     * ZIP at all. The preview doesn't offer a blocked one, and the apply refuses it.
+     *
+     * @param array<string, list<string>> $deciding       column => folders with their own version
+     * @param list<string>                $folders        the folders the page matches
+     * @param array<string, int>|null     $folderListings the saved matches, or null when there are none yet
+     * @return array<string, string> column => why, in the owner's words
+     */
+    private function tplRescueGlobalBlocks(array $deciding, array $folders, ?array $folderListings): array
+    {
+        $blocks = [];
+        foreach ($deciding as $column => $deciders) {
+            $what   = self::TPL_RESCUE_LABELS[$column];
+            $beyond = count(array_diff($deciders, $folders));
+            if ($beyond > 0) {
+                $blocks[$column] = $beyond === 1
+                    ? sprintf('1 of your fanlisting folders with its own %s is past the %d Luster can match from one ZIP, so Luster couldn\'t keep its listing looking the way it did. Download it from the preview to copy by hand instead.', $what, self::TPL_RESCUE_MAX_FOLDERS)
+                    : sprintf('%d of your fanlisting folders with their own %s are past the %d Luster can match from one ZIP, so Luster couldn\'t keep their listings looking the way they did. Download it from the preview to copy by hand instead.', $beyond, $what, self::TPL_RESCUE_MAX_FOLDERS);
+            } elseif ($folderListings === null) {
+                $blocks[$column] = count($deciders) === 1
+                    ? sprintf('Save the folder matches first: 1 of your fanlisting folders has its own %s, and its match tells Luster which listing to keep looking the way it did.', $what)
+                    : sprintf('Save the folder matches first: %d of your fanlisting folders have their own %s, and their matches tell Luster which listings to keep looking the way they did.', count($deciders), $what);
+            }
+        }
+
+        return $blocks;
+    }
+
+    /**
+     * What the import form was drawn from: this upload, and the folder matches saved
+     * with it (or none yet). Which listing each folder's rows go to, and which
+     * listings a Global Template won't reach, both follow from the matches. So a
+     * form drawn before they changed in another tab would promise one thing and save
+     * another; the apply refuses it instead.
+     *
+     * @param array<string, mixed> $payload
+     */
+    private static function tplRescueScopeFingerprint(string $handle, array $payload): string
+    {
+        return hash('sha256', $handle . ':' . json_encode($payload['mapping'] ?? null, JSON_THROW_ON_ERROR));
     }
 
     /**
@@ -2584,12 +2720,12 @@ final class ImportController extends AdminController
      * - listing:<id>:<column>: one listing's own template.
      * - email:<id>:<type>: the global (0) or collective (-1) email.
      *
-     * Global Templates are gated (shown, not offered) until a listing that had its
-     * own Fanatically version can be kept the way it looked; see TPL_RESCUE_GLOBAL_GATE.
+     * A Global Template comes with pins for the listings whose folder held something
+     * else (TemplateRescueScope), so each keeps looking the way it did.
      *
      * @param array<string, mixed> $row
      * @param array<string, int>   $folderListings
-     * @return array{id: string, type: string, key: string, scope: int, gated: ?string}|null
+     * @return array{id: string, type: string, key: string, scope: int}|null
      */
     private function tplRescueDestinationOf(array $row, array $folderListings): ?array
     {
@@ -2603,14 +2739,14 @@ final class ImportController extends AdminController
             if (str_starts_with($key, 'email:')) {
                 $type  = substr($key, 6);
                 $scope = in_array($type, EmailTemplateRepo::COLLECTIVE_ONLY_TYPES, true) ? EmailTemplateRepo::COLLECTIVE_ID : 0;
-                return ['id' => 'email:' . $scope . ':' . $type, 'type' => 'email', 'key' => $type, 'scope' => $scope, 'gated' => null];
+                return ['id' => 'email:' . $scope . ':' . $type, 'type' => 'email', 'key' => $type, 'scope' => $scope];
             }
             if (in_array($key, self::COLLECTIVE_SCOPE_KEYS, true)) {
-                return ['id' => 'site:' . $key, 'type' => 'site', 'key' => $key, 'scope' => TemplateRevisionRepo::COLLECTIVE_ID, 'gated' => null];
+                return ['id' => 'site:' . $key, 'type' => 'site', 'key' => $key, 'scope' => TemplateRevisionRepo::COLLECTIVE_ID];
             }
             if (in_array($key, self::TPL_RESCUE_LISTING_COLUMNS, true)) {
                 $setting = 'listing_default_' . $key;
-                return ['id' => 'site:' . $setting, 'type' => 'site', 'key' => $setting, 'scope' => TemplateRevisionRepo::GLOBAL_DEFAULTS_ID, 'gated' => self::TPL_RESCUE_GLOBAL_GATE];
+                return ['id' => 'site:' . $setting, 'type' => 'site', 'key' => $setting, 'scope' => TemplateRevisionRepo::GLOBAL_DEFAULTS_ID];
             }
             return null;
         }
@@ -2618,7 +2754,7 @@ final class ImportController extends AdminController
         if ($level === ZipTemplateReader::LEVEL_LISTING && in_array($key, self::TPL_RESCUE_LISTING_COLUMNS, true)) {
             $listingId = $folderListings[(string) ($row['folder'] ?? '')] ?? 0;
             return $listingId > 0
-                ? ['id' => 'listing:' . $listingId . ':' . $key, 'type' => 'listing', 'key' => $key, 'scope' => $listingId, 'gated' => null]
+                ? ['id' => 'listing:' . $listingId . ':' . $key, 'type' => 'listing', 'key' => $key, 'scope' => $listingId]
                 : null;
         }
 
@@ -2631,7 +2767,7 @@ final class ImportController extends AdminController
      *
      * @param list<array<string, mixed>> $rows
      * @param array<string, int>         $folderListings
-     * @return array<string, array{id: string, type: string, key: string, scope: int, gated: ?string, candidates: list<int>}>
+     * @return array<string, array{id: string, type: string, key: string, scope: int, candidates: list<int>}>
      */
     private function tplRescueDestinations(array $rows, array $folderListings): array
     {
@@ -2683,19 +2819,26 @@ final class ImportController extends AdminController
      * should see before ticking it. Read without locks; the apply reads it again,
      * locked. Raises its errors, so the preview never offers a guess.
      *
-     * @param array<string, array{id: string, type: string, key: string, scope: int, gated: ?string, candidates: list<int>}> $destinations
+     * @param array<string, array{id: string, type: string, key: string, scope: int, candidates: list<int>}> $destinations
+     * A Global Template's row also lists its pins (TemplateRescueScope): the listings
+     * it won't reach, why, and the fingerprint of each one's template now, which the
+     * apply checks before saving the pin. A listing that already has a template of
+     * its own needs no pin.
+     *
      * @param array<int, string> $listingNames
-     * @return array<string, array{fingerprint: string, replaces: bool, notes: list<string>}>
+     * @param array<string, array<int, array{kind: string, paths: list<string>}>> $pins
+     * @return array<string, array{fingerprint: string, replaces: bool, notes: list<string>, pins: list<array{expect_id: string, fingerprint: string, note: string}>}>
      */
-    private function tplRescueCurrent(\Luster\Core\Database $db, array $destinations, array $listingNames): array
+    private function tplRescueCurrent(\Luster\Core\Database $db, array $destinations, array $listingNames, array $pins): array
     {
         $changes     = new EmailTemplateChanges($db);
         $listingRows = [];
         $current     = [];
         foreach ($destinations as $id => $dest) {
-            $label = $this->tplRescueDestinationLabel($dest, $listingNames);
-            $what  = substr($label, (int) strpos($label, ': ') + 2);
-            $notes = [];
+            $label   = $this->tplRescueDestinationLabel($dest, $listingNames);
+            $what    = substr($label, (int) strpos($label, ': ') + 2);
+            $notes   = [];
+            $pinList = [];
 
             if ($dest['type'] === 'email') {
                 $row         = $changes->read($dest['scope'], $dest['key']);
@@ -2747,10 +2890,36 @@ final class ImportController extends AdminController
                     if ($own > 0) {
                         $notes[] = sprintf('%d listing%s %s own %s template, which still wins there.', $own, $own === 1 ? '' : 's', $own === 1 ? 'has its' : 'have their', $what);
                     }
+
+                    // The listings it won't reach, so each looks the way it did.
+                    foreach ($pins[$column] ?? [] as $listingId => $pin) {
+                        $listingRows[$listingId] ??= $this->tplRescueListingRow($db, $listingId, self::TPL_RESCUE_LISTING_COLUMNS, '');
+                        $ownText = $listingRows[$listingId][$column] ?? null;
+                        if ($ownText !== null && trim($ownText) !== '') {
+                            continue; // its own template wins anyway
+                        }
+                        $name     = $listingNames[$listingId] ?? 'Listing #' . $listingId;
+                        $standard = $pin['kind'] === TemplateRescueScope::STOCK || !$replaces;
+                        $note     = $pin['kind'] === TemplateRescueScope::STOCK
+                            ? "Won't reach {$name}: its folder had Fanatically's standard {$what}, so {$name} gets Luster's standard {$what} as its own."
+                            : "Won't reach {$name}: its folder's {$what} can't come over, so {$name} keeps the {$what} it shows now. Copy its file by hand if you want it.";
+                        if ($standard && !in_array($column, TemplateRescueScope::PIN_RENDERS_THE_SAME, true)) {
+                            $note .= " {$name}'s {$what} will be Luster's standard one saved as its own template, which looks a little different from the built-in version (for example, a heading). Check it in the Templates tab Preview after importing; History can undo it.";
+                        }
+                        $pinList[] = [
+                            'expect_id'   => 'listing:' . $listingId . ':' . $column,
+                            'fingerprint' => self::tplRescueFingerprint($ownText),
+                            'note'        => $note,
+                        ];
+                    }
+                }
+
+                if ($dest['type'] === 'listing' && isset($destinations['site:listing_default_' . $dest['key']])) {
+                    $notes[] = 'Not ticking this means ' . ($listingNames[$dest['scope']] ?? 'this listing') . ' uses the site-wide ' . $what . ', if you import that.';
                 }
             }
 
-            $current[$id] = ['fingerprint' => $fingerprint, 'replaces' => $replaces, 'notes' => $notes];
+            $current[$id] = ['fingerprint' => $fingerprint, 'replaces' => $replaces, 'notes' => $notes, 'pins' => $pinList];
         }
 
         return $current;
@@ -2796,11 +2965,23 @@ final class ImportController extends AdminController
      * listing was deleted. History is written strictly; emails get the Emails
      * page's undo (EmailTemplateChanges).
      *
-     * @param array<string, array{id: string, type: string, key: string, scope: int, gated: ?string, candidates: list<int>}> $destinations
+     * A Global Template saved here brings its pins (TemplateRescueScope): each
+     * pinned listing gets Luster's standard template (STOCK), or the Global Template
+     * it showed until now (CURRENT, read under the same lock; the standard one when
+     * there was none), as its own, in the same row write as anything else of its.
+     * A pin is checked against the fingerprint the preview showed for that listing.
+     * The preview shows no pin for a listing that had a template of its own: if it
+     * still has one, nothing's needed; if it lost it since, that's a change. A
+     * listing row in $sameDests (the same as the Global Template being saved) is
+     * skipped where the listing has no template of its own.
+     *
+     * @param array<string, array{id: string, type: string, key: string, scope: int, candidates: list<int>}> $destinations
      * @param array<string, string> $contents     destination id => new text
      * @param array<string, mixed>  $expect       destination id => fingerprint the preview showed
      * @param array<int, string>    $listingNames
-     * @return list<string> what changed since the preview, or was deleted
+     * @param array<string, array<int, array{kind: string, paths: list<string>}>> $pins column => listing id => pin
+     * @param array<string, true>   $sameDests    listing destination ids
+     * @return array{refused: list<string>, pinned: list<string>} what changed since the preview (or was deleted), and the pins saved
      */
     private function tplRescueSave(
         \Luster\Core\Database $db,
@@ -2810,6 +2991,8 @@ final class ImportController extends AdminController
         array $expect,
         int $adminId,
         array $listingNames,
+        array $pins = [],
+        array $sameDests = [],
     ): array {
         $types = array_unique(array_map(static fn(string $id): string => $destinations[$id]['type'], array_keys($contents)));
         if (array_diff($types, ['email']) !== []) {
@@ -2819,17 +3002,19 @@ final class ImportController extends AdminController
             $this->tplRescueRequireTable($db, 'lstr_email_template_revisions', 114);
         }
 
-        $revisions = new TemplateRevisionRepo($db);
-        $emails    = new EmailTemplateChanges($db);
-        $refused   = [];
-        $byListing = [];
+        $revisions   = new TemplateRevisionRepo($db);
+        $emails      = new EmailTemplateChanges($db);
+        $refused     = [];
+        $pinned      = [];
+        $byListing   = [];
+        $oldSettings = [];
         foreach ($contents as $id => $content) {
             $dest     = $destinations[$id];
             $label    = $this->tplRescueDestinationLabel($dest, $listingNames);
             $expected = (string) $expect[$id];
 
             if ($dest['type'] === 'listing') {
-                $byListing[$dest['scope']][$dest['key']] = [$content, $expected, $label];
+                $byListing[$dest['scope']][$dest['key']] = [$content, $expected, $label, isset($sameDests[$id]) ? 'same' : 'write'];
                 continue;
             }
 
@@ -2857,6 +3042,7 @@ final class ImportController extends AdminController
             $stmt->execute(['key' => $dest['key']]);
             $row = $stmt->fetch();
             $old = $row === false || $row['setting_value'] === null ? null : (string) $row['setting_value'];
+            $oldSettings[$dest['key']] = $old;
             if (!hash_equals(self::tplRescueFingerprint($old), $expected)) {
                 $refused[] = $label;
                 continue;
@@ -2867,6 +3053,30 @@ final class ImportController extends AdminController
                     ->execute(['value' => $content, 'key' => $dest['key']]);
             } elseif (!$this->tplRescueInsert($db, 'INSERT INTO lstr_site_settings (setting_key, setting_value) VALUES (:key, :value)', ['key' => $dest['key'], 'value' => $content])) {
                 $refused[] = $label;
+            }
+        }
+
+        // The pins of each Global Template being saved, written with the rest of
+        // each listing's row.
+        foreach ($pins as $column => $listings) {
+            $setting = 'listing_default_' . $column;
+            if (!array_key_exists($setting, $oldSettings)) {
+                continue; // that Global Template isn't being saved
+            }
+            $global = $oldSettings[$setting];
+            foreach ($listings as $listingId => $pin) {
+                if (isset($byListing[$listingId][$column])) {
+                    continue;
+                }
+                $seen = $expect['listing:' . $listingId . ':' . $column] ?? null;
+                $byListing[$listingId][$column] = [
+                    $pin['kind'] === TemplateRescueScope::CURRENT && $global !== null && trim($global) !== ''
+                        ? $global
+                        : TemplateRescueScope::standardText($column),
+                    is_string($seen) && preg_match('/^[0-9a-f]{64}$/', $seen) === 1 ? $seen : null,
+                    $this->tplRescueDestinationLabel(['type' => 'listing', 'key' => $column, 'scope' => $listingId], $listingNames),
+                    'pin',
+                ];
             }
         }
 
@@ -2882,22 +3092,43 @@ final class ImportController extends AdminController
                 continue;
             }
 
-            $names    = array_keys($columns);
-            $saved    = $this->tplRescueListingRow($db, $listingId, $names, $db->forUpdate());
+            $saved    = $this->tplRescueListingRow($db, $listingId, array_keys($columns), $db->forUpdate());
             $old      = [];
             $new      = [];
             $mismatch = [];
-            foreach ($columns as $column => [$content, $expected, $label]) {
-                $old[$column] = $saved[$column] ?? null;
-                $new[$column] = $content;
-                if (!hash_equals(self::tplRescueFingerprint($old[$column]), $expected)) {
+            $pinsHere = [];
+            foreach ($columns as $column => [$content, $expected, $label, $mode]) {
+                $current = $saved[$column] ?? null;
+                $hasOwn  = $current !== null && trim($current) !== '';
+                if ($expected === null) {
+                    // A pin the preview didn't show, because the listing had a template
+                    // of its own then. Still has one: nothing to keep. Lost it: a change.
+                    if (!$hasOwn) {
+                        $mismatch[] = $label;
+                    }
+                    continue;
+                }
+                if (!hash_equals(self::tplRescueFingerprint($current), $expected)) {
                     $mismatch[] = $label;
+                    continue;
+                }
+                if ($mode === 'same' && !$hasOwn) {
+                    continue; // it already shows the Global Template being saved
+                }
+                $old[$column] = $current;
+                $new[$column] = $content;
+                if ($mode === 'pin') {
+                    $pinsHere[] = $label;
                 }
             }
             if ($mismatch !== []) {
                 array_push($refused, ...$mismatch);
                 continue;
             }
+            if ($new === []) {
+                continue;
+            }
+            $names = array_keys($new);
 
             $revisions->recordChangedStrict($listingId, $old, $new, $adminId);
 
@@ -2910,6 +3141,7 @@ final class ImportController extends AdminController
             if ($saved !== []) {
                 $sets = array_map(static fn(string $column, string $p): string => "{$column} = {$p}", $names, $placeholders);
                 $db->prepare('UPDATE lstr_fanlisting_settings SET ' . implode(', ', $sets) . ' WHERE fanlisting_id = :id')->execute($params);
+                array_push($pinned, ...$pinsHere);
                 continue;
             }
             // No settings row yet: one INSERT holding every column, and only while
@@ -2918,10 +3150,12 @@ final class ImportController extends AdminController
                     SELECT {$registryId}, " . implode(', ', $placeholders) . " FROM {$registry} WHERE {$registryId} = :id";
             if (!$this->tplRescueInsert($db, $sql, $params)) {
                 array_push($refused, ...$labels);
+                continue;
             }
+            array_push($pinned, ...$pinsHere);
         }
 
-        return $refused;
+        return ['refused' => $refused, 'pinned' => $pinned];
     }
 
     /**

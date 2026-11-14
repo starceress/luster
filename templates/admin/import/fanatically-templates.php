@@ -28,7 +28,7 @@ $csrf = View::e($csrf_token);
       <label class="field-label">About this tool</label>
       <div>
         <p class="form-hint">Upload a ZIP of your Fanatically folder (or just its templates folder), with your fanlisting folders if they have their own templates. Luster finds the templates wherever they are in the ZIP and tells your changes from Fanatically's own defaults.</p>
-        <p class="form-hint">Each template goes where Fanatically used it: a fanlisting folder's to the Luster listing you match the folder to, collective templates to your collective, and emails to your global emails. Everything you tick is saved together, and History (or the Emails page, for emails) can undo it. Anything Luster can't bring over is there to download.</p>
+        <p class="form-hint">Each template goes where Fanatically used it: a fanlisting folder's to the Luster listing you match the folder to, site-wide page templates to your Global Templates, collective templates to your collective, and emails to your global emails. A listing whose folder had something else (Fanatically's own default, or a file Luster can't bring over) keeps looking the way it did. Everything you tick is saved together, and History (or the Emails page, for emails) can undo it. Anything Luster can't bring over is there to download.</p>
         <p class="form-hint">Supported files: <code>templates/display/*.php</code>, <code>templates/email/*.txt</code>, and each fanlisting folder's own <code>templates/*.php</code>.</p>
       </div>
     </div>

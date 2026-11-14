@@ -563,6 +563,18 @@ final class FanaticallyTemplateTranslator
     }
 
     /**
+     * The Luster template a Fanatically file is for, whether or not this one can be
+     * translated: a listing's stock or refused stats.php is still its Stats. Null
+     * when Luster has no template for that file.
+     */
+    public static function targetFor(string $sourcePath): ?string
+    {
+        $type = self::PATH_TO_TYPE[$sourcePath] ?? null;
+
+        return $type === null ? null : (self::TYPE_TO_TARGET_KEY[$type] ?? null);
+    }
+
+    /**
      * Every Luster destination a translation can be aimed at.
      *
      * @return list<string>

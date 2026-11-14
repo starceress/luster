@@ -16,6 +16,7 @@ use Luster\Import\ImportResult;
 use Luster\Import\ImportSourceInterface;
 use Luster\Import\ListingAdminImportSource;
 use Luster\Import\SqlDumpLoader;
+use Luster\Import\TemplateRescueScope;
 use Luster\Repositories\ImportRecordRepo;
 use Luster\Repositories\ListingRepo;
 use Luster\Repositories\TemplateRevisionRepo;
@@ -748,9 +749,11 @@ final class ImportCheck
 
     /**
      * Fanatically template rescue on a real server. A ZIP goes through the real
-     * pages: its fanlisting folder is matched to a listing, and that listing's Stats,
-     * the collective Stats and the global Join email are saved together, with their
-     * history. An edit made after the preview refuses the whole set. A 65,535-byte
+     * pages: its fanlisting folders are matched to listings, and one listing's Stats,
+     * the collective Stats, the global Join email and the Global Stats are saved
+     * together, with their history; a listing whose folder held Fanatically's
+     * standard Stats is pinned to Luster's standard one in the same save. An edit
+     * made after the preview refuses the whole set. A 65,535-byte
      * template is saved in full (the most a TEXT column holds) and a bigger one is
      * never offered. Then the races SQLite can't show, on two connections: the
      * apply's locked read holds until it commits, and a row created after that read
@@ -760,11 +763,13 @@ final class ImportCheck
     {
         $repo     = new ListingRepo($site->luster(), $site->config());
         $listings = $repo->getAll();
-        if (!$report->check('template rescue: there is a listing to import into', $listings !== [])) {
+        if (!$report->check('template rescue: there are two listings to import into', count($listings) >= 2)) {
             return;
         }
         $moon    = $listings[0]->id;
         $oldUrl  = $listings[0]->url;
+        $sun     = $listings[1]->id;
+        $sunUrl  = $listings[1]->url;
         $pdo     = $site->pdo();
         $zipPath = $site->root . '/rdb-templates.zip';
         [$registry, $registryId] = $repo->registry();
@@ -775,9 +780,10 @@ final class ImportCheck
 
         try {
             $setUrl->execute(['https://example.test/fanlistings/rdbmoon/', $moon]);
-            // No settings row for Moon, so its template has to add one (INSERT ... SELECT).
-            $pdo->prepare('DELETE FROM lstr_fanlisting_settings WHERE fanlisting_id = ?')->execute([$moon]);
-            $pdo->exec("DELETE FROM lstr_site_settings WHERE setting_key = 'collective_stats_template'");
+            $setUrl->execute(['https://example.test/fanlistings/rdbsun/', $sun]);
+            // No settings row for Moon or Sun, so their templates have to add one (INSERT ... SELECT).
+            $pdo->prepare('DELETE FROM lstr_fanlisting_settings WHERE fanlisting_id IN (?, ?)')->execute([$moon, $sun]);
+            $pdo->exec("DELETE FROM lstr_site_settings WHERE setting_key IN ('collective_stats_template', 'listing_default_stats_template')");
             $pdo->exec("DELETE FROM lstr_email_templates WHERE fanlisting_id = 0 AND type = 'join'");
             $historyFrom = (int) $stored('SELECT COALESCE(MAX(id), 0) FROM lstr_template_revisions');
 
@@ -785,6 +791,9 @@ final class ImportCheck
             $full = '<p>' . str_repeat('x', 65_513) . '{listing_title}</p>';
             $zip  = new \ZipArchive();
             $zip->open($zipPath, \ZipArchive::CREATE | \ZipArchive::OVERWRITE);
+            $zip->addFromString('fanatically/admin/default-templates/display/stats.php', '<p>RDB stock {title}</p>');
+            $zip->addFromString('fanatically/templates/display/stats.php', '<p>RDB site {title}</p>');
+            $zip->addFromString('fanlistings/rdbsun/templates/stats.php', '<p>RDB stock {title}</p>');
             $zip->addFromString('fanatically/templates/display/collective-stats.php', '<p>{owned_count}</p>');
             $zip->addFromString('fanatically/templates/email/join.txt', 'Dear {name},');
             $zip->addFromString('fanlistings/rdbmoon/templates/stats.php', '<p>' . str_repeat('x', 65_513) . '{title}</p>');
@@ -796,29 +805,46 @@ final class ImportCheck
             if (!$report->check('template rescue: the ZIP is previewed', $page->contains('fanlistings/rdbmoon/templates/stats.php'), $page->excerpt())) {
                 return;
             }
+            // Each folder's menu, by folder. Star's file can't come over, but it still
+            // gets a menu: a Global Stats would reach Star otherwise.
+            preg_match_all('~<code class="mono-sm">([^<]*)</code></td>\s*<td>\s*<div class="select-wrap">\s*<select name="listing\[(\d+)\]"[^>]*>(.*?)</select>~s', $page->body, $menus, PREG_SET_ORDER);
+            $menuOf = [];
+            foreach ($menus as [, $folder, $index, $options]) {
+                $menuOf[$folder] = ['index' => $index, 'options' => $options];
+            }
             $report->check(
                 'template rescue: a template over 65,535 bytes is listed, never offered',
-                $page->contains('fanlistings/rdbstar/templates/stats.php') && substr_count($page->body, '<select name="listing[') === 1,
+                $page->contains('fanlistings/rdbstar/templates/stats.php') && !str_contains($page->body, 'value="' . self::templateRow($page, 'fanlistings/rdbstar/templates/stats.php') . '" class="importable-cb"'),
                 $page->excerpt(),
             );
-            $menu = preg_match('~fanlistings/rdbmoon</code></td>\s*<td>\s*<div class="select-wrap">\s*<select name="listing\[(\d+)\]"[^>]*>(.*?)</select>~s', $page->body, $m) === 1;
             $report->check(
-                'template rescue: the folder is suggested for the listing whose address ends in it',
-                $menu && str_contains($m[2], '<option value="' . $moon . '" selected>'),
-                $page->excerpt(),
+                'template rescue: each folder is suggested for the listing whose address ends in it',
+                isset($menuOf['fanlistings/rdbmoon'], $menuOf['fanlistings/rdbsun'], $menuOf['fanlistings/rdbstar'])
+                    && str_contains($menuOf['fanlistings/rdbmoon']['options'], '<option value="' . $moon . '" selected>')
+                    && str_contains($menuOf['fanlistings/rdbsun']['options'], '<option value="' . $sun . '" selected>'),
+                implode(', ', array_keys($menuOf)) . ' | ' . $page->excerpt(),
             );
-            if (!$menu) {
+            if (!isset($menuOf['fanlistings/rdbmoon'], $menuOf['fanlistings/rdbsun'], $menuOf['fanlistings/rdbstar'])) {
                 return;
             }
 
-            $page = $site->browser->post('/public/admin/import/fanatically/templates/folders', ['listing' => [$m[1] => (string) $moon]]);
+            $page = $site->browser->post('/public/admin/import/fanatically/templates/folders', ['listing' => [
+                $menuOf['fanlistings/rdbmoon']['index'] => (string) $moon,
+                $menuOf['fanlistings/rdbsun']['index']  => (string) $sun,
+                $menuOf['fanlistings/rdbstar']['index'] => '0',
+            ]]);
             $form = self::templateForm($page);
-            $wanted = ['email:0:join', 'listing:' . $moon . ':stats_template', 'site:collective_stats_template'];
+            $wanted = ['email:0:join', 'listing:' . $moon . ':stats_template', 'site:collective_stats_template', 'site:listing_default_stats_template'];
             $offered = array_keys($form['pick']);
             sort($offered);
-            if (!$report->check('template rescue: the matched folder, the collective Stats and the Join email are offered', $offered === $wanted, implode(', ', $offered) . ' | ' . $page->excerpt())) {
+            if (!$report->check('template rescue: the matched folder, the collective and Global Stats and the Join email are offered', $offered === $wanted, implode(', ', $offered) . ' | ' . $page->excerpt())) {
                 return;
             }
+            $report->check(
+                'template rescue: the Global Stats says it won\'t reach the listing whose folder had the standard one',
+                isset($form['expect']['listing:' . $sun . ':stats_template']) && str_contains(html_entity_decode($page->body, ENT_QUOTES), "Won't reach"),
+                $page->excerpt(),
+            );
 
             // Another admin saves the collective Stats after the preview was shown.
             $pdo->exec("INSERT INTO lstr_site_settings (setting_key, setting_value) VALUES ('collective_stats_template', '<p>edited</p>')");
@@ -826,14 +852,21 @@ final class ImportCheck
             $report->check(
                 'template rescue: an edit made after the preview refuses the whole set',
                 $page->contains('something changed since the preview') && $collective() === '<p>edited</p>'
-                    && $stored('SELECT COUNT(*) FROM lstr_fanlisting_settings WHERE fanlisting_id = ?', [$moon]) === 0
+                    && $stored('SELECT COUNT(*) FROM lstr_fanlisting_settings WHERE fanlisting_id IN (?, ?)', [$moon, $sun]) === 0
+                    && $stored("SELECT COUNT(*) FROM lstr_site_settings WHERE setting_key = 'listing_default_stats_template'") === 0
                     && $stored("SELECT COUNT(*) FROM lstr_email_templates WHERE fanlisting_id = 0 AND type = 'join'") === 0,
                 $page->excerpt(),
             );
 
             $pdo->exec("DELETE FROM lstr_site_settings WHERE setting_key = 'collective_stats_template'");
             $page = $site->browser->post('/public/admin/import/fanatically/templates/apply', self::templateForm($site->browser->get('/public/admin/import/fanatically/templates/preview')));
-            $report->check('template rescue: the three save together', $page->contains('Imported 3 templates'), $page->excerpt());
+            $report->check('template rescue: the four save together, with the pin', $page->contains('Imported 4 templates') && $page->contains('looking the way it did'), $page->excerpt());
+            $report->check(
+                'template rescue: the Global Stats is saved, and the pinned listing keeps Luster\'s standard Stats',
+                $stored("SELECT setting_value FROM lstr_site_settings WHERE setting_key = 'listing_default_stats_template'") === '<p>RDB site {listing_title}</p>'
+                    && $stored('SELECT stats_template FROM lstr_fanlisting_settings WHERE fanlisting_id = ?', [$sun]) === TemplateRescueScope::standardText('stats_template'),
+                (string) $stored('SELECT stats_template FROM lstr_fanlisting_settings WHERE fanlisting_id = ?', [$sun]),
+            );
             $saved = (string) $stored('SELECT stats_template FROM lstr_fanlisting_settings WHERE fanlisting_id = ?', [$moon]);
             $report->check('template rescue: a 65,535-byte template is saved in full', $saved === $full, strlen($saved) . ' bytes');
             $report->check('template rescue: the collective Stats is saved', $collective() === '<p>{owned_active}</p>', (string) $collective());
@@ -843,12 +876,14 @@ final class ImportCheck
                 count($join) === 1 && $join[0]['body'] === 'Dear {fan_name},' && trim((string) $join[0]['subject']) !== '',
                 var_export($join, true),
             );
-            $history = $site->rows('SELECT fanlisting_id, template_key FROM lstr_template_revisions WHERE id > ? ORDER BY template_key', [$historyFrom]);
+            $history = $site->rows('SELECT fanlisting_id, template_key FROM lstr_template_revisions WHERE id > ? ORDER BY template_key, fanlisting_id', [$historyFrom]);
             $report->check(
-                'template rescue: history is kept under the collective\'s and the listing\'s ids',
+                'template rescue: history is kept under the collective\'s, the Global Templates\' and each listing\'s ids',
                 $history === [
                     ['fanlisting_id' => TemplateRevisionRepo::COLLECTIVE_ID, 'template_key' => 'collective_stats_template'],
-                    ['fanlisting_id' => $moon, 'template_key' => 'stats_template'],
+                    ['fanlisting_id' => TemplateRevisionRepo::GLOBAL_DEFAULTS_ID, 'template_key' => 'listing_default_stats_template'],
+                    ['fanlisting_id' => min($moon, $sun), 'template_key' => 'stats_template'],
+                    ['fanlisting_id' => max($moon, $sun), 'template_key' => 'stats_template'],
                 ],
                 var_export($history, true),
             );
@@ -862,22 +897,31 @@ final class ImportCheck
             $report->fail('template rescue: the check runs', get_class($e) . ': ' . $e->getMessage() . ' at ' . $e->getFile() . ':' . $e->getLine());
         } finally {
             $setUrl->execute([$oldUrl, $moon]);
+            $setUrl->execute([$sunUrl, $sun]);
             if (is_file($zipPath)) {
                 unlink($zipPath);
             }
         }
     }
 
+    /** A file's row number on a preview page, found by its download link next to its path ('' when it has none). */
+    private static function templateRow(Page $page, string $path): string
+    {
+        return preg_match('~' . preg_quote($path, '~') . '</code>.*?download\?id=(\d+)~s', $page->body, $m) === 1 ? $m[1] : '';
+    }
+
     /**
      * The apply form as a preview page fills it, with every offered row ticked.
      *
-     * @return array{pick: array<string, string>, expect: array<string, string>}
+     * @return array{pick: array<string, string>, expect: array<string, string>, scope: string}
      */
     private static function templateForm(Page $page): array
     {
         preg_match_all('~name="pick\[([^\]"]+)\]" value="(\d+)"~', $page->body, $picks, PREG_SET_ORDER);
         preg_match_all('~name="expect\[([^\]"]+)\]" value="([0-9a-f]{64})"~', $page->body, $expects, PREG_SET_ORDER);
-        $form = ['pick' => [], 'expect' => []];
+        // What the page was drawn from (its upload and folder matches).
+        $scope = preg_match('~name="scope" value="([0-9a-f]{64})"~', $page->body, $m) === 1 ? $m[1] : '';
+        $form  = ['pick' => [], 'expect' => [], 'scope' => $scope];
         foreach ($picks as [, $dest, $row]) {
             $form['pick'][$dest] = $row;
         }
@@ -911,7 +955,7 @@ final class ImportCheck
         $print->setAccessible(true);
 
         $id   = 'site:collective_stats_template';
-        $dest = [$id => ['id' => $id, 'type' => 'site', 'key' => 'collective_stats_template', 'scope' => TemplateRevisionRepo::COLLECTIVE_ID, 'gated' => null, 'candidates' => [0]]];
+        $dest = [$id => ['id' => $id, 'type' => 'site', 'key' => 'collective_stats_template', 'scope' => TemplateRevisionRepo::COLLECTIVE_ID, 'candidates' => [0]]];
 
         $other = $server->connect($site->database);
         $other->exec('SET SESSION innodb_lock_wait_timeout = 1');
@@ -936,7 +980,7 @@ final class ImportCheck
             $hooked->beforeStatement = $hook;
 
             $a->beginTransaction();
-            $refused = $save->invoke($controller, $a, new ListingRepo($a, $site->config()), $dest, [$id => '<p>A</p>'], [$id => $expected], 1, []);
+            $refused = $save->invoke($controller, $a, new ListingRepo($a, $site->config()), $dest, [$id => '<p>A</p>'], [$id => $expected], 1, [])['refused'];
             $refused === [] ? $a->commit() : $a->rollBack();
 
             return $refused;

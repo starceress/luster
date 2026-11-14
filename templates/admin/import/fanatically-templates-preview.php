@@ -6,8 +6,10 @@
  Fanatically template rescue -- step 2. First, which Luster listing each fanlisting
  folder in the ZIP belongs to (saved on its own). Then every place in Luster the
  ZIP's templates can go, one row per place: the owner ticks a file for it, or picks
- one when two of their files could go there. Everything ticked is saved together,
- or nothing is. The rest is listed below: templates from folders that aren't
+ one when two of their files could go there. A Global Template's row also lists the
+ listings it won't reach, which keep looking the way they did (TemplateRescueScope),
+ and it can't be ticked until every folder with its own version has been matched.
+ Everything ticked is saved together, or nothing is. The rest is listed below: templates from folders that aren't
  matched, files to copy by hand, Fanatically's untouched defaults, and files Luster
  couldn't read.
 
@@ -24,7 +26,8 @@ $csrf = View::e($csrf_token);
 $stock       = array_filter($rows, fn($t) => !empty($t['stock']));
 $previewOnly = array_filter($rows, fn($t) => !$t['importable'] && empty($t['stock']));
 $canImport   = ($read_error ?? null) === null;
-$offered     = array_filter($destinations, fn($d) => $canImport && $d['gated'] === null && $d['fingerprint'] !== null);
+// A Global Template still waiting for its folders (blocked) isn't offered either.
+$offered     = array_filter($destinations, fn($d) => $canImport && $d['fingerprint'] !== null && $d['blocked'] === null);
 
 $listingNames = [];
 foreach ($listings as $lst) {
@@ -104,12 +107,12 @@ $whereLabel = static function(array $t) use ($shortPath): string {
   <input type="hidden" name="_csrf" value="<?= $csrf ?>">
   <div class="card card--gradient">
     <div class="card-body">
-      <p class="form-hint">A fanlisting folder's templates go to the Luster listing you pick for it. Luster suggests the listing whose address ends in the folder's name, so check each one. A folder set to "Don't import" brings nothing over.</p>
+      <p class="form-hint">A fanlisting folder's templates go to the Luster listing you pick for it. Luster suggests the listing whose address ends in the folder's name, so check each one. A folder set to "Don't import" brings nothing over, and Luster can't keep its listing's own look when you import a site-wide template.</p>
       <?php if ($folder_picker === 'list'): ?>
         <p class="form-hint">You have a lot of listings, so each folder has a box instead of a menu: start typing a listing's name and pick it from the list, or leave the box empty to not import that folder.</p>
       <?php endif; ?>
       <?php if (!$folders_confirmed): ?>
-        <p class="form-hint"><strong>Save the folder matches to import these folders' templates.</strong></p>
+        <p class="form-hint"><strong>Save the folder matches to import these folders' templates, and any site-wide template a folder has its own version of.</strong></p>
       <?php endif; ?>
       <?php if ((int) $more_folders > 0): ?>
         <p class="form-hint">Luster matches up to <?= (int) $max_folders ?> fanlisting folders from one ZIP, so the templates in the other <?= (int) $more_folders ?> aren't offered. Zip those folders separately to import them.</p>
@@ -163,6 +166,8 @@ $whereLabel = static function(array $t) use ($shortPath): string {
 <?php if (!empty($destinations)): ?>
 <form method="POST" action="<?= $b ?>/admin/import/fanatically/templates/apply">
   <input type="hidden" name="_csrf" value="<?= $csrf ?>">
+  <?php /* The upload and folder matches this page was drawn from: the import refuses it once they change. */ ?>
+  <input type="hidden" name="scope" value="<?= View::e($scope) ?>">
 
   <h2 class="section-heading">Templates ready to import</h2>
   <div class="card card--gradient">
@@ -189,6 +194,9 @@ $whereLabel = static function(array $t) use ($shortPath): string {
           <td>
             <?php if ($offer): ?>
               <input type="hidden" name="expect[<?= View::e($d['id']) ?>]" value="<?= View::e($d['fingerprint']) ?>">
+              <?php foreach ($d['pins'] as $pin): ?>
+                <input type="hidden" name="expect[<?= View::e($pin['expect_id']) ?>]" value="<?= View::e($pin['fingerprint']) ?>">
+              <?php endforeach; ?>
               <?php if (!$choose): ?>
                 <input type="checkbox" name="pick[<?= View::e($d['id']) ?>]" value="<?= (int) $d['candidates'][0] ?>" class="importable-cb" aria-label="Import <?= View::e($d['label']) ?>">
               <?php endif; ?>
@@ -196,12 +204,15 @@ $whereLabel = static function(array $t) use ($shortPath): string {
           </td>
           <td>
             <strong><?= View::e($d['label']) ?></strong>
+            <?php if ($d['blocked'] !== null): ?>
+              <p class="form-hint"><strong><?= View::e($d['blocked']) ?></strong></p>
+            <?php endif; ?>
             <?php foreach ($d['notes'] as $note): ?>
               <p class="form-hint"><?= View::e($note) ?></p>
             <?php endforeach; ?>
-            <?php if ($d['gated'] !== null): ?>
-              <p class="form-hint"><?= View::e($d['gated']) ?></p>
-            <?php endif; ?>
+            <?php foreach ($d['pins'] as $pin): ?>
+              <p class="form-hint"><?= View::e($pin['note']) ?></p>
+            <?php endforeach; ?>
           </td>
           <td>
             <?php foreach ($d['candidates'] as $rowId): ?>
@@ -216,6 +227,9 @@ $whereLabel = static function(array $t) use ($shortPath): string {
                   <code class="mono-sm"><?= View::e($shortPath((string) $t['source_path'])) ?></code>
                 <?php endif; ?>
                 <div class="form-hint"><?= View::e($whereLabel($t)) ?></div>
+                <?php if (isset($same_rows[$rowId])): ?>
+                  <div class="form-hint">Comes out the same as the site-wide one. If you import both, this is only saved where the listing already has a template of its own.</div>
+                <?php endif; ?>
                 <?php if (($t['state'] ?? '') === FanaticallyStockTemplates::CHANGED && ($t['reference'] ?? '') === FanaticallyStockTemplates::NOT_SHIPPED): ?>
                   <span class="badge badge-info" title="Fanatically doesn't ship this file, so it's your own">yours</span>
                 <?php elseif (($t['state'] ?? '') === FanaticallyStockTemplates::CHANGED): ?>

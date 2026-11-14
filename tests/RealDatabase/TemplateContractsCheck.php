@@ -6,6 +6,7 @@ namespace Luster\Tests\RealDatabase;
 
 use Luster\Import\FanaticallyTemplateTranslator;
 use Luster\Import\TemplateContracts;
+use Luster\Import\TemplateRescueScope;
 
 /**
  * Proves every token TemplateContracts says a page template fills really is filled.
@@ -72,6 +73,7 @@ final class TemplateContractsCheck
         }
 
         self::checkOwnedNames($report, $site, $listing);
+        self::checkPinsRenderTheSame($report, $site, $listing);
 
         FreshInstallCheck::checkNothingWasLogged($report, $site);
     }
@@ -166,6 +168,83 @@ final class TemplateContractsCheck
         }
 
         return implode("\n", $parts);
+    }
+
+    /**
+     * A Fanatically import pins a listing to Luster's standard template by saving its
+     * text as the listing's own. With nothing saved, some embeds draw their page with
+     * their own code instead, which can look different (Join gains a heading).
+     * TemplateRescueScope::PIN_RENDERS_THE_SAME lists the templates where the two
+     * look the same, and the preview warns about the rest. So each listing template
+     * is drawn here with nothing saved (twice, to be sure the page is steady), then
+     * with the standard text saved, and the list must be exactly the ones that
+     * match. Everything is put back afterwards.
+     */
+    private static function checkPinsRenderTheSame(Report $report, LusterSite $site, int $listing): void
+    {
+        $same   = [];
+        $unsure = [];
+        foreach (['stats_template', 'join_form_template', 'update_form_template', 'reset_form_template', 'affiliates_section_template', 'codes_template'] as $key) {
+            $where  = self::PAGES[$key];
+            $draw   = static fn(): string => self::steady($site->browser->get('/embed-host.php?embed=' . $where['embed'] . '&listing=' . $listing . $where['query'])->body);
+            $own    = self::save($site, $key, 'listing', $listing, null);
+            $global = self::save($site, 'listing_default_' . $key, 'collective', $listing, null);
+            try {
+                $nothing = $draw();
+                $again   = $draw();
+                self::save($site, $key, 'listing', $listing, TemplateRescueScope::standardText($key));
+                $pinned = $draw();
+            } finally {
+                self::save($site, $key, 'listing', $listing, $own);
+                self::save($site, 'listing_default_' . $key, 'collective', $listing, $global);
+            }
+
+            if (!$report->check($key . ': its page draws the same twice', $nothing === $again, self::whereTheyDiffer($nothing, $again))) {
+                $unsure[] = $key;
+                continue;
+            }
+            if ($nothing === $pinned) {
+                $same[] = $key;
+            } else {
+                $report->note($key . ': saving the standard text differs: ' . self::whereTheyDiffer($nothing, $pinned));
+            }
+        }
+
+        $listed = TemplateRescueScope::PIN_RENDERS_THE_SAME;
+        sort($listed);
+        sort($same);
+        $report->check(
+            'PIN_RENDERS_THE_SAME lists exactly the templates a pin draws the same',
+            $unsure === [] && $same === $listed,
+            'drawn the same: ' . implode(', ', $same) . '; listed: ' . implode(', ', $listed) . '; couldn\'t compare: ' . implode(', ', $unsure),
+        );
+    }
+
+    /**
+     * A drawn page without what changes on every load (hidden form values like the
+     * CSRF token and form id, and the captcha's question, picked afresh each time),
+     * and with spaces evened out.
+     */
+    private static function steady(string $html): string
+    {
+        $html = (string) preg_replace('/(<input type="hidden" name="[^"]*" value=")[^"]*"/i', '$1"', $html);
+        $html = (string) preg_replace('/(<label class="fl-label" for="[a-z-]*captcha">)[^<]*/i', '$1', $html);
+        $html = (string) preg_replace('/\s+/', ' ', $html);
+
+        return trim((string) preg_replace('/>\s+</', '><', $html));
+    }
+
+    /** A short look at where two drawn pages part ways. */
+    private static function whereTheyDiffer(string $a, string $b): string
+    {
+        $at = 0;
+        $max = min(strlen($a), strlen($b));
+        while ($at < $max && $a[$at] === $b[$at]) {
+            $at++;
+        }
+        $from = max(0, $at - 60);
+
+        return 'at ' . $at . ': "' . substr($a, $from, 200) . '" vs "' . substr($b, $from, 200) . '"';
     }
 
     /**
