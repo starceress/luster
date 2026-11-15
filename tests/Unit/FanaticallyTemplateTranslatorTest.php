@@ -282,15 +282,6 @@ final class FanaticallyTemplateTranslatorTest extends TestCase
         self::assertStringContainsString('no form', $r->manualOnlyReason);
     }
 
-    /** @dataProvider formTemplates */
-    public function testFormSuccessAndFormConditionsAreNotMapped(string $path): void
-    {
-        // Luster's form templates have no success or "form showing" condition.
-        $r = $this->translate($path, 'display', '{if_success}Thanks!{/if_success}');
-        self::assertSame(['{/if_success}', '{if_success}'], $r->unmappedTokens);
-        self::assertFalse($r->importable);
-    }
-
     /** @return array<string, array{string}> */
     public static function formTemplates(): array
     {
@@ -299,6 +290,192 @@ final class FanaticallyTemplateTranslatorTest extends TestCase
             'update' => ['templates/display/update.php'],
             'reset'  => ['templates/display/lostpass.php'],
         ];
+    }
+
+    // -----------------------------------------------------------------------
+    // Form pages: Luster's form goes where {form} was (5B-2, B2)
+    // -----------------------------------------------------------------------
+
+    /**
+     * The owner's design around {form} comes over, Luster's own form goes in its
+     * place, {if_form} keeps its contents, and the success message comes out
+     * whole, named for the preview.
+     *
+     * @dataProvider formPages
+     */
+    public function testAFormPageGetsLustersFormWhereFanaticallysWas(string $path, string $key, string $successLabel): void
+    {
+        $source = '<div class="mine">{if_success}<p>Thanks, {title}!</p>{/if_success}'
+            . '{if_form}<h2>Fill in {title}</h2>{form}{/if_form}</div>';
+
+        $r = $this->translate($path, 'display', $source);
+
+        self::assertTrue($r->importable, implode(', ', $r->unmappedTokens) . ' ' . $r->manualOnlyReason);
+        self::assertSame($key, $r->targetTemplateKey);
+        self::assertSame(
+            '<div class="mine"><h2>Fill in {listing_title}</h2>' . FanaticallyTemplateTranslator::formBlock($key) . '</div>',
+            $r->translatedContent,
+        );
+        self::assertSame([['label' => $successLabel, 'text' => '<p>Thanks, {title}!</p>']], $r->takenOut);
+        self::assertFalse($r->unsupportedStructure);
+    }
+
+    /** @return array<string, array{string, string, string}> */
+    public static function formPages(): array
+    {
+        return [
+            'join'   => ['templates/display/join.php', 'join_form_template', 'your thank-you message for after someone joins'],
+            'update' => ['templates/display/update.php', 'update_form_template', 'your message for after someone\'s update is saved'],
+            'reset'  => ['templates/display/lostpass.php', 'reset_form_template', 'your message for after the email is sent'],
+        ];
+    }
+
+    public function testJoinFormWithFormTokenGetsLustersForm(): void
+    {
+        $r = $this->translate('templates/display/join.php', 'display', '<div>{form}</div>');
+        self::assertFalse($r->unsupportedStructure);
+        self::assertTrue($r->importable);
+        self::assertStringContainsString('{submit_button}', $r->translatedContent);
+        self::assertSame([], $r->takenOut);
+    }
+
+    public function testUpdatesPendingMessageComesOutTooInFanaticallysOrder(): void
+    {
+        $r = $this->translate('templates/display/update.php', 'display',
+            '{if_pending}<p>Waiting</p>{/if_pending}{form}{if_success}<p>Saved</p>{/if_success}');
+
+        self::assertTrue($r->importable, (string) $r->manualOnlyReason);
+        self::assertSame(FanaticallyTemplateTranslator::formBlock('update_form_template'), $r->translatedContent);
+        self::assertSame([
+            ['label' => 'your message for after someone\'s update is saved', 'text' => '<p>Saved</p>'],
+            ['label' => 'your message for an update that\'s waiting for approval', 'text' => '<p>Waiting</p>'],
+        ], $r->takenOut);
+    }
+
+    public function testPendingIsOnlyUpdatesSoElsewhereItStopsTheFile(): void
+    {
+        $r = $this->translate('templates/display/join.php', 'display', '{if_pending}x{/if_pending}{form}');
+        self::assertFalse($r->importable);
+        self::assertSame(['{/if_pending}', '{if_pending}'], $r->unmappedTokens);
+    }
+
+    public function testEveryCopyOfTheSuccessMessageComesOut(): void
+    {
+        $r = $this->translate('templates/display/join.php', 'display', '{if_success}a{/if_success}{form}{if_success}b{/if_success}');
+        self::assertTrue($r->importable);
+        self::assertSame(['a', 'b'], array_column($r->takenOut, 'text'));
+    }
+
+    /** Update and Reset templates only cover their first step, and the preview says so. */
+    public function testTheFirstStepNoteIsOnUpdateAndResetOnly(): void
+    {
+        self::assertSame([], $this->translate('templates/display/join.php', 'display', '{form}')->notes);
+        self::assertStringContainsString('only the sign-in step', $this->translate('templates/display/update.php', 'display', '{form}')->notes[0] ?? '');
+        self::assertStringContainsString('reaches only the first step', $this->translate('templates/display/lostpass.php', 'display', '{form}')->notes[0] ?? '');
+        self::assertSame([], $this->translate('templates/display/stats.php', 'display', '{title}')->notes);
+    }
+
+    /**
+     * Luster's form is its built-in template from the fields on: the heading (and
+     * Update's and Reset's sentence) stays out, every box and the button stay in.
+     *
+     * @dataProvider formPages
+     */
+    public function testLustersFormIsTheBuiltInTemplateFromItsFieldsOn(string $path, string $key): void
+    {
+        $block    = FanaticallyTemplateTranslator::formBlock($key);
+        $standard = \Luster\Import\TemplateRescueScope::standardText($key);
+
+        self::assertStringStartsWith('<div class="fl-form-fields">', $block);
+        self::assertStringEndsWith($block, $standard);
+        self::assertNotSame($standard, $block, 'The heading stays out');
+        self::assertStringNotContainsString('<h2', $block);
+        self::assertStringContainsString('{submit_button}', $block);
+        self::assertNull(TemplateContracts::missing($key, $block));
+    }
+
+    /**
+     * Every token in Luster's form is on its page's list, so the real-database
+     * check (which draws every listed token) proves the page fills them.
+     *
+     * @dataProvider formPages
+     */
+    public function testEveryTokenInLustersFormIsOneItsPageFills(string $path, string $key): void
+    {
+        preg_match_all('/\{\/?\w+\}/', FanaticallyTemplateTranslator::formBlock($key), $tokens);
+        $needs = array_map(static fn(string $n): string => '{' . $n . '}', TemplateContracts::pages()[$key]['needs']);
+
+        self::assertNotSame([], $tokens[0]);
+        foreach ($tokens[0] as $token) {
+            self::assertTrue(TemplateContracts::accepts($key, $token) || in_array($token, $needs, true), $key . ': ' . $token);
+        }
+    }
+
+    /**
+     * A design with nowhere sound for Luster's form stays a manual copy, and says
+     * why.
+     *
+     * @dataProvider formPagesWithNowhereForTheForm
+     */
+    public function testAFormPageWithNowhereSoundForLustersFormIsAManualCopy(string $source, string $reason): void
+    {
+        $r = $this->translate('templates/display/join.php', 'display', $source);
+
+        self::assertFalse($r->importable);
+        self::assertStringContainsString($reason, (string) $r->manualOnlyReason);
+    }
+
+    /** @return array<string, array{string, string}> */
+    public static function formPagesWithNowhereForTheForm(): array
+    {
+        return [
+            'two forms'                => ['{form}<hr>{form}', '{form} more than once'],
+            'in an attribute'          => ['<div title="{form}">x</div>', 'inside an HTML tag'],
+            'in a script'              => ['<script>var f = "{form}";</script>', 'inside an HTML tag'],
+            'inside a form of its own' => ['<form action="search.php">{form}</form>', 'a form of its own'],
+            'a form beside it'         => ['{form}<FORM method="get"><input name="q"></FORM>', 'a form of its own'],
+            'a closing form tag'       => ['{form}</form>', 'a form of its own'],
+            'no form at all'           => ['<h2>{title}</h2>', 'no {form}'],
+            'only in the success text' => ['{if_success}{form}{/if_success}', 'no {form}'],
+        ];
+    }
+
+    public function testASuccessMessageInsideATagRefusesTheFile(): void
+    {
+        $r = $this->translate('templates/display/join.php', 'display', '<p title="{if_success}Yay{/if_success}">x</p>{form}');
+
+        self::assertFalse($r->importable);
+        self::assertStringContainsString('Luster can\'t show {if_success}, ', (string) $r->manualOnlyReason);
+        self::assertSame([], $r->takenOut);
+    }
+
+    public function testTheFormConditionKeepsItsContents(): void
+    {
+        $r = $this->translate('templates/display/lostpass.php', 'display', '{if_form}<p>Forgot it?</p>{/if_form}{form}');
+        self::assertTrue($r->importable);
+        self::assertStringStartsWith('<p>Forgot it?</p><div class="fl-form-fields">', $r->translatedContent);
+    }
+
+    public function testAFormConditionThatNeverClosesStopsTheFile(): void
+    {
+        $r = $this->translate('templates/display/join.php', 'display', '{if_form}{form}');
+        self::assertFalse($r->importable);
+        self::assertSame(['{if_form}'], $r->unmappedTokens);
+    }
+
+    public function testCommentsMentioningFormGoFirst(): void
+    {
+        // Fanatically's own files describe {form} in a comment; only the real one counts.
+        $r = $this->translate('templates/display/join.php', 'display', "<!-- {form} - the form -->\n<div>{form}</div>");
+        self::assertTrue($r->importable, (string) $r->manualOnlyReason);
+        self::assertSame(1, substr_count($r->translatedContent, '{submit_button}'));
+    }
+
+    public function testFanaticallysSubjectStaysUnmappedOnFormPages(): void
+    {
+        $r = $this->translate('templates/display/join.php', 'display', '<h2>Join {subject}</h2>{form}');
+        self::assertFalse($r->importable);
+        self::assertSame(['{subject}'], $r->unmappedTokens);
     }
 
     // -----------------------------------------------------------------------
@@ -434,13 +611,6 @@ final class FanaticallyTemplateTranslatorTest extends TestCase
     // -----------------------------------------------------------------------
     // Unsupported structure detection
     // -----------------------------------------------------------------------
-
-    public function testJoinFormWithFormTokenIsUnsupported(): void
-    {
-        $r = $this->translate('templates/display/join.php', 'display', '<div>{form}</div>');
-        self::assertTrue($r->unsupportedStructure);
-        self::assertFalse($r->importable);
-    }
 
     public function testAffiliatesWithAffiliatesBlockIsUnsupported(): void
     {
@@ -816,6 +986,46 @@ final class FanaticallyTemplateTranslatorTest extends TestCase
                 'the FansFansFans badge', 'the wishlist count', 'the newest fanlisting line',
                 'the random fanlisting line', 'a random joined fanlisting', 'the newest joined fanlisting',
             ]],
+        ];
+    }
+
+    /**
+     * Fanatically 1.2.3's own Join, Update and Lost Password pages, with a line of
+     * the owner's added, come over with Luster's form in {form}'s place and their
+     * success messages taken out. Needs fanatically.zip, like the Stats test above.
+     *
+     * @dataProvider fanaticallysOwnFormPages
+     */
+    public function testFanaticallysOwnFormPagesComeOver(string $file, string $key, int $takenOut): void
+    {
+        $zipPath = dirname(__DIR__, 2) . '/fanatically.zip';
+        if (!is_file($zipPath) || !class_exists(\ZipArchive::class)) {
+            self::markTestSkipped('Needs the Fanatically download as fanatically.zip in the checkout.');
+        }
+        $zip = new \ZipArchive();
+        self::assertTrue($zip->open($zipPath));
+        $text = $zip->getFromName('admin/default-templates/display/' . $file);
+        $zip->close();
+        self::assertIsString($text);
+
+        $r = $this->translate('templates/display/' . $file, 'display', $text . "\n<p class=\"mine\">Welcome to {title}!</p>");
+
+        self::assertTrue($r->importable, implode(', ', $r->unmappedTokens) . ' ' . $r->manualOnlyReason);
+        self::assertSame($key, $r->targetTemplateKey);
+        self::assertTrue($r->commentsRemoved);
+        self::assertCount($takenOut, $r->takenOut);
+        self::assertSame(1, substr_count($r->translatedContent, FanaticallyTemplateTranslator::formBlock($key)));
+        self::assertStringContainsString('<p class="mine">Welcome to {listing_title}!</p>', $r->translatedContent);
+        self::assertDoesNotMatchRegularExpression('/\{\/?if_/', $r->translatedContent);
+    }
+
+    /** @return array<string, array{string, string, int}> */
+    public static function fanaticallysOwnFormPages(): array
+    {
+        return [
+            'join'          => ['join.php', 'join_form_template', 1],
+            'update'        => ['update.php', 'update_form_template', 0],
+            'lost password' => ['lostpass.php', 'reset_form_template', 1],
         ];
     }
 

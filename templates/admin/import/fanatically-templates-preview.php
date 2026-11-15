@@ -236,6 +236,15 @@ $whereLabel = static function(array $t) use ($shortPath): string {
                 <?php if (!empty($t['left_out'])): ?>
                   <div class="form-hint">Leaves out what Luster can't show: <?= View::e(implode(', ', (array) $t['left_out'])) ?>.</div>
                 <?php endif; ?>
+                <?php foreach ((array) ($t['taken_out'] ?? []) as $piece): ?>
+                  <div class="form-hint">Takes out <?= View::e((string) ($piece['label'] ?? '')) ?>, because Luster shows its own message there: &ldquo;<?= View::e((string) ($piece['words'] ?? '')) ?>&rdquo;</div>
+                <?php endforeach; ?>
+                <?php if ((int) ($t['taken_out_count'] ?? 0) > count((array) ($t['taken_out'] ?? []))): ?>
+                  <div class="form-hint">&hellip;and <?= (int) $t['taken_out_count'] - count((array) ($t['taken_out'] ?? [])) ?> more like it.</div>
+                <?php endif; ?>
+                <?php foreach ((array) ($t['notes'] ?? []) as $note): ?>
+                  <div class="form-hint"><?= View::e((string) $note) ?></div>
+                <?php endforeach; ?>
                 <?php if (($t['state'] ?? '') === FanaticallyStockTemplates::CHANGED && ($t['reference'] ?? '') === FanaticallyStockTemplates::NOT_SHIPPED): ?>
                   <span class="badge badge-info" title="Fanatically doesn't ship this file, so it's your own">yours</span>
                 <?php elseif (($t['state'] ?? '') === FanaticallyStockTemplates::CHANGED): ?>

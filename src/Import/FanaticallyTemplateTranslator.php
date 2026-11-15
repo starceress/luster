@@ -15,6 +15,8 @@ declare(strict_types=1);
 
 namespace Luster\Import;
 
+use Luster\Repositories\ListingSettingsRepo;
+
 /**
  * Translates Fanatically template tokens to Luster equivalents.
  *
@@ -25,7 +27,9 @@ namespace Luster\Import;
  *
  * A page template is got ready first (FanaticallyPageCleanup): the comments
  * Fanatically never showed come out, then the parts Luster can't show and that only
- * ever added something (LEFT_OUT), and both are reported. Emails are left as they are.
+ * ever added something (LEFT_OUT), and both are reported. On a form page, the
+ * messages for after the form was sent are taken out and shown, and Luster's own
+ * form goes where Fanatically's {form} was (FORM_PAGES). Emails are left as they are.
  *
  * An entry is importable only when:
  *  - every token in the source is in its type's map (unmappedTokens is empty), and
@@ -33,8 +37,9 @@ namespace Luster\Import;
  *  - containsPhp is false
  *  - unsupportedStructure is false
  *  - targetTemplateKey is not null
- *  - nothing Luster leaves out sits inside an HTML tag, and a page's conditions
- *    open and close in order, otherwise manualOnlyReason says which
+ *  - nothing Luster leaves out sits inside an HTML tag, a page's conditions open
+ *    and close in order, and a form page has {form} once, outside any tag, with
+ *    no form of its own, otherwise manualOnlyReason says which
  *  - the destination has what it needs (TemplateContracts::missing() is null),
  *    otherwise manualOnlyReason says what's missing
  *  - translated output is within MAX_TEMPLATE_BYTES
@@ -263,25 +268,20 @@ final class FanaticallyTemplateTranslator
             // {category_nav}, {category_dropdown} and their conditions.
         ],
 
+        // The form pages' {form}, {if_form}, {if_success} and update's {if_pending} are
+        // handled before translating (FORM_PAGES), so they're not here. {subject} has no
+        // exact match: the form pages fill the subject as saved, which can be blank.
         'join_form' => [
             '{title}'       => '{listing_title}',
             '{listing_url}' => '{listing_url}',
-            // {form} is the whole form, which Fanatically draws (unsupportedStructure).
-            // {if_success} and {if_form} have no Luster form-template equivalent: Luster
-            // shows its form template only while the form shows, and success separately.
-            // {subject} unmapped.
         ],
 
         'update_form' => [
             '{title}'       => '{listing_title}',
-            // {form} is the whole form (unsupportedStructure). {if_success}, {if_pending} and
-            // {if_form} have no Luster form-template equivalent. {subject} unmapped.
         ],
 
         'reset_form' => [
             '{title}'       => '{listing_title}',
-            // {form} is the whole form (unsupportedStructure). {if_success} and {if_form}
-            // have no Luster form-template equivalent. {subject} unmapped.
         ],
 
         'affiliates' => [
@@ -427,15 +427,51 @@ final class FanaticallyTemplateTranslator
     ];
 
     /**
+     * The form pages (Star's S4). Fanatically drew the whole form itself as {form},
+     * which the owner could never edit, so the owner's design is the HTML around
+     * it. That comes over, and Luster's own form goes where {form} was
+     * (formBlock()), so every box and button Luster needs is there.
+     *
+     * Luster only uses a form template while the form is showing, so in
+     * Fanatically's terms:
+     * - {if_form} is always on: its tags go and what's inside stays;
+     * - the blocks for after the form was sent ({if_success}, and update's
+     *   {if_pending}) are always off: they're taken out whole and shown on the
+     *   preview, since Luster shows its own message then.
+     * They're handled in Fanatically's own order (success, pending, form).
+     *
+     * 'taken_out': condition name => what its words were for, as the preview says
+     * it. 'note': said on the preview for every file of that kind.
+     *
+     * @var array<string, array{taken_out: array<string, string>, note: string|null}>
+     */
+    private const FORM_PAGES = [
+        'join_form' => [
+            'taken_out' => ['success' => 'your thank-you message for after someone joins'],
+            'note'      => null,
+        ],
+        'update_form' => [
+            'taken_out' => [
+                'success' => 'your message for after someone\'s update is saved',
+                'pending' => 'your message for an update that\'s waiting for approval',
+            ],
+            'note'      => 'Luster\'s Update template is only the sign-in step. The page for changing details comes after it '
+                . 'and is Luster\'s own, so your design reaches only the sign-in step.',
+        ],
+        'reset_form' => [
+            'taken_out' => ['success' => 'your message for after the email is sent'],
+            'note'      => 'Luster\'s Reset template is only the step where someone asks for the email. The page for choosing '
+                . 'a new password comes after it and is Luster\'s own, so your design reaches only the first step.',
+        ],
+    ];
+
+    /**
      * Tokens that indicate an unsupported structure when present in a template body.
      * Keyed by template type.
      *
      * @var array<string, list<string>>
      */
     private const UNSUPPORTED_STRUCTURE_SIGNALS = [
-        'join_form'   => ['{form}'],
-        'update_form' => ['{form}'],
-        'reset_form'  => ['{form}'],
         'affiliates'  => ['{affiliates}', '{affiliates_list}', '{apply_form}'],
         'codes'       => ['{codes_list}', '{size_nav}', '{donation_form}', '{donation_button}'],
         'members_row' => ['{member_name_cell}', '{custom_fields_cells}', '{member_country_cell}'],
@@ -504,6 +540,9 @@ final class FanaticallyTemplateTranslator
         $commentsRemoved = false;
         $leftOut         = [];
         $inTag           = [];
+        $takenOut        = [];
+        $notes           = [];
+        $blocks          = []; // Fanatically token => the Luster block that goes in its place
         if ($isPage) {
             [$working, $commentsRemoved] = FanaticallyPageCleanup::stripComments($type, $content);
             $containsPhp                 = $this->detectPhp($working);
@@ -513,11 +552,26 @@ final class FanaticallyTemplateTranslator
                 $leftOut = $cleaned['left_out'];
                 $inTag   = $cleaned['in_tag'];
             }
+            if (isset(self::FORM_PAGES[$type])) {
+                $form    = self::FORM_PAGES[$type];
+                $taken   = FanaticallyPageCleanup::takeOut($working, array_keys($form['taken_out']));
+                $working = FanaticallyPageCleanup::unwrap($taken['content'], 'form');
+                array_push($inTag, ...$taken['in_tag']);
+                foreach ($taken['taken'] as $name => $texts) {
+                    foreach ($texts as $text) {
+                        $takenOut[] = ['label' => $form['taken_out'][$name], 'text' => $text];
+                    }
+                }
+                if ($form['note'] !== null) {
+                    $notes[] = $form['note'];
+                }
+                $blocks = ['{form}' => self::formBlock($targetKey)];
+            }
         }
 
         $unsupported = $this->detectUnsupportedStructure($type, $working);
         $tokenMap    = self::TOKEN_MAPS[$type] ?? [];
-        $unmapped    = $this->unmappedTokens($working, $tokenMap, $targetKey);
+        $unmapped    = $this->unmappedTokens($working, $tokenMap, $targetKey, array_keys($blocks));
 
         if ($containsPhp || $unsupported) {
             return new TranslationResult(
@@ -529,23 +583,30 @@ final class FanaticallyTemplateTranslator
                 importable:           false,
                 commentsRemoved:      $commentsRemoved,
                 leftOut:              $leftOut,
+                takenOut:             $takenOut,
+                notes:                $notes,
             );
         }
 
         // strtr() replaces every token in one pass, so one mapping's result is never
         // mapped again. str_replace() with arrays runs the pairs one after another, so
-        // a value that's also a later key would be changed twice.
-        $translated = $tokenMap === [] ? $working : strtr($working, $tokenMap);
+        // a value that's also a later key would be changed twice. The blocks go in
+        // the same pass, so Luster's tokens in them are never read as Fanatically's.
+        $replacements = $tokenMap + $blocks;
+        $translated   = $replacements === [] ? $working : strtr($working, $replacements);
 
         // Every token can be filled, but the page may still be one Luster can't show
-        // as it is: a left-out token in a tag, conditions out of order, or a
-        // destination missing what it can't work without (a form, a list block, a
-        // set-password link).
+        // as it is: a left-out token in a tag, conditions out of order, a form page
+        // with nowhere sound for Luster's form, or a destination missing what it can't
+        // work without (a form, a list block, a set-password link).
         $stray = $isPage ? FanaticallyPageCleanup::unbalancedCondition($translated) : null;
+        $formProblem = $blocks !== [] ? $this->formProblem($working) : null;
         if ($inTag !== []) {
             $reason = $this->inTagReason($inTag);
         } elseif ($stray !== null) {
             $reason = $this->unbalancedReason($stray, $tokenMap);
+        } elseif ($formProblem !== null) {
+            $reason = $formProblem;
         } else {
             $reason = TemplateContracts::missing($targetKey, $translated);
         }
@@ -562,7 +623,55 @@ final class FanaticallyTemplateTranslator
             manualOnlyReason:     $reason,
             commentsRemoved:      $commentsRemoved,
             leftOut:              $leftOut,
+            takenOut:             $takenOut,
+            notes:                $notes,
         );
+    }
+
+    /**
+     * Luster's own form, to go where a Fanatically form page had {form}: the
+     * destination's built-in template from its fields on. Fanatically's {form} was
+     * only the form, and the owner's page brings its own words, so Luster's heading
+     * (and on Update and Reset, the sentence under it) stays out.
+     *
+     * Taken from the built-in templates themselves, so it can't drift from them.
+     */
+    public static function formBlock(string $targetKey): string
+    {
+        $standard = match ($targetKey) {
+            'join_form_template'   => ListingSettingsRepo::defaultJoinFormTemplate(),
+            'update_form_template' => ListingSettingsRepo::defaultUpdateFormTemplate(),
+            'reset_form_template'  => ListingSettingsRepo::defaultResetFormTemplate(),
+            default                => throw new \InvalidArgumentException('Not a form template: ' . $targetKey),
+        };
+        $fields = strpos($standard, '<div class="fl-form-fields">');
+
+        // If the built-in template ever loses that line, the whole of it still has
+        // every box and button.
+        return $fields === false ? $standard : substr($standard, $fields);
+    }
+
+    /**
+     * Why a form page's design has nowhere sound for Luster's form, or null when it
+     * has. Checked on the owner's page before {form} is swapped. A page with no
+     * {form} at all is refused by TemplateContracts::missing() (no submit button).
+     */
+    private function formProblem(string $working): ?string
+    {
+        if (substr_count($working, '{form}') > 1) {
+            return 'Your page has {form} more than once, and Luster can only put its form in one place. Copy this one by hand.';
+        }
+        if (FanaticallyPageCleanup::inMarkup($working, '{form}')) {
+            return 'Your page has {form} inside an HTML tag (or a script or style), where Luster\'s form can\'t go. Copy this one by hand.';
+        }
+        // Luster puts the whole template inside its own <form>. A form of the owner's
+        // in it would end Luster's early, leaving the button outside it.
+        if (preg_match('/<\/?form\b/i', $working) === 1) {
+            return 'Your page has a form of its own around or beside {form}. Luster puts the whole template inside its form, '
+                . 'and a second form would cut Luster\'s short, so its button wouldn\'t send anything. Copy this one by hand.';
+        }
+
+        return null;
     }
 
     /**
@@ -662,17 +771,22 @@ final class FanaticallyTemplateTranslator
      * source, sorted: any this type's map doesn't have, and any whose Luster token the
      * destination doesn't fill. The second can only be a mistake in the map, so it
      * refuses the template rather than save a token that would show on the page as
-     * typed. Only `{word}` and `{/word}` count, so CSS and script braces don't.
+     * typed. Only `{word}` and `{/word}` count, so CSS and script braces don't. A
+     * token that becomes one of Luster's blocks ({form}) is known.
      *
      * @param array<string, string> $tokenMap
+     * @param list<string>          $blockTokens
      * @return list<string>
      */
-    private function unmappedTokens(string $content, array $tokenMap, string $targetKey): array
+    private function unmappedTokens(string $content, array $tokenMap, string $targetKey, array $blockTokens = []): array
     {
         preg_match_all('/\{\/?\w[\w-]*\}/', $content, $matches);
 
         $unmapped = [];
         foreach (array_unique($matches[0]) as $token) {
+            if (in_array($token, $blockTokens, true)) {
+                continue;
+            }
             if (!isset($tokenMap[$token]) || !TemplateContracts::accepts($targetKey, $tokenMap[$token])) {
                 $unmapped[] = $token;
             }

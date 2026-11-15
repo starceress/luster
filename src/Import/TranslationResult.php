@@ -30,9 +30,13 @@ namespace Luster\Import;
  *
  * commentsRemoved says the translation dropped comments Fanatically never showed,
  * and leftOut names the parts Luster can't show that were taken out (an FFF
- * badge...), so the preview can say so before the owner ticks it. translatedContent
- * is always the translation; the preview's download gives the owner's original
- * instead when the file can't come over.
+ * badge...), so the preview can say so before the owner ticks it. takenOut holds
+ * the owner's own words that came out because Luster shows that part its own way
+ * (a form's success message), each with what it was for, and notes says anything
+ * else the owner should know before ticking it (that a form template only covers
+ * a page's first step). translatedContent is always the translation; the
+ * preview's download gives the owner's original instead when the file can't come
+ * over.
  */
 final class TranslationResult
 {
@@ -48,5 +52,9 @@ final class TranslationResult
         public readonly bool    $commentsRemoved = false,
         /** @var list<string> */
         public readonly array   $leftOut = [],
+        /** @var list<array{label: string, text: string}> */
+        public readonly array   $takenOut = [],
+        /** @var list<string> */
+        public readonly array   $notes = [],
     ) {}
 }

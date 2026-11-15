@@ -9,6 +9,7 @@ use Luster\Core\Application;
 use Luster\Core\Database;
 use Luster\Core\Request;
 use Luster\Core\Response;
+use Luster\Import\FanaticallyTemplateTranslator;
 use Luster\Import\TemplateRescueScope;
 use Luster\Import\ZipTemplateReader;
 use Luster\Repositories\EmailTemplateRepo;
@@ -499,6 +500,44 @@ final class FanaticallyTemplateApplyTest extends TestCase
         };
         self::assertSame("\n<p>{stat_approved}</p>", $download('templates/display/stats.php'));
         self::assertSame("<!-- keep me -->\n<p>{owned_count} {nonsense}</p>", $download('templates/display/collective-stats.php'));
+    }
+
+    /**
+     * A form page's success message comes out, and the preview shows its words
+     * (no HTML, cut short when long, at most three) before it's ticked, plus the
+     * note that Update and Reset templates only cover their first step. The
+     * download is the translation, Luster's form and all.
+     *
+     * @runInSeparateProcess
+     */
+    public function testThePreviewShowsTheFormMessagesTakenOut(): void
+    {
+        $long       = str_repeat('So glad you came. ', 30);
+        $controller = $this->makeController();
+        $this->upload($controller, [
+            'templates/display/join.php'     => "<div>{if_success}\n  <p>Thanks for <b>joining</b> {title}!</p>\n{/if_success}{if_form}{form}{/if_form}</div>",
+            'templates/display/update.php'   => '<div>{form}</div>'
+                . '{if_success}<p>' . $long . '</p>{/if_success}{if_success}b{/if_success}{if_success}c{/if_success}{if_success}d{/if_success}',
+            'templates/display/lostpass.php' => '<div>{form}</div>',
+        ]);
+
+        $page = html_entity_decode($this->previewPage($controller), ENT_QUOTES);
+        self::assertStringContainsString(
+            "Takes out your thank-you message for after someone joins, because Luster shows its own message there: \u{201C}Thanks for joining {title}!\u{201D}",
+            $page,
+        );
+        $cut = rtrim(mb_substr(trim($long), 0, 297)) . '...';
+        self::assertStringContainsString("Takes out your message for after someone's update is saved, because Luster shows its own message there: \u{201C}" . $cut . "\u{201D}", $page);
+        self::assertStringContainsString("\u{2026}and 1 more like it.", $page);
+        self::assertStringContainsString("Luster's Update template is only the sign-in step.", $page);
+        self::assertStringContainsString("Luster's Reset template is only the step where someone asks for the email.", $page);
+        // The saved preview keeps the words cut short, never the whole message.
+        self::assertStringNotContainsString(trim($long), json_encode($this->meta(), JSON_THROW_ON_ERROR));
+
+        ob_start();
+        $controller->templateDownload(new Request(['id' => (string) $this->rowOf('templates/display/join.php')], [], ['REQUEST_METHOD' => 'GET'], [], []), []);
+        $download = (string) ob_get_clean();
+        self::assertSame('<div>' . FanaticallyTemplateTranslator::formBlock('join_form_template') . '</div>', $download);
     }
 
     /**

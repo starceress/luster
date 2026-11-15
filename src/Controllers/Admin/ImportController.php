@@ -98,6 +98,14 @@ final class ImportController extends AdminController
     private const TPL_RESCUE_TOKENS_KEPT = 5;
     private const TPL_RESCUE_TOKEN_CHARS = 64;
 
+    /**
+     * Messages a form page's translation took out (its success text), kept per file
+     * for the preview, and how many characters of each. The preview shows their
+     * words; the whole text is in the owner's own file.
+     */
+    private const TPL_RESCUE_TAKEN_KEPT  = 3;
+    private const TPL_RESCUE_TAKEN_CHARS = 300;
+
     /** No escaped slashes or Unicode, which would grow the saved preview for nothing. */
     private const TPL_RESCUE_JSON = JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE;
 
@@ -2394,7 +2402,30 @@ final class ImportController extends AdminController
         $row['translated_sha256'] = hash('sha256', (string) $row['translated_content']);
         unset($row['translated_content']);
 
+        // A taken-out message keeps only its words, cut short, for the same reason.
+        $taken = (array) $row['taken_out'];
+        $row['taken_out'] = [];
+        foreach (array_slice($taken, 0, self::TPL_RESCUE_TAKEN_KEPT) as $piece) {
+            $row['taken_out'][] = [
+                'label' => (string) $piece['label'],
+                'words' => self::tplRescueWords((string) $piece['text'], self::TPL_RESCUE_TAKEN_CHARS),
+            ];
+        }
+        $row['taken_out_count'] = count($taken);
+
         return $row;
+    }
+
+    /**
+     * The words of a piece of a template, as a visitor would read them: no HTML,
+     * runs of spaces and line breaks made one space, and cut to $chars characters
+     * with "..." when longer. Tokens stay as written.
+     */
+    private static function tplRescueWords(string $html, int $chars): string
+    {
+        $words = trim((string) preg_replace('/\s+/u', ' ', strip_tags($html)));
+
+        return mb_strlen($words) > $chars ? rtrim(mb_substr($words, 0, $chars - 3)) . '...' : $words;
     }
 
     /**
@@ -2470,6 +2501,8 @@ final class ImportController extends AdminController
                 'manual_only_reason'    => $hold,
                 'comments_removed'      => false,
                 'left_out'              => [],
+                'taken_out'             => [],
+                'notes'                 => [],
             ];
         }
 
@@ -2490,6 +2523,8 @@ final class ImportController extends AdminController
             // What the translation took out, for the preview to say before it's ticked.
             'comments_removed'      => $result->commentsRemoved,
             'left_out'              => $result->leftOut,
+            'taken_out'             => $result->takenOut,
+            'notes'                 => $result->notes,
         ];
     }
 

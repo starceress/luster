@@ -110,35 +110,36 @@ final class TemplateContracts
             'why'          => "Luster lists your wishlist with its own list blocks, and this template doesn't have one, "
                 . "because Fanatically builds that list itself. Copy your design around Luster's list by hand.",
         ],
-        // public/embed/join.php
+        // public/embed/join.php. The form pages also list the tokens of Luster's own
+        // form, which a translation puts where Fanatically's {form} was
+        // (FanaticallyTemplateTranslator::formBlock()).
         'join_form_template' => [
-            'values'       => ['listing_title', 'listing_url'],
+            'values'       => ['listing_title', 'listing_url', 'field_name', 'field_email', 'field_url', 'field_country',
+                               'additional_fields', 'field_password', 'field_password_confirm', 'captcha_block',
+                               'clear_button'],
             'conditions'   => [],
             'needs'        => ['submit_button'],
             'needs_one_of' => [],
-            'why'          => "Luster's Join form template holds the form itself, and this one doesn't, because Fanatically "
-                . "draws the form for you. Saved as it is, your Join page would have no form. Copy your design around "
-                . "Luster's form by hand.",
+            'why'          => "This page has no {form}, so there's nowhere for Luster to put its form. Saved as it is, your "
+                . "Join page would have no form. Copy your design around Luster's form by hand.",
         ],
         // public/embed/update.php (the sign-in step)
         'update_form_template' => [
-            'values'       => ['listing_title'],
+            'values'       => ['listing_title', 'field_signin_email', 'field_signin_password', 'lost_password_url', 'clear_button'],
             'conditions'   => [],
             'needs'        => ['submit_button'],
             'needs_one_of' => [],
-            'why'          => "Luster's Update form template holds the form itself, and this one doesn't, because Fanatically "
-                . "draws the form for you. Saved as it is, your Update page would have no form. Copy your design around "
-                . "Luster's form by hand.",
+            'why'          => "This page has no {form}, so there's nowhere for Luster to put its form. Saved as it is, your "
+                . "Update page would have no form. Copy your design around Luster's form by hand.",
         ],
         // public/embed/reset.php (the request step)
         'reset_form_template' => [
-            'values'       => ['listing_title'],
+            'values'       => ['listing_title', 'field_email', 'clear_button'],
             'conditions'   => [],
             'needs'        => ['submit_button'],
             'needs_one_of' => [],
-            'why'          => "Luster's Reset form template holds the form itself, and this one doesn't, because Fanatically "
-                . "draws the form for you. Saved as it is, your Reset page would have no form. Copy your design around "
-                . "Luster's form by hand.",
+            'why'          => "This page has no {form}, so there's nowhere for Luster to put its form. Saved as it is, your "
+                . "Reset page would have no form. Copy your design around Luster's form by hand.",
         ],
     ];
 

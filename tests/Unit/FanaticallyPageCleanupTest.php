@@ -184,6 +184,46 @@ final class FanaticallyPageCleanupTest extends TestCase
         self::assertSame('{if_c7}', FanaticallyPageCleanup::unbalancedCondition('{if_c1}{if_c7}{if_c2}{if_c7}'));
     }
 
+    public function testTakeOutHandsBackEachBlocksText(): void
+    {
+        $result = FanaticallyPageCleanup::takeOut(
+            'a{if_success}<p>one</p>{/if_success}b{if_pending}two{/if_pending}c{if_success}three{/if_success}',
+            ['success', 'pending', 'never'],
+        );
+
+        self::assertSame([
+            'content' => 'abc',
+            'taken'   => ['success' => ['<p>one</p>', 'three'], 'pending' => ['two']],
+            'in_tag'  => [],
+        ], $result);
+    }
+
+    public function testTakeOutLeavesABlockWithATagInsideMarkup(): void
+    {
+        $content = '<a title="{if_success}yes{/if_success}">x</a>';
+        $result  = FanaticallyPageCleanup::takeOut($content, ['success']);
+
+        self::assertSame(['content' => $content, 'taken' => [], 'in_tag' => ['{if_success}', '{/if_success}']], $result);
+    }
+
+    public function testUnwrapKeepsWhatsInsideAndDropsTheTags(): void
+    {
+        self::assertSame('a<p>x</p>b<i>y</i>', FanaticallyPageCleanup::unwrap('a{if_form}<p>x</p>{/if_form}b{if_form}<i>y</i>{/if_form}', 'form'));
+        // Nothing is removed, so inside an attribute is fine.
+        self::assertSame('<div class="on">', FanaticallyPageCleanup::unwrap('<div class="{if_form}on{/if_form}">', 'form'));
+        // A tag without its partner stays, to stop the import.
+        self::assertSame('{if_form}x', FanaticallyPageCleanup::unwrap('{if_form}x', 'form'));
+    }
+
+    public function testInMarkupFindsATokenInATagScriptOrStyleOnly(): void
+    {
+        self::assertTrue(FanaticallyPageCleanup::inMarkup('<div title="{form}">', '{form}'));
+        self::assertTrue(FanaticallyPageCleanup::inMarkup('<script>"{form}"</script>', '{form}'));
+        self::assertTrue(FanaticallyPageCleanup::inMarkup('{form} <i title="{form}">', '{form}'));
+        self::assertFalse(FanaticallyPageCleanup::inMarkup('<div>{form}</div>', '{form}'));
+        self::assertFalse(FanaticallyPageCleanup::inMarkup('<div></div>', '{form}'));
+    }
+
     public function testALessThanSignInTheTextIsntATag(): void
     {
         $result = FanaticallyPageCleanup::leaveOut('<p>1 < 2 {pic}</p>', [], ['pic' => 'the picture']);

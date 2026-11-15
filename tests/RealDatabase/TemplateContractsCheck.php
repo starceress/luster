@@ -75,6 +75,7 @@ final class TemplateContractsCheck
         self::checkOwnedNames($report, $site, $listing);
         self::checkStatsValues($report, $site, $listing);
         self::checkSubjectOrTitle($report, $site, $listing);
+        self::checkFormWrappers($report, $site, $listing);
         self::checkPinsRenderTheSame($report, $site, $listing);
 
         FreshInstallCheck::checkNothingWasLogged($report, $site);
@@ -255,6 +256,65 @@ final class TemplateContractsCheck
         } finally {
             $set->execute(['t' => $original['title'], 's' => $original['subject'], 'id' => $listing]);
             self::save($site, 'stats_template', 'listing', $listing, $before);
+        }
+    }
+
+    /**
+     * A Join, Update or Lost Password page the owner changed in Fanatically comes
+     * over with Luster's own form where {form} was. Saved and drawn through the
+     * real embed (the form only, never sent), each must show the owner's design,
+     * every box Luster needs and its button inside one form, no token as typed,
+     * and none of the success message that was taken out. Put back afterwards.
+     */
+    private static function checkFormWrappers(Report $report, LusterSite $site, int $listing): void
+    {
+        $e     = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $title = (string) $site->value('SELECT title FROM owned WHERE listingid = ?', [$listing]);
+        $pages = [
+            'join'   => ['file' => 'join.php',     'key' => 'join_form_template',   'embed' => 'join',   'boxes' => ['name', 'email', 'country', 'captcha_answer']],
+            'update' => ['file' => 'update.php',   'key' => 'update_form_template', 'embed' => 'update', 'boxes' => ['email', 'password']],
+            'reset'  => ['file' => 'lostpass.php', 'key' => 'reset_form_template',  'embed' => 'reset',  'boxes' => ['email']],
+        ];
+
+        $translator = new FanaticallyTemplateTranslator();
+        foreach ($pages as $what => $p) {
+            // Like Fanatically's own file: notes in a comment (naming {form} too), the
+            // success message, and the form inside {if_form}, with the owner's heading.
+            $source = "<!-- notes: {form} is the form -->\n<div class=\"mine-{$what}\">{if_success}<p>success-text-{$what}</p>{/if_success}"
+                . "{if_form}<h3>form-check-{$what}: {title}</h3>{form}{/if_form}</div>";
+            $result = $translator->translate('templates/display/' . $p['file'], 'display', $source);
+            if (!$report->check("form pages, {$what}: a changed Fanatically page comes over", $result->importable,
+                'unmapped: ' . implode(' ', $result->unmappedTokens) . '; reason: ' . (string) $result->manualOnlyReason)) {
+                continue;
+            }
+
+            $before = self::save($site, $p['key'], 'listing', $listing, $result->translatedContent);
+            try {
+                $page = $site->browser->get('/embed-host.php?embed=' . $p['embed'] . '&listing=' . $listing);
+            } finally {
+                self::save($site, $p['key'], 'listing', $listing, $before);
+            }
+            $body  = $page->body;
+            $lower = strtolower($body);
+
+            $report->check("form pages, {$what}: the owner's design is drawn",
+                str_contains($body, '<div class="mine-' . $what . '"><h3>form-check-' . $what . ': ' . $e($title) . '</h3>'), $page->excerpt());
+            $report->check("form pages, {$what}: the success message taken out isn't there", !str_contains($body, 'success-text-'), $page->excerpt());
+
+            $forms = substr_count($lower, '<form');
+            $report->check("form pages, {$what}: there's exactly one form", $forms === 1 && substr_count($lower, '</form>') === 1,
+                $forms . ' forms | ' . $page->excerpt());
+            $start  = strpos($lower, '<form');
+            $end    = strpos($lower, '</form>');
+            $inside = ($start !== false && $end !== false && $end > $start) ? substr($body, $start, $end - $start) : '';
+
+            $missing = array_values(array_filter($p['boxes'], static fn(string $box): bool => !str_contains($inside, 'name="' . $box . '"')));
+            $report->check("form pages, {$what}: every box Luster needs is inside the form", $missing === [], 'missing: ' . implode(', ', $missing));
+            $report->check("form pages, {$what}: its button is inside the form", str_contains($inside, '<button type="submit"'), $page->excerpt());
+
+            preg_match_all('/\{\/?\w+\}/', $source . $result->translatedContent, $tokens);
+            $left = array_values(array_unique(array_filter($tokens[0], static fn(string $t): bool => str_contains($body, $t))));
+            $report->check("form pages, {$what}: no token is left as typed", $left === [], 'left: ' . implode(' ', $left));
         }
     }
 
