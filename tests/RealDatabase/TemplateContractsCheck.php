@@ -60,15 +60,18 @@ final class TemplateContractsCheck
                 continue;
             }
             $tokens = TemplateContracts::tokens($key) ?? [];
+            $rows   = TemplateContracts::rowTokens($key);
             $marker = 'contract-check-' . str_replace('_', '-', $key);
-            $before = self::save($site, $key, $where['scope'], $listing, self::templateFor($marker, $tokens, $needs[$key]));
+            $before = self::save($site, $key, $where['scope'], $listing, self::templateFor($marker, $tokens, $needs[$key], $rows));
             try {
                 $page = $site->browser->get('/embed-host.php?embed=' . $where['embed'] . '&listing=' . $listing . $where['query']);
             } finally {
                 self::save($site, $key, $where['scope'], $listing, $before);
             }
 
-            $left = array_values(array_filter($tokens, static fn(string $token): bool => str_contains($page->body, $token)));
+            // The row loop's own tokens too, drawn inside the loop (the page has a row to draw).
+            $tokens = array_merge($tokens, $rows['tokens'] ?? []);
+            $left   = array_values(array_filter($tokens, static fn(string $token): bool => str_contains($page->body, $token)));
             $report->check($key . ': its page draws the saved template', str_contains($page->body, $marker), $page->excerpt());
             $report->check($key . ': every token on its list is filled (' . count($tokens) . ')', $left === [], 'left as typed: ' . implode(' ', $left));
         }
@@ -78,6 +81,7 @@ final class TemplateContractsCheck
         self::checkSubjectOrTitle($report, $site, $listing);
         self::checkFormWrappers($report, $site, $listing);
         self::checkCodesPage($report, $site, $listing);
+        self::checkAffiliatesPage($report, $site, $listing);
         self::checkPinsRenderTheSame($report, $site, $listing);
 
         FreshInstallCheck::checkNothingWasLogged($report, $site);
@@ -392,22 +396,106 @@ final class TemplateContractsCheck
     }
 
     /**
+     * A Fanatically affiliates page and its affiliate-item.php, both changed, come
+     * over joined into one template. Saved and drawn through the real embed and the
+     * listing's Preview, every affiliate of the listing shows exactly once, the one
+     * with a picture as Fanatically's whole <img> ({aff_image}, its name escaped) and
+     * the one without as a text link; the "none yet" message doesn't show; the apply
+     * form is there at most once; and no token is left as typed. A picture affiliate
+     * is added for this and removed afterwards, with the template put back.
+     */
+    private static function checkAffiliatesPage(Report $report, LusterSite $site, int $listing): void
+    {
+        $e    = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $page = "<!-- notes: {affiliates} is the list -->\n<div class=\"mine-aff\"><p>aff-check</p>"
+            . '{if_affiliates}{affiliates}{/if_affiliates}{if_no_affiliates}{no_affiliates}{/if_no_affiliates}{apply_button}{apply_form}</div>';
+        $item = '<span class="aff">{if_image}<a href="{affiliate_url}">{affiliate_image}</a>{/if_image}'
+            . '{if_text}<a href="{affiliate_url}">{affiliate_name}</a>{/if_text}</span>';
+        $result = (new FanaticallyTemplateTranslator())->composeAffiliates($page, $item);
+        if (!$report->check('affiliates page: a changed page and item come over as one template', $result->importable,
+            'unmapped: ' . implode(' ', $result->unmappedTokens) . '; reason: ' . (string) $result->manualOnlyReason)) {
+            return;
+        }
+
+        $pdo = $site->pdo();
+        $pdo->prepare("INSERT INTO lstr_affiliates (fanlisting_id, name, url, image, sort_order) VALUES (?, 'Pic Friend & Co', 'https://example.com/pic/', 'pic.gif', 2)")->execute([$listing]);
+        $picId  = (int) $pdo->lastInsertId();
+        $before = self::save($site, 'affiliates_section_template', 'listing', $listing, $result->translatedContent);
+        try {
+            $affiliates = $site->rows("SELECT name, url, image FROM lstr_affiliates WHERE fanlisting_id = ? AND active = 1 AND status = 'approved' AND pending = 0", [$listing]);
+            $report->check('affiliates page: the listing has a picture and a text affiliate', count($affiliates) >= 2, (string) count($affiliates));
+
+            $site->browser->get('/public/admin/listings/' . $listing . '/edit');
+            $drawn = [
+                'the live page' => $site->browser->get('/embed-host.php?embed=affiliates&listing=' . $listing),
+                'the Preview'   => $site->browser->post('/public/admin/listings/' . $listing . '/templates/preview', [
+                    'template_type' => 'affiliates_section',
+                    'template_html' => $result->translatedContent,
+                ]),
+            ];
+        } finally {
+            self::save($site, 'affiliates_section_template', 'listing', $listing, $before);
+            $pdo->prepare('DELETE FROM lstr_affiliates WHERE id = ?')->execute([$picId]);
+        }
+
+        preg_match_all('/\{\/?\w+\}/', $page . $item . $result->translatedContent, $tokens);
+        foreach ($drawn as $where => $shown) {
+            $body = $shown->body;
+            // The Preview draws the page with the listing's affiliates, then again with
+            // none ("Empty State"). Each part is checked for what it should show.
+            if ($where === 'the Preview') {
+                $split = strpos($body, 'Empty State');
+                $empty = $split === false ? '' : substr($body, $split);
+                $body  = $split === false ? $body : substr($body, 0, $split);
+                $report->check('affiliates page, the Preview with none: the "none yet" message, and no affiliates',
+                    str_contains($empty, 'No affiliates yet.') && !str_contains($empty, 'href="https://example.com/pic/"'), $shown->excerpt());
+            }
+            $report->check("affiliates page, {$where}: the owner's design is drawn", str_contains($body, '<div class="mine-aff"><p>aff-check</p>'), $shown->excerpt());
+            $counts = [];
+            foreach ($affiliates as $affiliate) {
+                $counts[(string) $affiliate['name']] = substr_count($body, 'href="' . $e((string) $affiliate['url']) . '"');
+            }
+            $report->check("affiliates page, {$where}: each affiliate shows exactly once", array_unique(array_values($counts)) === [1], json_encode($counts));
+            $report->check("affiliates page, {$where}: a picture is Fanatically's whole <img>, its name escaped",
+                preg_match('~<a href="https://example\.com/pic/"><img src="[^"]*pic\.gif" alt="Pic Friend &amp; Co"></a>~', $body) === 1, $shown->excerpt());
+            $report->check("affiliates page, {$where}: one without a picture is a text link",
+                str_contains($body, '<a href="https://example.com/friend/">A Friend</a>'), $shown->excerpt());
+            $report->check("affiliates page, {$where}: the \"none yet\" message doesn't show", !str_contains($body, 'No affiliates yet.'), $shown->excerpt());
+            $report->check("affiliates page, {$where}: the apply form is there at most once", substr_count($body, 'fl-affiliate-apply-form-wrap') <= 1, $shown->excerpt());
+            $left = array_values(array_unique(array_filter($tokens[0], static fn(string $t): bool => str_contains($body, $t))));
+            $report->check("affiliates page, {$where}: no token is left as typed", $left === [], 'left: ' . implode(' ', $left));
+        }
+    }
+
+    /**
      * A template with the marker, everything the page needs to draw it, each value
      * token on its own, and each condition around a word. Values sit outside the
      * conditions, so a false condition can't hide one.
      *
+     * A row loop with its own tokens (TemplateContracts::rowTokens()) gets each of
+     * them inside it, values on their own and conditions around a word.
+     *
      * @param list<string> $tokens
      * @param array{needs: list<string>, needs_one_of: list<string>} $needs
+     * @param array{loop: string, tokens: list<string>}|null $rows
      */
-    private static function templateFor(string $marker, array $tokens, array $needs): string
+    private static function templateFor(string $marker, array $tokens, array $needs, ?array $rows = null): string
     {
         $parts = ['<p>' . $marker . '</p>'];
         foreach ($needs['needs'] as $needed) {
             $parts[] = '{' . $needed . '}';
         }
         if ($needs['needs_one_of'] !== []) {
-            $loop    = $needs['needs_one_of'][0];
-            $parts[] = '{' . $loop . '}<span>row</span>{/' . $loop . '}';
+            $loop  = $needs['needs_one_of'][0];
+            $inner = '<span>row</span>';
+            if ($rows !== null && $rows['loop'] === $loop) {
+                foreach ($rows['tokens'] as $token) {
+                    if (!str_starts_with($token, '{/')) {
+                        $inner .= str_starts_with($token, '{if_') ? $token . 'shown' . str_replace('{if_', '{/if_', $token) : '[' . $token . ']';
+                    }
+                }
+            }
+            $parts[] = '{' . $loop . '}' . $inner . '{/' . $loop . '}';
         }
         foreach ($tokens as $token) {
             if (str_starts_with($token, '{/')) {

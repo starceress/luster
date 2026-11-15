@@ -48,8 +48,11 @@ final class TemplateEngine
      * `input` — rendered <input>/<select>/<textarea> markup from FieldRenderer,
      * passed straight through a form-field wrapper template.
      *
+     * `aff_image` — an affiliate's whole <img> tag (or nothing without a
+     * picture), built by AffiliateRowRenderer with its address and name escaped.
+     *
      */
-    private const RAW_TOKEN_ALLOWLIST = ['input', 'pagination', 'network_status', 'stat_newmembers'];
+    private const RAW_TOKEN_ALLOWLIST = ['input', 'pagination', 'network_status', 'stat_newmembers', 'aff_image'];
 
     private function __construct()
     {

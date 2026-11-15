@@ -83,7 +83,7 @@ final class TemplateContracts
         ],
         // public/embed/affiliates.php
         'affiliates_section_template' => [
-            'values'       => ['affiliates_count', 'affiliate_apply_toggle'],
+            'values'       => ['affiliates_count', 'affiliate_apply_toggle', 'affiliate_apply_form'],
             'conditions'   => ['affiliates', 'no_affiliates'],
             'needs'        => [],
             'needs_one_of' => ['each_affiliate'],
@@ -144,6 +144,22 @@ final class TemplateContracts
         ],
     ];
 
+    /**
+     * What a page template's row loop fills for each row, for the templates an
+     * importer builds from Fanatically's item files (the item goes inside the loop).
+     * The real-database check draws each of these inside the loop.
+     *
+     * @var array<string, array{loop: string, values: list<string>, conditions: list<string>}>
+     */
+    private const ROWS = [
+        // AffiliateRowRenderer::render()
+        'affiliates_section_template' => [
+            'loop'       => 'each_affiliate',
+            'values'     => ['aff_name', 'aff_url', 'aff_image_url', 'aff_image'],
+            'conditions' => ['aff_image', 'no_aff_image'],
+        ],
+    ];
+
     /** Member emails, all filled by EmailTemplateRepo::buildTokens(). */
     private const MEMBER_EMAILS = ['join', 'approve', 'update', 'remove', 'reset', 'notify_join', 'code_approved'];
 
@@ -174,6 +190,33 @@ final class TemplateContracts
     public static function accepts(string $key, string $token): bool
     {
         return in_array($token, self::tokens($key) ?? [], true);
+    }
+
+    /**
+     * The row loop of a destination that has one, and every token it fills for each
+     * row, as written in a template. Null for a destination without one.
+     *
+     * @return array{loop: string, tokens: list<string>}|null
+     */
+    public static function rowTokens(string $key): ?array
+    {
+        $row = self::ROWS[$key] ?? null;
+        if ($row === null) {
+            return null;
+        }
+        $tokens = array_map(static fn(string $v): string => '{' . $v . '}', $row['values']);
+        foreach ($row['conditions'] as $condition) {
+            $tokens[] = '{if_' . $condition . '}';
+            $tokens[] = '{/if_' . $condition . '}';
+        }
+
+        return ['loop' => $row['loop'], 'tokens' => $tokens];
+    }
+
+    /** Whether a token, as it's written in a template, is one this destination's row loop fills. */
+    public static function acceptsRow(string $key, string $token): bool
+    {
+        return in_array($token, self::rowTokens($key)['tokens'] ?? [], true);
     }
 
     /**

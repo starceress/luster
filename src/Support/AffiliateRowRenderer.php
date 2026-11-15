@@ -27,6 +27,7 @@ use Luster\Models\Affiliate;
  *   {aff_name}      — affiliate name (escaped)
  *   {aff_url}       — affiliate URL (escaped)
  *   {aff_image_url} — raw image URL (escaped), empty string when no image
+ *   {aff_image}     — the whole <img src="..." alt="(name)">, or empty when no image
  *   {if_aff_image}...{/if_aff_image}       — kept only when the affiliate has an image
  *   {if_no_aff_image}...{/if_no_aff_image} — kept only when the affiliate has no image
  */
@@ -41,6 +42,14 @@ final class AffiliateRowRenderer
             ? $uploadsUrl . '/' . $affiliate->image
             : '';
 
+        // {aff_image}: the whole picture, or nothing without one, the way Fanatically's
+        // {affiliate_image} worked. Its address and name are escaped here, since it
+        // goes in as markup.
+        $imageTag = $imageUrl !== ''
+            ? '<img src="' . htmlspecialchars($imageUrl, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '" alt="'
+                . htmlspecialchars($affiliate->name, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '">'
+            : '';
+
         return TemplateEngine::render(
             $rowTemplate,
             escaped: [
@@ -48,7 +57,9 @@ final class AffiliateRowRenderer
                 'aff_url'       => $affiliate->url,
                 'aff_image_url' => $imageUrl,
             ],
-            raw: [],
+            raw: [
+                'aff_image' => $imageTag,
+            ],
             conditions: [
                 'aff_image'    => $imageUrl !== '',
                 'no_aff_image' => $imageUrl === '',

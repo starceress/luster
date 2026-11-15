@@ -540,6 +540,228 @@ final class FanaticallyTemplateApplyTest extends TestCase
         self::assertSame('<div>' . FanaticallyTemplateTranslator::formBlock('join_form_template') . '</div>', $download);
     }
 
+    // -----------------------------------------------------------------------
+    // Affiliates: one page joined from two files, decided per listing (5B-3b)
+    // -----------------------------------------------------------------------
+
+    private const AFF_STOCK_PAGE = "<div class=\"fan-affiliates-page\">{if_affiliates}{affiliates}{/if_affiliates}{if_no_affiliates}{no_affiliates}{/if_no_affiliates}{apply_button}{apply_form}</div>";
+    private const AFF_STOCK_ITEM = '<div class="affiliate-item">{if_image}<a href="{affiliate_url}">{affiliate_image}</a>{/if_image}{if_text}<a href="{affiliate_url}">{affiliate_name}</a>{/if_text}</div>';
+    private const AFF_SITE_PAGE  = '<section class="site">{affiliates}{apply_button}</section>';
+
+    /** What the translator makes of these two halves, so the tests say what's saved. */
+    private static function composed(?string $page, ?string $item): string
+    {
+        return (new FanaticallyTemplateTranslator())->composeAffiliates($page, $item)->translatedContent;
+    }
+
+    /**
+     * A whole site whose site-wide affiliates.php is changed, with every kind of
+     * listing folder (the design's table):
+     * - Moon: its own changed affiliates.php (with the site-wide item, here the default)
+     * - Star: only its own changed affiliate-item.php (inside the site-wide page)
+     * - Sun:  only Fanatically's default affiliate-item.php
+     * - Sky:  Fanatically's default affiliates.php and affiliate-item.php
+     * - Dim:  an affiliates.php that can't come over
+     *
+     * @param array<string, string> $more more files for the ZIP
+     * @return array<string, int>
+     */
+    private function affiliatesSite(ImportController $controller, array $more = []): array
+    {
+        $ids = [];
+        foreach (['Moon', 'Star', 'Sun', 'Sky', 'Dim'] as $name) {
+            $ids[$name] = $this->addListing($name, 'https://site.net/' . strtolower($name) . '/');
+        }
+        $this->upload($controller, $more + [
+            'fanatically/admin/default-templates/display/affiliates.php'     => self::AFF_STOCK_PAGE,
+            'fanatically/admin/default-templates/display/affiliate-item.php' => self::AFF_STOCK_ITEM,
+            'fanatically/templates/display/affiliates.php'                   => self::AFF_SITE_PAGE,
+            'moon/templates/affiliates.php'                                  => '<ul class="moon">{affiliates}</ul>',
+            'star/templates/affiliate-item.php'                              => '<b>{affiliate_name}</b>',
+            'sun/templates/affiliate-item.php'                               => self::AFF_STOCK_ITEM,
+            'sky/templates/affiliates.php'                                   => self::AFF_STOCK_PAGE,
+            'sky/templates/affiliate-item.php'                               => self::AFF_STOCK_ITEM,
+            'dim/templates/affiliates.php'                                   => '{affiliates}{affiliate_email}',
+        ]);
+        $this->matchFolders($controller, ['moon' => $ids['Moon'], 'star' => $ids['Star'], 'sun' => $ids['Sun'], 'sky' => $ids['Sky'], 'dim' => $ids['Dim']]);
+
+        return $ids;
+    }
+
+    /**
+     * Each listing gets the affiliates page Fanatically showed it, joined from its
+     * own files and the site-wide ones: its own row, the site-wide one (inherited),
+     * or a pin.
+     *
+     * @runInSeparateProcess
+     */
+    public function testEachListingsAffiliatesPageIsMadeFromItsOwnAndTheSiteWideFiles(): void
+    {
+        $controller = $this->makeController();
+        $ids        = $this->affiliatesSite($controller);
+        $page       = html_entity_decode($this->previewPage($controller), ENT_QUOTES);
+
+        self::assertStringContainsString("Won't reach Sky: its folder had Fanatically's standard Affiliates", $page);
+        self::assertStringContainsString("Won't reach Dim: its folder's Affiliates can't come over", $page);
+        self::assertStringNotContainsString("Won't reach Sun", $page, 'Sun showed the site-wide page');
+        self::assertStringNotContainsString("Won't reach Star", $page);
+        self::assertStringContainsString("Made of your affiliates.php (the site-wide one), with your affiliate-item.php in this folder for each affiliate.", $page);
+        self::assertStringContainsString("Made of your affiliates.php in this folder, with Luster's own layout for each affiliate.", $page);
+
+        $this->submit($controller, [
+            $this->rowOf('fanatically/templates/display/affiliates.php'),
+            $this->rowOf('moon/templates/affiliates.php'),
+            $this->rowOf('star/templates/affiliate-item.php'),
+            $this->rowOf('sun/templates/affiliate-item.php'),
+        ]);
+
+        $column = 'affiliates_section_template';
+        self::assertSame(self::composed(self::AFF_SITE_PAGE, null), $this->setting('listing_default_' . $column));
+        self::assertSame(self::composed('<ul class="moon">{affiliates}</ul>', null), $this->listingTemplate($ids['Moon'], $column));
+        self::assertSame(self::composed(self::AFF_SITE_PAGE, '<b>{affiliate_name}</b>'), $this->listingTemplate($ids['Star'], $column));
+        self::assertFalse($this->listingTemplate($ids['Sun'], $column), 'The same as the site-wide page: Sun just inherits it');
+        self::assertSame(TemplateRescueScope::standardText($column), $this->listingTemplate($ids['Sky'], $column), 'All defaults: pinned to Luster\'s standard');
+        self::assertSame(TemplateRescueScope::standardText($column), $this->listingTemplate($ids['Dim'], $column), 'Can\'t come over: keeps what it shows now');
+    }
+
+    /**
+     * A folder with only Fanatically's default item, under a changed site-wide page
+     * and a changed site-wide item, showed the site-wide page with the default item:
+     * not the site-wide page, and not Luster's standard. So it's the listing's own
+     * row, carried by a file that wasn't changed, and the preview says so.
+     *
+     * @runInSeparateProcess
+     */
+    public function testADefaultItemUnderAChangedSiteWideItemIsTheListingsOwnPage(): void
+    {
+        $controller = $this->makeController();
+        $ids        = $this->affiliatesSite($controller, ['fanatically/templates/display/affiliate-item.php' => '<em>{affiliate_name}</em>']);
+        $page       = html_entity_decode($this->previewPage($controller), ENT_QUOTES);
+
+        self::assertStringNotContainsString("Won't reach Sun", $page);
+        self::assertStringContainsString("You didn't change this file: the page comes over because of the other part.", $page);
+        self::assertStringContainsString('>default</span>', $page);
+        $defaults = (string) strstr($page, "Fanatically's own defaults");
+        self::assertStringNotContainsString('sun/templates/affiliate-item.php', $defaults, 'It carries a page that comes over, so it isn\'t one of the defaults Luster keeps its own for');
+
+        $this->submit($controller, [$this->rowOf('fanatically/templates/display/affiliates.php'), $this->rowOf('sun/templates/affiliate-item.php')]);
+
+        self::assertSame(self::composed(self::AFF_SITE_PAGE, '<em>{affiliate_name}</em>'), $this->setting('listing_default_affiliates_section_template'));
+        self::assertSame(self::composed(self::AFF_SITE_PAGE, null), $this->listingTemplate($ids['Sun'], 'affiliates_section_template'));
+    }
+
+    /**
+     * The site-wide page shows {affiliates_list}, so no item is ever
+     * drawn. A folder's item that can't be read, or can't come over, changes nothing:
+     * no pin, no refusal, and the listings inherit the site-wide page.
+     *
+     * @runInSeparateProcess
+     */
+    public function testAnItemItsPageNeverUsesNeitherBlocksNorPins(): void
+    {
+        $controller = $this->makeController();
+        $moon       = $this->addListing('Moon', 'https://site.net/moon/');
+        $star       = $this->addListing('Star', 'https://site.net/star/');
+        $this->upload($controller, [
+            'templates/display/affiliates.php' => '<div class="site">{affiliates_list}{apply_button}</div>',
+            'moon/templates/affiliate-item.php' => "<b>\x01</b>",
+            'star/templates/affiliate-item.php' => '<b>{affiliate_email}</b>',
+        ]);
+        $this->matchFolders($controller, ['moon' => $moon, 'star' => $star]);
+        $page = html_entity_decode($this->previewPage($controller), ENT_QUOTES);
+
+        self::assertStringNotContainsString("Won't reach", $page);
+        self::assertStringContainsString('never used this file, so it doesn\'t change anything', $page, 'The unreadable item is named, not counted');
+        self::assertStringContainsString("so your affiliate-item.php in this folder isn't used", $page);
+        self::assertStringContainsString('Comes out the same as the site-wide one.', $page);
+
+        $this->submit($controller, [$this->rowOf('templates/display/affiliates.php')]);
+
+        self::assertSame(self::composed('<div class="site">{affiliates_list}{apply_button}</div>', null), $this->setting('listing_default_affiliates_section_template'));
+        self::assertFalse($this->listingTemplate($moon, 'affiliates_section_template'));
+        self::assertFalse($this->listingTemplate($star, 'affiliates_section_template'));
+    }
+
+    /**
+     * A folder's item goes inside its affiliates.php's row, so it isn't listed to
+     * copy by hand, unless the page it's part of can't come over: then both are.
+     *
+     * @runInSeparateProcess
+     */
+    public function testAnItemJoinedToItsPageIsOnlyCopiedByHandWithIt(): void
+    {
+        $controller = $this->makeController();
+        $moon       = $this->addListing('Moon', 'https://site.net/moon/');
+        $star       = $this->addListing('Star', 'https://site.net/star/');
+        $this->upload($controller, [
+            'moon/templates/affiliates.php'     => '<ul>{affiliates}</ul>',
+            'moon/templates/affiliate-item.php' => '<li>{affiliate_name}</li>',
+            'star/templates/affiliates.php'     => '<ul>{affiliates}</ul>',
+            'star/templates/affiliate-item.php' => '<li>{affiliate_email}</li>',
+        ]);
+        $this->matchFolders($controller, ['moon' => $moon, 'star' => $star]);
+        $page     = html_entity_decode($this->previewPage($controller), ENT_QUOTES);
+        $copySect = substr($page, (int) strpos($page, 'Copy by hand (download to adapt)'));
+
+        self::assertStringNotContainsString('moon/templates/affiliate-item.php', $copySect, 'It comes over inside Moon\'s page');
+        self::assertStringContainsString('star/templates/affiliates.php', $copySect);
+        self::assertStringContainsString('star/templates/affiliate-item.php', $copySect, 'Both of Star\'s files are there to copy');
+        self::assertStringContainsString('Its affiliate-item.php uses {affiliate_email}, which Luster has no match for.', $copySect);
+
+        $this->submit($controller, [$this->rowOf('moon/templates/affiliates.php')]);
+        self::assertSame(self::composed('<ul>{affiliates}</ul>', '<li>{affiliate_name}</li>'), $this->listingTemplate($moon, 'affiliates_section_template'));
+    }
+
+    /**
+     * The files a page was made from must still be there, unchanged, when it's
+     * imported. One that's gone isn't quietly swapped for the site-wide or default
+     * one: nothing is imported, and the damaged preview is thrown away.
+     *
+     * @dataProvider affiliatesPartsGoneOrChanged
+     * @runInSeparateProcess
+     */
+    public function testAPartGoneOrChangedSinceThePreviewImportsNothing(string $how): void
+    {
+        $controller = $this->makeController();
+        $moon       = $this->addListing('Moon', 'https://site.net/moon/');
+        $this->upload($controller, [
+            'templates/display/affiliate-item.php' => '<i>{affiliate_name}</i>',
+            'moon/templates/affiliates.php'        => '<ul>{affiliates}</ul>',
+            'moon/templates/affiliate-item.php'    => '<li>{affiliate_name}</li>',
+        ]);
+        $this->matchFolders($controller, ['moon' => $moon]);
+        $form = $this->formFor($controller, [$this->rowOf('moon/templates/affiliates.php')]);
+
+        // Change the saved texts the way a damaged preview would be.
+        $path  = $this->base . '/storage/cache/tpl_rescue_' . $_SESSION['lstr_tpl_rescue_handle'] . '.entries';
+        $lines = file($path);
+        self::assertIsArray($lines);
+        foreach ($lines as $i => $line) {
+            $entry = json_decode($line, true);
+            if (($entry['path'] ?? '') === 'moon/templates/affiliate-item.php') {
+                if ($how === 'gone') {
+                    $entry['kind'] = 'members.php'; // no longer an affiliates half
+                } else {
+                    $entry['content'] = '<li>{affiliate_url}</li>';
+                }
+                $lines[$i] = json_encode($entry) . "\n";
+            }
+        }
+        file_put_contents($path, implode('', $lines));
+
+        $this->post($controller, $form);
+
+        self::assertNotContains('COMMIT', $this->pdo->statements);
+        self::assertFalse($this->listingTemplate($moon, 'affiliates_section_template'));
+        self::assertSame('Nothing was imported, because the saved preview is incomplete or damaged. Upload the ZIP again.', $_SESSION['lstr_flash_error'] ?? null);
+    }
+
+    /** @return array<string, array{string}> */
+    public static function affiliatesPartsGoneOrChanged(): array
+    {
+        return ['gone' => ['gone'], 'changed' => ['changed']];
+    }
+
     /**
      * A page with one of Luster's blocks tens of thousands of times (inside the
      * reader's size limits) is refused with the reason, through the real upload and
@@ -554,14 +776,64 @@ final class FanaticallyTemplateApplyTest extends TestCase
         ini_set('memory_limit', '128M');
 
         $this->upload($controller, [
-            'templates/display/codes.php' => str_repeat('{codes_list}', 40_000),
-            'templates/display/join.php'  => str_repeat('{form}', 80_000),
+            'templates/display/codes.php'          => str_repeat('{codes_list}', 40_000),
+            'templates/display/join.php'           => str_repeat('{form}', 80_000),
+            'templates/display/affiliates.php'     => str_repeat('{affiliates}', 40_000),
+            'templates/display/affiliate-item.php' => str_repeat('<b>{affiliate_name}</b>', 20_000),
         ]);
 
         $page = html_entity_decode($this->previewPage($controller), ENT_QUOTES);
         self::assertStringContainsString('Your page has {codes_list} more than once', $page);
         self::assertStringContainsString('Your page has {form} more than once', $page);
+        self::assertStringContainsString('Translated, this page would be', $page, 'The item alone is too big, so the page is refused before it\'s built');
         self::assertLessThan(128 * 1024 * 1024, memory_get_peak_usage());
+    }
+
+    /**
+     * One site-wide affiliates file that can't come over, shared by 2,000 folders'
+     * pages, goes through the real upload and preview inside a modest memory limit:
+     * each folder's row keeps the reason, so the reason names only a few tokens, each
+     * cut short. Naming all of them ran out of memory saving the preview.
+     *
+     * @runInSeparateProcess
+     * @dataProvider sharedAffiliatesFilesThatCantComeOver
+     */
+    public function testASharedAffiliatesFileThatCantComeOverStaysWithinMemory(string $sitePath, string $siteFile, string $folderFile, string $folderText, string $reason): void
+    {
+        $controller = $this->makeController();
+        ini_set('memory_limit', '128M');
+        $zipPath = $this->zipOf(2_001, static fn(int $i): string => $i === 0 ? $sitePath : "fl{$i}/templates/{$folderFile}", static fn(int $i): string => $i === 0 ? $siteFile : $folderText);
+
+        $before   = memory_get_usage();
+        $response = $this->uploadZip($controller, $zipPath);
+        self::assertStringEndsWith('/admin/import/fanatically/templates/preview', (string) $response->getRedirectUrl());
+        $page = html_entity_decode($this->previewPage($controller), ENT_QUOTES);
+
+        self::assertSame(2_001, substr_count($page, $reason), 'Every folder\'s page, and the site-wide one, says why');
+        self::assertStringNotContainsString('class="importable-cb"', $page);
+        self::assertLessThan(80 * 1024 * 1024, memory_get_peak_usage() - $before);
+    }
+
+    /** @return array<string, array{string, string, string, string, string}> */
+    public static function sharedAffiliatesFilesThatCantComeOver(): array
+    {
+        $tokens = '';
+        for ($t = 0; $t < 3_000; $t++) {
+            $tokens .= sprintf('{z%04d}', $t);
+        }
+
+        return [
+            'an item with thousands of unknown tokens' => [
+                'fanatically/templates/display/affiliate-item.php', $tokens,
+                'affiliates.php', '<section>{affiliates}</section>',
+                'uses {z0000}, {z0001}, {z0002}, {z0003}, {z0004} and 2,995 more, which Luster has no match for.',
+            ],
+            'a page with a very long condition never closed' => [
+                'fanatically/templates/display/affiliates.php', '{affiliates}{if_' . str_repeat('x', 60_000) . '}',
+                'affiliate-item.php', '<b>{affiliate_name}</b>',
+                'Its {if_' . str_repeat('x', 57) . '... block doesn\'t open and close in order',
+            ],
+        ];
     }
 
     /**

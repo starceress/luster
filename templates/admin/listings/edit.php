@@ -1301,6 +1301,7 @@ $_tplCsrf = View::e($csrf_token ?? '');
             <?= $ltok('affiliates_section_template', '{aff_name}',      '{aff_name}',      'The affiliate site name. Use inside {each_affiliate}.') ?>
             <?= $ltok('affiliates_section_template', '{aff_url}',       '{aff_url}',       'The affiliate site link. Use inside {each_affiliate}.') ?>
             <?= $ltok('affiliates_section_template', '{aff_image_url}', '{aff_image_url}', 'The affiliate image URL. Empty when there is no image. Use inside {each_affiliate}.') ?>
+            <?= $ltok('affiliates_section_template', '{aff_image}', '{aff_image}', 'The affiliate&rsquo;s whole picture (an &lt;img&gt; with its name as the alt text), or nothing when there is no image. Use inside {each_affiliate}.') ?>
             <?= $ltok('affiliates_section_template', '{affiliates_count}', '{affiliates_count}', 'How many active affiliates this listing has.') ?>
             <?php if ($affiliate_apply_enabled ?? false): ?>
             <?= $ltok('affiliates_section_template', '{affiliate_apply_url}',                '{affiliate_apply_url}',                   'URL of the affiliate application form for this listing.') ?>

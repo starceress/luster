@@ -57,6 +57,15 @@ final class FanaticallyTemplateTranslator
     public const MAX_TEMPLATE_BYTES = 65_535;
 
     /**
+     * How many of the owner's tokens a reason names, and how long each can be. A
+     * reason is kept for every row whose page is made from the same file (every
+     * folder under one site-wide affiliate-item.php), so naming all of a file's
+     * tokens, or one very long one, could outgrow what Luster can hold.
+     */
+    private const REASON_TOKENS_SHOWN = 5;
+    private const REASON_TOKEN_CHARS  = 64;
+
+    /**
      * Maps a Fanatically source file path to its template type key.
      * Paths are relative to the detected ZIP root (after root-prefix stripping).
      * For per-listing entries, only the basename is significant.
@@ -123,7 +132,7 @@ final class FanaticallyTemplateTranslator
         'owned_listings_past' => null,           // Past listings page: no translation rules for it yet
         'owned_listing_item' => null,            // Row template; structurally incompatible
         'joined_listings'    => 'joined_template',
-        'affiliate_item'     => null,            // Row template; structurally incompatible
+        'affiliate_item'     => 'affiliates_section_template', // half of the affiliates page (composeAffiliates())
         'wishlist'           => 'wishlist_template',
         'wishlist_item'      => null,            // Row template; structurally incompatible
         'kim_signup'         => null,            // KIM templates: collective scope only; no direct per-listing key
@@ -294,8 +303,9 @@ final class FanaticallyTemplateTranslator
             '{/if_affiliates}'   => '{/if_affiliates}',
             '{if_no_affiliates}' => '{if_no_affiliates}',
             '{/if_no_affiliates}'=> '{/if_no_affiliates}',
-            // {affiliates}, {affiliates_list}, {no_affiliates}, {apply_form}:
-            // pre-rendered blocks or form wrappers — marks unsupportedStructure.
+            '{apply_form}'       => '{affiliate_apply_form}',
+            // {affiliates}, {affiliates_list} and {no_affiliates} become Luster's own
+            // blocks, with the item inside the loop (composeAffiliates()).
         ],
 
         'codes' => [
@@ -462,6 +472,31 @@ final class FanaticallyTemplateTranslator
             '{donation_button}' => 'its donation button',
             '{donation_form}'   => 'its donation form',
         ],
+        'affiliates'  => [
+            '{affiliates}'      => 'its affiliates',
+            '{affiliates_list}' => 'its list of affiliates',
+            '{no_affiliates}'   => 'its "no affiliates yet" message',
+            '{apply_button}'    => 'its apply button',
+            '{apply_form}'      => 'its application form',
+        ],
+    ];
+
+    /**
+     * Fanatically's affiliate-item.php tokens, each to the token Luster's
+     * {each_affiliate} loop fills for one affiliate (TemplateContracts::rowTokens()).
+     * The item goes inside that loop (composeAffiliates()).
+     *
+     * @var array<string, string>
+     */
+    private const AFFILIATE_ITEM_MAP = [
+        '{affiliate_name}'  => '{aff_name}',
+        '{affiliate_url}'   => '{aff_url}',
+        // The whole picture, or nothing without one. Luster's {aff_image} is the same.
+        '{affiliate_image}' => '{aff_image}',
+        '{if_image}'        => '{if_aff_image}',
+        '{/if_image}'       => '{/if_aff_image}',
+        '{if_text}'         => '{if_no_aff_image}',
+        '{/if_text}'        => '{/if_no_aff_image}',
     ];
 
     /**
@@ -553,6 +588,15 @@ final class FanaticallyTemplateTranslator
                 targetTemplateKey:    null,
                 importable:           false,
             );
+        }
+
+        // Fanatically's affiliates page is two files, and Luster's is one template. On
+        // its own, each half goes with Luster's default for the other.
+        if ($type === 'affiliates') {
+            return $this->composeAffiliates($content, null);
+        }
+        if ($type === 'affiliate_item') {
+            return $this->composeAffiliates(null, $content);
         }
 
         $containsPhp = $this->detectPhp($content);
@@ -691,6 +735,253 @@ final class FanaticallyTemplateTranslator
     }
 
     /**
+     * Fanatically's affiliates page as one Luster template: the page
+     * (affiliates.php) with the item (affiliate-item.php) inside Luster's
+     * {each_affiliate} loop, where the page had {affiliates}. Fanatically drew each
+     * half from the listing folder's file, else the site-wide one, else its
+     * default; the caller works out which, and names them in $pageName / $itemName
+     * for the reasons ("its affiliate-item.php", "the site-wide affiliates.php").
+     *
+     * A null half is Fanatically's untouched default, or no file at all: Luster's
+     * own default for that half goes in (defaultAffiliatesSectionTemplate() for the
+     * page, what's inside its loop for the item).
+     *
+     * Whether the item is used is worked out first (affiliatesUsesItem()). A page
+     * showing {affiliates_list} never drew the item, so the item isn't checked at
+     * all and can't stop the page; it's only named in a note.
+     */
+    public function composeAffiliates(?string $page, ?string $item, string $pageName = 'its affiliates.php', string $itemName = 'its affiliate-item.php'): TranslationResult
+    {
+        $key      = 'affiliates_section_template';
+        $original = $page ?? $item ?? '';
+        $usesItem = self::affiliatesUsesItem($page);
+        $notes    = [];
+        $comments = false;
+
+        // The item first: a page is only checked for size knowing what goes inside it.
+        $itemText = self::defaultAffiliatesItem();
+        if ($usesItem && $item !== null) {
+            $done     = $this->translateAffiliateItem($item, $itemName);
+            $comments = $done['comments'];
+            if ($done['content'] === null) {
+                return $this->refusedAffiliates($original, $done['unmapped'], $done['php'], $done['reason'], $comments, $notes);
+            }
+            $itemText = $done['content'];
+        } elseif ($item !== null) {
+            $notes[] = ucfirst($itemName) . ' isn\'t used: this affiliates page shows {affiliates_list}, a plain list of links, which never drew the item.';
+        }
+
+        if ($page === null) {
+            // Luster's own page, with the item in its loop.
+            $standard = ListingSettingsRepo::defaultAffiliatesSectionTemplate();
+            $default  = self::defaultAffiliatesItem();
+            $length   = strlen($standard) - strlen($default) + strlen($itemText);
+            if ($length > self::MAX_TEMPLATE_BYTES) {
+                return $this->refusedAffiliates($original, [], false, $this->tooBigReason($length), $comments, $notes);
+            }
+            $at         = (int) strpos($standard, '{each_affiliate}' . $default) + strlen('{each_affiliate}');
+            $translated = substr_replace($standard, $itemText, $at, strlen($default));
+
+            return $this->finishedAffiliates($translated, [], TemplateContracts::missing($key, $translated), $comments, $notes);
+        }
+
+        [$working, $pageComments] = FanaticallyPageCleanup::stripComments('affiliates', $page);
+        $comments = $comments || $pageComments;
+        if ($this->detectPhp($working)) {
+            return $this->refusedAffiliates($original, [], true, null, $comments, $notes);
+        }
+
+        $tokenMap = self::TOKEN_MAPS['affiliates'];
+        $unmapped = $this->unmappedTokens($working, $tokenMap, $key, ['{affiliates}', '{affiliates_list}', '{no_affiliates}']);
+
+        // Checked on the owner's page before anything is built, as for every page.
+        $problem = $this->blockProblem('affiliates', $working);
+        if ($problem !== null) {
+            return $this->refusedAffiliates($original, $unmapped, false, $problem, $comments, $notes);
+        }
+        $replacements = $tokenMap + $this->affiliatesBlocks($working, $itemText);
+        $projected    = $this->projectedLength($working, $replacements);
+        if ($projected > self::MAX_TEMPLATE_BYTES) {
+            return $this->refusedAffiliates($original, $unmapped, false, $this->tooBigReason($projected), $comments, $notes);
+        }
+
+        $translated = strtr($working, $replacements);
+        $stray      = FanaticallyPageCleanup::unbalancedCondition($translated);
+        $reason     = $stray !== null ? $this->unbalancedReason($stray, $tokenMap) : TemplateContracts::missing($key, $translated);
+
+        return $this->finishedAffiliates($translated, $unmapped, $reason, $comments, $notes);
+    }
+
+    /**
+     * Whether Fanatically drew the item on this affiliates page: only {affiliates}
+     * does. {affiliates_list} is a plain list of links that never used it. A null
+     * page is Luster's own, whose loop holds the item.
+     */
+    public static function affiliatesUsesItem(?string $page): bool
+    {
+        if ($page === null) {
+            return true;
+        }
+        [$working] = FanaticallyPageCleanup::stripComments('affiliates', $page);
+
+        return str_contains($working, '{affiliates}');
+    }
+
+    /** Luster's own item: what's inside the loop of its built-in affiliates template. */
+    public static function defaultAffiliatesItem(): string
+    {
+        return self::innerOf(ListingSettingsRepo::defaultAffiliatesSectionTemplate(), '{each_affiliate}', '{/each_affiliate}');
+    }
+
+    /**
+     * The item tokens and what each becomes, so a test can check every one is a
+     * token Luster's loop fills.
+     *
+     * @return array<string, string>
+     */
+    public static function affiliateItemMap(): array
+    {
+        return self::AFFILIATE_ITEM_MAP;
+    }
+
+    /**
+     * What goes where the page had {affiliates}, {affiliates_list} and
+     * {no_affiliates}, for this page. A condition the page already has around the
+     * token isn't added again (the same condition inside itself is refused).
+     *
+     * - {affiliates}: Luster's loop with the item. Fanatically's said "No affiliates
+     *   at this time." when there were none, so the sentence goes after the loop,
+     *   in {if_no_affiliates}, unless the page only shows it inside {if_affiliates}
+     *   (as Fanatically's own page does), or already inside {if_no_affiliates}.
+     * - {affiliates_list}: a plain list of links, like Fanatically's, which was
+     *   nothing when there were none: so in {if_affiliates}, unless already in one.
+     * - {no_affiliates}: the sentence. Fanatically's was always the sentence; the
+     *   page's own {if_no_affiliates} says when it shows.
+     *
+     * @return array<string, string>
+     */
+    private function affiliatesBlocks(string $working, string $itemText): array
+    {
+        $sentence = self::innerOf(ListingSettingsRepo::defaultAffiliatesSectionTemplate(), '{if_no_affiliates}', '{/if_no_affiliates}');
+
+        $affiliates = '{each_affiliate}' . $itemText . '{/each_affiliate}';
+        if (FanaticallyPageCleanup::insideCondition($working, '{affiliates}', 'no_affiliates')) {
+            $affiliates .= $sentence;
+        } elseif (!FanaticallyPageCleanup::insideCondition($working, '{affiliates}', 'affiliates')) {
+            $affiliates .= '{if_no_affiliates}' . $sentence . '{/if_no_affiliates}';
+        }
+
+        $list = '<ul class="fl-affiliates-list">{each_affiliate}<li><a href="{aff_url}" target="_blank" rel="noopener">{aff_name}</a></li>{/each_affiliate}</ul>';
+        if (!FanaticallyPageCleanup::insideCondition($working, '{affiliates_list}', 'affiliates')) {
+            $list = '{if_affiliates}' . $list . '{/if_affiliates}';
+        }
+
+        return ['{affiliates}' => $affiliates, '{affiliates_list}' => $list, '{no_affiliates}' => $sentence];
+    }
+
+    /**
+     * Fanatically's affiliate-item.php in Luster's terms, ready to go in the loop,
+     * or null with why not. Only its HTML comments come out, as Fanatically did.
+     *
+     * @return array{content: ?string, unmapped: list<string>, php: bool, reason: ?string, comments: bool}
+     */
+    private function translateAffiliateItem(string $item, string $itemName): array
+    {
+        [$working, $comments] = FanaticallyPageCleanup::stripComments('affiliate_item', $item);
+        $refused = static fn(array $unmapped, bool $php, ?string $reason): array
+            => ['content' => null, 'unmapped' => $unmapped, 'php' => $php, 'reason' => $reason, 'comments' => $comments];
+
+        if ($this->detectPhp($working)) {
+            return $refused([], true, ucfirst($itemName) . ' has PHP in it, which Luster never runs. Copy this one by hand.');
+        }
+
+        preg_match_all('/\{\/?\w[\w-]*\}/', $working, $matches);
+        $unmapped = [];
+        foreach (array_unique($matches[0]) as $token) {
+            if (!isset(self::AFFILIATE_ITEM_MAP[$token]) || !TemplateContracts::acceptsRow('affiliates_section_template', self::AFFILIATE_ITEM_MAP[$token])) {
+                $unmapped[] = $token;
+            }
+        }
+        sort($unmapped);
+        if ($unmapped !== []) {
+            return $refused($unmapped, false, sprintf('%s uses %s, which Luster has no match for. Copy this one by hand.', ucfirst($itemName), self::tokensForReason($unmapped)));
+        }
+
+        // The picture is a whole tag: inside another tag, it would break that tag.
+        if (FanaticallyPageCleanup::inMarkup($working, '{affiliate_image}')) {
+            return $refused([], false, sprintf('%s has {affiliate_image} inside an HTML tag (or a script or style), where Luster can\'t put a picture. Copy this one by hand.', ucfirst($itemName)));
+        }
+        $projected = $this->projectedLength($working, self::AFFILIATE_ITEM_MAP);
+        if ($projected > self::MAX_TEMPLATE_BYTES) {
+            return $refused([], false, $this->tooBigReason($projected));
+        }
+
+        $translated = strtr($working, self::AFFILIATE_ITEM_MAP);
+        $stray      = FanaticallyPageCleanup::unbalancedCondition($translated);
+        if ($stray !== null) {
+            return $refused([], false, 'In ' . $itemName . ': ' . $this->unbalancedReason($stray, self::AFFILIATE_ITEM_MAP));
+        }
+
+        return ['content' => $translated, 'unmapped' => [], 'php' => false, 'reason' => null, 'comments' => $comments];
+    }
+
+    /**
+     * An affiliates page that can't come over, with the owner's original text.
+     *
+     * @param list<string> $unmapped
+     * @param list<string> $notes
+     */
+    private function refusedAffiliates(string $original, array $unmapped, bool $php, ?string $reason, bool $comments, array $notes): TranslationResult
+    {
+        return new TranslationResult(
+            translatedContent:    $original,
+            unmappedTokens:       $unmapped,
+            containsPhp:          $php,
+            unsupportedStructure: false,
+            targetTemplateKey:    'affiliates_section_template',
+            importable:           false,
+            manualOnlyReason:     $reason,
+            commentsRemoved:      $comments,
+            notes:                $notes,
+        );
+    }
+
+    /**
+     * A translated affiliates page, importable when nothing stops it.
+     *
+     * @param list<string> $unmapped
+     * @param list<string> $notes
+     */
+    private function finishedAffiliates(string $translated, array $unmapped, ?string $reason, bool $comments, array $notes): TranslationResult
+    {
+        // Can't happen when the size worked out above is right; kept as a backstop.
+        $overLimit = strlen($translated) > self::MAX_TEMPLATE_BYTES;
+        if ($overLimit) {
+            $reason ??= $this->tooBigReason(strlen($translated));
+        }
+
+        return new TranslationResult(
+            translatedContent:    $translated,
+            unmappedTokens:       $unmapped,
+            containsPhp:          false,
+            unsupportedStructure: false,
+            targetTemplateKey:    'affiliates_section_template',
+            importable:           $unmapped === [] && $reason === null && !$overLimit,
+            manualOnlyReason:     $reason,
+            commentsRemoved:      $comments,
+            notes:                $notes,
+        );
+    }
+
+    /** What's between a built-in template's opening and closing tag. */
+    private static function innerOf(string $text, string $open, string $close): string
+    {
+        $part = self::partOf($text, $open, $close);
+
+        return substr($part, strlen($open), strlen($part) - strlen($open) - strlen($close));
+    }
+
+    /**
      * Luster's own form, to go where a Fanatically form page had {form}: the
      * destination's built-in template from its fields on. Fanatically's {form} was
      * only the form, and the owner's page brings its own words, so Luster's heading
@@ -812,6 +1103,11 @@ final class FanaticallyTemplateTranslator
                 return sprintf('Your page has %s inside an HTML tag (or a script or style), where Luster can\'t put %s. Copy this one by hand.', $token, $what);
             }
         }
+        // Luster draws one list of affiliates per page (its first {each_affiliate} loop).
+        if ($type === 'affiliates' && str_contains($working, '{affiliates}') && str_contains($working, '{affiliates_list}')) {
+            return 'Your page shows both {affiliates} and {affiliates_list}, and Luster can only draw one list of affiliates on a page. '
+                . 'Copy this one by hand, keeping one of them.';
+        }
         // Luster puts a form page's whole template inside its own <form>. A form of the
         // owner's in it would end Luster's early, leaving the button outside it.
         if (isset(self::FORM_PAGES[$type]) && preg_match('/<\/?form\b/i', $working) === 1) {
@@ -849,8 +1145,30 @@ final class FanaticallyTemplateTranslator
 
         return sprintf(
             'Its %s block doesn\'t open and close in order (it\'s never closed, closed before it\'s opened, or crosses another block), so Luster would show a stray tag on the page. Fix that block and upload again, or copy this one by hand.',
-            is_string($written) ? $written : $tag,
+            self::tokenForReason(is_string($written) ? $written : $tag),
         );
+    }
+
+    /**
+     * The owner's tokens for a reason: the first few, each cut short, then how many
+     * more (REASON_TOKENS_SHOWN).
+     *
+     * @param list<string> $tokens
+     */
+    private static function tokensForReason(array $tokens): string
+    {
+        $shown = array_map(self::tokenForReason(...), array_slice($tokens, 0, self::REASON_TOKENS_SHOWN));
+        $more  = count($tokens) - count($shown);
+
+        return implode(', ', $shown) . ($more > 0 ? ' and ' . number_format($more) . ' more' : '');
+    }
+
+    /** One of the owner's tokens for a reason, cut short when it's very long. */
+    private static function tokenForReason(string $token): string
+    {
+        return mb_strlen($token) > self::REASON_TOKEN_CHARS
+            ? mb_substr($token, 0, self::REASON_TOKEN_CHARS - 3) . '...'
+            : $token;
     }
 
     // -------------------------------------------------------------------------

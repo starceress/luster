@@ -612,11 +612,227 @@ final class FanaticallyTemplateTranslatorTest extends TestCase
     // Unsupported structure detection
     // -----------------------------------------------------------------------
 
-    public function testAffiliatesWithAffiliatesBlockIsUnsupported(): void
+    // -----------------------------------------------------------------------
+    // Affiliates page: two files joined into one template (5B-3b, B3)
+    // -----------------------------------------------------------------------
+
+    private const AFF_PAGE = '<div class="mine">{if_affiliates}{affiliates}{/if_affiliates}'
+        . '{if_no_affiliates}{no_affiliates}{/if_no_affiliates}{apply_button}{apply_form}</div>';
+    private const AFF_ITEM = '<span>{if_image}<a href="{affiliate_url}">{affiliate_image}</a>{/if_image}'
+        . '{if_text}<a href="{affiliate_url}">{affiliate_name}</a>{/if_text}</span>';
+
+    public function testTheAffiliatesPageAndItsItemBecomeOneTemplate(): void
     {
-        $r = $this->translate('templates/display/affiliates.php', 'display', '{affiliates}');
-        self::assertTrue($r->unsupportedStructure);
+        $r = $this->t->composeAffiliates(self::AFF_PAGE, self::AFF_ITEM);
+
+        self::assertTrue($r->importable, implode(', ', $r->unmappedTokens) . ' ' . $r->manualOnlyReason);
+        self::assertSame('affiliates_section_template', $r->targetTemplateKey);
+        self::assertSame(
+            '<div class="mine">{if_affiliates}{each_affiliate}<span>{if_aff_image}<a href="{aff_url}">{aff_image}</a>{/if_aff_image}'
+            . '{if_no_aff_image}<a href="{aff_url}">{aff_name}</a>{/if_no_aff_image}</span>{/each_affiliate}{/if_affiliates}'
+            . '{if_no_affiliates}<p class="fl-empty">No affiliates yet.</p>{/if_no_affiliates}{affiliate_apply_toggle}{affiliate_apply_form}</div>',
+            $r->translatedContent,
+        );
+    }
+
+    public function testEitherHalfOnItsOwnGoesWithLustersDefaultForTheOther(): void
+    {
+        $standard = \Luster\Repositories\ListingSettingsRepo::defaultAffiliatesSectionTemplate();
+
+        $pageOnly = $this->translate('templates/display/affiliates.php', 'display', '<div>{affiliates}</div>');
+        self::assertTrue($pageOnly->importable);
+        self::assertStringStartsWith('<div>{each_affiliate}' . FanaticallyTemplateTranslator::defaultAffiliatesItem() . '{/each_affiliate}', $pageOnly->translatedContent);
+
+        // Luster's own page, with the item in its loop.
+        $itemOnly = $this->translate('templates/display/affiliate-item.php', 'display', self::AFF_ITEM);
+        self::assertTrue($itemOnly->importable);
+        self::assertSame(
+            str_replace(FanaticallyTemplateTranslator::defaultAffiliatesItem(), strtr(self::AFF_ITEM, FanaticallyTemplateTranslator::affiliateItemMap()), $standard),
+            $itemOnly->translatedContent,
+        );
+        self::assertSame('affiliates_section_template', FanaticallyTemplateTranslator::targetFor('templates/display/affiliate-item.php'));
+    }
+
+    /**
+     * Fanatically's {affiliates} said "No affiliates at this time." when there were
+     * none, and its {affiliates_list} was nothing. A condition the page already has
+     * around them isn't added again (the same one inside itself is refused).
+     *
+     * @dataProvider affiliatesEmptyStates
+     */
+    public function testTheEmptyStateFollowsWhatFanaticallyShowed(string $page, string $expected): void
+    {
+        $r = $this->t->composeAffiliates($page, '<i>{affiliate_name}</i>');
+
+        self::assertTrue($r->importable, (string) $r->manualOnlyReason);
+        self::assertSame($expected, $r->translatedContent);
+    }
+
+    /** @return array<string, array{string, string}> */
+    public static function affiliatesEmptyStates(): array
+    {
+        $loop     = '{each_affiliate}<i>{aff_name}</i>{/each_affiliate}';
+        $sentence = '<p class="fl-empty">No affiliates yet.</p>';
+        $list     = '<ul class="fl-affiliates-list">{each_affiliate}<li><a href="{aff_url}" target="_blank" rel="noopener">{aff_name}</a></li>{/each_affiliate}</ul>';
+
+        return [
+            'the list on its own'          => ['<div>{affiliates}</div>', '<div>' . $loop . '{if_no_affiliates}' . $sentence . '{/if_no_affiliates}</div>'],
+            'the list inside if_affiliates' => ['{if_affiliates}{affiliates}{/if_affiliates}', '{if_affiliates}' . $loop . '{/if_affiliates}'],
+            'the list inside if_no_affiliates' => ['{if_no_affiliates}{affiliates}{/if_no_affiliates}', '{if_no_affiliates}' . $loop . $sentence . '{/if_no_affiliates}'],
+            'the text list on its own'     => ['<div>{affiliates_list}</div>', '<div>{if_affiliates}' . $list . '{/if_affiliates}</div>'],
+            'the text list inside if_affiliates' => ['{if_affiliates}{affiliates_list}{/if_affiliates}', '{if_affiliates}' . $list . '{/if_affiliates}'],
+            'the message'                  => ['{affiliates}{if_no_affiliates}<b>{no_affiliates}</b>{/if_no_affiliates}', $loop . '{if_no_affiliates}' . $sentence . '{/if_no_affiliates}{if_no_affiliates}<b>' . $sentence . '</b>{/if_no_affiliates}'],
+        ];
+    }
+
+    /**
+     * A page showing {affiliates_list} never drew the item, so the item isn't
+     * checked at all: even a broken one doesn't stop the page. It's only named.
+     */
+    public function testAnItemThePageDoesntUseNeverStopsIt(): void
+    {
+        $r = $this->t->composeAffiliates('<div>{affiliates_list}</div>', '<?php echo 1; ?>{nonsense}', 'the site-wide affiliates.php', 'its affiliate-item.php');
+
+        self::assertTrue($r->importable, (string) $r->manualOnlyReason);
+        self::assertFalse($r->containsPhp);
+        self::assertSame([], $r->unmappedTokens);
+        self::assertStringContainsString('Its affiliate-item.php isn\'t used', $r->notes[0] ?? '');
+        self::assertFalse(FanaticallyTemplateTranslator::affiliatesUsesItem('<!-- {affiliates} -->{affiliates_list}'), 'A {affiliates} in a comment doesn\'t count');
+        self::assertTrue(FanaticallyTemplateTranslator::affiliatesUsesItem(null), 'Luster\'s own page uses the item');
+    }
+
+    /** @dataProvider affiliatesItemsThatCantComeOver */
+    public function testAnItemThatCantComeOverStopsThePageAndIsNamed(string $item, string $reason): void
+    {
+        $r = $this->t->composeAffiliates(self::AFF_PAGE, $item, 'its affiliates.php', 'the site-wide affiliate-item.php');
+
         self::assertFalse($r->importable);
+        self::assertStringContainsString($reason, (string) $r->manualOnlyReason);
+    }
+
+    /** @return array<string, array{string, string}> */
+    public static function affiliatesItemsThatCantComeOver(): array
+    {
+        return [
+            'an unknown token'       => ['<b>{affiliate_name}</b>{affiliate_email}', 'The site-wide affiliate-item.php uses {affiliate_email}, which Luster has no match for.'],
+            'PHP'                    => ['<?php echo 1; ?>', 'The site-wide affiliate-item.php has PHP in it'],
+            'the picture in a tag'   => ['<a title="{affiliate_image}">x</a>', 'The site-wide affiliate-item.php has {affiliate_image} inside an HTML tag'],
+            'conditions out of order' => ['{if_image}{affiliate_image}', 'In the site-wide affiliate-item.php: Its {if_image} block doesn\'t open and close in order'],
+            'a loop of its own'      => ['{each_affiliate}x{/each_affiliate}', 'which Luster has no match for'],
+        ];
+    }
+
+    /**
+     * A reason names only the first few of the owner's tokens, each cut short, and
+     * how many more: it's kept for every row whose page is made from the same file.
+     */
+    public function testAReasonNamesOnlyAFewTokensEachCutShort(): void
+    {
+        $item = '';
+        for ($t = 0; $t < 3_000; $t++) {
+            $item .= sprintf('{z%04d}', $t);
+        }
+        $reason = (string) $this->t->composeAffiliates(self::AFF_PAGE, $item, 'its affiliates.php', 'the site-wide affiliate-item.php')->manualOnlyReason;
+        self::assertSame('The site-wide affiliate-item.php uses {z0000}, {z0001}, {z0002}, {z0003}, {z0004} and 2,995 more, which Luster has no match for. Copy this one by hand.', $reason);
+
+        $long   = '{' . str_repeat('y', 100_000) . '}';
+        $reason = (string) $this->t->composeAffiliates(self::AFF_PAGE, $long)->manualOnlyReason;
+        self::assertStringContainsString('uses {' . str_repeat('y', 60) . '..., which Luster has no match for.', $reason);
+        self::assertLessThan(300, strlen($reason));
+
+        $unclosed = '{affiliates}{if_' . str_repeat('x', 60_000) . '}';
+        $reason   = (string) $this->t->composeAffiliates($unclosed, null)->manualOnlyReason;
+        self::assertStringContainsString('Its {if_' . str_repeat('x', 57) . '... block doesn\'t open and close in order', $reason);
+        self::assertLessThan(400, strlen($reason));
+    }
+
+    /** @dataProvider affiliatesPagesWithNowhereForABlock */
+    public function testAnAffiliatesPageWithNowhereSoundForABlockIsAManualCopy(string $page, string $reason): void
+    {
+        $r = $this->t->composeAffiliates($page, null);
+
+        self::assertFalse($r->importable);
+        self::assertStringContainsString($reason, (string) $r->manualOnlyReason);
+    }
+
+    /** @return array<string, array{string, string}> */
+    public static function affiliatesPagesWithNowhereForABlock(): array
+    {
+        return [
+            'both lists'           => ['{affiliates}<hr>{affiliates_list}', 'Your page shows both {affiliates} and {affiliates_list}, and Luster can only draw one list'],
+            'the list twice'       => ['{affiliates}{affiliates}', 'Your page has {affiliates} more than once'],
+            'the text list twice'  => ['{affiliates_list}{affiliates_list}', 'Your page has {affiliates_list} more than once'],
+            'the apply form twice' => ['{affiliates}{apply_form}{apply_form}', 'Your page has {apply_form} more than once'],
+            'the list in a tag'    => ['<div title="{affiliates}">x</div>', 'Your page has {affiliates} inside an HTML tag'],
+            'no list at all'       => ['<h2>Affiliates</h2>{apply_button}', 'Luster lists your affiliates with its own list block'],
+        ];
+    }
+
+    public function testAPageWithPhpSaysSo(): void
+    {
+        self::assertTrue($this->t->composeAffiliates('<?php echo 1; ?>{affiliates}', null)->containsPhp);
+    }
+
+    /** Every item token becomes one Luster's {each_affiliate} loop fills for each affiliate. */
+    public function testEveryItemTokenIsOneTheLoopFills(): void
+    {
+        foreach (FanaticallyTemplateTranslator::affiliateItemMap() as $source => $luster) {
+            self::assertTrue(TemplateContracts::acceptsRow('affiliates_section_template', $luster), $source . ' -> ' . $luster);
+        }
+    }
+
+    /**
+     * A big item is refused before anything is built, and so is a page that would be
+     * too big with the item in it; many copies of {affiliates} are refused as copies.
+     */
+    public function testAffiliatesTooBigAreRefusedBeforeTheyreBuilt(): void
+    {
+        $bigItem = str_repeat('{affiliate_name}', 7_000); // 112 KB, 70 KB translated
+        $r       = $this->t->composeAffiliates(self::AFF_PAGE, $bigItem);
+        self::assertFalse($r->importable);
+        self::assertStringContainsString('Translated, this page would be 70,000 bytes', (string) $r->manualOnlyReason);
+
+        $item = str_repeat('{affiliate_name}', 3_500); // 35 KB translated, fine alone
+        $page = str_repeat('a', 40_000) . '{affiliates}';
+        $r    = $this->t->composeAffiliates($page, $item);
+        self::assertFalse($r->importable);
+        self::assertStringContainsString('more than the 65,535 Luster can keep', (string) $r->manualOnlyReason);
+        self::assertSame($page, $r->translatedContent, 'Nothing was built');
+
+        $many = str_repeat('{affiliates}', 40_000);
+        $r    = $this->t->composeAffiliates($many, self::AFF_ITEM);
+        self::assertStringContainsString('Your page has {affiliates} more than once', (string) $r->manualOnlyReason);
+        self::assertSame($many, $r->translatedContent);
+    }
+
+    /**
+     * Fanatically 1.2.3's own affiliates.php and affiliate-item.php, with a line of
+     * the owner's added to each, come over as one template. Needs fanatically.zip.
+     */
+    public function testFanaticallysOwnAffiliatesPageComesOver(): void
+    {
+        $zipPath = dirname(__DIR__, 2) . '/fanatically.zip';
+        if (!is_file($zipPath) || !class_exists(\ZipArchive::class)) {
+            self::markTestSkipped('Needs the Fanatically download as fanatically.zip in the checkout.');
+        }
+        $zip = new \ZipArchive();
+        self::assertTrue($zip->open($zipPath));
+        $page = $zip->getFromName('admin/default-templates/display/affiliates.php');
+        $item = $zip->getFromName('admin/default-templates/display/affiliate-item.php');
+        $zip->close();
+        self::assertIsString($page);
+        self::assertIsString($item);
+
+        $r = $this->t->composeAffiliates($page . "\n<p class=\"mine\">Want to link to us?</p>", $item . "\n<small>{affiliate_name}</small>");
+
+        self::assertTrue($r->importable, implode(', ', $r->unmappedTokens) . ' ' . $r->manualOnlyReason);
+        self::assertTrue($r->commentsRemoved);
+        self::assertSame(1, substr_count($r->translatedContent, '{each_affiliate}'));
+        self::assertStringContainsString('{if_aff_image}<a href="{aff_url}" target="_blank" rel="noopener">{aff_image}</a>{/if_aff_image}', $r->translatedContent);
+        self::assertStringContainsString('<small>{aff_name}</small>', $r->translatedContent);
+        self::assertStringContainsString('{affiliate_apply_toggle}', $r->translatedContent);
+        self::assertStringContainsString('{affiliate_apply_form}', $r->translatedContent);
+        self::assertStringNotContainsString('fan-affiliates-list', $r->translatedContent);
     }
 
     // -----------------------------------------------------------------------
@@ -729,6 +945,7 @@ final class FanaticallyTemplateTranslatorTest extends TestCase
         return [
             'the codes list' => ['templates/display/codes.php', '{codes_list}', 40_000],
             'the form'       => ['templates/display/join.php', '{form}', 80_000],
+            'the affiliates' => ['templates/display/affiliates.php', '{affiliates}', 40_000],
         ];
     }
 

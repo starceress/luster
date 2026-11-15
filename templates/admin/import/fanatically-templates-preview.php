@@ -24,7 +24,10 @@ $b    = rtrim(View::e($base_url), '/');
 $csrf = View::e($csrf_token);
 
 $stock       = array_filter($rows, fn($t) => !empty($t['stock']));
-$previewOnly = array_filter($rows, fn($t) => !$t['importable'] && empty($t['stock']));
+// A file joined to an affiliates page another file carries comes over inside that
+// page, so it's only here to copy by hand when the page can't come over.
+$previewOnly = array_filter($rows, fn($t) => !$t['importable'] && empty($t['stock'])
+    && !(isset($t['joined_to']) && !empty($rows[$t['joined_to']]['importable'])));
 $canImport   = ($read_error ?? null) === null;
 // A Global Template still waiting for its folders (blocked) isn't offered either.
 $offered     = array_filter($destinations, fn($d) => $canImport && $d['fingerprint'] !== null && $d['blocked'] === null);
@@ -245,7 +248,12 @@ $whereLabel = static function(array $t) use ($shortPath): string {
                 <?php foreach ((array) ($t['notes'] ?? []) as $note): ?>
                   <div class="form-hint"><?= View::e((string) $note) ?></div>
                 <?php endforeach; ?>
-                <?php if (($t['state'] ?? '') === FanaticallyStockTemplates::CHANGED && ($t['reference'] ?? '') === FanaticallyStockTemplates::NOT_SHIPPED): ?>
+                <?php if (!empty($t['made_of'])): ?>
+                  <div class="form-hint"><?= View::e((string) $t['made_of']) ?></div>
+                <?php endif; ?>
+                <?php if (($t['state'] ?? '') === FanaticallyStockTemplates::UNCHANGED): ?>
+                  <span class="badge badge-pending" title="You didn't change this file; the page comes over because of the other part">default</span>
+                <?php elseif (($t['state'] ?? '') === FanaticallyStockTemplates::CHANGED && ($t['reference'] ?? '') === FanaticallyStockTemplates::NOT_SHIPPED): ?>
                   <span class="badge badge-info" title="Fanatically doesn't ship this file, so it's your own">yours</span>
                 <?php elseif (($t['state'] ?? '') === FanaticallyStockTemplates::CHANGED): ?>
                   <span class="badge badge-info" title="Differs from <?= View::e($referenceLabel($t['reference'] ?? null)) ?>">changed</span>
@@ -349,6 +357,9 @@ $whereLabel = static function(array $t) use ($shortPath): string {
         <td>
           <code class="mono-sm"><?= View::e($shortPath((string) $t['source_path'])) ?></code>
           <div class="form-hint"><?= View::e($whereLabel($t)) ?></div>
+          <?php if (!empty($t['made_of'])): ?>
+            <div class="form-hint"><?= View::e((string) $t['made_of']) ?></div>
+          <?php endif; ?>
         </td>
         <td>
           <?php if ($t['contains_php']): ?>
@@ -426,7 +437,12 @@ $whereLabel = static function(array $t) use ($shortPath): string {
     <?php foreach ($rejected as $entry): ?>
       <tr>
         <td><code class="mono-sm"><?= View::e($shortPath((string) ($entry['path'] ?? ''))) ?></code></td>
-        <td><?= View::e($entry['reason'] ?? '') ?></td>
+        <td>
+          <?= View::e($entry['reason'] ?? '') ?>
+          <?php if (!empty($entry['unused'])): ?>
+            <div class="form-hint">Its affiliates page shows a plain list of links, which never used this file, so it doesn't change anything.</div>
+          <?php endif; ?>
+        </td>
       </tr>
     <?php endforeach; ?>
     </tbody>

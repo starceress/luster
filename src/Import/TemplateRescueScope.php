@@ -33,8 +33,12 @@ use Luster\Repositories\ListingSettingsRepo;
  * A listing that already has a Luster template of its own needs no pin; the caller
  * checks that, since it's in the database.
  *
- * Templates are decided one file at a time here. Fanatically's item templates
- * (affiliate-item.php and friends) join their wrappers later (Phase 5B).
+ * Templates are decided one row at a time here. Fanatically's affiliates page is
+ * two files joined into one template: the row carrying a folder's page has the
+ * state of the whole page, made from that folder's files, else the site-wide ones,
+ * else Fanatically's defaults; the other file there is joined to it and skipped,
+ * and so is an unreadable affiliate-item.php its page never drew (ImportController
+ * works both out). The owned and wishlist items join their pages later (5B-4).
  *
  * Pure: reads nothing, writes nothing.
  */
@@ -110,6 +114,10 @@ final class TemplateRescueScope
                 || ($row['category'] ?? '') !== 'display') {
                 continue;
             }
+            // Half of an affiliates page whose other file carries it: that row decides.
+            if (isset($row['joined_to'])) {
+                continue;
+            }
             $column = FanaticallyTemplateTranslator::targetFor('templates/display/' . (string) ($row['kind'] ?? ''));
             if ($column === null || !in_array($column, $columns, true)) {
                 continue;
@@ -123,6 +131,10 @@ final class TemplateRescueScope
         }
         foreach ($rejected as $entry) {
             if (($entry['level'] ?? null) !== ZipTemplateReader::LEVEL_LISTING || !is_string($entry['kind'] ?? null)) {
+                continue;
+            }
+            // An affiliate-item.php its page never drew can't change what it looked like.
+            if (!empty($entry['unused'])) {
                 continue;
             }
             $column = FanaticallyTemplateTranslator::targetFor('templates/display/' . $entry['kind']);

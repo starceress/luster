@@ -1745,7 +1745,10 @@ final class ImportController extends AdminController
             return Response::redirect($b . '/admin/import/fanatically/templates');
         }
 
-        $rejected = $reader->getRejected();
+        // The affiliates page is joined from two files, so every row of it needs both
+        // halves of its level: worked out once, from the files already read.
+        $halves   = self::tplRescueAffiliatesHalves($reader->getEntries(), $reader->getRejected());
+        $rejected = self::tplRescueMarkUnusedItems($reader->getRejected(), $halves);
 
         if ($reader->getEntries() === [] && $rejected === []) {
             $session->set('lstr_flash_error', 'No Fanatically template files were found in the ZIP. Zip your Fanatically templates folder, or the whole Fanatically folder.');
@@ -1767,7 +1770,7 @@ final class ImportController extends AdminController
         }
         try {
             foreach ($reader->getEntries() as $id => $entry) {
-                $rows[] = $this->tplRescuePreviewRow($id, $entry, $translator);
+                $rows[] = $this->tplRescuePreviewRow($id, $entry, $translator, $halves);
                 $line   = json_encode($entry, self::TPL_RESCUE_JSON) . "\n";
                 // A short write (a full disk) is as bad as a failed one.
                 if (fwrite($out, $line) !== strlen($line)) {
@@ -1779,7 +1782,7 @@ final class ImportController extends AdminController
             }
             $installRoot = $reader->getInstallRoot();
             $shipped     = $reader->getShippedDefaultCount();
-            unset($reader);
+            unset($reader, $halves);
 
             $meta = json_encode([
                 'admin_id'     => (int) $session->get('lstr_admin_id'),
@@ -2028,12 +2031,17 @@ final class ImportController extends AdminController
             $session->set('lstr_flash_error', 'Requested template file not found in the current session.');
             return Response::redirect($b . '/admin/import/fanatically/templates/preview');
         }
-        $entry = null;
+        // The whole file is read: an affiliates page is made from two files, so the
+        // halves of every level are kept on the way (only those).
+        $entry       = null;
+        $halfEntries = [];
         try {
             foreach ($this->tplRescueEntries((string) $session->get('lstr_tpl_rescue_handle')) as $entryId => $candidate) {
                 if ($entryId === $id) {
                     $entry = $candidate;
-                    break;
+                }
+                if (self::tplRescueAffiliatesHalf($candidate) !== null) {
+                    $halfEntries[$entryId] = $candidate;
                 }
             }
         } catch (\Throwable) {
@@ -2045,7 +2053,12 @@ final class ImportController extends AdminController
         }
         // A file that imports downloads as it would be saved. One that can't comes as
         // the owner wrote it, comments and all, to copy over by hand.
-        $row  = $this->tplRescueRow($entry, new FanaticallyTemplateTranslator());
+        $row = $this->tplRescueRow($entry, new FanaticallyTemplateTranslator(), self::tplRescueAffiliatesHalves($halfEntries, $payload['rejected']));
+        unset($halfEntries);
+        if (($row['components'] ?? []) !== ($t['components'] ?? [])) {
+            $session->set('lstr_flash_error', 'A file this affiliates page is made from is missing from the saved preview, or different. Upload the ZIP again.');
+            return Response::redirect($b . '/admin/import/fanatically/templates/preview');
+        }
         $text = !empty($row['importable']) ? (string) $row['translated_content'] : (string) ($entry['content'] ?? '');
 
         // Two folders' stats.php mustn't download under one name.
@@ -2167,6 +2180,10 @@ final class ImportController extends AdminController
 
         $db->beginTransaction();
         try {
+            // An affiliates page is made from two files: both halves of every level,
+            // from the saved texts, before any row is worked out again.
+            $halves = self::tplRescueAffiliatesHalves($this->tplRescueEntries($handle), $payload['rejected']);
+
             foreach ($this->tplRescueEntries($handle) as $id => $entry) {
                 if (!isset($chosen[$id])) {
                     continue;
@@ -2178,7 +2195,12 @@ final class ImportController extends AdminController
                     throw new \UnexpectedValueException('A saved file doesn\'t match its preview row.');
                 }
 
-                $current = $this->tplRescueRow($entry, $translator);
+                $current = $this->tplRescueRow($entry, $translator, $halves);
+                // The files a page was made from must all still be there, unchanged. A
+                // part that's gone would otherwise fall back quietly to another one.
+                if (($current['components'] ?? []) !== ($t['components'] ?? [])) {
+                    throw new \UnexpectedValueException('A file an affiliates page is made from is missing from the saved preview, or different.');
+                }
                 $dest    = $this->tplRescueDestinationOf($current, $folderListings);
                 if ($dest === null
                     || $dest['id'] !== $chosen[$id]
@@ -2383,9 +2405,9 @@ final class ImportController extends AdminController
      * @param array<string, mixed> $entry
      * @return array<string, mixed>
      */
-    private function tplRescuePreviewRow(int $id, array $entry, FanaticallyTemplateTranslator $translator): array
+    private function tplRescuePreviewRow(int $id, array $entry, FanaticallyTemplateTranslator $translator, array $halves = []): array
     {
-        $row = $this->tplRescueRow($entry, $translator);
+        $row = $this->tplRescueRow($entry, $translator, $halves);
 
         $tokens = (array) $row['unmapped_tokens'];
         $kept   = [];
@@ -2456,7 +2478,7 @@ final class ImportController extends AdminController
      * @param array<string, mixed> $entry  one of ZipTemplateReader::getEntries()
      * @return array<string, mixed>
      */
-    private function tplRescueRow(array $entry, FanaticallyTemplateTranslator $translator): array
+    private function tplRescueRow(array $entry, FanaticallyTemplateTranslator $translator, array $halves = []): array
     {
         $category = (string) ($entry['category'] ?? '');
         $kind     = (string) ($entry['kind'] ?? '');
@@ -2489,6 +2511,13 @@ final class ImportController extends AdminController
             'conflict'    => $entry['conflict'] ?? null,
             'stock'       => $stock,
         ];
+
+        // Fanatically's affiliates page is two files, which Luster joins into one.
+        // Decided before the stock check: a default file can carry a page that comes
+        // over because it uses another file the owner changed.
+        if ($hold === null && self::tplRescueAffiliatesHalf($entry) !== null) {
+            return $this->tplRescueAffiliatesRow($entry, $row, $halves, $translator);
+        }
 
         if ($hold !== null || $row['stock']) {
             return $row + [
@@ -2526,6 +2555,262 @@ final class ImportController extends AdminController
             'taken_out'             => $result->takenOut,
             'notes'                 => $result->notes,
         ];
+    }
+
+    /**
+     * Where a file stands as half of Fanatically's affiliates page: its level ('site'
+     * or 'listing:<folder>') and its part ('page' for affiliates.php, 'item' for
+     * affiliate-item.php), or null when it's neither. Collective versions aren't
+     * halves here.
+     *
+     * @param array<string, mixed> $entry a saved file, or one that couldn't be read
+     * @return array{0: string, 1: string}|null
+     */
+    private static function tplRescueAffiliatesHalf(array $entry): ?array
+    {
+        if (array_key_exists('known', $entry) && empty($entry['known'])) {
+            return null;
+        }
+        $part = match ($entry['kind'] ?? null) {
+            'affiliates.php'     => 'page',
+            'affiliate-item.php' => 'item',
+            default              => null,
+        };
+        if ($part === null) {
+            return null;
+        }
+        $level = $entry['level'] ?? null;
+        if ($level === ZipTemplateReader::LEVEL_SITE) {
+            return ['site', $part];
+        }
+        if ($level === ZipTemplateReader::LEVEL_LISTING && is_string($entry['folder'] ?? null)) {
+            return ['listing:' . $entry['folder'], $part];
+        }
+
+        return null;
+    }
+
+    /**
+     * Every level's affiliates halves, readable or not, for joining them into one
+     * page. Only those files are kept (at most the reader's 10 MB of templates).
+     *
+     * @param iterable<int, array<string, mixed>> $entries  the saved files, by row number
+     * @param list<array<string, mixed>>          $rejected the files that couldn't be read
+     * @return array<string, array<string, array{id: ?int, path: string, unreadable: bool, stock: bool, content: string}>>
+     *         level => part => half
+     */
+    private static function tplRescueAffiliatesHalves(iterable $entries, array $rejected): array
+    {
+        $halves = [];
+        foreach ($entries as $id => $entry) {
+            $where = self::tplRescueAffiliatesHalf($entry);
+            if ($where !== null) {
+                $halves[$where[0]][$where[1]] = [
+                    'id'         => (int) $id,
+                    'path'       => (string) ($entry['path'] ?? ''),
+                    'unreadable' => false,
+                    'stock'      => ($entry['state'] ?? null) === FanaticallyStockTemplates::UNCHANGED,
+                    'content'    => (string) ($entry['content'] ?? ''),
+                ];
+            }
+        }
+        foreach ($rejected as $entry) {
+            $where = self::tplRescueAffiliatesHalf($entry);
+            if ($where !== null && !isset($halves[$where[0]][$where[1]])) {
+                $halves[$where[0]][$where[1]] = ['id' => null, 'path' => (string) ($entry['path'] ?? ''), 'unreadable' => true, 'stock' => false, 'content' => ''];
+            }
+        }
+
+        return $halves;
+    }
+
+    /**
+     * The files that couldn't be read, with an affiliate-item.php marked 'unused'
+     * where the affiliates page it belongs to shows a plain list of links, which never
+     * drew the item. Such a file can't change what that page looked like, so it
+     * mustn't decide a listing's pin (TemplateRescueScope::listingFiles()).
+     *
+     * @param list<array<string, mixed>> $rejected
+     * @param array<string, array<string, array<string, mixed>>> $halves
+     * @return list<array<string, mixed>>
+     */
+    private static function tplRescueMarkUnusedItems(array $rejected, array $halves): array
+    {
+        foreach ($rejected as $i => $entry) {
+            $where = self::tplRescueAffiliatesHalf($entry);
+            if ($where === null || $where[1] !== 'item') {
+                continue;
+            }
+            $page = $halves[$where[0]]['page'] ?? ($where[0] !== 'site' ? ($halves['site']['page'] ?? null) : null);
+            // An unreadable page might use it, and Luster's or Fanatically's default page does.
+            if ($page !== null && !$page['unreadable'] && !$page['stock']
+                && !FanaticallyTemplateTranslator::affiliatesUsesItem($page['content'])) {
+                $rejected[$i]['unused'] = true;
+            }
+        }
+
+        return $rejected;
+    }
+
+    /**
+     * A row of Fanatically's affiliates page, which Luster joins from two files into
+     * one template (FanaticallyTemplateTranslator::composeAffiliates()).
+     *
+     * Each level (the site, or one fanlisting folder) has one page, drawn as
+     * Fanatically drew it: each half from that level's file, else (a folder) the
+     * site-wide one, else Fanatically's default. One row carries it: the level's
+     * affiliates.php when it can be read, else its affiliate-item.php. The other file
+     * there is joined to it: it has no destination of its own, and the listing-file
+     * checks skip it. The carrying row's state is the page's, not its own file's: it's
+     * a default only when every part that's used is, so a Fanatically default file can
+     * carry a page that comes over because of another file the owner changed. An item
+     * the page doesn't use (it shows {affiliates_list}) is named, never checked.
+     *
+     * Each row records the files its page was made from ('components'), so the import
+     * can refuse if one is missing or different later, rather than fall back quietly.
+     *
+     * @param array<string, mixed> $row the file's own fields
+     * @param array<string, array<string, array<string, mixed>>> $halves
+     * @return array<string, mixed>
+     */
+    private function tplRescueAffiliatesRow(array $entry, array $row, array $halves, FanaticallyTemplateTranslator $translator): array
+    {
+        [$level, $part] = (array) self::tplRescueAffiliatesHalf($entry);
+        $isSite = $level === 'site';
+        $here   = $halves[$level] ?? [];
+        // The row's own file is always one of its level's halves.
+        $here[$part] ??= [
+            'id' => null, 'path' => (string) ($entry['path'] ?? ''), 'unreadable' => false,
+            'stock' => !empty($row['stock']), 'content' => (string) ($entry['content'] ?? ''),
+        ];
+        $site = $isSite ? [] : ($halves['site'] ?? []);
+
+        $base = $row + [
+            'unmapped_tokens' => [], 'contains_php' => false, 'unsupported_structure' => false, 'manual_only_reason' => null,
+            'comments_removed' => false, 'left_out' => [], 'taken_out' => [], 'notes' => [],
+            'components' => [], 'made_of' => null, 'joined_to' => null,
+        ];
+
+        // The level's affiliates.php carries its page; the item there is joined to it.
+        if ($part === 'item' && isset($here['page']) && !$here['page']['unreadable']) {
+            return [
+                'translated_content'  => (string) ($entry['content'] ?? ''),
+                'target_template_key' => null,
+                'importable'          => false,
+                'joined_to'           => $here['page']['id'],
+                'made_of'             => 'Comes over as part of ' . $here['page']['path'] . ', the affiliates page it belongs to.',
+            ] + $base;
+        }
+
+        // Each half as Fanatically drew it for this level, and how to name it.
+        $pick = static function (string $which, string $file) use ($here, $site, $isSite): array {
+            if (isset($here[$which])) {
+                return [$here[$which], ($isSite ? 'the site-wide ' : 'its ') . $file, $isSite ? 'site-wide' : 'here'];
+            }
+            if (isset($site[$which])) {
+                return [$site[$which], 'the site-wide ' . $file, 'site-wide'];
+            }
+            return [null, 'Luster\'s own', ''];
+        };
+        [$page, $pageName, $pageWhere] = $pick('page', 'affiliates.php');
+        [$item, $itemName, $itemWhere] = $pick('item', 'affiliate-item.php');
+
+        $pageText = ($page === null || $page['stock'] || $page['unreadable']) ? null : (string) $page['content'];
+        $usesItem = ($page !== null && $page['unreadable']) || FanaticallyTemplateTranslator::affiliatesUsesItem($pageText);
+
+        $components = [];
+        foreach (['page' => $page, 'item' => $item] as $which => $half) {
+            if ($half !== null) {
+                $components[] = [
+                    'part'       => $which,
+                    'path'       => (string) $half['path'],
+                    'unreadable' => (bool) $half['unreadable'],
+                    'default'    => (bool) $half['stock'],
+                    'used'       => $which === 'page' || $usesItem,
+                    'sha'        => $half['unreadable'] ? null : hash('sha256', (string) $half['content']),
+                ];
+            }
+        }
+        $madeOf = self::tplRescueAffiliatesMadeOf($page, $pageWhere, $item, $itemWhere, $usesItem);
+
+        $refused = static fn(string $reason): array => [
+            'stock'               => false,
+            'translated_content'  => (string) ($entry['content'] ?? ''),
+            'target_template_key' => 'affiliates_section_template',
+            'importable'          => false,
+            'manual_only_reason'  => $reason,
+            'components'          => $components,
+            'made_of'             => $madeOf,
+        ] + $base;
+        foreach ([[$page, $pageName, true], [$item, $itemName, $usesItem]] as [$half, $name, $used]) {
+            if ($half !== null && $half['unreadable'] && $used) {
+                return $refused(sprintf('%s couldn\'t be read, so Luster can\'t tell what this affiliates page looked like. Copy it by hand.', ucfirst($name)));
+            }
+        }
+
+        $itemText = ($item === null || $item['stock'] || $item['unreadable']) ? null : (string) $item['content'];
+        $notes    = [];
+        if (!$usesItem && $item !== null && $item['unreadable']) {
+            $notes[] = ucfirst($itemName) . ' couldn\'t be read, but this affiliates page shows {affiliates_list}, a plain list of links, which never drew the item.';
+        }
+
+        // Every part Fanatically drew is its default: Luster keeps its own.
+        if ($pageText === null && $itemText === null) {
+            return [
+                'stock'               => true,
+                'translated_content'  => (string) ($entry['content'] ?? ''),
+                'target_template_key' => null,
+                'importable'          => false,
+                'components'          => $components,
+                'made_of'             => $madeOf,
+            ] + $base;
+        }
+
+        $result = $translator->composeAffiliates($pageText, $itemText, $pageName, $itemName);
+        // A default file carrying a page that comes over: say it wasn't edited (C12).
+        if ($result->importable && !empty($here[$part]['stock'])) {
+            $madeOf .= ' You didn\'t change this file: the page comes over because of the other part.';
+        }
+
+        return [
+            'stock'                 => false,
+            'translated_content'    => $result->translatedContent,
+            'unmapped_tokens'       => $result->unmappedTokens,
+            'contains_php'          => $result->containsPhp,
+            'target_template_key'   => $result->targetTemplateKey,
+            'importable'            => $result->importable,
+            'manual_only_reason'    => $result->manualOnlyReason,
+            'comments_removed'      => $result->commentsRemoved,
+            'notes'                 => array_merge($notes, $result->notes),
+            'components'            => $components,
+            'made_of'               => $madeOf,
+        ] + $base;
+    }
+
+    /**
+     * What an affiliates page row is made of, in words, for the preview.
+     *
+     * @param array<string, mixed>|null $page
+     * @param array<string, mixed>|null $item
+     */
+    private static function tplRescueAffiliatesMadeOf(?array $page, string $pageWhere, ?array $item, string $itemWhere, bool $usesItem): string
+    {
+        $describe = static function (?array $half, string $where, string $file, string $lusters): string {
+            if ($half === null) {
+                return $lusters;
+            }
+            $where = $where === 'here' ? ' in this folder' : ' (the site-wide one)';
+            if ($half['unreadable']) {
+                return 'the ' . $file . $where . ', which Luster couldn\'t read';
+            }
+            return ($half['stock'] ? 'Fanatically\'s default ' : 'your ') . $file . $where;
+        };
+        $pageText = $describe($page, $pageWhere, 'affiliates.php', 'Luster\'s own affiliates page');
+        $itemText = $describe($item, $itemWhere, 'affiliate-item.php', 'Luster\'s own layout');
+
+        return $usesItem
+            ? sprintf('Made of %s, with %s for each affiliate.', $pageText, $itemText)
+            : sprintf('Made of %s, which shows a plain list of links%s.', $pageText, $item !== null ? ', so ' . $itemText . ' isn\'t used' : '');
     }
 
     /**

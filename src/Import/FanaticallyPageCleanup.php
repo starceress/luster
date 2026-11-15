@@ -164,6 +164,32 @@ final class FanaticallyPageCleanup
         return is_string($result) ? $result : $content;
     }
 
+    /**
+     * Whether the token's first copy sits inside an {if_x}...{/if_x} block of this
+     * condition, the blocks matched from {if_x} to the first {/if_x} as Fanatically
+     * matched them. For a token that may only appear once, so its first copy is the
+     * only one. Used to leave out a condition the page already has around it: the
+     * same condition inside itself is refused (unbalancedCondition()).
+     */
+    public static function insideCondition(string $content, string $token, string $name): bool
+    {
+        $at = strpos($content, $token);
+        if ($at === false) {
+            return false;
+        }
+        $pattern = '/\{if_' . preg_quote($name, '/') . '\}.*?\{\/if_' . preg_quote($name, '/') . '\}/s';
+        if (preg_match_all($pattern, $content, $blocks, PREG_OFFSET_CAPTURE) === false) {
+            return false;
+        }
+        foreach ($blocks[0] as [$text, $start]) {
+            if ($at > $start && $at < $start + strlen($text)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /** Whether any copy of the token sits inside markup: an HTML tag, a script or a style. */
     public static function inMarkup(string $content, string $token): bool
     {

@@ -827,6 +827,7 @@ $epSafe = View::e($ep);
                             <tr><td class="actions-col"><code>{aff_name}</code></td><td>Affiliate site&rsquo;s name.</td></tr>
                             <tr><td class="actions-col"><code>{aff_url}</code></td><td>Affiliate site&rsquo;s link.</td></tr>
                             <tr><td class="actions-col"><code>{aff_image_url}</code></td><td>Full URL of the affiliate&rsquo;s image, or empty string if none. Use inside <code>{if_aff_image}</code> to avoid broken <code>&lt;img&gt;</code> tags.</td></tr>
+                            <tr><td class="actions-col"><code>{aff_image}</code></td><td>The affiliate&rsquo;s whole picture, an <code>&lt;img&gt;</code> with its name as the alt text, or nothing when there is no image. Safe to use without <code>{if_aff_image}</code>.</td></tr>
                             <tr><td class="actions-col"><code>{if_aff_image}&hellip;{/if_aff_image}</code></td><td>Shows the text inside only when the affiliate has an image.</td></tr>
                             <tr><td class="actions-col"><code>{if_no_aff_image}&hellip;{/if_no_aff_image}</code></td><td>Shows the text inside only when the affiliate has no image. Use to show a text link fallback.</td></tr>
                           </tbody>
