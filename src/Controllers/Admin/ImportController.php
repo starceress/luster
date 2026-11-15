@@ -133,6 +133,24 @@ final class ImportController extends AdminController
         'codes_template',
     ];
 
+    /**
+     * The listing templates that also have a collective page, and its template.
+     * Fanatically's collective affiliates and codes pages showed the collective
+     * version of the file (collective-affiliates.php, ...), else the site-wide one.
+     * Luster's collective pages never use a Global Template, so a site-wide file is
+     * offered for the collective page too when the ZIP has no collective version.
+     */
+    private const TPL_RESCUE_COLLECTIVE_KEYS = [
+        'affiliates_section_template' => 'collective_affiliates_section_template',
+        'codes_template'              => 'collective_codes_template',
+    ];
+
+    /** The Fanatically files of each of those pages, any of which makes a collective version. */
+    private const TPL_RESCUE_COLLECTIVE_FILES = [
+        'affiliates_section_template' => ['affiliates.php', 'affiliate-item.php'],
+        'codes_template'              => ['codes.php'],
+    ];
+
     /** Fanlisting folders matched from one ZIP at most. */
     private const TPL_RESCUE_MAX_FOLDERS = 200;
 
@@ -153,6 +171,8 @@ final class ImportController extends AdminController
         'affiliates_section_template' => 'Affiliates',
         'codes_template'              => 'Codes',
         'collective_stats_template'   => 'Stats',
+        'collective_affiliates_section_template' => 'Affiliates',
+        'collective_codes_template'   => 'Codes',
         'owned_template'              => 'Owned Listings',
         'joined_template'             => 'Joined Listings',
         'wishlist_template'           => 'Wishlist',
@@ -1746,9 +1766,10 @@ final class ImportController extends AdminController
         }
 
         // The affiliates page is joined from two files, so every row of it needs both
-        // halves of its level: worked out once, from the files already read.
-        $halves   = self::tplRescueAffiliatesHalves($reader->getEntries(), $reader->getRejected());
-        $rejected = self::tplRescueMarkUnusedItems($reader->getRejected(), $halves);
+        // halves of its level, and a site-wide page needs to know whether there's a
+        // collective version of it: worked out once, from the files already read.
+        $shared   = self::tplRescueShared($reader->getEntries(), $reader->getRejected());
+        $rejected = self::tplRescueMarkUnusedItems($reader->getRejected(), $shared['halves']);
 
         if ($reader->getEntries() === [] && $rejected === []) {
             $session->set('lstr_flash_error', 'No Fanatically template files were found in the ZIP. Zip your Fanatically templates folder, or the whole Fanatically folder.');
@@ -1770,7 +1791,7 @@ final class ImportController extends AdminController
         }
         try {
             foreach ($reader->getEntries() as $id => $entry) {
-                $rows[] = $this->tplRescuePreviewRow($id, $entry, $translator, $halves);
+                $rows[] = $this->tplRescuePreviewRow($id, $entry, $translator, $shared);
                 $line   = json_encode($entry, self::TPL_RESCUE_JSON) . "\n";
                 // A short write (a full disk) is as bad as a failed one.
                 if (fwrite($out, $line) !== strlen($line)) {
@@ -1782,7 +1803,7 @@ final class ImportController extends AdminController
             }
             $installRoot = $reader->getInstallRoot();
             $shipped     = $reader->getShippedDefaultCount();
-            unset($reader, $halves);
+            unset($reader, $shared);
 
             $meta = json_encode([
                 'admin_id'     => (int) $session->get('lstr_admin_id'),
@@ -1918,7 +1939,7 @@ final class ImportController extends AdminController
         $unmatched = [];
         foreach ($rows as $row) {
             if (!empty($row['importable']) && ($row['level'] ?? '') === ZipTemplateReader::LEVEL_LISTING
-                && $this->tplRescueDestinationOf($row, $folderListings ?? []) === null) {
+                && $this->tplRescueDestinationsOf($row, $folderListings ?? []) === []) {
                 $unmatched[] = (int) $row['id'];
             }
         }
@@ -2032,16 +2053,17 @@ final class ImportController extends AdminController
             return Response::redirect($b . '/admin/import/fanatically/templates/preview');
         }
         // The whole file is read: an affiliates page is made from two files, so the
-        // halves of every level are kept on the way (only those).
-        $entry       = null;
-        $halfEntries = [];
+        // halves of every level are kept on the way, with the collective versions
+        // (only those).
+        $entry  = null;
+        $others = [];
         try {
             foreach ($this->tplRescueEntries((string) $session->get('lstr_tpl_rescue_handle')) as $entryId => $candidate) {
                 if ($entryId === $id) {
                     $entry = $candidate;
                 }
-                if (self::tplRescueAffiliatesHalf($candidate) !== null) {
-                    $halfEntries[$entryId] = $candidate;
+                if (self::tplRescueAffiliatesHalf($candidate) !== null || ($candidate['level'] ?? null) === ZipTemplateReader::LEVEL_COLLECTIVE) {
+                    $others[$entryId] = $candidate;
                 }
             }
         } catch (\Throwable) {
@@ -2053,8 +2075,8 @@ final class ImportController extends AdminController
         }
         // A file that imports downloads as it would be saved. One that can't comes as
         // the owner wrote it, comments and all, to copy over by hand.
-        $row = $this->tplRescueRow($entry, new FanaticallyTemplateTranslator(), self::tplRescueAffiliatesHalves($halfEntries, $payload['rejected']));
-        unset($halfEntries);
+        $row = $this->tplRescueRow($entry, new FanaticallyTemplateTranslator(), self::tplRescueShared($others, $payload['rejected']));
+        unset($others);
         if (($row['components'] ?? []) !== ($t['components'] ?? [])) {
             $session->set('lstr_flash_error', 'A file this affiliates page is made from is missing from the saved preview, or different. Upload the ZIP again.');
             return Response::redirect($b . '/admin/import/fanatically/templates/preview');
@@ -2119,7 +2141,10 @@ final class ImportController extends AdminController
         $post   = $request->postAll();
         $picks  = is_array($post['pick'] ?? null) ? $post['pick'] : [];
         $expect = is_array($post['expect'] ?? null) ? $post['expect'] : [];
-        $chosen = []; // row number => destination id
+        // Row number => the destinations picked for it: a site-wide affiliates or codes
+        // page can go to its Global Template and to the collective page, each picked
+        // on its own.
+        $chosen = [];
         foreach ($picks as $destId => $value) {
             if ($value === '') {
                 continue; // "Don't import"
@@ -2134,13 +2159,14 @@ final class ImportController extends AdminController
                 $session->set('lstr_flash_error', 'Nothing was imported, because what was sent doesn\'t match the preview as it is now. Check the preview, then import again.');
                 return Response::redirect($preview);
             }
-            $chosen[$rowId] = $destId;
+            $chosen[$rowId][] = $destId;
         }
 
         if ($chosen === []) {
             $session->set('lstr_flash_error', 'No templates were selected for import.');
             return Response::redirect($preview);
         }
+        $picked = array_merge(...array_values($chosen)); // every destination picked
 
         // The page was drawn from this upload and these folder matches. If the
         // matches were changed (or a new ZIP uploaded) in another tab since, what it
@@ -2155,7 +2181,7 @@ final class ImportController extends AdminController
         // A Global Template waits until every folder with its own version of it is
         // decided. The preview doesn't offer one that's waiting, so this only stops a
         // form that wasn't drawn by it.
-        foreach ($chosen as $destId) {
+        foreach ($picked as $destId) {
             $dest   = $destinations[$destId];
             $column = $dest['type'] === 'site' && str_starts_with($dest['key'], 'listing_default_') ? substr($dest['key'], strlen('listing_default_')) : null;
             if ($column !== null && isset($blocks[$column])) {
@@ -2176,13 +2202,14 @@ final class ImportController extends AdminController
         $changed    = [];
         $found      = [];
         $contents   = []; // destination id => new text
-        $labels     = array_map(fn(string $id): string => $this->tplRescueDestinationLabel($destinations[$id], $listingNames), $chosen);
+        $labels     = array_map(fn(string $id): string => $this->tplRescueDestinationLabel($destinations[$id], $listingNames), $picked);
 
         $db->beginTransaction();
         try {
             // An affiliates page is made from two files: both halves of every level,
-            // from the saved texts, before any row is worked out again.
-            $halves = self::tplRescueAffiliatesHalves($this->tplRescueEntries($handle), $payload['rejected']);
+            // and which pages have a collective version, from the saved texts, before
+            // any row is worked out again.
+            $shared = self::tplRescueShared($this->tplRescueEntries($handle), $payload['rejected']);
 
             foreach ($this->tplRescueEntries($handle) as $id => $entry) {
                 if (!isset($chosen[$id])) {
@@ -2195,21 +2222,28 @@ final class ImportController extends AdminController
                     throw new \UnexpectedValueException('A saved file doesn\'t match its preview row.');
                 }
 
-                $current = $this->tplRescueRow($entry, $translator, $halves);
+                $current = $this->tplRescueRow($entry, $translator, $shared);
                 // The files a page was made from must all still be there, unchanged. A
                 // part that's gone would otherwise fall back quietly to another one.
                 if (($current['components'] ?? []) !== ($t['components'] ?? [])) {
                     throw new \UnexpectedValueException('A file an affiliates page is made from is missing from the saved preview, or different.');
                 }
-                $dest    = $this->tplRescueDestinationOf($current, $folderListings);
-                if ($dest === null
-                    || $dest['id'] !== $chosen[$id]
+                // Whether a site-wide page is also the collective one comes from the
+                // other saved files too: one appearing or going can't move it.
+                if (($current['also_collective'] ?? null) !== ($t['also_collective'] ?? null)) {
+                    throw new \UnexpectedValueException('A collective version of a page is missing from the saved preview, or new.');
+                }
+                // It must still go to every destination it was picked for.
+                $goes = array_column($this->tplRescueDestinationsOf($current, $folderListings), 'id');
+                if (array_diff($chosen[$id], $goes) !== []
                     || !hash_equals((string) ($t['translated_sha256'] ?? ''), hash('sha256', (string) $current['translated_content']))
                 ) {
                     $changed[] = (string) $t['source_path'];
                     continue;
                 }
-                $contents[$chosen[$id]] = (string) $current['translated_content'];
+                foreach ($chosen[$id] as $destId) {
+                    $contents[$destId] = (string) $current['translated_content'];
+                }
             }
             // Checked before saving anything: a picked file missing from the saved
             // texts means the preview is incomplete, and nothing may be saved from it.
@@ -2227,10 +2261,12 @@ final class ImportController extends AdminController
             // nothing where the listing has no template of its own, when both import.
             $same      = TemplateRescueScope::sameAsSiteWide($payload['rows'], self::TPL_RESCUE_LISTING_COLUMNS);
             $sameDests = [];
-            foreach ($chosen as $rowId => $destId) {
-                $dest = $destinations[$destId];
-                if ($dest['type'] === 'listing' && isset($same[$rowId]) && in_array('site:listing_default_' . $dest['key'], $chosen, true)) {
-                    $sameDests[$destId] = true;
+            foreach ($chosen as $rowId => $destIds) {
+                foreach ($destIds as $destId) {
+                    $dest = $destinations[$destId];
+                    if ($dest['type'] === 'listing' && isset($same[$rowId]) && in_array('site:listing_default_' . $dest['key'], $picked, true)) {
+                        $sameDests[$destId] = true;
+                    }
                 }
             }
 
@@ -2403,11 +2439,12 @@ final class ImportController extends AdminController
      * every one for every file could outgrow what Luster can hold.
      *
      * @param array<string, mixed> $entry
+     * @param array<string, mixed> $shared what the ZIP's other files say (tplRescueShared())
      * @return array<string, mixed>
      */
-    private function tplRescuePreviewRow(int $id, array $entry, FanaticallyTemplateTranslator $translator, array $halves = []): array
+    private function tplRescuePreviewRow(int $id, array $entry, FanaticallyTemplateTranslator $translator, array $shared = []): array
     {
-        $row = $this->tplRescueRow($entry, $translator, $halves);
+        $row = $this->tplRescueRow($entry, $translator, $shared);
 
         $tokens = (array) $row['unmapped_tokens'];
         $kept   = [];
@@ -2473,18 +2510,24 @@ final class ImportController extends AdminController
      *
      * Not offered for import, whatever the translator says: Fanatically's untouched
      * defaults (Luster keeps its own), files Luster doesn't know or that Fanatically
-     * never used where they are, the stylesheet, and collective versions.
+     * never used where they are, the stylesheet, and collective versions other than
+     * the affiliates and codes pages' (TPL_RESCUE_COLLECTIVE_FILES).
+     *
+     * A site-wide affiliates or codes page with no collective version in the ZIP is
+     * marked 'also_collective': Fanatically's collective page showed it too.
      *
      * @param array<string, mixed> $entry  one of ZipTemplateReader::getEntries()
+     * @param array<string, mixed> $shared what the ZIP's other files say (tplRescueShared())
      * @return array<string, mixed>
      */
-    private function tplRescueRow(array $entry, FanaticallyTemplateTranslator $translator, array $halves = []): array
+    private function tplRescueRow(array $entry, FanaticallyTemplateTranslator $translator, array $shared = []): array
     {
         $category = (string) ($entry['category'] ?? '');
         $kind     = (string) ($entry['kind'] ?? '');
         $level    = (string) ($entry['level'] ?? '');
         $content  = (string) ($entry['content'] ?? '');
         $state    = (string) ($entry['state'] ?? FanaticallyStockTemplates::UNKNOWN);
+        $halves   = (array) ($shared['halves'] ?? []);
 
         // Stock first: an untouched stylesheet or collective version is still
         // Fanatically's own default, and listed with the others.
@@ -2495,7 +2538,8 @@ final class ImportController extends AdminController
             $hold = (string) ($entry['note'] ?? 'Luster doesn\'t know this file.');
         } elseif (!$stock && $category === 'style') {
             $hold = 'Fanatically\'s stylesheet styles its own class names (fan-...), not Luster\'s (fl-...), so Luster doesn\'t apply it. Download it to copy any styles you want into your site\'s stylesheet.';
-        } elseif (!$stock && $level === ZipTemplateReader::LEVEL_COLLECTIVE) {
+        } elseif (!$stock && $level === ZipTemplateReader::LEVEL_COLLECTIVE
+            && !in_array($kind, array_merge(...array_values(self::TPL_RESCUE_COLLECTIVE_FILES)), true)) {
             $hold = 'This is Fanatically\'s collective version of ' . $kind . '. Luster can\'t import collective versions yet, so download it to copy by hand.';
         }
 
@@ -2540,6 +2584,14 @@ final class ImportController extends AdminController
             $category,
             $content
         );
+        $target = (string) $result->targetTemplateKey;
+        if ($level === ZipTemplateReader::LEVEL_SITE && isset(self::TPL_RESCUE_COLLECTIVE_KEYS[$target])) {
+            $row['also_collective'] = self::tplRescueCollectiveIsSiteWide($target, $halves, (array) ($shared['collective'] ?? []));
+        }
+        // What shows differently on Luster's collective codes page (Star's S7).
+        if ($target === 'codes_template' && ($level === ZipTemplateReader::LEVEL_COLLECTIVE || !empty($row['also_collective']))) {
+            $row['collective_words'] = self::tplRescueCollectiveWords($result->translatedContent);
+        }
 
         return $row + [
             'translated_content'    => $result->translatedContent,
@@ -2558,10 +2610,101 @@ final class ImportController extends AdminController
     }
 
     /**
-     * Where a file stands as half of Fanatically's affiliates page: its level ('site'
-     * or 'listing:<folder>') and its part ('page' for affiliates.php, 'item' for
-     * affiliate-item.php), or null when it's neither. Collective versions aren't
-     * halves here.
+     * What a row may need from the ZIP's other files, in one pass: every level's
+     * affiliates halves (tplRescueAffiliatesHalves()), and the file names that have
+     * a collective version (collective-<name>.php, readable or not).
+     *
+     * @param iterable<int, array<string, mixed>> $entries  the saved files, by row number
+     * @param list<array<string, mixed>>          $rejected the files that couldn't be read
+     * @return array{halves: array<string, array<string, array<string, mixed>>>, collective: array<string, true>}
+     */
+    private static function tplRescueShared(iterable $entries, array $rejected): array
+    {
+        $halfEntries = [];
+        $collective  = [];
+        foreach ($entries as $id => $entry) {
+            if (self::tplRescueAffiliatesHalf($entry) !== null) {
+                $halfEntries[$id] = $entry;
+            }
+            if (!empty($entry['known']) && ($entry['level'] ?? null) === ZipTemplateReader::LEVEL_COLLECTIVE && is_string($entry['kind'] ?? null)) {
+                $collective[$entry['kind']] = true;
+            }
+        }
+        foreach ($rejected as $entry) {
+            if (!(array_key_exists('known', $entry) && empty($entry['known']))
+                && ($entry['level'] ?? null) === ZipTemplateReader::LEVEL_COLLECTIVE && is_string($entry['kind'] ?? null)) {
+                $collective[$entry['kind']] = true;
+            }
+        }
+
+        return ['halves' => self::tplRescueAffiliatesHalves($halfEntries, $rejected), 'collective' => $collective];
+    }
+
+    /**
+     * Whether Fanatically's collective page for this listing template was the
+     * site-wide one, because the ZIP has no collective version of it. A collective
+     * file that can't be read counts as one (Luster can't tell what it showed),
+     * except an affiliate-item.php the page never drew, which changes nothing.
+     *
+     * @param array<string, array<string, array<string, mixed>>> $halves
+     * @param array<string, true>                                 $collective
+     */
+    private static function tplRescueCollectiveIsSiteWide(string $key, array $halves, array $collective): bool
+    {
+        if (!isset(self::TPL_RESCUE_COLLECTIVE_KEYS[$key])) {
+            return false;
+        }
+        if ($key === 'affiliates_section_template') {
+            $own = $halves['collective'] ?? [];
+            if (isset($own['page'])) {
+                return false;
+            }
+            if (!isset($own['item'])) {
+                return true;
+            }
+            if (!$own['item']['unreadable']) {
+                return false;
+            }
+            $page = $halves['site']['page'] ?? null;
+
+            return $page !== null && !$page['unreadable'] && !$page['stock']
+                && !FanaticallyTemplateTranslator::affiliatesUsesItem((string) $page['content']);
+        }
+        foreach (self::TPL_RESCUE_COLLECTIVE_FILES[$key] as $file) {
+            if (isset($collective[$file])) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * The tokens of a translated codes page that show differently on Luster's
+     * collective codes page (Star's S7): Fanatically's {title} and {subject} were
+     * empty there, with no listing; Luster's are the website's name. Its
+     * {listing_url} is empty in both.
+     *
+     * @return list<string> as the owner wrote them
+     */
+    private static function tplRescueCollectiveWords(string $translated): array
+    {
+        $words = [];
+        foreach (['{title}' => '{site_name}', '{subject}' => '{listing_subject_or_title}'] as $written => $luster) {
+            if (str_contains($translated, $luster)) {
+                $words[] = $written;
+            }
+        }
+
+        return $words;
+    }
+
+    /**
+     * Where a file stands as half of Fanatically's affiliates page: its level ('site',
+     * 'collective' or 'listing:<folder>') and its part ('page' for affiliates.php,
+     * 'item' for affiliate-item.php), or null when it's neither. The collective
+     * level is the collective-affiliates.php and collective-affiliate-item.php,
+     * which Fanatically's collective affiliates page used before the site-wide ones.
      *
      * @param array<string, mixed> $entry a saved file, or one that couldn't be read
      * @return array{0: string, 1: string}|null
@@ -2582,6 +2725,9 @@ final class ImportController extends AdminController
         $level = $entry['level'] ?? null;
         if ($level === ZipTemplateReader::LEVEL_SITE) {
             return ['site', $part];
+        }
+        if ($level === ZipTemplateReader::LEVEL_COLLECTIVE) {
+            return ['collective', $part];
         }
         if ($level === ZipTemplateReader::LEVEL_LISTING && is_string($entry['folder'] ?? null)) {
             return ['listing:' . $entry['folder'], $part];
@@ -2669,6 +2815,11 @@ final class ImportController extends AdminController
      * Each row records the files its page was made from ('components'), so the import
      * can refuse if one is missing or different later, rather than fall back quietly.
      *
+     * The collective level (collective-affiliates.php, collective-affiliate-item.php)
+     * is drawn like a folder: each half from its collective file, else the site-wide
+     * one. With no collective version at all, the site-wide row is also the
+     * collective page's ('also_collective').
+     *
      * @param array<string, mixed> $row the file's own fields
      * @param array<string, array<string, array<string, mixed>>> $halves
      * @return array<string, mixed>
@@ -2676,8 +2827,12 @@ final class ImportController extends AdminController
     private function tplRescueAffiliatesRow(array $entry, array $row, array $halves, FanaticallyTemplateTranslator $translator): array
     {
         [$level, $part] = (array) self::tplRescueAffiliatesHalf($entry);
-        $isSite = $level === 'site';
-        $here   = $halves[$level] ?? [];
+        $isSite       = $level === 'site';
+        $isCollective = $level === 'collective';
+        $here         = $halves[$level] ?? [];
+        if ($isSite) {
+            $row['also_collective'] = self::tplRescueCollectiveIsSiteWide('affiliates_section_template', $halves, []);
+        }
         // The row's own file is always one of its level's halves.
         $here[$part] ??= [
             'id' => null, 'path' => (string) ($entry['path'] ?? ''), 'unreadable' => false,
@@ -2703,9 +2858,13 @@ final class ImportController extends AdminController
         }
 
         // Each half as Fanatically drew it for this level, and how to name it.
-        $pick = static function (string $which, string $file) use ($here, $site, $isSite): array {
+        $pick = static function (string $which, string $file) use ($here, $site, $isSite, $isCollective): array {
             if (isset($here[$which])) {
-                return [$here[$which], ($isSite ? 'the site-wide ' : 'its ') . $file, $isSite ? 'site-wide' : 'here'];
+                return match (true) {
+                    $isSite       => [$here[$which], 'the site-wide ' . $file, 'site-wide'],
+                    $isCollective => [$here[$which], 'the collective-' . $file, 'collective'],
+                    default       => [$here[$which], 'its ' . $file, 'here'],
+                };
             }
             if (isset($site[$which])) {
                 return [$site[$which], 'the site-wide ' . $file, 'site-wide'];
@@ -2799,7 +2958,11 @@ final class ImportController extends AdminController
             if ($half === null) {
                 return $lusters;
             }
-            $where = $where === 'here' ? ' in this folder' : ' (the site-wide one)';
+            if ($where === 'collective') {
+                [$file, $where] = ['collective-' . $file, ''];
+            } else {
+                $where = $where === 'here' ? ' in this folder' : ' (the site-wide one)';
+            }
             if ($half['unreadable']) {
                 return 'the ' . $file . $where . ', which Luster couldn\'t read';
             }
@@ -3040,8 +3203,10 @@ final class ImportController extends AdminController
     }
 
     /**
-     * Where an importable row goes in Luster, or null when it has nowhere to go: a
-     * listing folder that isn't matched to a listing, or a file that can't import.
+     * Where an importable row goes in Luster: none when it has nowhere to go (a
+     * listing folder that isn't matched to a listing, or a file that can't import),
+     * and two for a site-wide affiliates or codes page with 'also_collective', whose
+     * Global Template and collective template are picked separately.
      *
      * - site:<setting>: a collective template (history under COLLECTIVE_ID), or a
      *   Global Template, listing_default_<column> (history under GLOBAL_DEFAULTS_ID).
@@ -3049,64 +3214,81 @@ final class ImportController extends AdminController
      * - email:<id>:<type>: the global (0) or collective (-1) email.
      *
      * A Global Template comes with pins for the listings whose folder held something
-     * else (TemplateRescueScope), so each keeps looking the way it did.
+     * else (TemplateRescueScope), so each keeps looking the way it did. A collective
+     * template needs none: no listing shows it.
      *
      * @param array<string, mixed> $row
      * @param array<string, int>   $folderListings
-     * @return array{id: string, type: string, key: string, scope: int}|null
+     * @return list<array{id: string, type: string, key: string, scope: int, also?: bool}>
      */
-    private function tplRescueDestinationOf(array $row, array $folderListings): ?array
+    private function tplRescueDestinationsOf(array $row, array $folderListings): array
     {
         $key = $row['target_template_key'] ?? null;
         if (empty($row['importable']) || !is_string($key)) {
-            return null;
+            return [];
         }
-        $level = (string) ($row['level'] ?? '');
+        $level      = (string) ($row['level'] ?? '');
+        $collective = static fn(string $setting, bool $also): array
+            => ['id' => 'site:' . $setting, 'type' => 'site', 'key' => $setting, 'scope' => TemplateRevisionRepo::COLLECTIVE_ID] + ($also ? ['also' => true] : []);
 
         if ($level === ZipTemplateReader::LEVEL_SITE) {
             if (str_starts_with($key, 'email:')) {
                 $type  = substr($key, 6);
                 $scope = in_array($type, EmailTemplateRepo::COLLECTIVE_ONLY_TYPES, true) ? EmailTemplateRepo::COLLECTIVE_ID : 0;
-                return ['id' => 'email:' . $scope . ':' . $type, 'type' => 'email', 'key' => $type, 'scope' => $scope];
+                return [['id' => 'email:' . $scope . ':' . $type, 'type' => 'email', 'key' => $type, 'scope' => $scope]];
             }
             if (in_array($key, self::COLLECTIVE_SCOPE_KEYS, true)) {
-                return ['id' => 'site:' . $key, 'type' => 'site', 'key' => $key, 'scope' => TemplateRevisionRepo::COLLECTIVE_ID];
+                return [$collective($key, false)];
             }
             if (in_array($key, self::TPL_RESCUE_LISTING_COLUMNS, true)) {
                 $setting = 'listing_default_' . $key;
-                return ['id' => 'site:' . $setting, 'type' => 'site', 'key' => $setting, 'scope' => TemplateRevisionRepo::GLOBAL_DEFAULTS_ID];
+                $global  = ['id' => 'site:' . $setting, 'type' => 'site', 'key' => $setting, 'scope' => TemplateRevisionRepo::GLOBAL_DEFAULTS_ID];
+                return !empty($row['also_collective']) && isset(self::TPL_RESCUE_COLLECTIVE_KEYS[$key])
+                    ? [$global, $collective(self::TPL_RESCUE_COLLECTIVE_KEYS[$key], true)]
+                    : [$global];
             }
-            return null;
+            return [];
+        }
+
+        // A collective version goes to its collective template only.
+        if ($level === ZipTemplateReader::LEVEL_COLLECTIVE) {
+            return isset(self::TPL_RESCUE_COLLECTIVE_KEYS[$key]) ? [$collective(self::TPL_RESCUE_COLLECTIVE_KEYS[$key], false)] : [];
         }
 
         if ($level === ZipTemplateReader::LEVEL_LISTING && in_array($key, self::TPL_RESCUE_LISTING_COLUMNS, true)) {
             $listingId = $folderListings[(string) ($row['folder'] ?? '')] ?? 0;
             return $listingId > 0
-                ? ['id' => 'listing:' . $listingId . ':' . $key, 'type' => 'listing', 'key' => $key, 'scope' => $listingId]
-                : null;
+                ? [['id' => 'listing:' . $listingId . ':' . $key, 'type' => 'listing', 'key' => $key, 'scope' => $listingId]]
+                : [];
         }
 
-        return null;
+        return [];
     }
 
     /**
      * Every destination the preview's rows can go to, with the rows that can fill
      * each one (candidates), in row order. The owner picks one row per destination.
+     * A collective codes destination also gathers which of its rows' tokens show
+     * differently there ('collective_words'), for the preview to say.
      *
      * @param list<array<string, mixed>> $rows
      * @param array<string, int>         $folderListings
-     * @return array<string, array{id: string, type: string, key: string, scope: int, candidates: list<int>}>
+     * @return array<string, array{id: string, type: string, key: string, scope: int, candidates: list<int>, also?: bool, collective_words?: list<string>}>
      */
     private function tplRescueDestinations(array $rows, array $folderListings): array
     {
         $destinations = [];
         foreach ($rows as $row) {
-            $dest = $this->tplRescueDestinationOf($row, $folderListings);
-            if ($dest === null) {
-                continue;
+            foreach ($this->tplRescueDestinationsOf($row, $folderListings) as $dest) {
+                $destinations[$dest['id']] ??= $dest + ['candidates' => []];
+                $destinations[$dest['id']]['candidates'][] = (int) $row['id'];
+                if ($dest['key'] === 'collective_codes_template' && !empty($row['collective_words'])) {
+                    $destinations[$dest['id']]['collective_words'] = array_values(array_unique(array_merge(
+                        $destinations[$dest['id']]['collective_words'] ?? [],
+                        (array) $row['collective_words'],
+                    )));
+                }
             }
-            $destinations[$dest['id']] ??= $dest + ['candidates' => []];
-            $destinations[$dest['id']]['candidates'][] = (int) $row['id'];
         }
 
         return $destinations;
@@ -3244,6 +3426,21 @@ final class ImportController extends AdminController
 
                 if ($dest['type'] === 'listing' && isset($destinations['site:listing_default_' . $dest['key']])) {
                     $notes[] = 'Not ticking this means ' . ($listingNames[$dest['scope']] ?? 'this listing') . ' uses the site-wide ' . $what . ', if you import that.';
+                }
+                if (!empty($dest['also'])) {
+                    $notes[] = sprintf(
+                        'Fanatically\'s collective %1$s page showed your site-wide %1$s page too, since your ZIP has no collective version of it. Luster\'s collective page doesn\'t use Global Templates, so it\'s offered here as well, to tick on its own.',
+                        strtolower($what),
+                    );
+                }
+                // Star's S7: the same translation, so a few words change there.
+                $words = (array) ($dest['collective_words'] ?? []);
+                if ($words !== []) {
+                    $notes[] = sprintf(
+                        'On your collective codes page, %s %s your website\'s name, where Fanatically showed nothing (there\'s no listing there). {listing_url} is still empty there, as it was.',
+                        implode(' and ', $words),
+                        count($words) === 1 ? 'shows' : 'show',
+                    );
                 }
             }
 

@@ -27,6 +27,8 @@ final class TemplateContractsCheck
     /**
      * Which embed draws each page template, where the template is saved, and anything
      * the address needs. The Joined embed waits for a category before it lists anything.
+     * The affiliates and codes embeds draw the collective page with no listing (0), so
+     * their collective templates are drawn that way ('collective_page').
      */
     private const PAGES = [
         'stats_template'              => ['embed' => 'stats',            'scope' => 'listing',    'query' => ''],
@@ -35,6 +37,8 @@ final class TemplateContractsCheck
         'joined_template'             => ['embed' => 'joined',           'scope' => 'collective', 'query' => '&cat=all'],
         'affiliates_section_template' => ['embed' => 'affiliates',       'scope' => 'listing',    'query' => ''],
         'codes_template'              => ['embed' => 'codes',            'scope' => 'listing',    'query' => ''],
+        'collective_affiliates_section_template' => ['embed' => 'affiliates', 'scope' => 'collective', 'query' => '', 'collective_page' => true],
+        'collective_codes_template'   => ['embed' => 'codes',            'scope' => 'collective', 'query' => '', 'collective_page' => true],
         'wishlist_template'           => ['embed' => 'wishlist',         'scope' => 'collective', 'query' => ''],
         'join_form_template'          => ['embed' => 'join',             'scope' => 'listing',    'query' => ''],
         'update_form_template'        => ['embed' => 'update',           'scope' => 'listing',    'query' => ''],
@@ -55,34 +59,58 @@ final class TemplateContractsCheck
 
         $listing = (int) $ids['listing'];
         $needs   = TemplateContracts::pages();
-        foreach (self::PAGES as $key => $where) {
-            if (!isset($needs[$key])) {
-                continue;
-            }
-            $tokens = TemplateContracts::tokens($key) ?? [];
-            $rows   = TemplateContracts::rowTokens($key);
-            $marker = 'contract-check-' . str_replace('_', '-', $key);
-            $before = self::save($site, $key, $where['scope'], $listing, self::templateFor($marker, $tokens, $needs[$key], $rows));
-            try {
-                $page = $site->browser->get('/embed-host.php?embed=' . $where['embed'] . '&listing=' . $listing . $where['query']);
-            } finally {
-                self::save($site, $key, $where['scope'], $listing, $before);
+
+        // The collective pages get an affiliate and a code of their own to draw, a
+        // picture affiliate among them, removed afterwards.
+        $pdo = $site->pdo();
+        $pdo->exec("INSERT INTO lstr_affiliates (fanlisting_id, name, url, image, sort_order) VALUES (NULL, 'Coll Friend', 'https://example.com/coll/', NULL, 1)");
+        $collective = ['affiliates' => [(int) $pdo->lastInsertId()], 'codes' => []];
+        $pdo->exec("INSERT INTO lstr_affiliates (fanlisting_id, name, url, image, sort_order) VALUES (NULL, 'Coll Pic & Co', 'https://example.com/coll-pic/', 'coll-pic.gif', 2)");
+        $collective['affiliates'][] = (int) $pdo->lastInsertId();
+        $pdo->exec("INSERT INTO lstr_codes (fanlisting_id, filename, width, height, status) VALUES (NULL, 'coll-code.gif', 88, 31, 'approved')");
+        $collective['codes'][] = (int) $pdo->lastInsertId();
+
+        try {
+            foreach (self::PAGES as $key => $where) {
+                if (!isset($needs[$key])) {
+                    continue;
+                }
+                $tokens = TemplateContracts::tokens($key) ?? [];
+                $rows   = TemplateContracts::rowTokens($key);
+                $marker = 'contract-check-' . str_replace('_', '-', $key);
+                $before = self::save($site, $key, $where['scope'], $listing, self::templateFor($marker, $tokens, $needs[$key], $rows));
+                try {
+                    $page = $site->browser->get('/embed-host.php?embed=' . $where['embed'] . '&listing=' . (empty($where['collective_page']) ? $listing : 0) . $where['query']);
+                } finally {
+                    self::save($site, $key, $where['scope'], $listing, $before);
+                }
+
+                // The row loop's own tokens too, drawn inside the loop (the page has a row to draw).
+                $tokens = array_merge($tokens, $rows['tokens'] ?? []);
+                $left   = array_values(array_filter($tokens, static fn(string $token): bool => str_contains($page->body, $token)));
+                $report->check($key . ': its page draws the saved template', str_contains($page->body, $marker), $page->excerpt());
+                $report->check($key . ': every token on its list is filled (' . count($tokens) . ')', $left === [], 'left as typed: ' . implode(' ', $left));
+                if ($rows !== null) {
+                    $report->check($key . ': its row loop drew a row', str_contains($page->body, '<span>row</span>'), $page->excerpt());
+                }
             }
 
-            // The row loop's own tokens too, drawn inside the loop (the page has a row to draw).
-            $tokens = array_merge($tokens, $rows['tokens'] ?? []);
-            $left   = array_values(array_filter($tokens, static fn(string $token): bool => str_contains($page->body, $token)));
-            $report->check($key . ': its page draws the saved template', str_contains($page->body, $marker), $page->excerpt());
-            $report->check($key . ': every token on its list is filled (' . count($tokens) . ')', $left === [], 'left as typed: ' . implode(' ', $left));
+            self::checkOwnedNames($report, $site, $listing);
+            self::checkStatsValues($report, $site, $listing);
+            self::checkSubjectOrTitle($report, $site, $listing);
+            self::checkFormWrappers($report, $site, $listing);
+            self::checkCodesPage($report, $site, $listing);
+            self::checkAffiliatesPage($report, $site, $listing);
+            self::checkCollectivePages($report, $site, $listing);
+            self::checkPinsRenderTheSame($report, $site, $listing);
+        } finally {
+            foreach ($collective['affiliates'] as $id) {
+                $pdo->prepare('DELETE FROM lstr_affiliates WHERE id = ?')->execute([$id]);
+            }
+            foreach ($collective['codes'] as $id) {
+                $pdo->prepare('DELETE FROM lstr_codes WHERE id = ?')->execute([$id]);
+            }
         }
-
-        self::checkOwnedNames($report, $site, $listing);
-        self::checkStatsValues($report, $site, $listing);
-        self::checkSubjectOrTitle($report, $site, $listing);
-        self::checkFormWrappers($report, $site, $listing);
-        self::checkCodesPage($report, $site, $listing);
-        self::checkAffiliatesPage($report, $site, $listing);
-        self::checkPinsRenderTheSame($report, $site, $listing);
 
         FreshInstallCheck::checkNothingWasLogged($report, $site);
     }
@@ -464,6 +492,75 @@ final class TemplateContractsCheck
             $report->check("affiliates page, {$where}: the apply form is there at most once", substr_count($body, 'fl-affiliate-apply-form-wrap') <= 1, $shown->excerpt());
             $left = array_values(array_unique(array_filter($tokens[0], static fn(string $t): bool => str_contains($body, $t))));
             $report->check("affiliates page, {$where}: no token is left as typed", $left === [], 'left: ' . implode(' ', $left));
+        }
+    }
+
+    /**
+     * The collective affiliates and codes pages, from Fanatically's collective
+     * versions or its site-wide ones (5B-3c): a joined affiliates page and a codes
+     * page, saved as the collective templates and drawn through the real embeds with
+     * no listing. Every collective affiliate shows exactly once (the picture as a
+     * whole escaped <img>, the other as a text link), none of the listing's; each
+     * collective code exactly once; the codes page's {subject} and {title} are the
+     * website's name there and {listing_url} is empty (Star's S7); and no token is
+     * left as typed. Put back afterwards.
+     */
+    private static function checkCollectivePages(Report $report, LusterSite $site, int $listing): void
+    {
+        $e          = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $translator = new FanaticallyTemplateTranslator();
+        $page       = '<div class="coll-aff"><p>coll-aff-check</p>{if_affiliates}{affiliates}{/if_affiliates}{if_no_affiliates}{no_affiliates}{/if_no_affiliates}{apply_button}{apply_form}</div>';
+        $item       = '<span class="aff">{if_image}<a href="{affiliate_url}">{affiliate_image}</a>{/if_image}'
+            . '{if_text}<a href="{affiliate_url}">{affiliate_name}</a>{/if_text}</span>';
+        $codes      = '<div class="coll-codes"><p>coll-codes-check: <a href="{listing_url}">{subject}</a> at {title}</p>'
+            . '{size_nav}{codes_list}{no_codes}{pagination}{donation_button}{donation_form}</div>';
+        $affResult   = $translator->composeAffiliates($page, $item, 'the collective-affiliates.php', 'the collective-affiliate-item.php');
+        $codesResult = $translator->translate('templates/display/codes.php', 'display', $codes);
+        if (!$report->check('collective pages: a changed affiliates page and codes page come over', $affResult->importable && $codesResult->importable,
+            (string) $affResult->manualOnlyReason . ' / ' . (string) $codesResult->manualOnlyReason)) {
+            return;
+        }
+
+        $beforeAff   = self::save($site, 'collective_affiliates_section_template', 'collective', $listing, $affResult->translatedContent);
+        $beforeCodes = self::save($site, 'collective_codes_template', 'collective', $listing, $codesResult->translatedContent);
+        try {
+            $affPage   = $site->browser->get('/embed-host.php?embed=affiliates&listing=0');
+            $codesPage = $site->browser->get('/embed-host.php?embed=codes&listing=0');
+        } finally {
+            self::save($site, 'collective_affiliates_section_template', 'collective', $listing, $beforeAff);
+            self::save($site, 'collective_codes_template', 'collective', $listing, $beforeCodes);
+        }
+
+        $body = $affPage->body;
+        $report->check("collective affiliates: the owner's design is drawn", str_contains($body, '<div class="coll-aff"><p>coll-aff-check</p>'), $affPage->excerpt());
+        $mine = $site->rows('SELECT url FROM lstr_affiliates WHERE fanlisting_id IS NULL AND active = 1 AND pending = 0');
+        $counts = [];
+        foreach ($mine as $affiliate) {
+            $counts[(string) $affiliate['url']] = substr_count($body, 'href="' . $e((string) $affiliate['url']) . '"');
+        }
+        $report->check('collective affiliates: each collective affiliate shows exactly once', $counts !== [] && array_unique(array_values($counts)) === [1], json_encode($counts));
+        $theirs = $site->rows('SELECT url FROM lstr_affiliates WHERE fanlisting_id = ?', [$listing]);
+        $shown  = array_values(array_filter($theirs, static fn(array $a): bool => str_contains($body, 'href="' . $e((string) $a['url']) . '"')));
+        $report->check("collective affiliates: none of the listing's affiliates show", $shown === [], json_encode($shown));
+        $report->check("collective affiliates: a picture is Fanatically's whole <img>, its name escaped",
+            preg_match('~<a href="https://example\.com/coll-pic/"><img src="[^"]*coll-pic\.gif" alt="Coll Pic &amp; Co"></a>~', $body) === 1, $affPage->excerpt());
+        $report->check('collective affiliates: one without a picture is a text link', str_contains($body, '<a href="https://example.com/coll/">Coll Friend</a>'), $affPage->excerpt());
+        $report->check('collective affiliates: the apply form is there at most once', substr_count($body, 'fl-affiliate-apply-form-wrap') <= 1, $affPage->excerpt());
+
+        $siteName = (string) $site->config()->get('site_name', '') ?: 'Collective';
+        $line     = '<p>coll-codes-check: <a href="">' . $e($siteName) . '</a> at ' . $e($siteName) . '</p>';
+        $report->check("collective codes: the owner's line has the website's name and no address", str_contains($codesPage->body, $line), 'wanted ' . $line . ' | ' . $codesPage->excerpt());
+        $files  = array_column($site->rows("SELECT filename FROM lstr_codes WHERE fanlisting_id IS NULL AND status = 'approved'"), 'filename');
+        $counts = [];
+        foreach ($files as $file) {
+            $counts[$file] = substr_count($codesPage->body, 'codes/' . $file . '"');
+        }
+        $report->check('collective codes: each collective code is listed exactly once', $counts !== [] && array_unique(array_values($counts)) === [1], json_encode($counts));
+
+        preg_match_all('/\{\/?\w+\}/', $page . $item . $codes . $affResult->translatedContent . $codesResult->translatedContent, $tokens);
+        foreach (['collective affiliates' => $affPage, 'collective codes' => $codesPage] as $what => $drawn) {
+            $left = array_values(array_unique(array_filter($tokens[0], static fn(string $t): bool => str_contains($drawn->body, $t))));
+            $report->check("{$what}: no token is left as typed", $left === [], 'left: ' . implode(' ', $left));
         }
     }
 

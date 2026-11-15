@@ -234,7 +234,9 @@ final class FanaticallyTemplateApplyTest extends TestCase
     }
 
     /**
-     * The apply form as the preview page fills it, with the given rows ticked.
+     * The apply form as the preview page fills it, with the given rows ticked
+     * everywhere they're offered (a site-wide affiliates or codes page can be offered
+     * for its Global Template and for the collective page).
      *
      * @param list<int> $rows
      * @return array{pick: array<string, string>, expect: array<string, string>, scope: string}
@@ -251,7 +253,42 @@ final class FanaticallyTemplateApplyTest extends TestCase
                 $form['pick'][$dest] = $row;
             }
         }
-        self::assertCount(count($rows), $form['pick'], 'Every row asked for can be ticked on the page');
+        $ticked = array_map('intval', array_unique(array_values($form['pick'])));
+        sort($ticked);
+        $asked = array_values(array_unique($rows));
+        sort($asked);
+        self::assertSame($asked, $ticked, 'Every row asked for can be ticked on the page');
+        foreach ($expects as [, $dest, $fingerprint]) {
+            $form['expect'][$dest] = $fingerprint;
+        }
+
+        return $form;
+    }
+
+    /**
+     * The apply form with exactly these destinations ticked, each for the one row
+     * the page offers there: the way to take a file's Global Template without its
+     * collective page, or the other way round.
+     *
+     * @param list<string> $destinations destination ids ("site:listing_default_codes_template", ...)
+     * @return array{pick: array<string, string>, expect: array<string, string>, scope: string}
+     */
+    private function formForDestinations(ImportController $controller, array $destinations): array
+    {
+        $page = $this->previewPage($controller);
+        preg_match_all('~name="pick\[([^\]"]+)\]" value="(\d+)"~', $page, $picks, PREG_SET_ORDER);
+        preg_match_all('~name="expect\[([^\]"]+)\]" value="([0-9a-f]{64})"~', $page, $expects, PREG_SET_ORDER);
+
+        $form = ['pick' => [], 'expect' => [], 'scope' => $this->scopeOf($page)];
+        foreach ($picks as [, $dest, $row]) {
+            if (in_array($dest, $destinations, true)) {
+                $form['pick'][$dest] = $row;
+            }
+        }
+        $ticked = array_keys($form['pick']);
+        sort($ticked);
+        sort($destinations);
+        self::assertSame($destinations, $ticked, 'Every destination asked for can be ticked on the page');
         foreach ($expects as [, $dest, $fingerprint]) {
             $form['expect'][$dest] = $fingerprint;
         }
@@ -760,6 +797,374 @@ final class FanaticallyTemplateApplyTest extends TestCase
     public static function affiliatesPartsGoneOrChanged(): array
     {
         return ['gone' => ['gone'], 'changed' => ['changed']];
+    }
+
+    // -----------------------------------------------------------------------
+    // The collective affiliates and codes pages (5B-3c)
+    // -----------------------------------------------------------------------
+
+    private const CODES_SITE_PAGE = '<div class="mine-codes"><p>Link back to <a href="{listing_url}">{subject}</a> at {title}.</p>{codes_list}{no_codes}{donation_button}{donation_form}</div>';
+
+    private const COLLECTIVE_DESTINATIONS = [
+        'site:listing_default_affiliates_section_template',
+        'site:collective_affiliates_section_template',
+        'site:listing_default_codes_template',
+        'site:collective_codes_template',
+    ];
+
+    /** What the translator makes of a codes page, so the tests say what's saved. */
+    private static function codesPage(string $source): string
+    {
+        return (new FanaticallyTemplateTranslator())->translate('templates/display/codes.php', 'display', $source)->translatedContent;
+    }
+
+    /** Which row the preview offers for a destination, or null when it isn't offered. */
+    private function offeredFor(ImportController $controller, string $destination): ?int
+    {
+        $page = $this->previewPage($controller);
+        preg_match_all('~name="pick\[' . preg_quote($destination, '~') . '\]" value="(\d+)"~', $page, $m);
+
+        return $m[1] === [] ? null : (int) $m[1][0];
+    }
+
+    /**
+     * With no collective version in the ZIP, Fanatically's collective affiliates and
+     * codes pages showed the site-wide ones. Luster's collective pages don't use
+     * Global Templates, so each site-wide file is offered for both, picked on its
+     * own: each saved with its own history, and only what's ticked.
+     *
+     * @dataProvider collectivePicks
+     * @param list<string> $picked
+     * @runInSeparateProcess
+     */
+    public function testASiteWidePageWithNoCollectiveVersionIsOfferedForBothPlaces(array $picked): void
+    {
+        $controller = $this->makeController();
+        $this->upload($controller, [
+            'fanatically/templates/display/affiliates.php' => self::AFF_SITE_PAGE,
+            'fanatically/templates/display/codes.php'      => self::CODES_SITE_PAGE,
+        ]);
+        $page = html_entity_decode($this->previewPage($controller), ENT_QUOTES);
+        self::assertStringContainsString("Fanatically's collective affiliates page showed your site-wide affiliates page too, since your ZIP has no collective version of it.", $page);
+        self::assertStringContainsString("Fanatically's collective codes page showed your site-wide codes page too", $page);
+        self::assertStringContainsString("On your collective codes page, {title} and {subject} show your website's name, where Fanatically showed nothing (there's no listing there). {listing_url} is still empty there, as it was.", $page);
+        self::assertSame(1, substr_count($page, "On your collective codes page"), 'Said once, on the collective codes row only');
+
+        $this->post($controller, $this->formForDestinations($controller, $picked));
+
+        $expected = [
+            'site:listing_default_affiliates_section_template' => self::composed(self::AFF_SITE_PAGE, null),
+            'site:collective_affiliates_section_template'      => self::composed(self::AFF_SITE_PAGE, null),
+            'site:listing_default_codes_template'              => self::codesPage(self::CODES_SITE_PAGE),
+            'site:collective_codes_template'                   => self::codesPage(self::CODES_SITE_PAGE),
+        ];
+        $history = [];
+        foreach ($expected as $dest => $text) {
+            $key = substr($dest, 5);
+            self::assertSame(in_array($dest, $picked, true) ? $text : false, $this->setting($key), $key);
+            if (in_array($dest, $picked, true)) {
+                $history[] = [
+                    'fanlisting_id' => str_starts_with($key, 'listing_default_') ? TemplateRevisionRepo::GLOBAL_DEFAULTS_ID : TemplateRevisionRepo::COLLECTIVE_ID,
+                    'template_key'  => $key,
+                ];
+            }
+        }
+        usort($history, static fn(array $a, array $b): int => strcmp($a['template_key'], $b['template_key']));
+        self::assertSame($history, $this->pdo->query('SELECT fanlisting_id, template_key FROM lstr_template_revisions ORDER BY template_key')->fetchAll());
+        self::assertStringContainsString(sprintf('Imported %d templates', count($picked)), (string) ($_SESSION['lstr_flash_success'] ?? ''));
+    }
+
+    /** @return array<string, array{list<string>}> */
+    public static function collectivePicks(): array
+    {
+        return [
+            'Global Templates only' => [['site:listing_default_affiliates_section_template', 'site:listing_default_codes_template']],
+            'the collective only'   => [['site:collective_affiliates_section_template', 'site:collective_codes_template']],
+            'both'                  => [self::COLLECTIVE_DESTINATIONS],
+        ];
+    }
+
+    /**
+     * A collective version of a page is the collective page's own row, and the
+     * site-wide file then goes to its Global Template only.
+     *
+     * @runInSeparateProcess
+     */
+    public function testACollectiveVersionIsTheCollectivePagesOwnRow(): void
+    {
+        $controller = $this->makeController();
+        $this->upload($controller, [
+            'fanatically/templates/display/affiliates.php'            => self::AFF_SITE_PAGE,
+            'fanatically/templates/display/codes.php'                 => self::CODES_SITE_PAGE,
+            'fanatically/templates/display/collective-affiliates.php' => '<div class="coll">{affiliates_list}</div>',
+            'fanatically/templates/display/collective-codes.php'      => '<div class="coll">{codes_list}</div>',
+        ]);
+        $page = html_entity_decode($this->previewPage($controller), ENT_QUOTES);
+        self::assertStringNotContainsString('since your ZIP has no collective version of it', $page);
+        self::assertStringContainsString('Made of your collective-affiliates.php, which shows a plain list of links.', $page);
+        self::assertSame($this->rowOf('fanatically/templates/display/collective-affiliates.php'), $this->offeredFor($controller, 'site:collective_affiliates_section_template'));
+        self::assertSame($this->rowOf('fanatically/templates/display/collective-codes.php'), $this->offeredFor($controller, 'site:collective_codes_template'));
+
+        $this->post($controller, $this->formForDestinations($controller, self::COLLECTIVE_DESTINATIONS));
+
+        self::assertSame(self::composed(self::AFF_SITE_PAGE, null), $this->setting('listing_default_affiliates_section_template'));
+        self::assertSame(self::composed('<div class="coll">{affiliates_list}</div>', null), $this->setting('collective_affiliates_section_template'));
+        self::assertSame(self::codesPage(self::CODES_SITE_PAGE), $this->setting('listing_default_codes_template'));
+        self::assertSame(self::codesPage('<div class="coll">{codes_list}</div>'), $this->setting('collective_codes_template'));
+    }
+
+    /**
+     * Each half of the collective affiliates page is looked up on its own: with only
+     * a collective-affiliate-item.php, it's the site-wide page around that item.
+     *
+     * @runInSeparateProcess
+     */
+    public function testOnlyACollectiveItemIsTheSiteWidePageAroundIt(): void
+    {
+        $controller = $this->makeController();
+        $this->upload($controller, [
+            'fanatically/templates/display/affiliates.php'                => self::AFF_SITE_PAGE,
+            'fanatically/templates/display/affiliate-item.php'            => '<em>{affiliate_name}</em>',
+            'fanatically/templates/display/collective-affiliate-item.php' => '<b>{affiliate_name}</b>',
+        ]);
+        $page = html_entity_decode($this->previewPage($controller), ENT_QUOTES);
+        self::assertStringContainsString('Made of your affiliates.php (the site-wide one), with your collective-affiliate-item.php for each affiliate.', $page);
+        self::assertSame($this->rowOf('fanatically/templates/display/collective-affiliate-item.php'), $this->offeredFor($controller, 'site:collective_affiliates_section_template'));
+
+        $this->post($controller, $this->formForDestinations($controller, ['site:listing_default_affiliates_section_template', 'site:collective_affiliates_section_template']));
+
+        self::assertSame(self::composed(self::AFF_SITE_PAGE, '<em>{affiliate_name}</em>'), $this->setting('listing_default_affiliates_section_template'));
+        self::assertSame(self::composed(self::AFF_SITE_PAGE, '<b>{affiliate_name}</b>'), $this->setting('collective_affiliates_section_template'));
+    }
+
+    /**
+     * An unchanged collective version still decides the collective page: the
+     * site-wide file never takes its place. An unchanged collective-codes.php leaves
+     * Luster's collective codes page alone. An unchanged collective-affiliates.php
+     * around a changed site-wide item is Luster's own page around that item, and
+     * the preview says the file wasn't changed.
+     *
+     * @runInSeparateProcess
+     */
+    public function testAnUnchangedCollectiveVersionStillDecidesTheCollectivePage(): void
+    {
+        $stockCodes = '<div class="fan-codes-page fan-collective-codes">{codes_list}{no_codes}</div>';
+        $controller = $this->makeController();
+        $this->upload($controller, [
+            'fanatically/admin/default-templates/display/collective-affiliates.php' => self::AFF_STOCK_PAGE,
+            'fanatically/admin/default-templates/display/collective-codes.php'      => $stockCodes,
+            'fanatically/templates/display/collective-affiliates.php'               => self::AFF_STOCK_PAGE,
+            'fanatically/templates/display/collective-codes.php'                    => $stockCodes,
+            'fanatically/templates/display/affiliates.php'                          => self::AFF_SITE_PAGE,
+            'fanatically/templates/display/affiliate-item.php'                      => '<em>{affiliate_name}</em>',
+            'fanatically/templates/display/codes.php'                               => self::CODES_SITE_PAGE,
+        ]);
+        $page = html_entity_decode($this->previewPage($controller), ENT_QUOTES);
+
+        self::assertNull($this->offeredFor($controller, 'site:collective_codes_template'), 'The collective codes page showed Fanatically\'s own, so Luster keeps its own');
+        self::assertStringContainsString('fanatically/templates/display/collective-codes.php', (string) strstr($page, "Fanatically's own defaults"));
+        self::assertSame($this->rowOf('fanatically/templates/display/collective-affiliates.php'), $this->offeredFor($controller, 'site:collective_affiliates_section_template'));
+        self::assertStringContainsString("Made of Fanatically's default collective-affiliates.php, with your affiliate-item.php (the site-wide one) for each affiliate. You didn't change this file: the page comes over because of the other part.", $page);
+
+        $this->post($controller, $this->formForDestinations($controller, [
+            'site:listing_default_affiliates_section_template',
+            'site:collective_affiliates_section_template',
+            'site:listing_default_codes_template',
+        ]));
+
+        self::assertSame(self::composed(null, '<em>{affiliate_name}</em>'), $this->setting('collective_affiliates_section_template'));
+        self::assertSame(self::composed(self::AFF_SITE_PAGE, '<em>{affiliate_name}</em>'), $this->setting('listing_default_affiliates_section_template'));
+        self::assertSame(self::codesPage(self::CODES_SITE_PAGE), $this->setting('listing_default_codes_template'));
+        self::assertFalse($this->setting('collective_codes_template'));
+    }
+
+    /**
+     * A collective version that can't be read, or can't come over, leaves the
+     * collective page alone: Luster can't tell what it showed, so the site-wide file
+     * isn't offered for it. Only an unreadable collective item that its page never
+     * draws changes nothing, and then the site-wide page is offered for it as usual.
+     *
+     * @dataProvider collectiveVersionsThatCantComeOver
+     * @param array<string, string> $files
+     * @runInSeparateProcess
+     */
+    public function testACollectiveVersionThatCantComeOverLeavesTheCollectivePageAlone(array $files, string $destination, ?string $offered): void
+    {
+        $controller = $this->makeController();
+        $this->upload($controller, $files);
+
+        self::assertSame($offered === null ? null : $this->rowOf($offered), $this->offeredFor($controller, $destination));
+        self::assertNotNull($this->offeredFor($controller, str_replace('site:collective_', 'site:listing_default_', $destination)), 'The site-wide file still goes to its Global Template');
+    }
+
+    /** @return array<string, array{array<string, string>, string, ?string}> */
+    public static function collectiveVersionsThatCantComeOver(): array
+    {
+        $site = 'fanatically/templates/display/';
+
+        return [
+            'an unreadable collective-codes.php' => [
+                [$site . 'codes.php' => self::CODES_SITE_PAGE, $site . 'collective-codes.php' => "<p>\x01</p>"],
+                'site:collective_codes_template', null,
+            ],
+            'a collective-codes.php that can\'t come over' => [
+                [$site . 'codes.php' => self::CODES_SITE_PAGE, $site . 'collective-codes.php' => '{codes_list}{codes_list}'],
+                'site:collective_codes_template', null,
+            ],
+            'an unreadable collective-affiliates.php' => [
+                [$site . 'affiliates.php' => self::AFF_SITE_PAGE, $site . 'collective-affiliates.php' => "<p>\x01</p>"],
+                'site:collective_affiliates_section_template', null,
+            ],
+            'an unreadable collective item the page draws' => [
+                [$site . 'affiliates.php' => self::AFF_SITE_PAGE, $site . 'collective-affiliate-item.php' => "<p>\x01</p>"],
+                'site:collective_affiliates_section_template', null,
+            ],
+            'an unreadable collective item the page never draws' => [
+                [$site . 'affiliates.php' => '<div>{affiliates_list}</div>', $site . 'collective-affiliate-item.php' => "<p>\x01</p>"],
+                'site:collective_affiliates_section_template', $site . 'affiliates.php',
+            ],
+        ];
+    }
+
+    /**
+     * A Global Template waiting for its folders doesn't hold up the collective
+     * page: that one imports alone, and pins no listing.
+     *
+     * @runInSeparateProcess
+     */
+    public function testTheCollectivePageImportsWhileItsGlobalTemplateWaits(): void
+    {
+        $controller = $this->makeController();
+        $moon       = $this->addListing('Moon', 'https://site.net/moon/');
+        $this->upload($controller, [
+            'fanatically/templates/display/affiliates.php' => self::AFF_SITE_PAGE,
+            'moon/templates/affiliates.php'                => '<ul class="moon">{affiliates}</ul>',
+        ]);
+        $page = html_entity_decode($this->previewPage($controller), ENT_QUOTES);
+        self::assertNull($this->offeredFor($controller, 'site:listing_default_affiliates_section_template'), 'It waits for the folder matches');
+        self::assertStringContainsString('Save the folder matches first', $page);
+
+        $this->post($controller, $this->formForDestinations($controller, ['site:collective_affiliates_section_template']));
+
+        self::assertSame(self::composed(self::AFF_SITE_PAGE, null), $this->setting('collective_affiliates_section_template'));
+        self::assertFalse($this->setting('listing_default_affiliates_section_template'));
+        self::assertFalse($this->listingTemplate($moon, 'affiliates_section_template'), 'No pin: no listing shows the collective page');
+        self::assertSame([['fanlisting_id' => TemplateRevisionRepo::COLLECTIVE_ID, 'template_key' => 'collective_affiliates_section_template']],
+            $this->pdo->query('SELECT fanlisting_id, template_key FROM lstr_template_revisions')->fetchAll());
+    }
+
+    /**
+     * One file picked for both places, and either place changed since the preview:
+     * nothing is saved in either, history and all.
+     *
+     * @dataProvider collectiveOrGlobal
+     * @runInSeparateProcess
+     */
+    public function testEitherPlaceChangedSinceThePreviewSavesNeither(string $changedKey, string $label): void
+    {
+        $controller = $this->makeController();
+        $this->upload($controller, ['fanatically/templates/display/codes.php' => self::CODES_SITE_PAGE]);
+        $form = $this->formForDestinations($controller, ['site:listing_default_codes_template', 'site:collective_codes_template']);
+
+        // Another admin saves one of them after the preview was shown.
+        $this->pdo->quiet("INSERT INTO lstr_site_settings (setting_key, setting_value) VALUES ('{$changedKey}', '<p>mine</p>')");
+        $this->post($controller, $form);
+
+        self::assertContains('ROLLBACK', $this->pdo->statements);
+        foreach (['listing_default_codes_template', 'collective_codes_template'] as $key) {
+            self::assertSame($key === $changedKey ? '<p>mine</p>' : false, $this->setting($key), $key);
+        }
+        self::assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM lstr_template_revisions')->fetchColumn());
+        self::assertStringContainsString('Nothing was imported, because something changed since the preview: ' . $label, (string) ($_SESSION['lstr_flash_error'] ?? ''));
+    }
+
+    /** @return array<string, array{string, string}> */
+    public static function collectiveOrGlobal(): array
+    {
+        return [
+            'the Global Template' => ['listing_default_codes_template', 'Global Templates: Codes'],
+            'the collective page' => ['collective_codes_template', 'Collective: Codes'],
+        ];
+    }
+
+    /**
+     * The files the collective page was made from must still be there, unchanged,
+     * when it's imported, and so must the absence of a collective version that made
+     * a site-wide page the collective one. Otherwise nothing is imported, and the
+     * damaged preview is thrown away.
+     *
+     * @dataProvider collectivePartsGoneOrChanged
+     * @param array<string, string> $files
+     * @param array<string, string> $damage what the damaged file's saved entry says instead
+     * @runInSeparateProcess
+     */
+    public function testACollectivePartGoneOrChangedSinceThePreviewImportsNothing(array $files, string $damaged, array $damage): void
+    {
+        $controller = $this->makeController();
+        $this->upload($controller, $files);
+        $form = $this->formForDestinations($controller, ['site:collective_affiliates_section_template']);
+
+        $path  = $this->base . '/storage/cache/tpl_rescue_' . $_SESSION['lstr_tpl_rescue_handle'] . '.entries';
+        $lines = file($path);
+        self::assertIsArray($lines);
+        foreach ($lines as $i => $line) {
+            $entry = json_decode($line, true);
+            if (($entry['path'] ?? '') === $damaged) {
+                $lines[$i] = json_encode($damage + $entry) . "\n";
+            }
+        }
+        file_put_contents($path, implode('', $lines));
+
+        $this->post($controller, $form);
+
+        self::assertNotContains('COMMIT', $this->pdo->statements);
+        self::assertFalse($this->setting('collective_affiliates_section_template'));
+        self::assertSame('Nothing was imported, because the saved preview is incomplete or damaged. Upload the ZIP again.', $_SESSION['lstr_flash_error'] ?? null);
+    }
+
+    /** @return array<string, array{array<string, string>, string, array<string, string>}> */
+    public static function collectivePartsGoneOrChanged(): array
+    {
+        $site = 'fanatically/templates/display/';
+
+        return [
+            'the site-wide item under a collective page, changed' => [
+                [$site . 'collective-affiliates.php' => '<ul>{affiliates}</ul>', $site . 'affiliate-item.php' => '<i>{affiliate_name}</i>'],
+                $site . 'affiliate-item.php',
+                ['content' => '<i>{affiliate_url}</i>'],
+            ],
+            'a collective version appearing beside the site-wide page' => [
+                [$site . 'affiliates.php' => self::AFF_SITE_PAGE, $site . 'members.php' => '<p>{members}</p>'],
+                $site . 'members.php',
+                ['level' => 'collective', 'kind' => 'affiliate-item.php', 'content' => '<b>{affiliate_name}</b>'],
+            ],
+        ];
+    }
+
+    /**
+     * Fanatically's own download ships collective-affiliates.php and
+     * collective-codes.php unchanged, so nothing is offered for the collective
+     * pages from it. Needs fanatically.zip, like the translator's tests.
+     *
+     * @runInSeparateProcess
+     */
+    public function testFanaticallysOwnDownloadOffersNothingForTheCollectivePages(): void
+    {
+        $zipPath = dirname(__DIR__, 2) . '/fanatically.zip';
+        if (!is_file($zipPath)) {
+            self::markTestSkipped('Needs the Fanatically download as fanatically.zip in the checkout.');
+        }
+        $controller = $this->makeController();
+        $copy       = $this->base . '/fanatically-copy.zip';
+        self::assertTrue(copy($zipPath, $copy));
+        $this->uploadZip($controller, $copy);
+
+        $page = $this->previewPage($controller);
+        self::assertStringNotContainsString('name="pick[site:collective_affiliates_section_template]"', $page);
+        self::assertStringNotContainsString('name="pick[site:collective_codes_template]"', $page);
+        $defaults = (string) strstr(html_entity_decode($page, ENT_QUOTES), "Fanatically's own defaults");
+        self::assertStringContainsString('templates/display/collective-affiliates.php', $defaults);
+        self::assertStringContainsString('templates/display/collective-codes.php', $defaults);
     }
 
     /**

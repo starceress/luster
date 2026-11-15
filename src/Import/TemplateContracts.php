@@ -39,6 +39,13 @@ final class TemplateContracts
      * @var array<string, array{values: list<string>, conditions: list<string>, needs: list<string>, needs_one_of: list<string>, why: string}>
      */
     private const PAGES = [
+        // public/embed/affiliates.php and codes.php draw the collective page with the
+        // same code as a listing's, so the two collective templates fill the same.
+        'affiliates_section_template'            => self::AFFILIATES_PAGE,
+        'collective_affiliates_section_template' => self::AFFILIATES_PAGE,
+        'codes_template'                         => self::CODES_PAGE,
+        'collective_codes_template'              => self::CODES_PAGE,
+
         // public/embed/stats.php ({previous_owners} through PreviousOwnersRenderer)
         'stats_template' => [
             'values'       => ['listing_title', 'listing_subject', 'listing_subject_or_title', 'listing_url',
@@ -79,27 +86,6 @@ final class TemplateContracts
             'needs'        => [],
             'needs_one_of' => ['each_current_joined'],
             'why'          => "Luster lists your joined fanlistings with its own list block, and this template doesn't have one, "
-                . "because Fanatically builds that list itself. Copy your design around Luster's list by hand.",
-        ],
-        // public/embed/affiliates.php
-        'affiliates_section_template' => [
-            'values'       => ['affiliates_count', 'affiliate_apply_toggle', 'affiliate_apply_form'],
-            'conditions'   => ['affiliates', 'no_affiliates'],
-            'needs'        => [],
-            'needs_one_of' => ['each_affiliate'],
-            'why'          => "Luster lists your affiliates with its own list block, and this template doesn't have one, "
-                . "because Fanatically builds that list itself. Copy your design around Luster's list by hand.",
-        ],
-        // public/embed/codes.php: a saved template gets its page tokens
-        // (CodesTemplateRenderer::pageTokens()), the donation pieces and its loops.
-        // {pagination} only reaches the built-in page; page links follow a saved one.
-        'codes_template' => [
-            'values'       => ['site_name', 'listing_title', 'listing_url', 'listing_subject_or_title',
-                               'codes_submit_toggle', 'codes_submit_form'],
-            'conditions'   => ['codes', 'no_codes'],
-            'needs'        => [],
-            'needs_one_of' => ['each_code', 'each_size_group'],
-            'why'          => "Luster lists your codes with its own list block, and this template doesn't have one, "
                 . "because Fanatically builds that list itself. Copy your design around Luster's list by hand.",
         ],
         // public/embed/wishlist.php
@@ -152,12 +138,41 @@ final class TemplateContracts
      * @var array<string, array{loop: string, values: list<string>, conditions: list<string>}>
      */
     private const ROWS = [
-        // AffiliateRowRenderer::render()
-        'affiliates_section_template' => [
-            'loop'       => 'each_affiliate',
-            'values'     => ['aff_name', 'aff_url', 'aff_image_url', 'aff_image'],
-            'conditions' => ['aff_image', 'no_aff_image'],
-        ],
+        'affiliates_section_template'            => self::AFFILIATE_ROW,
+        'collective_affiliates_section_template' => self::AFFILIATE_ROW,
+    ];
+
+    /** public/embed/affiliates.php, a listing's page or the collective one. */
+    private const AFFILIATES_PAGE = [
+        'values'       => ['affiliates_count', 'affiliate_apply_toggle', 'affiliate_apply_form'],
+        'conditions'   => ['affiliates', 'no_affiliates'],
+        'needs'        => [],
+        'needs_one_of' => ['each_affiliate'],
+        'why'          => "Luster lists your affiliates with its own list block, and this template doesn't have one, "
+            . "because Fanatically builds that list itself. Copy your design around Luster's list by hand.",
+    ];
+
+    /**
+     * public/embed/codes.php, a listing's page or the collective one: a saved template
+     * gets its page tokens (CodesTemplateRenderer::pageTokens(); on the collective page
+     * the website's name and no address), the donation pieces and its loops.
+     * {pagination} only reaches the built-in page; page links follow a saved one.
+     */
+    private const CODES_PAGE = [
+        'values'       => ['site_name', 'listing_title', 'listing_url', 'listing_subject_or_title',
+                           'codes_submit_toggle', 'codes_submit_form'],
+        'conditions'   => ['codes', 'no_codes'],
+        'needs'        => [],
+        'needs_one_of' => ['each_code', 'each_size_group'],
+        'why'          => "Luster lists your codes with its own list block, and this template doesn't have one, "
+            . "because Fanatically builds that list itself. Copy your design around Luster's list by hand.",
+    ];
+
+    /** AffiliateRowRenderer::render(), for a listing's affiliates or the collective's. */
+    private const AFFILIATE_ROW = [
+        'loop'       => 'each_affiliate',
+        'values'     => ['aff_name', 'aff_url', 'aff_image_url', 'aff_image'],
+        'conditions' => ['aff_image', 'no_aff_image'],
     ];
 
     /** Member emails, all filled by EmailTemplateRepo::buildTokens(). */
