@@ -20,6 +20,27 @@ use Luster\Core\TemplateEngine;
 final class CodesTemplateRenderer
 {
     /**
+     * Fills a codes template's page tokens, before render() draws its codes:
+     * {site_name} and {listing_title} (the listing's title, or the site's name on
+     * the collective codes page), {listing_url}, and {listing_subject_or_title}
+     * (the subject, or the title when it's blank). Run on the owner's template
+     * alone, before any code is drawn, so a code's name or a donor's name (which
+     * anyone can send in) is never read as one of these. Shared by the live page
+     * and every Preview, so they show the same.
+     */
+    public static function pageTokens(string $tpl, string $title, string $url, string $subjectOrTitle): string
+    {
+        $e = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+
+        return strtr($tpl, [
+            '{site_name}'                => $e($title),
+            '{listing_title}'            => $e($title),
+            '{listing_url}'              => $e($url),
+            '{listing_subject_or_title}' => $e($subjectOrTitle),
+        ]);
+    }
+
+    /**
      * @param object[]                                              $codes
      * @param array<string, array{label: string, codes: object[]}> $grouped
      * @param array<int, object>                                    $donorMap

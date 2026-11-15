@@ -90,12 +90,13 @@ final class TemplateContracts
             'why'          => "Luster lists your affiliates with its own list block, and this template doesn't have one, "
                 . "because Fanatically builds that list itself. Copy your design around Luster's list by hand.",
         ],
-        // public/embed/codes.php: a saved template gets {site_name} (the listing's title)
-        // and its loops; {listing_title}, {listing_url} and {pagination} only reach the
-        // built-in page.
+        // public/embed/codes.php: a saved template gets its page tokens
+        // (CodesTemplateRenderer::pageTokens()), the donation pieces and its loops.
+        // {pagination} only reaches the built-in page; page links follow a saved one.
         'codes_template' => [
-            'values'       => ['site_name'],
-            'conditions'   => [],
+            'values'       => ['site_name', 'listing_title', 'listing_url', 'listing_subject_or_title',
+                               'codes_submit_toggle', 'codes_submit_form'],
+            'conditions'   => ['codes', 'no_codes'],
             'needs'        => [],
             'needs_one_of' => ['each_code', 'each_size_group'],
             'why'          => "Luster lists your codes with its own list block, and this template doesn't have one, "

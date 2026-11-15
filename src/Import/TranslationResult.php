@@ -34,9 +34,12 @@ namespace Luster\Import;
  * the owner's own words that came out because Luster shows that part its own way
  * (a form's success message), each with what it was for, and notes says anything
  * else the owner should know before ticking it (that a form template only covers
- * a page's first step). translatedContent is always the translation; the
- * preview's download gives the owner's original instead when the file can't come
- * over.
+ * a page's first step). translatedContent is the translation, except for a file
+ * refused before it was translated (PHP, a structure Luster can't take, a block
+ * Luster draws itself that's there twice or inside a tag, or one too big once
+ * translated), where it's the original, since building the translation could be
+ * far bigger than the file. The preview's download gives the owner's original
+ * whenever the file can't come over.
  */
 final class TranslationResult
 {

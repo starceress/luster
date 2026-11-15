@@ -855,6 +855,7 @@ $srcBadge = static function (string $key) use ($ct): string {
           <p class="form-hint" style="margin-bottom:.75rem" data-token-search-help>Use {each_size_group}...{/each_size_group} (with an inner {each_code}...{/each_code}) to group codes by dimensions, or a single {each_code}...{/each_code} loop for a flat gallery. Renders codes with no fanlisting assigned.</p>
           <table class="et-token-table et-token-table--compact"><tbody>
             <?= $tok('collective_codes_template', '{site_name}',                          '{site_name}',                          'The collective/site name.') ?>
+            <?= $tok('collective_codes_template', '{site_name}', '{site_name}', 'Your website&rsquo;s name (Website Name in Settings). <code>{listing_title}</code> and <code>{listing_subject_or_title}</code> show the same here, and <code>{listing_url}</code> is empty, since this page isn&rsquo;t one listing&rsquo;s.') ?>
             <?= $tok('collective_codes_template', '{each_size_group}{/each_size_group}', '{each_size_group}...{/each_size_group}', 'Repeats the HTML inside it once per group of same-sized codes. Wrap an {each_code}...{/each_code} loop inside it.') ?>
             <?= $tok('collective_codes_template', '{group_size}',       '{group_size}',       'The group label, e.g. "88×31px" or "Other". Use inside {each_size_group}.') ?>
             <?= $tok('collective_codes_template', '{group_code_count}', '{group_code_count}', 'How many codes are in this size group. Use inside {each_size_group}.') ?>

@@ -28,8 +28,10 @@ use Luster\Repositories\ListingSettingsRepo;
  * A page template is got ready first (FanaticallyPageCleanup): the comments
  * Fanatically never showed come out, then the parts Luster can't show and that only
  * ever added something (LEFT_OUT), and both are reported. On a form page, the
- * messages for after the form was sent are taken out and shown, and Luster's own
- * form goes where Fanatically's {form} was (FORM_PAGES). Emails are left as they are.
+ * messages for after the form was sent are taken out and shown (FORM_PAGES). Where
+ * Fanatically drew a whole block itself, Luster's own goes in its place: the form
+ * for {form}, the codes list for {codes_list} (PAGE_BLOCKS). Emails are left as
+ * they are.
  *
  * An entry is importable only when:
  *  - every token in the source is in its type's map (unmappedTokens is empty), and
@@ -38,8 +40,9 @@ use Luster\Repositories\ListingSettingsRepo;
  *  - unsupportedStructure is false
  *  - targetTemplateKey is not null
  *  - nothing Luster leaves out sits inside an HTML tag, a page's conditions open
- *    and close in order, and a form page has {form} once, outside any tag, with
- *    no form of its own, otherwise manualOnlyReason says which
+ *    and close in order, each block Luster draws itself ({form}, {codes_list}...)
+ *    is there at most once and outside any tag, and a form page has no form of
+ *    its own, otherwise manualOnlyReason says which
  *  - the destination has what it needs (TemplateContracts::missing() is null),
  *    otherwise manualOnlyReason says what's missing
  *  - translated output is within MAX_TEMPLATE_BYTES
@@ -296,12 +299,16 @@ final class FanaticallyTemplateTranslator
         ],
 
         'codes' => [
-            // A saved codes template gets the listing's title as {site_name}. {listing_title},
-            // {listing_url} and {pagination} only reach Luster's built-in codes page, never a
-            // saved template, so {listing_url} and {pagination} have no match here.
-            '{title}'       => '{site_name}',
-            // {size_nav}, {codes_list}, {no_codes}, {donation_button}, {donation_form}:
-            // pre-rendered blocks — marks unsupportedStructure.
+            // A saved codes template gets the listing's title as {site_name}, and its
+            // address and name (CodesTemplateRenderer::pageTokens()).
+            '{title}'           => '{site_name}',
+            '{listing_url}'     => '{listing_url}',
+            // Fanatically's codes page shows the subject, or the title when there's none.
+            '{subject}'         => '{listing_subject_or_title}',
+            '{donation_button}' => '{codes_submit_toggle}',
+            '{donation_form}'   => '{codes_submit_form}',
+            // {codes_list} and {no_codes} become Luster's own blocks (PAGE_BLOCKS);
+            // {size_nav} and {pagination} are left out (LEFT_OUT).
         ],
 
         'wishlist' => [
@@ -424,6 +431,37 @@ final class FanaticallyTemplateTranslator
                 'latest_joined_image'  => 'the newest joined fanlisting',
             ],
         ],
+        'codes' => [
+            'conditions' => [],
+            'values'     => [
+                'size_nav'   => 'the menu of code sizes',
+                // A saved codes template still gets page links: Luster draws them after it.
+                'pagination' => 'the page links (Luster puts its own after the codes)',
+            ],
+        ],
+    ];
+
+    /**
+     * The tokens that stand for a whole block of the page, which Fanatically drew
+     * and Luster now draws instead (Star's S4), each with what it is, in words.
+     * Each may appear once, outside any tag, script or style: a second copy would
+     * draw the block twice (two forms, the codes listed twice, two donation forms
+     * with one id), and inside a tag it would break the tag. blocksFor() says what
+     * goes in place of the ones Luster swaps for a block of its own; the others are
+     * in the type's map.
+     *
+     * @var array<string, array<string, string>>
+     */
+    private const PAGE_BLOCKS = [
+        'join_form'   => ['{form}' => 'its form'],
+        'update_form' => ['{form}' => 'its form'],
+        'reset_form'  => ['{form}' => 'its form'],
+        'codes'       => [
+            '{codes_list}'      => 'its codes list',
+            '{no_codes}'        => 'its "no codes yet" message',
+            '{donation_button}' => 'its donation button',
+            '{donation_form}'   => 'its donation form',
+        ],
     ];
 
     /**
@@ -473,7 +511,6 @@ final class FanaticallyTemplateTranslator
      */
     private const UNSUPPORTED_STRUCTURE_SIGNALS = [
         'affiliates'  => ['{affiliates}', '{affiliates_list}', '{apply_form}'],
-        'codes'       => ['{codes_list}', '{size_nav}', '{donation_form}', '{donation_button}'],
         'members_row' => ['{member_name_cell}', '{custom_fields_cells}', '{member_country_cell}'],
         'wishlist'    => ['{wishlist_items}'],
     ];
@@ -565,8 +602,8 @@ final class FanaticallyTemplateTranslator
                 if ($form['note'] !== null) {
                     $notes[] = $form['note'];
                 }
-                $blocks = ['{form}' => self::formBlock($targetKey)];
             }
+            $blocks = $this->blocksFor($type, $targetKey);
         }
 
         $unsupported = $this->detectUnsupportedStructure($type, $working);
@@ -588,29 +625,54 @@ final class FanaticallyTemplateTranslator
             );
         }
 
+        $replacements = $tokenMap + $blocks;
+
+        // Checked on the owner's page, before the translation is built: a block Luster
+        // draws itself that's there twice or inside a tag, and a translation too big to
+        // save. Built first, either could take far more memory than the file holds:
+        // 40,000 {codes_list} make a 480 KB file and a translation of about 28 MB.
+        $blockProblem = $isPage ? $this->blockProblem($type, $working) : null;
+        $projected    = $this->projectedLength($working, $replacements);
+        if ($blockProblem !== null || $projected > self::MAX_TEMPLATE_BYTES) {
+            return new TranslationResult(
+                translatedContent:    $content,
+                unmappedTokens:       $unmapped,
+                containsPhp:          false,
+                unsupportedStructure: false,
+                targetTemplateKey:    $targetKey,
+                importable:           false,
+                manualOnlyReason:     $blockProblem ?? $this->tooBigReason($projected),
+                commentsRemoved:      $commentsRemoved,
+                leftOut:              $leftOut,
+                takenOut:             $takenOut,
+                notes:                $notes,
+            );
+        }
+
         // strtr() replaces every token in one pass, so one mapping's result is never
         // mapped again. str_replace() with arrays runs the pairs one after another, so
         // a value that's also a later key would be changed twice. The blocks go in
         // the same pass, so Luster's tokens in them are never read as Fanatically's.
-        $replacements = $tokenMap + $blocks;
-        $translated   = $replacements === [] ? $working : strtr($working, $replacements);
+        $translated = $replacements === [] ? $working : strtr($working, $replacements);
 
         // Every token can be filled, but the page may still be one Luster can't show
-        // as it is: a left-out token in a tag, conditions out of order, a form page
-        // with nowhere sound for Luster's form, or a destination missing what it can't
-        // work without (a form, a list block, a set-password link).
+        // as it is: a left-out token in a tag, conditions out of order, or a
+        // destination missing what it can't work without (a form, a list block, a
+        // set-password link).
         $stray = $isPage ? FanaticallyPageCleanup::unbalancedCondition($translated) : null;
-        $formProblem = $blocks !== [] ? $this->formProblem($working) : null;
         if ($inTag !== []) {
             $reason = $this->inTagReason($inTag);
         } elseif ($stray !== null) {
             $reason = $this->unbalancedReason($stray, $tokenMap);
-        } elseif ($formProblem !== null) {
-            $reason = $formProblem;
         } else {
             $reason = TemplateContracts::missing($targetKey, $translated);
         }
-        $overLimit  = strlen($translated) > self::MAX_TEMPLATE_BYTES;
+        // Can't happen when the projection is right; kept so a mistake in it still
+        // never lets an oversized template through.
+        $overLimit = strlen($translated) > self::MAX_TEMPLATE_BYTES;
+        if ($overLimit) {
+            $reason ??= $this->tooBigReason(strlen($translated));
+        }
         $importable = $unmapped === [] && $reason === null && !$overLimit;
 
         return new TranslationResult(
@@ -652,21 +714,107 @@ final class FanaticallyTemplateTranslator
     }
 
     /**
-     * Why a form page's design has nowhere sound for Luster's form, or null when it
-     * has. Checked on the owner's page before {form} is swapped. A page with no
-     * {form} at all is refused by TemplateContracts::missing() (no submit button).
+     * Luster's own codes list, to go where Fanatically's {codes_list} was: the
+     * {if_codes}...{/if_codes} part of Luster's built-in codes template, so the
+     * codes are listed the way Luster lists them, grouped by size. Fanatically's
+     * {codes_list} was empty when there were no codes, and so is this.
      */
-    private function formProblem(string $working): ?string
+    public static function codesListBlock(): string
     {
-        if (substr_count($working, '{form}') > 1) {
-            return 'Your page has {form} more than once, and Luster can only put its form in one place. Copy this one by hand.';
+        return self::partOf(ListingSettingsRepo::defaultCodesTemplate(), '{if_codes}', '{/if_codes}');
+    }
+
+    /**
+     * Luster's own "no codes yet" message, to go where Fanatically's {no_codes}
+     * was: the {if_no_codes}...{/if_no_codes} part of Luster's built-in codes
+     * template, shown only when there are none, as Fanatically's was.
+     */
+    public static function noCodesBlock(): string
+    {
+        return self::partOf(ListingSettingsRepo::defaultCodesTemplate(), '{if_no_codes}', '{/if_no_codes}');
+    }
+
+    /**
+     * What goes in place of the Fanatically tokens that become a block of Luster's
+     * own on this page: the form on a form page; the codes list and its "no codes
+     * yet" message on the codes page.
+     *
+     * @return array<string, string>
+     */
+    private function blocksFor(string $type, string $targetKey): array
+    {
+        if (isset(self::FORM_PAGES[$type])) {
+            return ['{form}' => self::formBlock($targetKey)];
         }
-        if (FanaticallyPageCleanup::inMarkup($working, '{form}')) {
-            return 'Your page has {form} inside an HTML tag (or a script or style), where Luster\'s form can\'t go. Copy this one by hand.';
+        if ($type === 'codes') {
+            return ['{codes_list}' => self::codesListBlock(), '{no_codes}' => self::noCodesBlock()];
         }
-        // Luster puts the whole template inside its own <form>. A form of the owner's
-        // in it would end Luster's early, leaving the button outside it.
-        if (preg_match('/<\/?form\b/i', $working) === 1) {
+
+        return [];
+    }
+
+    /**
+     * One part of a built-in template, from its opening tag to its closing tag.
+     * Taken from the built-in template itself, so it can't drift from it.
+     */
+    private static function partOf(string $text, string $open, string $close): string
+    {
+        $start = strpos($text, $open);
+        $end   = $start === false ? false : strpos($text, $close, $start);
+        if ($start === false || $end === false) {
+            // Only if the built-in template is ever changed; a test checks it isn't.
+            throw new \LogicException('Luster\'s built-in template has no ' . $open . ' part.');
+        }
+
+        return substr($text, $start, $end + strlen($close) - $start);
+    }
+
+    /**
+     * How long the translation would be, worked out from counts without building
+     * it. Every key is a {word} with no braces inside, so two copies can never
+     * overlap, and counting each key finds exactly what strtr() replaces.
+     *
+     * @param array<string, string> $replacements
+     */
+    private function projectedLength(string $working, array $replacements): int
+    {
+        $length = strlen($working);
+        foreach ($replacements as $from => $to) {
+            $length += substr_count($working, $from) * (strlen($to) - strlen($from));
+        }
+
+        return $length;
+    }
+
+    /** Why a page too big to save once translated can't come over. */
+    private function tooBigReason(int $bytes): string
+    {
+        return sprintf(
+            'Translated, this page would be %s bytes, more than the %s Luster can keep in one template. Copy it by hand, or make it shorter in Fanatically and upload it again.',
+            number_format($bytes),
+            number_format(self::MAX_TEMPLATE_BYTES),
+        );
+    }
+
+    /**
+     * Why a page has nowhere sound for one of the blocks Luster draws instead of
+     * Fanatically (PAGE_BLOCKS), or null when it has. Checked on the owner's page
+     * before anything is swapped. A page with no block at all is refused by
+     * TemplateContracts::missing() (a form page has no button, a codes page no list).
+     */
+    private function blockProblem(string $type, string $working): ?string
+    {
+        foreach (self::PAGE_BLOCKS[$type] ?? [] as $token => $what) {
+            if (substr_count($working, $token) > 1) {
+                return sprintf('Your page has %s more than once, and Luster can only put %s in one place. Copy this one by hand.', $token, $what);
+            }
+            if (FanaticallyPageCleanup::inMarkup($working, $token)) {
+                return sprintf('Your page has %s inside an HTML tag (or a script or style), where Luster can\'t put %s. Copy this one by hand.', $token, $what);
+            }
+        }
+        // Luster puts a form page's whole template inside its own <form>. A form of the
+        // owner's in it would end Luster's early, leaving the button outside it.
+        if (isset(self::FORM_PAGES[$type]) && preg_match('/<\/?form\b/i', $working) === 1) {
             return 'Your page has a form of its own around or beside {form}. Luster puts the whole template inside its form, '
                 . 'and a second form would cut Luster\'s short, so its button wouldn\'t send anything. Copy this one by hand.';
         }

@@ -619,22 +619,171 @@ final class FanaticallyTemplateTranslatorTest extends TestCase
         self::assertFalse($r->importable);
     }
 
-    public function testCodesTitleIsTheSiteNameAndTheBuiltInOnlyTokensAreNotMapped(): void
+    // -----------------------------------------------------------------------
+    // Codes page: Luster's codes list goes where {codes_list} was (5B-3a, B2)
+    // -----------------------------------------------------------------------
+
+    public function testACodesPageGetsLustersListAndMessageWhereFanaticallysWere(): void
     {
-        // The real-database check found a saved codes template never gets {listing_title},
-        // {listing_url} or {pagination}; only the built-in codes page does. Its title is
-        // {site_name}.
-        $r = $this->translate('templates/display/codes.php', 'display', '<h2>{title}</h2><a href="{listing_url}">x</a>{pagination}');
-        self::assertStringContainsString('<h2>{site_name}</h2>', $r->translatedContent);
-        self::assertSame(['{listing_url}', '{pagination}'], $r->unmappedTokens);
-        self::assertFalse($r->importable);
+        $source = '<div class="mine"><h2>{title}</h2><p>Link to <a href="{listing_url}">{subject}</a>.</p>'
+            . '{size_nav}{codes_list}{no_codes}{pagination}{donation_button}{donation_form}</div>';
+
+        $r = $this->translate('templates/display/codes.php', 'display', $source);
+
+        self::assertTrue($r->importable, implode(', ', $r->unmappedTokens) . ' ' . $r->manualOnlyReason);
+        self::assertFalse($r->unsupportedStructure);
+        self::assertSame(
+            '<div class="mine"><h2>{site_name}</h2><p>Link to <a href="{listing_url}">{listing_subject_or_title}</a>.</p>'
+            . FanaticallyTemplateTranslator::codesListBlock() . FanaticallyTemplateTranslator::noCodesBlock()
+            . '{codes_submit_toggle}{codes_submit_form}</div>',
+            $r->translatedContent,
+        );
+        self::assertSame(['the menu of code sizes', 'the page links (Luster puts its own after the codes)'], $r->leftOut);
     }
 
-    public function testCodesWithCodesListIsUnsupported(): void
+    /** Luster's codes list and message are the parts of its built-in codes template. */
+    public function testLustersCodesBlocksAreTheBuiltInTemplatesOwn(): void
     {
-        $r = $this->translate('templates/display/codes.php', 'display', '{codes_list}');
-        self::assertTrue($r->unsupportedStructure);
+        $standard = \Luster\Repositories\ListingSettingsRepo::defaultCodesTemplate();
+        $list     = FanaticallyTemplateTranslator::codesListBlock();
+        $none     = FanaticallyTemplateTranslator::noCodesBlock();
+
+        self::assertStringContainsString($list, $standard);
+        self::assertStringContainsString($none, $standard);
+        self::assertStringStartsWith('{if_codes}', $list);
+        self::assertStringEndsWith('{/if_codes}', $list);
+        self::assertStringContainsString('{each_size_group}', $list);
+        self::assertSame(1, substr_count($list, '{each_code}'));
+        self::assertMatchesRegularExpression('/^\{if_no_codes\}.+\{\/if_no_codes\}$/s', $none);
+        self::assertNull(TemplateContracts::missing('codes_template', $list));
+    }
+
+    /**
+     * Every page-level token in Luster's codes blocks is one the codes page fills
+     * (the loop's own tokens are drawn by the loop, which the real-database check
+     * covers by drawing a translated page).
+     */
+    public function testEveryPageTokenInLustersCodesBlocksIsOneThePageFills(): void
+    {
+        $outside = preg_replace('/\{each_size_group\}.*\{\/each_size_group\}/s', '', FanaticallyTemplateTranslator::codesListBlock() . FanaticallyTemplateTranslator::noCodesBlock());
+        preg_match_all('/\{\/?\w+\}/', (string) $outside, $tokens);
+
+        self::assertNotSame([], $tokens[0]);
+        foreach ($tokens[0] as $token) {
+            self::assertTrue(TemplateContracts::accepts('codes_template', $token), $token);
+        }
+    }
+
+    public function testACodesPageWithoutTheListIsAManualCopy(): void
+    {
+        $r = $this->translate('templates/display/codes.php', 'display', '<h2>{title}</h2>{no_codes}');
         self::assertFalse($r->importable);
+        self::assertStringContainsString("Luster lists your codes with its own list block", (string) $r->manualOnlyReason);
+    }
+
+    /** @dataProvider codesPagesWithNowhereForABlock */
+    public function testACodesPageWithNowhereSoundForABlockIsAManualCopy(string $source, string $reason): void
+    {
+        $r = $this->translate('templates/display/codes.php', 'display', $source);
+
+        self::assertFalse($r->importable);
+        self::assertStringContainsString($reason, (string) $r->manualOnlyReason);
+    }
+
+    /** @return array<string, array{string, string}> */
+    public static function codesPagesWithNowhereForABlock(): array
+    {
+        return [
+            'the list twice'          => ['{codes_list}<hr>{codes_list}', 'Your page has {codes_list} more than once, and Luster can only put its codes list in one place.'],
+            'the message twice'       => ['{codes_list}{no_codes}{no_codes}', '{no_codes} more than once'],
+            'the donation form twice' => ['{codes_list}{donation_form}{donation_form}', '{donation_form} more than once'],
+            'the button twice'        => ['{codes_list}{donation_button}<p>{donation_button}</p>', '{donation_button} more than once'],
+            'the list in an attribute' => ['<div title="{codes_list}">x</div>', 'Your page has {codes_list} inside an HTML tag (or a script or style), where Luster can\'t put its codes list.'],
+            'the button in a script'  => ['{codes_list}<script>var b = "{donation_button}";</script>', '{donation_button} inside an HTML tag'],
+        ];
+    }
+
+    /**
+     * A block that's there more than once is refused before anything is built.
+     * 40,000 {codes_list} make a 480 KB file, inside the reader's limits; building
+     * the translation first would make about 28 MB, and scanning it far more.
+     *
+     * @dataProvider manyCopiesOfABlock
+     */
+    public function testManyCopiesOfABlockAreRefusedBeforeAnythingIsBuilt(string $path, string $token, int $copies): void
+    {
+        $source = str_repeat($token, $copies);
+        $before = memory_get_usage();
+
+        $r = $this->translate($path, 'display', $source);
+
+        self::assertFalse($r->importable);
+        self::assertStringContainsString('Your page has ' . $token . ' more than once', (string) $r->manualOnlyReason);
+        self::assertSame($source, $r->translatedContent, 'Nothing was built');
+        self::assertLessThan(16 * 1024 * 1024, memory_get_usage() - $before);
+    }
+
+    /** @return array<string, array{string, string, int}> */
+    public static function manyCopiesOfABlock(): array
+    {
+        return [
+            'the codes list' => ['templates/display/codes.php', '{codes_list}', 40_000],
+            'the form'       => ['templates/display/join.php', '{form}', 80_000],
+        ];
+    }
+
+    public function testAPageTooBigOnceTranslatedIsRefusedBeforeItsBuiltAndSaysWhy(): void
+    {
+        // 50,000 {subject} (450 KB) would become 50,000 {listing_subject_or_title} (1.3 MB).
+        $source = str_repeat('{subject}', 50_000);
+        $r      = $this->translate('templates/display/stats.php', 'display', $source);
+
+        self::assertFalse($r->importable);
+        self::assertSame($source, $r->translatedContent);
+        self::assertStringContainsString('Translated, this page would be 1,300,000 bytes, more than the 65,535 Luster can keep', (string) $r->manualOnlyReason);
+    }
+
+    /** The size is worked out exactly: right at the limit imports, one byte over doesn't. */
+    public function testTheWorkedOutSizeIsExactAtTheLimit(): void
+    {
+        // {title} (7 bytes) becomes {listing_title} (15 bytes).
+        $fits = str_repeat('a', FanaticallyTemplateTranslator::MAX_TEMPLATE_BYTES - 15) . '{title}';
+        $r    = $this->translate('templates/display/stats.php', 'display', $fits);
+        self::assertTrue($r->importable, (string) $r->manualOnlyReason);
+        self::assertSame(FanaticallyTemplateTranslator::MAX_TEMPLATE_BYTES, strlen($r->translatedContent));
+
+        $over = $this->translate('templates/display/stats.php', 'display', 'a' . $fits);
+        self::assertFalse($over->importable);
+        self::assertStringContainsString('would be 65,536 bytes', (string) $over->manualOnlyReason);
+    }
+
+    /**
+     * The size is worked out by counting each token, which is only exact because a
+     * token is a {word} with no braces inside, so two copies can't overlap.
+     */
+    public function testEveryTokenTheSizeIsWorkedOutFromIsABraceWord(): void
+    {
+        $keys = ['{form}', '{codes_list}', '{no_codes}'];
+        foreach (FanaticallyTemplateTranslator::tokenMaps() as $map) {
+            array_push($keys, ...array_keys($map['map']));
+        }
+        foreach ($keys as $key) {
+            self::assertMatchesRegularExpression('/^\{\/?\w[\w-]*\}$/', $key);
+        }
+    }
+
+    public function testTheSizeMenuInsideATagRefusesTheFile(): void
+    {
+        $r = $this->translate('templates/display/codes.php', 'display', '{codes_list}<nav title="{size_nav}"></nav>');
+        self::assertFalse($r->importable);
+        self::assertStringContainsString('Luster can\'t show {size_nav}', (string) $r->manualOnlyReason);
+    }
+
+    public function testAnOwnFormIsFineOnACodesPage(): void
+    {
+        // Only a form page is drawn inside Luster's own form.
+        $r = $this->translate('templates/display/codes.php', 'display', '<form action="search.php"><input name="q"></form>{codes_list}');
+        self::assertTrue($r->importable, (string) $r->manualOnlyReason);
     }
 
     // -----------------------------------------------------------------------
@@ -1017,6 +1166,34 @@ final class FanaticallyTemplateTranslatorTest extends TestCase
         self::assertSame(1, substr_count($r->translatedContent, FanaticallyTemplateTranslator::formBlock($key)));
         self::assertStringContainsString('<p class="mine">Welcome to {listing_title}!</p>', $r->translatedContent);
         self::assertDoesNotMatchRegularExpression('/\{\/?if_/', $r->translatedContent);
+    }
+
+    /**
+     * Fanatically 1.2.3's own codes page, with a line of the owner's added, comes
+     * over with Luster's list, message and donation pieces in place of its own.
+     */
+    public function testFanaticallysOwnCodesPageComesOver(): void
+    {
+        $zipPath = dirname(__DIR__, 2) . '/fanatically.zip';
+        if (!is_file($zipPath) || !class_exists(\ZipArchive::class)) {
+            self::markTestSkipped('Needs the Fanatically download as fanatically.zip in the checkout.');
+        }
+        $zip = new \ZipArchive();
+        self::assertTrue($zip->open($zipPath));
+        $text = $zip->getFromName('admin/default-templates/display/codes.php');
+        $zip->close();
+        self::assertIsString($text);
+
+        $r = $this->translate('templates/display/codes.php', 'display', $text . "\n<p class=\"mine\">Thanks for linking {title}!</p>");
+
+        self::assertTrue($r->importable, implode(', ', $r->unmappedTokens) . ' ' . $r->manualOnlyReason);
+        self::assertSame('codes_template', $r->targetTemplateKey);
+        self::assertTrue($r->commentsRemoved);
+        self::assertSame(1, substr_count($r->translatedContent, FanaticallyTemplateTranslator::codesListBlock()));
+        self::assertSame(1, substr_count($r->translatedContent, '{codes_submit_form}'));
+        self::assertStringContainsString('<a href="{listing_url}">{listing_subject_or_title}</a>', $r->translatedContent);
+        self::assertStringContainsString('<p class="mine">Thanks for linking {site_name}!</p>', $r->translatedContent);
+        self::assertSame(['the menu of code sizes', 'the page links (Luster puts its own after the codes)'], $r->leftOut);
     }
 
     /** @return array<string, array{string, string, int}> */

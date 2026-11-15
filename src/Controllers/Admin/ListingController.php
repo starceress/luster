@@ -3007,6 +3007,8 @@ final class ListingController extends AdminController
             $tpl,
         );
 
+        // The page's own tokens, the same way the live page fills them.
+        $tpl  = CodesTemplateRenderer::pageTokens($tpl, (string) $listing->title, (string) $listing->url, $listing->subjectOrTitle());
         $html = CodesTemplateRenderer::render(
             $tpl, $codes, $grouped, $donorMap, $uploadsUrl,
             $catMap, $categoryMap, $listing->title ?? '',
@@ -4195,6 +4197,8 @@ final class ListingController extends AdminController
             $tpl,
         );
 
+        // The page's own tokens, the same way the live page fills them.
+        $tpl  = CodesTemplateRenderer::pageTokens($tpl, SampleTemplateData::LISTING_TITLE, SampleTemplateData::LISTING_URL, SampleTemplateData::LISTING_SUBJECT);
         $html = CodesTemplateRenderer::render(
             $tpl, $codes, $grouped, $donorMap, $uploadsUrl,
             $catMap, $categoryMap, SampleTemplateData::LISTING_TITLE,

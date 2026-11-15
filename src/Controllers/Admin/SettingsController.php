@@ -1374,8 +1374,9 @@ final class SettingsController extends AdminController
             );
         }
 
+        // {site_name} and the other page tokens are filled once, by
+        // CodesTemplateRenderer::pageTokens() just before render(), as on the live page.
         $siteName = (string) ($this->app->getConfig()->get('site_name', '') ?: 'Collective');
-        $tpl = str_replace('{site_name}', htmlspecialchars($siteName, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'), $tpl);
 
         // {codes_submit_toggle} / {codes_submit_form} — trigger button + a
         // separately-placed code donation form. The placeholders are left in
@@ -1433,6 +1434,8 @@ final class SettingsController extends AdminController
             }
         }
 
+        // The page's own tokens, the same way the live collective codes page fills them.
+        $tpl  = CodesTemplateRenderer::pageTokens($tpl, $siteName, '', $siteName);
         $html = CodesTemplateRenderer::render(
             $tpl, $codes, $grouped, $donorMap, $uploadsUrl,
             $catMap, $categoryMap, $siteName,

@@ -559,6 +559,9 @@ $_grp = static fn(string $g) => ($activeGroup !== 'all' && $activeGroup !== $g) 
         <div class="chevron-body">
           <p class="form-hint form-hint--spaced" data-token-search-help>Use {each_size_group}...{/each_size_group} (with an inner {each_code}...{/each_code}) to group codes by dimensions, or a single {each_code}...{/each_code} loop for a flat gallery.</p>
           <table class="et-token-table et-token-table--compact"><tbody>
+            <?= $tok('listing_default_codes_template', '{listing_title}', '{listing_title}', 'The listing&rsquo;s title. <code>{site_name}</code> shows the same here.') ?>
+            <?= $tok('listing_default_codes_template', '{listing_url}', '{listing_url}', 'The listing&rsquo;s address.') ?>
+            <?= $tok('listing_default_codes_template', '{listing_subject_or_title}', '{listing_subject_or_title}', 'The listing&rsquo;s subject, or its title when the subject is blank.') ?>
             <?= $tok('listing_default_codes_template', '{each_size_group}{/each_size_group}', '{each_size_group}...{/each_size_group}', 'Repeats the HTML inside it once per group of same-sized codes. Wrap an {each_code}...{/each_code} loop inside it.') ?>
             <?= $tok('listing_default_codes_template', '{group_size}',       '{group_size}',       'The group label, e.g. &ldquo;88&times;31px&rdquo; or &ldquo;Other&rdquo;. Use inside {each_size_group}.') ?>
             <?= $tok('listing_default_codes_template', '{group_code_count}', '{group_code_count}', 'How many codes are in this size group. Use inside {each_size_group}.') ?>

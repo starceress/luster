@@ -541,6 +541,30 @@ final class FanaticallyTemplateApplyTest extends TestCase
     }
 
     /**
+     * A page with one of Luster's blocks tens of thousands of times (inside the
+     * reader's size limits) is refused with the reason, through the real upload and
+     * preview, inside a modest memory limit. It used to build the translation
+     * first, and ran out of memory.
+     *
+     * @runInSeparateProcess
+     */
+    public function testManyCopiesOfABlockAreRefusedInsideAModestMemoryLimit(): void
+    {
+        $controller = $this->makeController();
+        ini_set('memory_limit', '128M');
+
+        $this->upload($controller, [
+            'templates/display/codes.php' => str_repeat('{codes_list}', 40_000),
+            'templates/display/join.php'  => str_repeat('{form}', 80_000),
+        ]);
+
+        $page = html_entity_decode($this->previewPage($controller), ENT_QUOTES);
+        self::assertStringContainsString('Your page has {codes_list} more than once', $page);
+        self::assertStringContainsString('Your page has {form} more than once', $page);
+        self::assertLessThan(128 * 1024 * 1024, memory_get_peak_usage());
+    }
+
+    /**
      * The largest ZIP Luster accepts (the most template files, the most text) goes
      * through the upload and the preview inside a modest memory limit.
      *

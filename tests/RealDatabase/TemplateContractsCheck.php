@@ -7,6 +7,7 @@ namespace Luster\Tests\RealDatabase;
 use Luster\Import\FanaticallyTemplateTranslator;
 use Luster\Import\TemplateContracts;
 use Luster\Import\TemplateRescueScope;
+use Luster\Support\SampleTemplateData;
 
 /**
  * Proves every token TemplateContracts says a page template fills really is filled.
@@ -76,6 +77,7 @@ final class TemplateContractsCheck
         self::checkStatsValues($report, $site, $listing);
         self::checkSubjectOrTitle($report, $site, $listing);
         self::checkFormWrappers($report, $site, $listing);
+        self::checkCodesPage($report, $site, $listing);
         self::checkPinsRenderTheSame($report, $site, $listing);
 
         FreshInstallCheck::checkNothingWasLogged($report, $site);
@@ -315,6 +317,77 @@ final class TemplateContractsCheck
             preg_match_all('/\{\/?\w+\}/', $source . $result->translatedContent, $tokens);
             $left = array_values(array_unique(array_filter($tokens[0], static fn(string $t): bool => str_contains($body, $t))));
             $report->check("form pages, {$what}: no token is left as typed", $left === [], 'left: ' . implode(' ', $left));
+        }
+    }
+
+    /**
+     * A codes page the owner changed in Fanatically comes over with Luster's codes
+     * list, "no codes yet" message and donation pieces in place of Fanatically's.
+     * Saved and drawn through the real embed, it must show the owner's line with the
+     * listing's address and name, each of the listing's codes exactly once, at most
+     * one donation form, and no token as typed. The listing's Preview, the Global
+     * Templates Preview and the collective codes Preview must fill the same page
+     * tokens (the live page always did; the Previews didn't fill {site_name}).
+     * Put back afterwards.
+     */
+    private static function checkCodesPage(Report $report, LusterSite $site, int $listing): void
+    {
+        $e      = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $source = "<!-- notes: {codes_list} is the list -->\n<div class=\"mine-codes\">"
+            . '<p>codes-check: <a href="{listing_url}">{subject}</a> by {title}</p>'
+            . '{size_nav}{codes_list}{no_codes}{pagination}{donation_button}{donation_form}</div>';
+        $result = (new FanaticallyTemplateTranslator())->translate('templates/display/codes.php', 'display', $source);
+        if (!$report->check('codes page: a changed Fanatically codes page comes over', $result->importable,
+            'unmapped: ' . implode(' ', $result->unmappedTokens) . '; reason: ' . (string) $result->manualOnlyReason)) {
+            return;
+        }
+
+        $row     = $site->rows('SELECT title, subject, url FROM owned WHERE listingid = ?', [$listing])[0];
+        $subject = trim((string) $row['subject']) !== '' ? (string) $row['subject'] : (string) $row['title'];
+        $line    = '<p>codes-check: <a href="' . $e((string) $row['url']) . '">' . $e($subject) . '</a> by ' . $e((string) $row['title']) . '</p>';
+        $files   = array_column($site->rows("SELECT filename FROM lstr_codes WHERE fanlisting_id = ? AND status = 'approved'", [$listing]), 'filename');
+        $report->check('codes page: the listing has codes to draw', $files !== []);
+
+        $before = self::save($site, 'codes_template', 'listing', $listing, $result->translatedContent);
+        try {
+            $page = $site->browser->get('/embed-host.php?embed=codes&listing=' . $listing);
+        } finally {
+            self::save($site, 'codes_template', 'listing', $listing, $before);
+        }
+
+        $report->check("codes page: the owner's line has the listing's address and name", str_contains($page->body, $line), 'wanted ' . $line . ' | ' . $page->excerpt());
+        $counts = [];
+        foreach ($files as $file) {
+            $counts[$file] = substr_count($page->body, 'codes/' . $file . '"');
+        }
+        $report->check('codes page: each code is listed exactly once', $counts !== [] && array_unique(array_values($counts)) === [1], json_encode($counts));
+        $report->check('codes page: no more than one donation form', substr_count(strtolower($page->body), '<form') <= 1, $page->excerpt());
+        preg_match_all('/\{\/?\w+\}/', $source . $result->translatedContent, $tokens);
+        $left = array_values(array_unique(array_filter($tokens[0], static fn(string $t): bool => str_contains($page->body, $t))));
+        $report->check('codes page: no token is left as typed', $left === [], 'left: ' . implode(' ', $left));
+
+        // The three Previews fill the page tokens the way the live page does.
+        $tpl     = '<p>preview-check: <a href="{listing_url}">{listing_subject_or_title}</a> by {listing_title} / {site_name}</p>{each_code}{/each_code}';
+        $siteName = (string) $site->config()->get('site_name', '') ?: 'Collective';
+        $previews = [
+            'the listing\'s Preview' => [
+                '/public/admin/listings/' . $listing . '/templates/preview', 'codes',
+                '<p>preview-check: <a href="' . $e((string) $row['url']) . '">' . $e($subject) . '</a> by ' . $e((string) $row['title']) . ' / ' . $e((string) $row['title']) . '</p>',
+            ],
+            'the Global Templates Preview' => [
+                '/public/admin/listings/global-templates/preview', 'codes',
+                '<p>preview-check: <a href="' . $e(SampleTemplateData::LISTING_URL) . '">' . $e(SampleTemplateData::LISTING_SUBJECT) . '</a> by '
+                    . $e(SampleTemplateData::LISTING_TITLE) . ' / ' . $e(SampleTemplateData::LISTING_TITLE) . '</p>',
+            ],
+            'the collective codes Preview' => [
+                '/public/admin/collective/templates/preview', 'collective_codes',
+                '<p>preview-check: <a href="">' . $e($siteName) . '</a> by ' . $e($siteName) . ' / ' . $e($siteName) . '</p>',
+            ],
+        ];
+        foreach ($previews as $what => [$path, $type, $wanted]) {
+            $site->browser->get('/public/admin/listings/' . $listing . '/edit');
+            $preview = $site->browser->post($path, ['template_type' => $type, 'template_html' => $tpl]);
+            $report->check("codes page: {$what} fills the page tokens", str_contains($preview->body, $wanted), 'wanted ' . $wanted . ' | ' . $preview->excerpt());
         }
     }
 
