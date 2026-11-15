@@ -212,16 +212,6 @@ final class FanaticallyTemplateTranslatorTest extends TestCase
     // Owned listings template
     // -----------------------------------------------------------------------
 
-    public function testOwnedListingsContentBlockIsNotImportable(): void
-    {
-        // Luster has no {current_content}; it lists owned fanlistings with {each_current}
-        // loops, which 5B builds. Until then the block is a manual copy.
-        $r = $this->translate('templates/display/owned-listings.php', 'display', '{content}');
-        self::assertFalse($r->importable);
-        self::assertSame(['{content}'], $r->unmappedTokens);
-        self::assertStringNotContainsString('{current_content}', $r->translatedContent);
-    }
-
     /** @dataProvider ownedCounts */
     public function testOwnedListingsCountsMapToTheSectionCounts(string $source, string $expected): void
     {
@@ -257,6 +247,203 @@ final class FanaticallyTemplateTranslatorTest extends TestCase
     {
         $r = $this->translate('templates/display/owned-listings.php', 'display', '{content}');
         self::assertSame('owned_template', $r->targetTemplateKey);
+        self::assertSame('past_owned_template', $this->translate('templates/display/owned-listings-past.php', 'display', '{content}')->targetTemplateKey);
+        self::assertSame('owned_template', $this->translate('templates/display/owned-listing-item.php', 'display', '<b>{listing_title}</b>')->targetTemplateKey);
+    }
+
+    // -----------------------------------------------------------------------
+    // Owned pages: the item in a loop per status (5B-4a)
+    // -----------------------------------------------------------------------
+
+    private const OWNED_ITEM = '<p>{listing_subject}{if_current} {member_count}{/if_current}{if_not_current} ({status_label}, {status}){/if_not_current}</p>';
+
+    /** The item's copy for one status, as composeOwned() should make it. */
+    private static function ownedCopy(string $status, string $label): string
+    {
+        return $status === 'current'
+            ? '<p>{listing_subject_or_title} {member_count}</p>'
+            : '<p>{listing_subject_or_title} (' . $label . ', ' . $status . ')</p>';
+    }
+
+    /**
+     * {content} is every status's loop, each with its own copy of the item: Luster
+     * draws one view's listings at a time (All Listings has every status), and
+     * Fanatically's {content} was the view's. Only the current loop is
+     * Fanatically's current section, and each copy has its status and label.
+     */
+    public function testOwnedContentIsALoopPerStatusWithTheItemWorkedOutForEach(): void
+    {
+        $r = $this->t->composeOwned('owned', '<div class="mine">{content}</div>', self::OWNED_ITEM);
+
+        self::assertTrue($r->importable, (string) $r->manualOnlyReason);
+        $loops = '';
+        foreach (['current' => 'Current', 'pending' => 'Pending', 'upcoming' => 'Upcoming', 'closed' => 'Closed', 'adopted_out' => 'Adopted Out'] as $status => $label) {
+            $loops .= '{each_' . $status . '}' . self::ownedCopy($status, $label) . '{/each_' . $status . '}';
+        }
+        self::assertSame('<div class="mine">' . $loops . '</div>', $r->translatedContent);
+        self::assertStringNotContainsString('no place for', implode(' ', $r->notes));
+    }
+
+    public function testThePastPagesContentIsClosedThenAdoptedOut(): void
+    {
+        $r = $this->t->composeOwned('past', '<div>{content}</div>', self::OWNED_ITEM);
+
+        self::assertTrue($r->importable, (string) $r->manualOnlyReason);
+        self::assertSame('past_owned_template', $r->targetTemplateKey);
+        self::assertSame('<div>{each_closed}' . self::ownedCopy('closed', 'Closed') . '{/each_closed}'
+            . '{each_adopted_out}' . self::ownedCopy('adopted_out', 'Adopted Out') . '{/each_adopted_out}</div>', $r->translatedContent);
+    }
+
+    /** Each section's block is that status's loop; what the page has no place for is said. */
+    public function testEachSectionIsItsOwnLoopAndWhatsMissingIsSaid(): void
+    {
+        $page = '{if_current_listings}<h2>{current_count}</h2>{current_content}{/if_current_listings}'
+            . '{if_pending_listings}<h2>Pending</h2>{pending_content}{/if_pending_listings}<p>{count} shown</p>';
+        $r = $this->t->composeOwned('owned', $page, self::OWNED_ITEM);
+
+        self::assertTrue($r->importable, (string) $r->manualOnlyReason);
+        self::assertSame('{if_current_listings}<h2>{current_owned_count}</h2>{each_current}' . self::ownedCopy('current', 'Current') . '{/each_current}{/if_current_listings}'
+            . '{if_pending_listings}<h2>Pending</h2>{each_pending}' . self::ownedCopy('pending', 'Pending') . '{/each_pending}{/if_pending_listings}<p>{total_count} shown</p>', $r->translatedContent);
+        $notes = implode(' ', $r->notes);
+        self::assertStringContainsString('Your page has no place for upcoming, closed or adopted-out fanlistings.', $notes);
+        self::assertStringContainsString('so a heading of yours inside {if_pending_listings} or {if_upcoming_listings} shows under it', $notes);
+        self::assertStringContainsString('Fanatically grouped your fanlistings under category headings', $notes);
+
+        $past = $this->t->composeOwned('past', '{closed_content}', self::OWNED_ITEM);
+        self::assertStringContainsString("Your past page has no place for adopted-out fanlistings, so Luster's Past view won't show them.", implode(' ', $past->notes));
+    }
+
+    /**
+     * Fanatically's picture is a whole tag. Its own item guards it with {if_image},
+     * so a condition is added only where a copy isn't already inside one: adding it
+     * again would be the same condition inside itself, which is refused.
+     */
+    public function testThePictureGetsAConditionOnlyWhereItHasNone(): void
+    {
+        $img  = '<img src="{listing_image_url}" alt="{listing_subject_or_title}" style="max-width:300px; height:auto; display:block;">';
+        $item = '{if_image}<a href="{listing_url}">{listing_image}</a>{/if_image}<i>{listing_image}</i>';
+        $r    = $this->t->composeOwned('owned', '{current_content}', $item);
+
+        self::assertTrue($r->importable, (string) $r->manualOnlyReason);
+        self::assertSame('{each_current}{if_listing_image}<a href="{listing_url}">' . $img . '</a>{/if_listing_image}<i>{if_listing_image}' . $img . '{/if_listing_image}</i>{/each_current}', $r->translatedContent);
+
+        $inTag = $this->t->composeOwned('owned', '{content}', '<a title="{listing_image}">x</a>');
+        self::assertFalse($inTag->importable);
+        self::assertStringContainsString('has {listing_image} inside an HTML tag', (string) $inTag->manualOnlyReason);
+    }
+
+    /** Every item token becomes one Luster's owned loops fill for each listing. */
+    public function testEveryOwnedItemTokenIsOneTheLoopsFill(): void
+    {
+        foreach (FanaticallyTemplateTranslator::ownedItemMap() as $source => $luster) {
+            self::assertTrue(TemplateContracts::acceptsRow('owned_template', $luster), $source . ' -> ' . $luster);
+            self::assertTrue(TemplateContracts::acceptsRow('past_owned_template', $luster), $source . ' -> ' . $luster);
+        }
+    }
+
+    /** What Luster can't show is left out and named; anything else stops the file, naming the half. */
+    public function testOwnedLeftOutsAndRefusals(): void
+    {
+        $page = '{if_category_nav}{category_nav}{/if_category_nav}{content}{if_no_listings}{no_listings}{/if_no_listings}<p>{affiliate_count}</p>';
+        $item = '<b>{listing_title}</b>{if_last_updated}<i>{last_updated}</i>{/if_last_updated}{if_screenshot}{screenshot}{/if_screenshot}';
+        $r    = $this->t->composeOwned('owned', $page, $item);
+        self::assertTrue($r->importable, (string) $r->manualOnlyReason);
+        self::assertStringNotContainsString('last_updated', $r->translatedContent);
+        self::assertStringContainsString('<p></p>', $r->translatedContent, 'A value left out leaves its text around it');
+        foreach (['the category menu (Luster draws its own above the list)', 'the "no fanlistings" message (Luster shows its own when there are none)', 'the affiliate counts', 'the last-updated date', 'the screenshot'] as $what) {
+            self::assertContains($what, $r->leftOut);
+        }
+
+        $cases = [
+            'an unknown page token'   => [['{content}{if_no_category_selected}x{/if_no_category_selected}', null], '{if_no_category_selected}'],
+            'an unknown item token'   => [['{content}', '<b>{listing_email}</b>'], 'The site-wide owned-listing-item.php uses {listing_email}, which Luster has no match for.'],
+            'a block twice'           => [['{current_content}{current_content}', null], 'Your page has {current_content} more than once'],
+            'a block in a tag'        => [['<div title="{content}">x</div>', null], 'Your page has {content} inside an HTML tag'],
+            'no list at all'          => [['<p>{count}</p>', null], 'Luster lists your owned fanlistings with its own list blocks'],
+            'item PHP'                => [['{content}', '<?php echo 1; ?>'], 'The site-wide owned-listing-item.php has PHP in it'],
+            'item conditions crossed' => [['{content}', '{if_url}{if_image}x{/if_url}{/if_image}'], 'In the site-wide owned-listing-item.php: '],
+        ];
+        foreach ($cases as $what => [[$p, $i], $reason]) {
+            $r = $this->t->composeOwned('owned', $p, $i, 'the site-wide owned-listings.php', 'the site-wide owned-listing-item.php');
+            self::assertFalse($r->importable, $what);
+            self::assertStringContainsString($reason, (string) $r->manualOnlyReason . ' ' . implode(' ', $r->unmappedTokens), $what);
+        }
+    }
+
+    /**
+     * A missing half is Luster's own: its owned page's one loop split into a loop per
+     * status (the past page's into closed and adopted out), and its row when there's
+     * no item of the owner's.
+     */
+    public function testAMissingHalfIsLustersOwn(): void
+    {
+        $r = $this->t->composeOwned('owned', null, self::OWNED_ITEM);
+        self::assertTrue($r->importable, (string) $r->manualOnlyReason);
+        self::assertStringNotContainsString('{each_listing}', $r->translatedContent);
+        foreach (['current', 'pending', 'upcoming', 'closed', 'adopted_out'] as $status) {
+            self::assertSame(1, substr_count($r->translatedContent, '{each_' . $status . '}'), $status);
+        }
+        self::assertStringStartsWith('<div class="fl-listing-list">', $r->translatedContent);
+
+        $past = $this->t->composeOwned('past', null, self::OWNED_ITEM);
+        self::assertStringNotContainsString('{each_past}', $past->translatedContent);
+        self::assertSame(1, substr_count($past->translatedContent, '{each_closed}'));
+        self::assertSame(1, substr_count($past->translatedContent, '{each_adopted_out}'));
+
+        $noItem = $this->t->composeOwned('owned', '<div>{current_content}</div>', null);
+        self::assertTrue($noItem->importable, (string) $noItem->manualOnlyReason);
+        self::assertStringContainsString('{each_current}' . "\n\n" . '<div class="fl-listing-item">', $noItem->translatedContent, "Luster's own row");
+    }
+
+    /**
+     * Each copy of the item counts towards the size, worked out before the page is
+     * built: an item that fits once may not fit five times.
+     */
+    public function testEveryCopyOfTheItemCountsTowardsTheSize(): void
+    {
+        $item = str_repeat('<b>{listing_title}</b>', 700); // 15.4 KB, 15.4 KB translated
+        self::assertTrue($this->t->composeOwned('owned', '{current_content}', $item)->importable);
+
+        $r = $this->t->composeOwned('owned', '{content}', $item);
+        self::assertFalse($r->importable);
+        // Five copies of 15,400 bytes, and the loops' own tags.
+        self::assertStringContainsString('Translated, this page would be 77,153 bytes', (string) $r->manualOnlyReason);
+        self::assertSame('{content}', $r->translatedContent, 'Refused: the owner\'s own text');
+    }
+
+    /** Fanatically 1.2.3's own owned files, with a line of the owner's, come over. Needs fanatically.zip. */
+    public function testFanaticallysOwnOwnedPagesComeOver(): void
+    {
+        $zipPath = dirname(__DIR__, 2) . '/fanatically.zip';
+        if (!is_file($zipPath) || !class_exists(\ZipArchive::class)) {
+            self::markTestSkipped('Needs the Fanatically download as fanatically.zip in the checkout.');
+        }
+        $zip   = new \ZipArchive();
+        self::assertTrue($zip->open($zipPath));
+        $files = [];
+        foreach (['owned-listings.php', 'owned-listings-past.php', 'owned-listing-item.php'] as $name) {
+            $files[$name] = $zip->getFromName('admin/default-templates/display/' . $name);
+            if ($files[$name] === false) {
+                $files[$name] = $zip->getFromName('templates/display/' . $name);
+            }
+            self::assertIsString($files[$name], $name);
+        }
+        $zip->close();
+        $item = $files['owned-listing-item.php'] . "\n<small>{listing_title}</small>";
+
+        foreach (['owned' => 'owned-listings.php', 'past' => 'owned-listings-past.php'] as $view => $page) {
+            $r = $this->t->composeOwned($view, $files[$page] . "\n<p class=\"mine\">Mine.</p>", $item);
+            self::assertTrue($r->importable, $view . ': ' . implode(', ', $r->unmappedTokens) . ' ' . $r->manualOnlyReason);
+            self::assertTrue($r->commentsRemoved);
+            self::assertStringContainsString('<p class="mine">Mine.</p>', $r->translatedContent);
+            self::assertStringContainsString('<small>{listing_title}</small>', $r->translatedContent);
+            self::assertStringNotContainsString('{if_listing_image}{if_listing_image}', $r->translatedContent);
+            preg_match_all('/\{\/?\w+\}/', $r->translatedContent, $m);
+            foreach (array_unique($m[0]) as $token) {
+                $loop = preg_match('/^\{\/?each_(\w+)\}$/', $token) === 1;
+                self::assertTrue($loop || TemplateContracts::accepts($r->targetTemplateKey, $token) || TemplateContracts::acceptsRow($r->targetTemplateKey, $token), $view . ': ' . $token);
+            }
+        }
     }
 
     public function testJoinedContentBlockIsNotImportable(): void
@@ -1092,6 +1279,7 @@ final class FanaticallyTemplateTranslatorTest extends TestCase
         $paths = [
             'stats' => 'templates/display/stats.php', 'collective_stats' => 'templates/display/collective-stats.php',
             'owned_listings' => 'templates/display/owned-listings.php', 'joined_listings' => 'templates/display/joined.php',
+            'owned_listings_past' => 'templates/display/owned-listings-past.php',
             'join_form' => 'templates/display/join.php', 'update_form' => 'templates/display/update.php',
             'reset_form' => 'templates/display/lostpass.php', 'affiliates' => 'templates/display/affiliates.php',
             'codes' => 'templates/display/codes.php', 'wishlist' => 'templates/display/wishlist.php',

@@ -68,17 +68,10 @@ final class TemplateContracts
             'needs_one_of' => [],
             'why'          => '',
         ],
-        // public/embed/owned.php, through ListingRowRenderer's sectioned mode
-        'owned_template' => [
-            'values'       => ['current_owned_count', 'upcoming_owned_count', 'pending_owned_count',
-                               'closed_owned_count', 'adopted_out_owned_count'],
-            'conditions'   => ['current_listings', 'upcoming_listings', 'pending_listings',
-                               'closed_listings', 'adopted_out_listings'],
-            'needs'        => [],
-            'needs_one_of' => ['each_current', 'each_upcoming', 'each_pending', 'each_closed', 'each_adopted_out', 'each_past'],
-            'why'          => "Luster lists your owned fanlistings with its own list blocks, and this template doesn't have one, "
-                . "because Fanatically builds that list itself. Copy your design around Luster's list by hand.",
-        ],
+        // public/embed/owned.php, through ListingRowRenderer's sectioned mode: the Past
+        // view's own template, and the one every other view uses.
+        'owned_template'      => self::OWNED_PAGE,
+        'past_owned_template' => self::OWNED_PAGE,
         // public/embed/joined.php, through JoinedListingRowRenderer's section mode
         'joined_template' => [
             'values'       => ['current_count'],
@@ -140,6 +133,31 @@ final class TemplateContracts
     private const ROWS = [
         'affiliates_section_template'            => self::AFFILIATE_ROW,
         'collective_affiliates_section_template' => self::AFFILIATE_ROW,
+        // The same rows in every owned loop; the check draws the one its view lists.
+        'owned_template'      => ['loop' => 'each_current'] + self::OWNED_ROW_VALUES,
+        'past_owned_template' => ['loop' => 'each_past'] + self::OWNED_ROW_VALUES,
+    ];
+
+    /**
+     * public/embed/owned.php: a sectioned template (ListingRowRenderer::renderTemplate())
+     * gets every status's count, condition and loop, whichever view it's drawn for.
+     */
+    private const OWNED_PAGE = [
+        'values'       => ['current_owned_count', 'upcoming_owned_count', 'pending_owned_count',
+                           'closed_owned_count', 'adopted_out_owned_count', 'total_count'],
+        'conditions'   => ['current_listings', 'upcoming_listings', 'pending_listings',
+                           'closed_listings', 'adopted_out_listings'],
+        'needs'        => [],
+        'needs_one_of' => ['each_current', 'each_upcoming', 'each_pending', 'each_closed', 'each_adopted_out', 'each_past'],
+        'why'          => "Luster lists your owned fanlistings with its own list blocks, and this template doesn't have one, "
+            . "because Fanatically builds that list itself. Copy your design around Luster's list by hand.",
+    ];
+
+    /** ListingRowRenderer::render(): what an owned listing's row can show, for the owned item. */
+    private const OWNED_ROW_VALUES = [
+        'values'     => ['listing_title', 'listing_url', 'listing_subject_or_title', 'listing_category', 'listing_image_url',
+                         'member_count', 'member_pending_count', 'country_count', 'date_opened'],
+        'conditions' => ['listing_image', 'listing_url', 'no_listing_url', 'pending', 'countries', 'listing_category', 'date_opened'],
     ];
 
     /** public/embed/affiliates.php, a listing's page or the collective one. */

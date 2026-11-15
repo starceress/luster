@@ -24,10 +24,24 @@ $b    = rtrim(View::e($base_url), '/');
 $csrf = View::e($csrf_token);
 
 $stock       = array_filter($rows, fn($t) => !empty($t['stock']));
-// A file joined to an affiliates page another file carries comes over inside that
-// page, so it's only here to copy by hand when the page can't come over.
-$previewOnly = array_filter($rows, fn($t) => !$t['importable'] && empty($t['stock'])
-    && !(isset($t['joined_to']) && !empty($rows[$t['joined_to']]['importable'])));
+// A file joined to a page another file carries comes over inside that page, so it's
+// only here to copy by hand when the page can't come over. A list page's file can
+// carry two pages (its 'outputs'): each that can't come over is listed on its own,
+// with its own reason and download.
+$previewOnly = [];
+foreach ($rows as $t) {
+    if (isset($t['outputs'])) {
+        foreach ((array) $t['outputs'] as $outKey => $out) {
+            if (empty($out['importable']) && empty($out['stock'])) {
+                $previewOnly[] = ['dest' => (string) $outKey] + $out + $t;
+            }
+        }
+        continue;
+    }
+    if (!$t['importable'] && empty($t['stock']) && !(isset($t['joined_to']) && !empty($rows[$t['joined_to']]['importable']))) {
+        $previewOnly[] = $t;
+    }
+}
 $canImport   = ($read_error ?? null) === null;
 // A Global Template still waiting for its folders (blocked) isn't offered either.
 $offered     = array_filter($destinations, fn($d) => $canImport && $d['fingerprint'] !== null && $d['blocked'] === null);
@@ -219,7 +233,16 @@ $whereLabel = static function(array $t) use ($shortPath): string {
           </td>
           <td>
             <?php foreach ($d['candidates'] as $rowId): ?>
-              <?php $t = $rows[$rowId]; ?>
+              <?php
+                // A list page's file: what's shown is this page's output, plus the file's own notes.
+                $t        = $rows[$rowId];
+                $destPart = '';
+                if (isset($t['outputs'][$d['key']])) {
+                    $out      = $t['outputs'][$d['key']];
+                    $t        = ['notes' => array_merge((array) ($out['notes'] ?? []), (array) ($t['notes'] ?? []))] + $out + $t;
+                    $destPart = '&amp;dest=' . View::e($d['key']);
+                }
+              ?>
               <div class="tpl-rescue-choice">
                 <?php if ($choose): ?>
                   <label class="radio-label">
@@ -268,7 +291,7 @@ $whereLabel = static function(array $t) use ($shortPath): string {
                   <span class="badge badge-redirect" title="Unmapped tokens: <?= View::e($tokenSummary($t)) ?>"><?= (int) $t['unmapped_count'] ?> unmapped</span>
                 <?php endif; ?>
                 <?php if (!$offer): ?>
-                  <a href="<?= $b ?>/admin/import/fanatically/templates/download?id=<?= (int) $rowId ?>" class="btn btn-xs btn-ghost">Download</a>
+                  <a href="<?= $b ?>/admin/import/fanatically/templates/download?id=<?= (int) $rowId ?><?= $destPart ?>" class="btn btn-xs btn-ghost">Download</a>
                 <?php endif; ?>
               </div>
             <?php endforeach; ?>
@@ -379,7 +402,7 @@ $whereLabel = static function(array $t) use ($shortPath): string {
           <?php endif; ?>
         </td>
         <td>
-          <a href="<?= $b ?>/admin/import/fanatically/templates/download?id=<?= (int) $t['id'] ?>" class="btn btn-xs btn-ghost">Download</a>
+          <a href="<?= $b ?>/admin/import/fanatically/templates/download?id=<?= (int) $t['id'] ?><?= isset($t['dest']) ? '&amp;dest=' . View::e($t['dest']) : '' ?>" class="btn btn-xs btn-ghost">Download</a>
         </td>
       </tr>
     <?php endforeach; ?>

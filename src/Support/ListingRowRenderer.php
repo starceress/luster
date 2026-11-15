@@ -96,6 +96,8 @@ final class ListingRowRenderer
                 'listing_title'        => $listing->title,
                 'listing_url'          => $listing->url,
                 'listing_subject'      => $listing->subject,
+                // The subject, or the title when there's none, as on the Stats page.
+                'listing_subject_or_title' => $listing->subjectOrTitle(),
                 'listing_status'       => $status,
                 'listing_email'        => $listing->email,
                 'listing_type'         => ((string) ($settings['listing_type'] ?? '')) !== ''
@@ -130,6 +132,10 @@ final class ListingRowRenderer
                 'no_listing_url'     => $listing->url === '',
                 'countries'          => $countryCount > 0,
                 'pending'            => $pendingCount > 0,
+                // The listing has a category, and an opened date, to show. An old
+                // 0000-00-00 is no date, as Fanatically and Enthusiast had it.
+                'listing_category'   => $categoryName !== '',
+                'date_opened'        => ($listing->opened ?? '') !== '' && !str_starts_with((string) $listing->opened, '0000-00-00'),
                 'status_current'     => $status === 'current',
                 'status_upcoming'    => $status === 'upcoming',
                 'status_pending'     => $status === 'pending',

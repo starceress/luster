@@ -34,6 +34,7 @@ final class TemplateContractsCheck
         'stats_template'              => ['embed' => 'stats',            'scope' => 'listing',    'query' => ''],
         'collective_stats_template'   => ['embed' => 'collective-stats', 'scope' => 'collective', 'query' => ''],
         'owned_template'              => ['embed' => 'owned',            'scope' => 'collective', 'query' => ''],
+        'past_owned_template'         => ['embed' => 'owned',            'scope' => 'collective', 'query' => '&cat=__past__'],
         'joined_template'             => ['embed' => 'joined',           'scope' => 'collective', 'query' => '&cat=all'],
         'affiliates_section_template' => ['embed' => 'affiliates',       'scope' => 'listing',    'query' => ''],
         'codes_template'              => ['embed' => 'codes',            'scope' => 'listing',    'query' => ''],
@@ -69,6 +70,12 @@ final class TemplateContractsCheck
         $collective['affiliates'][] = (int) $pdo->lastInsertId();
         $pdo->exec("INSERT INTO lstr_codes (fanlisting_id, filename, width, height, status) VALUES (NULL, 'coll-code.gif', 88, 31, 'approved')");
         $collective['codes'][] = (int) $pdo->lastInsertId();
+        // A closed listing for the Past view (no subject, no category, no opened date),
+        // sharing the main listing's member table.
+        $memberTable = (string) ($site->rows('SELECT dbtable FROM owned WHERE listingid = ?', [$listing])[0]['dbtable'] ?? '');
+        $pdo->prepare("INSERT INTO owned (title, subject, url, status, dbtable, additional) VALUES ('Past One', '', 'https://example.com/past-one/', 0, ?, '')")->execute([$memberTable]);
+        $pastListing = (int) $pdo->lastInsertId();
+        $pdo->prepare("INSERT INTO lstr_listing_lifecycle (fanlisting_id, lifecycle_status) VALUES (?, 'closed')")->execute([$pastListing]);
 
         try {
             foreach (self::PAGES as $key => $where) {
@@ -102,8 +109,11 @@ final class TemplateContractsCheck
             self::checkCodesPage($report, $site, $listing);
             self::checkAffiliatesPage($report, $site, $listing);
             self::checkCollectivePages($report, $site, $listing);
+            self::checkOwnedPages($report, $site, $listing, $pastListing);
             self::checkPinsRenderTheSame($report, $site, $listing);
         } finally {
+            $pdo->prepare('DELETE FROM lstr_listing_lifecycle WHERE fanlisting_id = ?')->execute([$pastListing]);
+            $pdo->prepare('DELETE FROM owned WHERE listingid = ?')->execute([$pastListing]);
             foreach ($collective['affiliates'] as $id) {
                 $pdo->prepare('DELETE FROM lstr_affiliates WHERE id = ?')->execute([$id]);
             }
@@ -565,6 +575,69 @@ final class TemplateContractsCheck
     }
 
     /**
+     * Fanatically's owned page and past page, both drawn by one owned-listing-item.php
+     * (5B-4a): composed, saved as the owned and past templates, and drawn through the
+     * real owned embed's main view, All Listings and Past view. Each listing shows
+     * exactly once, in its own status's loop: current rows with the member count
+     * ({if_current}), others with their status label; a listing with no subject shows
+     * its title; a row with no category or opened date shows neither; and no token is
+     * left as typed. Put back afterwards.
+     */
+    private static function checkOwnedPages(Report $report, LusterSite $site, int $listing, int $pastListing): void
+    {
+        $e          = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $translator = new FanaticallyTemplateTranslator();
+        $page       = '<div class="own-check">{if_listings}{content}{/if_listings}{if_no_listings}{no_listings}{/if_no_listings}</div>';
+        $item       = '<p class="own-row">{listing_subject}|{listing_title}{if_current} [{member_count}]{/if_current}{if_not_current} ({status_label}){/if_not_current}'
+            . '{if_categories} in {categories}{/if_categories}{if_opened_date} opened {opened_date}{/if_opened_date}</p>';
+        $owned = $translator->composeOwned('owned', $page, $item);
+        $past  = $translator->composeOwned('past', null, $item);
+        if (!$report->check('owned pages: a changed owned page and item come over, and the past page from the item', $owned->importable && $past->importable,
+            (string) $owned->manualOnlyReason . ' / ' . (string) $past->manualOnlyReason)) {
+            return;
+        }
+
+        $beforeOwned = self::save($site, 'owned_template', 'collective', $listing, $owned->translatedContent);
+        $beforePast  = self::save($site, 'past_owned_template', 'collective', $listing, $past->translatedContent);
+        try {
+            $drawn = [
+                'the main view' => $site->browser->get('/embed-host.php?embed=owned&listing=0'),
+                'All Listings'  => $site->browser->get('/embed-host.php?embed=owned&listing=0&cat=all'),
+                'the Past view' => $site->browser->get('/embed-host.php?embed=owned&listing=0&cat=__past__'),
+            ];
+        } finally {
+            self::save($site, 'owned_template', 'collective', $listing, $beforeOwned);
+            self::save($site, 'past_owned_template', 'collective', $listing, $beforePast);
+        }
+
+        $current  = $site->rows('SELECT o.title FROM owned o WHERE o.status = 2 AND NOT EXISTS (SELECT 1 FROM lstr_listing_lifecycle ll WHERE ll.fanlisting_id = o.listingid)');
+        $pastRow  = '<p class="own-row">Past One|Past One (Closed)</p>';
+        $expected = [
+            'the main view' => ['current' => true,  'past' => false],
+            'All Listings'  => ['current' => true,  'past' => true],
+            'the Past view' => ['current' => false, 'past' => true],
+        ];
+        preg_match_all('/\{\/?\w+\}/', $page . $item . $owned->translatedContent . $past->translatedContent, $tokens);
+        foreach ($drawn as $where => $shown) {
+            $body = $shown->body;
+            if ($expected[$where]['current']) {
+                $counts = [];
+                foreach ($current as $row) {
+                    $counts[(string) $row['title']] = substr_count($body, '|' . $e((string) $row['title']) . ' [');
+                }
+                $report->check("owned pages, {$where}: each current listing shows once, with its member count", $counts !== [] && array_unique(array_values($counts)) === [1], json_encode($counts));
+                $report->check("owned pages, {$where}: the owner's design is drawn", str_contains($body, '<div class="own-check">'), $shown->excerpt());
+            }
+            $report->check("owned pages, {$where}: the closed listing " . ($expected[$where]['past'] ? 'shows once, with its label and its title for a subject' : "doesn't show"),
+                substr_count($body, $pastRow) === ($expected[$where]['past'] ? 1 : 0), $shown->excerpt());
+            $report->check("owned pages, {$where}: no current row has a status label", !str_contains($body, ' (Current)'), $shown->excerpt());
+            $report->check("owned pages, {$where}: a row with no opened date (or a zero one) says none", !str_contains($body, ' opened </p>') && !str_contains($body, 'opened 0000-00-00'), $shown->excerpt());
+            $left = array_values(array_unique(array_filter($tokens[0], static fn(string $t): bool => str_contains($body, $t))));
+            $report->check("owned pages, {$where}: no token is left as typed", $left === [], 'left: ' . implode(' ', $left));
+        }
+    }
+
+    /**
      * A template with the marker, everything the page needs to draw it, each value
      * token on its own, and each condition around a word. Values sit outside the
      * conditions, so a false condition can't hide one.
@@ -583,7 +656,9 @@ final class TemplateContractsCheck
             $parts[] = '{' . $needed . '}';
         }
         if ($needs['needs_one_of'] !== []) {
-            $loop  = $needs['needs_one_of'][0];
+            // The row loop when it's one of the page's, so its rows are drawn (the Past
+            // view lists closed listings, not current ones).
+            $loop  = $rows !== null && in_array($rows['loop'], $needs['needs_one_of'], true) ? $rows['loop'] : $needs['needs_one_of'][0];
             $inner = '<span>row</span>';
             if ($rows !== null && $rows['loop'] === $loop) {
                 foreach ($rows['tokens'] as $token) {

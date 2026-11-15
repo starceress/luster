@@ -115,6 +115,7 @@ final class ImportController extends AdminController
     private const COLLECTIVE_SCOPE_KEYS = [
         'collective_stats_template',
         'owned_template',
+        'past_owned_template',
         'joined_template',
         'wishlist_template',
     ];
@@ -151,6 +152,20 @@ final class ImportController extends AdminController
         'codes_template'              => ['codes.php'],
     ];
 
+    /**
+     * Fanatically's list pages, each joined from a page file and an item file into
+     * one collective template (FanaticallyTemplateTranslator::composeOwned()).
+     * Fanatically only ever shows them for the whole collective, so each half is its
+     * collective version, else the site-wide file, else the default. One item file
+     * can be half of two pages: then its row has an output for each.
+     *
+     * @var array<string, array{view: string, page: string, item: string, what: string}>
+     */
+    private const TPL_RESCUE_LIST_PAGES = [
+        'owned_template'      => ['view' => 'owned', 'page' => 'owned-listings.php',      'item' => 'owned-listing-item.php', 'what' => 'owned page'],
+        'past_owned_template' => ['view' => 'past',  'page' => 'owned-listings-past.php', 'item' => 'owned-listing-item.php', 'what' => 'past page'],
+    ];
+
     /** Fanlisting folders matched from one ZIP at most. */
     private const TPL_RESCUE_MAX_FOLDERS = 200;
 
@@ -174,6 +189,7 @@ final class ImportController extends AdminController
         'collective_affiliates_section_template' => 'Affiliates',
         'collective_codes_template'   => 'Codes',
         'owned_template'              => 'Owned Listings',
+        'past_owned_template'         => 'Past Fanlistings',
         'joined_template'             => 'Joined Listings',
         'wishlist_template'           => 'Wishlist',
         'join'                        => 'Join Confirmation',
@@ -2062,7 +2078,8 @@ final class ImportController extends AdminController
                 if ($entryId === $id) {
                     $entry = $candidate;
                 }
-                if (self::tplRescueAffiliatesHalf($candidate) !== null || ($candidate['level'] ?? null) === ZipTemplateReader::LEVEL_COLLECTIVE) {
+                if (self::tplRescueAffiliatesHalf($candidate) !== null || self::tplRescueListFile($candidate)
+                    || ($candidate['level'] ?? null) === ZipTemplateReader::LEVEL_COLLECTIVE) {
                     $others[$entryId] = $candidate;
                 }
             }
@@ -2077,17 +2094,39 @@ final class ImportController extends AdminController
         // the owner wrote it, comments and all, to copy over by hand.
         $row = $this->tplRescueRow($entry, new FanaticallyTemplateTranslator(), self::tplRescueShared($others, $payload['rejected']));
         unset($others);
-        if (($row['components'] ?? []) !== ($t['components'] ?? [])) {
-            $session->set('lstr_flash_error', 'A file this affiliates page is made from is missing from the saved preview, or different. Upload the ZIP again.');
+        // A list page's file can have two outputs (two pages): ?dest= says which, and
+        // must be one the file has. Any other file has no such choice.
+        $dest = (string) $request->query('dest', '');
+        if (isset($row['outputs'])) {
+            if ($dest === '' && count((array) $row['outputs']) === 1) {
+                $dest = (string) array_key_first((array) $row['outputs']);
+            }
+            if (!isset($row['outputs'][$dest], $t['outputs'][$dest])) {
+                $session->set('lstr_flash_error', 'Pick which page of this file to download, from the preview.');
+                return Response::redirect($b . '/admin/import/fanatically/templates/preview');
+            }
+            $part  = $row['outputs'][$dest];
+            $saved = $t['outputs'][$dest];
+        } elseif ($dest !== '') {
+            $session->set('lstr_flash_error', 'Requested template file not found in the current session.');
+            return Response::redirect($b . '/admin/import/fanatically/templates/preview');
+        } else {
+            [$part, $saved] = [$row, $t];
+        }
+        if (($row['components'] ?? []) !== ($t['components'] ?? []) || ($part['components'] ?? []) !== ($saved['components'] ?? [])) {
+            $session->set('lstr_flash_error', 'A file this page is made from is missing from the saved preview, or different. Upload the ZIP again.');
             return Response::redirect($b . '/admin/import/fanatically/templates/preview');
         }
-        $text = !empty($row['importable']) ? (string) $row['translated_content'] : (string) ($entry['content'] ?? '');
+        $text = !empty($part['importable']) ? (string) $part['translated_content'] : (string) ($entry['content'] ?? '');
 
-        // Two folders' stats.php mustn't download under one name.
+        // Two folders' stats.php mustn't download under one name, nor one file's two pages.
         $path = (string) $t['source_path'];
         $name = ($t['level'] ?? null) === ZipTemplateReader::LEVEL_LISTING
             ? basename((string) ($t['folder'] ?? '')) . '-' . basename($path)
             : basename($path);
+        if (isset($row['outputs']) && count((array) $row['outputs']) > 1) {
+            $name = substr($name, 0, -4) . '-' . str_replace('_template', '', $dest) . '.php';
+        }
         $safe = substr((string) preg_replace('/[^a-zA-Z0-9._-]/', '_', ltrim($name, '-')), -120);
 
         header('Content-Type: text/plain; charset=utf-8');
@@ -2235,14 +2274,29 @@ final class ImportController extends AdminController
                 }
                 // It must still go to every destination it was picked for.
                 $goes = array_column($this->tplRescueDestinationsOf($current, $folderListings), 'id');
-                if (array_diff($chosen[$id], $goes) !== []
-                    || !hash_equals((string) ($t['translated_sha256'] ?? ''), hash('sha256', (string) $current['translated_content']))
-                ) {
+                if (array_diff($chosen[$id], $goes) !== []) {
                     $changed[] = (string) $t['source_path'];
                     continue;
                 }
+                // Each one from its own output (a list page's row can have two), made of
+                // the same parts and coming out the same as the preview showed it.
+                $same = true;
                 foreach ($chosen[$id] as $destId) {
-                    $contents[$destId] = (string) $current['translated_content'];
+                    $key = $destinations[$destId]['key'];
+                    [$out, $seen] = isset($current['outputs'][$key])
+                        ? [$current['outputs'][$key], $t['outputs'][$key] ?? null]
+                        : [$current, $t];
+                    if ($seen === null || ($out['components'] ?? []) !== ($seen['components'] ?? [])) {
+                        throw new \UnexpectedValueException('A file a page is made from is missing from the saved preview, or different.');
+                    }
+                    if (!hash_equals((string) ($seen['translated_sha256'] ?? ''), hash('sha256', (string) $out['translated_content']))) {
+                        $same = false;
+                        break;
+                    }
+                    $contents[$destId] = (string) $out['translated_content'];
+                }
+                if (!$same) {
+                    $changed[] = (string) $t['source_path'];
                 }
             }
             // Checked before saving anything: a picked file missing from the saved
@@ -2446,20 +2500,28 @@ final class ImportController extends AdminController
     {
         $row = $this->tplRescueRow($entry, $translator, $shared);
 
-        $tokens = (array) $row['unmapped_tokens'];
-        $kept   = [];
-        foreach (array_slice($tokens, 0, self::TPL_RESCUE_TOKENS_KEPT) as $token) {
-            $token  = (string) $token;
-            $kept[] = mb_strlen($token) > self::TPL_RESCUE_TOKEN_CHARS
-                ? mb_substr($token, 0, self::TPL_RESCUE_TOKEN_CHARS - 3) . '...'
-                : $token;
-        }
+        // The row, and each of a list page's outputs, the same way.
+        $shorten = static function (array $part): array {
+            $tokens = (array) ($part['unmapped_tokens'] ?? []);
+            $kept   = [];
+            foreach (array_slice($tokens, 0, self::TPL_RESCUE_TOKENS_KEPT) as $token) {
+                $token  = (string) $token;
+                $kept[] = mb_strlen($token) > self::TPL_RESCUE_TOKEN_CHARS
+                    ? mb_substr($token, 0, self::TPL_RESCUE_TOKEN_CHARS - 3) . '...'
+                    : $token;
+            }
+            $part['unmapped_tokens']   = $kept;
+            $part['unmapped_count']    = count($tokens);
+            $part['translated_sha256'] = hash('sha256', (string) ($part['translated_content'] ?? ''));
+            unset($part['translated_content']);
 
-        $row['id']                = $id;
-        $row['unmapped_tokens']   = $kept;
-        $row['unmapped_count']    = count($tokens);
-        $row['translated_sha256'] = hash('sha256', (string) $row['translated_content']);
-        unset($row['translated_content']);
+            return $part;
+        };
+        $row       = $shorten($row);
+        $row['id'] = $id;
+        foreach ((array) ($row['outputs'] ?? []) as $key => $output) {
+            $row['outputs'][$key] = $shorten($output);
+        }
 
         // A taken-out message keeps only its words, cut short, for the same reason.
         $taken = (array) $row['taken_out'];
@@ -2539,7 +2601,8 @@ final class ImportController extends AdminController
         } elseif (!$stock && $category === 'style') {
             $hold = 'Fanatically\'s stylesheet styles its own class names (fan-...), not Luster\'s (fl-...), so Luster doesn\'t apply it. Download it to copy any styles you want into your site\'s stylesheet.';
         } elseif (!$stock && $level === ZipTemplateReader::LEVEL_COLLECTIVE
-            && !in_array($kind, array_merge(...array_values(self::TPL_RESCUE_COLLECTIVE_FILES)), true)) {
+            && !in_array($kind, array_merge(...array_values(self::TPL_RESCUE_COLLECTIVE_FILES)), true)
+            && !self::tplRescueListFile($entry)) {
             $hold = 'This is Fanatically\'s collective version of ' . $kind . '. Luster can\'t import collective versions yet, so download it to copy by hand.';
         }
 
@@ -2561,6 +2624,10 @@ final class ImportController extends AdminController
         // over because it uses another file the owner changed.
         if ($hold === null && self::tplRescueAffiliatesHalf($entry) !== null) {
             return $this->tplRescueAffiliatesRow($entry, $row, $halves, $translator);
+        }
+        // The list pages too, the same way, an item file perhaps half of two pages.
+        if ($hold === null && self::tplRescueListFile($entry)) {
+            return $this->tplRescueListRow($entry, $row, (array) ($shared['lists'] ?? []), $translator);
         }
 
         if ($hold !== null || $row['stock']) {
@@ -2614,14 +2681,18 @@ final class ImportController extends AdminController
      * affiliates halves (tplRescueAffiliatesHalves()), and the file names that have
      * a collective version (collective-<name>.php, readable or not).
      *
+     * And the list pages' files (TPL_RESCUE_LIST_PAGES), site-wide and collective,
+     * readable or not, as 'lists': level => file name => half, like the halves.
+     *
      * @param iterable<int, array<string, mixed>> $entries  the saved files, by row number
      * @param list<array<string, mixed>>          $rejected the files that couldn't be read
-     * @return array{halves: array<string, array<string, array<string, mixed>>>, collective: array<string, true>}
+     * @return array{halves: array<string, array<string, array<string, mixed>>>, collective: array<string, true>, lists: array<string, array<string, array<string, mixed>>>}
      */
     private static function tplRescueShared(iterable $entries, array $rejected): array
     {
         $halfEntries = [];
         $collective  = [];
+        $lists       = [];
         foreach ($entries as $id => $entry) {
             if (self::tplRescueAffiliatesHalf($entry) !== null) {
                 $halfEntries[$id] = $entry;
@@ -2629,15 +2700,55 @@ final class ImportController extends AdminController
             if (!empty($entry['known']) && ($entry['level'] ?? null) === ZipTemplateReader::LEVEL_COLLECTIVE && is_string($entry['kind'] ?? null)) {
                 $collective[$entry['kind']] = true;
             }
+            if (self::tplRescueListFile($entry)) {
+                $lists[(string) $entry['level']][(string) $entry['kind']] = [
+                    'id'         => (int) $id,
+                    'path'       => (string) ($entry['path'] ?? ''),
+                    'level'      => (string) $entry['level'],
+                    'unreadable' => false,
+                    'stock'      => ($entry['state'] ?? null) === FanaticallyStockTemplates::UNCHANGED,
+                    'content'    => (string) ($entry['content'] ?? ''),
+                ];
+            }
         }
         foreach ($rejected as $entry) {
             if (!(array_key_exists('known', $entry) && empty($entry['known']))
                 && ($entry['level'] ?? null) === ZipTemplateReader::LEVEL_COLLECTIVE && is_string($entry['kind'] ?? null)) {
                 $collective[$entry['kind']] = true;
             }
+            if (self::tplRescueListFile($entry) && !isset($lists[(string) $entry['level']][(string) $entry['kind']])) {
+                $lists[(string) $entry['level']][(string) $entry['kind']] = [
+                    'id' => null, 'path' => (string) ($entry['path'] ?? ''), 'level' => (string) $entry['level'],
+                    'unreadable' => true, 'stock' => false, 'content' => '',
+                ];
+            }
         }
 
-        return ['halves' => self::tplRescueAffiliatesHalves($halfEntries, $rejected), 'collective' => $collective];
+        return ['halves' => self::tplRescueAffiliatesHalves($halfEntries, $rejected), 'collective' => $collective, 'lists' => $lists];
+    }
+
+    /**
+     * Whether a file is half of one of the list pages (TPL_RESCUE_LIST_PAGES):
+     * site-wide or collective, since Fanatically never reads them from a fanlisting
+     * folder.
+     *
+     * @param array<string, mixed> $entry a saved file, or one that couldn't be read
+     */
+    private static function tplRescueListFile(array $entry): bool
+    {
+        if (array_key_exists('known', $entry) && empty($entry['known'])) {
+            return false;
+        }
+        if (!in_array($entry['level'] ?? null, [ZipTemplateReader::LEVEL_SITE, ZipTemplateReader::LEVEL_COLLECTIVE], true)) {
+            return false;
+        }
+        foreach (self::TPL_RESCUE_LIST_PAGES as $spec) {
+            if (in_array($entry['kind'] ?? null, [$spec['page'], $spec['item']], true)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -2977,6 +3088,191 @@ final class ImportController extends AdminController
     }
 
     /**
+     * A row of one of the list pages (TPL_RESCUE_LIST_PAGES), which Luster joins from
+     * a page file and an item file into one collective template each.
+     *
+     * Each page's halves are drawn as Fanatically drew them: the collective version,
+     * else the site-wide file, else the default. For each page, a file is one of:
+     * - its carrier: the page file used when it can be read, else the item file used.
+     *   The row then has an 'output' for that page: its own translation, fingerprint,
+     *   parts ('components') and reasons, picked and checked on its own. An item file
+     *   with no page file of the owner's for either page carries both;
+     * - part of it, carried by the other file ('joined_to', "Comes over as part of");
+     * - replaced, by its collective version: Fanatically never showed it.
+     * A file replaced for every page it's half of is listed as never shown.
+     *
+     * The row's own fields say what's shown for the file as a whole: importable when
+     * any of its outputs is, a default only when none is.
+     *
+     * @param array<string, mixed> $row the file's own fields
+     * @param array<string, array<string, array<string, mixed>>> $lists level => file name => half
+     * @return array<string, mixed>
+     */
+    private function tplRescueListRow(array $entry, array $row, array $lists, FanaticallyTemplateTranslator $translator): array
+    {
+        $path = (string) ($entry['path'] ?? '');
+        $kind = (string) ($entry['kind'] ?? '');
+        $base = $row + [
+            'translated_content' => (string) ($entry['content'] ?? ''), 'target_template_key' => null, 'importable' => false,
+            'unmapped_tokens' => [], 'contains_php' => false, 'unsupported_structure' => false, 'manual_only_reason' => null,
+            'comments_removed' => false, 'left_out' => [], 'taken_out' => [], 'notes' => [], 'made_of' => null, 'joined_to' => null,
+        ];
+
+        $outputs    = [];
+        $partOf     = []; // page => the half that carries it
+        $replacedBy = null;
+        foreach (self::TPL_RESCUE_LIST_PAGES as $key => $spec) {
+            $part = $kind === $spec['page'] ? 'page' : ($kind === $spec['item'] ? 'item' : null);
+            if ($part === null) {
+                continue;
+            }
+            $page = $lists['collective'][$spec['page']] ?? $lists['site'][$spec['page']] ?? null;
+            $item = $lists['collective'][$spec['item']] ?? $lists['site'][$spec['item']] ?? null;
+            $mine = $part === 'page' ? $page : $item;
+            if ($mine === null || $mine['path'] !== $path) {
+                $replacedBy = $mine['path'] ?? $replacedBy;
+                continue;
+            }
+            $carrier = ($page !== null && !$page['unreadable']) ? $page : $item;
+            if ($carrier['path'] !== $path) {
+                $partOf[$key] = $carrier;
+                continue;
+            }
+            $outputs[$key] = $this->tplRescueListOutput($key, $spec, $page, $item, !empty($row['stock']), $translator);
+        }
+
+        if ($outputs !== []) {
+            $importable = array_filter($outputs, static fn(array $o): bool => !empty($o['importable'])) !== [];
+            $first      = $outputs[array_key_first($outputs)];
+            $notes      = [];
+            foreach ($partOf as $key => $carrier) {
+                $notes[] = sprintf('Its %s comes over as part of %s.', self::TPL_RESCUE_LIST_PAGES[$key]['what'], $carrier['path']);
+            }
+
+            return [
+                // A default file only stays one when none of its pages comes over.
+                'stock'               => !empty($row['stock']) && !$importable && array_filter($outputs, static fn(array $o): bool => empty($o['stock'])) === [],
+                'target_template_key' => array_key_first($outputs),
+                'importable'          => $importable,
+                'manual_only_reason'  => $first['manual_only_reason'],
+                'made_of'             => $first['made_of'],
+                'notes'               => $notes,
+                'joined_to'           => $partOf !== [] ? $partOf[array_key_first($partOf)]['id'] : null,
+                'outputs'             => $outputs,
+            ] + $base;
+        }
+        if ($partOf !== []) {
+            $carrier = $partOf[array_key_first($partOf)];
+            $pages   = array_map(static fn(string $key): string => 'your ' . self::TPL_RESCUE_LIST_PAGES[$key]['what'], array_keys($partOf));
+
+            return [
+                'joined_to' => $carrier['id'],
+                'made_of'   => sprintf('Comes over as part of %s (%s).', $carrier['path'], implode(' and ', $pages)),
+            ] + $base;
+        }
+
+        return [
+            'manual_only_reason' => sprintf(
+                'Fanatically never showed this file: your %s is used instead. It\'s here only so nothing in your ZIP goes unmentioned.',
+                basename((string) $replacedBy),
+            ),
+        ] + $base;
+    }
+
+    /**
+     * One list page, joined from the halves Fanatically drew, as a row's output.
+     *
+     * @param array{view: string, page: string, item: string, what: string} $spec
+     * @param array<string, mixed>|null $page
+     * @param array<string, mixed>|null $item
+     * @return array<string, mixed>
+     */
+    private function tplRescueListOutput(string $key, array $spec, ?array $page, ?array $item, bool $ownStock, FanaticallyTemplateTranslator $translator): array
+    {
+        $name = static fn(?array $half, string $file): string
+            => $half === null ? '' : ($half['level'] === ZipTemplateReader::LEVEL_COLLECTIVE ? 'the collective-' . $file : 'the site-wide ' . $file);
+        $pageName = $name($page, $spec['page']);
+        $itemName = $name($item, $spec['item']);
+
+        $components = [];
+        foreach (['page' => $page, 'item' => $item] as $which => $half) {
+            if ($half !== null) {
+                $components[] = [
+                    'part'       => $which,
+                    'path'       => (string) $half['path'],
+                    'unreadable' => (bool) $half['unreadable'],
+                    'default'    => (bool) $half['stock'],
+                    'sha'        => $half['unreadable'] ? null : hash('sha256', (string) $half['content']),
+                ];
+            }
+        }
+        $out = [
+            'translated_content' => '', 'importable' => false, 'stock' => false, 'manual_only_reason' => null,
+            'unmapped_tokens' => [], 'contains_php' => false, 'comments_removed' => false, 'left_out' => [], 'notes' => [],
+            'components' => $components, 'made_of' => self::tplRescueListMadeOf($spec, $page, $item),
+        ];
+
+        foreach ([[$page, $pageName], [$item, $itemName]] as [$half, $halfName]) {
+            if ($half !== null && $half['unreadable']) {
+                return ['manual_only_reason' => sprintf('%s couldn\'t be read, so Luster can\'t tell what your %s looked like. Copy it by hand.', ucfirst($halfName), $spec['what'])] + $out;
+            }
+        }
+        $pageText = ($page === null || $page['stock']) ? null : (string) $page['content'];
+        $itemText = ($item === null || $item['stock']) ? null : (string) $item['content'];
+        // Every part Fanatically drew is its default: Luster keeps its own.
+        if ($pageText === null && $itemText === null) {
+            return ['stock' => true] + $out;
+        }
+
+        $result = $translator->composeOwned($spec['view'], $pageText, $itemText, $pageName ?: 'its ' . $spec['page'], $itemName ?: 'its ' . $spec['item']);
+        $madeOf = $out['made_of'];
+        // A default file carrying a page that comes over: say it wasn't edited (C12).
+        if ($result->importable && $ownStock) {
+            $madeOf .= ' You didn\'t change this file: the page comes over because of the other part.';
+        }
+
+        return [
+            'translated_content' => $result->translatedContent,
+            'importable'         => $result->importable,
+            'manual_only_reason' => $result->manualOnlyReason,
+            'unmapped_tokens'    => $result->unmappedTokens,
+            'contains_php'       => $result->containsPhp,
+            'comments_removed'   => $result->commentsRemoved,
+            'left_out'           => $result->leftOut,
+            'notes'              => $result->notes,
+            'made_of'            => $madeOf,
+        ] + $out;
+    }
+
+    /**
+     * What a list page is made of, in words, for the preview.
+     *
+     * @param array{view: string, page: string, item: string, what: string} $spec
+     * @param array<string, mixed>|null $page
+     * @param array<string, mixed>|null $item
+     */
+    private static function tplRescueListMadeOf(array $spec, ?array $page, ?array $item): string
+    {
+        $describe = static function (?array $half, string $file, string $lusters): string {
+            if ($half === null) {
+                return $lusters;
+            }
+            $file = $half['level'] === ZipTemplateReader::LEVEL_COLLECTIVE ? 'collective-' . $file : $file . ' (the site-wide one)';
+            if ($half['unreadable']) {
+                return 'the ' . $file . ', which Luster couldn\'t read';
+            }
+            return ($half['stock'] ? 'Fanatically\'s default ' : 'your ') . $file;
+        };
+
+        return sprintf(
+            'Your %s, made of %s, with %s for each fanlisting.',
+            $spec['what'],
+            $describe($page, $spec['page'], 'Luster\'s own ' . $spec['what']),
+            $describe($item, $spec['item'], 'Luster\'s own layout'),
+        );
+    }
+
+    /**
      * Each listing's name for the page: its subject, or its title when it has none.
      *
      * @param list<\Luster\Models\Listing> $listings
@@ -3223,6 +3519,18 @@ final class ImportController extends AdminController
      */
     private function tplRescueDestinationsOf(array $row, array $folderListings): array
     {
+        // A list page's row: each of its outputs that comes over is a collective
+        // template of its own (tplRescueListRow()).
+        if (isset($row['outputs'])) {
+            $dests = [];
+            foreach ((array) $row['outputs'] as $key => $output) {
+                if (!empty($output['importable']) && in_array($key, self::COLLECTIVE_SCOPE_KEYS, true)) {
+                    $dests[] = ['id' => 'site:' . $key, 'type' => 'site', 'key' => (string) $key, 'scope' => TemplateRevisionRepo::COLLECTIVE_ID];
+                }
+            }
+            return $dests;
+        }
+
         $key = $row['target_template_key'] ?? null;
         if (empty($row['importable']) || !is_string($key)) {
             return [];

@@ -190,6 +190,46 @@ final class FanaticallyPageCleanup
         return false;
     }
 
+    /**
+     * Replaces each copy of the token by what fits where it is: $inside for a copy
+     * already inside an {if_x}...{/if_x} block of this condition (the blocks matched
+     * as Fanatically matched them), $outside for any other. For a whole picture tag
+     * that needs a condition around it unless the owner already put one there:
+     * adding it again would be the same condition inside itself, which is refused.
+     *
+     * With $build false nothing is built: only the length the text would have,
+     * worked out from the counts, so a size check can come first.
+     *
+     * @return array{content: string, length: int}
+     */
+    public static function replaceGuarded(string $content, string $token, string $name, string $inside, string $outside, bool $build = true): array
+    {
+        $pattern = '/\{if_' . preg_quote($name, '/') . '\}.*?\{\/if_' . preg_quote($name, '/') . '\}/s';
+        $blocks  = preg_match_all($pattern, $content, $found, PREG_OFFSET_CAPTURE) === false ? [] : $found[0];
+
+        // The copies and the blocks are both in order, so one pass over each.
+        $out    = '';
+        $from   = 0;
+        $block  = 0;
+        $length = strlen($content);
+        $offset = 0;
+        while (($at = strpos($content, $token, $offset)) !== false) {
+            while ($block < count($blocks) && $blocks[$block][1] + strlen($blocks[$block][0]) <= $at) {
+                $block++;
+            }
+            $guarded = $block < count($blocks) && $at > $blocks[$block][1];
+            $with    = $guarded ? $inside : $outside;
+            $length += strlen($with) - strlen($token);
+            if ($build) {
+                $out .= substr($content, $from, $at - $from) . $with;
+            }
+            $from   = $at + strlen($token);
+            $offset = $from;
+        }
+
+        return ['content' => $build ? $out . substr($content, $from) : '', 'length' => $length];
+    }
+
     /** Whether any copy of the token sits inside markup: an HTML tag, a script or a style. */
     public static function inMarkup(string $content, string $token): bool
     {

@@ -1141,6 +1141,229 @@ final class FanaticallyTemplateApplyTest extends TestCase
         ];
     }
 
+    // -----------------------------------------------------------------------
+    // The owned pages: one item file draws both (5B-4a)
+    // -----------------------------------------------------------------------
+
+    private const OWNED_PAGE = '<section class="mine">{content}</section>';
+    private const OWNED_ITEM = '<p class="row">{listing_subject}{if_current} ({member_count}){/if_current}</p>';
+
+    /** What the translator makes of an owned page's halves, so the tests say what's saved. */
+    private static function ownedPage(string $view, ?string $page, ?string $item): string
+    {
+        return (new FanaticallyTemplateTranslator())->composeOwned($view, $page, $item)->translatedContent;
+    }
+
+    /**
+     * With no owned page file of the owner's, their owned-listing-item.php is what
+     * both of Fanatically's owned pages showed their own way: its row carries both,
+     * each with its own translation, picked and saved on its own (C19).
+     *
+     * @dataProvider ownedPicks
+     * @param list<string> $picked
+     * @runInSeparateProcess
+     */
+    public function testAnItemWithNoPageOfItsOwnCarriesBothOwnedPages(array $picked): void
+    {
+        $controller = $this->makeController();
+        $this->upload($controller, ['fanatically/templates/display/owned-listing-item.php' => self::OWNED_ITEM]);
+        $row  = $this->rowOf('fanatically/templates/display/owned-listing-item.php');
+        $page = html_entity_decode($this->previewPage($controller), ENT_QUOTES);
+
+        self::assertSame($row, $this->offeredFor($controller, 'site:owned_template'));
+        self::assertSame($row, $this->offeredFor($controller, 'site:past_owned_template'));
+        self::assertStringContainsString("Your owned page, made of Luster's own owned page, with your owned-listing-item.php (the site-wide one) for each fanlisting.", $page);
+        self::assertStringContainsString("Your past page, made of Luster's own past page, with your owned-listing-item.php (the site-wide one) for each fanlisting.", $page);
+        $meta = json_encode($this->meta(), JSON_THROW_ON_ERROR);
+        self::assertStringNotContainsString('{each_current}', $meta, 'The saved preview keeps fingerprints, not the texts');
+
+        $this->post($controller, $this->formForDestinations($controller, $picked));
+
+        $expected = [
+            'site:owned_template'      => self::ownedPage('owned', null, self::OWNED_ITEM),
+            'site:past_owned_template' => self::ownedPage('past', null, self::OWNED_ITEM),
+        ];
+        self::assertNotSame($expected['site:owned_template'], $expected['site:past_owned_template']);
+        foreach ($expected as $dest => $text) {
+            self::assertSame(in_array($dest, $picked, true) ? $text : false, $this->setting(substr($dest, 5)), $dest);
+        }
+        self::assertSame(count($picked), (int) $this->pdo->query('SELECT COUNT(*) FROM lstr_template_revisions WHERE fanlisting_id = ' . TemplateRevisionRepo::COLLECTIVE_ID)->fetchColumn());
+        self::assertStringContainsString(sprintf('Imported %d template', count($picked)), (string) ($_SESSION['lstr_flash_success'] ?? ''));
+    }
+
+    /** @return array<string, array{list<string>}> */
+    public static function ownedPicks(): array
+    {
+        return [
+            'the owned page only' => [['site:owned_template']],
+            'the past page only'  => [['site:past_owned_template']],
+            'both'                => [['site:owned_template', 'site:past_owned_template']],
+        ];
+    }
+
+    /**
+     * A changed owned page carries its page, with the item in it; the item still
+     * carries the past page, which has no file of the owner's. A file can be part of
+     * one page and carry another.
+     *
+     * @runInSeparateProcess
+     */
+    public function testAPageCarriesItselfAndTheItemCarriesTheOtherPage(): void
+    {
+        $controller = $this->makeController();
+        $this->upload($controller, [
+            'fanatically/templates/display/owned-listings.php'     => self::OWNED_PAGE,
+            'fanatically/templates/display/owned-listing-item.php' => self::OWNED_ITEM,
+        ]);
+        $pageRow = $this->rowOf('fanatically/templates/display/owned-listings.php');
+        $itemRow = $this->rowOf('fanatically/templates/display/owned-listing-item.php');
+        $page    = html_entity_decode($this->previewPage($controller), ENT_QUOTES);
+
+        self::assertSame($pageRow, $this->offeredFor($controller, 'site:owned_template'));
+        self::assertSame($itemRow, $this->offeredFor($controller, 'site:past_owned_template'));
+        self::assertStringContainsString('Its owned page comes over as part of fanatically/templates/display/owned-listings.php.', $page);
+
+        $this->post($controller, $this->formForDestinations($controller, ['site:owned_template', 'site:past_owned_template']));
+
+        self::assertSame(self::ownedPage('owned', self::OWNED_PAGE, self::OWNED_ITEM), $this->setting('owned_template'));
+        self::assertSame(self::ownedPage('past', null, self::OWNED_ITEM), $this->setting('past_owned_template'));
+    }
+
+    /**
+     * Fanatically's owned pages always used a collective version over the site-wide
+     * file. The site-wide file it replaced was never shown: listed, never imported
+     * (C20); a site-wide file still used by the other page stays in it.
+     *
+     * @runInSeparateProcess
+     */
+    public function testACollectiveVersionWinsAndTheFileItReplacedWasNeverShown(): void
+    {
+        $controller = $this->makeController();
+        $this->upload($controller, [
+            'fanatically/templates/display/owned-listings.php'                => '<div class="old">{content}</div>',
+            'fanatically/templates/display/collective-owned-listings.php'     => self::OWNED_PAGE,
+            'fanatically/templates/display/owned-listing-item.php'            => '<i>{listing_title}</i>',
+            'fanatically/templates/display/collective-owned-listings-past.php' => '<div class="past">{content}</div>',
+        ]);
+        $page     = html_entity_decode($this->previewPage($controller), ENT_QUOTES);
+        $copySect = substr($page, (int) strpos($page, 'Copy by hand (download to adapt)'));
+
+        self::assertSame($this->rowOf('fanatically/templates/display/collective-owned-listings.php'), $this->offeredFor($controller, 'site:owned_template'));
+        self::assertSame($this->rowOf('fanatically/templates/display/collective-owned-listings-past.php'), $this->offeredFor($controller, 'site:past_owned_template'));
+        self::assertStringContainsString('fanatically/templates/display/owned-listings.php', $copySect);
+        self::assertStringContainsString('Fanatically never showed this file: your collective-owned-listings.php is used instead.', $copySect);
+        // The site-wide item is part of both pages, as each one's line says.
+        self::assertStringContainsString('Your owned page, made of your collective-owned-listings.php, with your owned-listing-item.php (the site-wide one) for each fanlisting.', $page);
+        self::assertStringContainsString('Your past page, made of your collective-owned-listings-past.php, with your owned-listing-item.php (the site-wide one) for each fanlisting.', $page);
+        self::assertStringNotContainsString('fanatically/templates/display/owned-listing-item.php', $copySect, 'It comes over inside both pages');
+
+        $this->post($controller, $this->formForDestinations($controller, ['site:owned_template', 'site:past_owned_template']));
+
+        self::assertSame(self::ownedPage('owned', self::OWNED_PAGE, '<i>{listing_title}</i>'), $this->setting('owned_template'));
+        self::assertSame(self::ownedPage('past', '<div class="past">{content}</div>', '<i>{listing_title}</i>'), $this->setting('past_owned_template'));
+    }
+
+    /**
+     * A collective version that can't be read means Luster can't tell what that page
+     * showed: the page isn't offered, and the site-wide file isn't used instead. The
+     * other page, which doesn't use it, still comes over.
+     *
+     * @runInSeparateProcess
+     */
+    public function testAnUnreadableCollectiveVersionLeavesItsPageAlone(): void
+    {
+        $controller = $this->makeController();
+        $this->upload($controller, [
+            'fanatically/templates/display/owned-listings.php'            => self::OWNED_PAGE,
+            'fanatically/templates/display/collective-owned-listings.php' => "<p>\x01</p>",
+            'fanatically/templates/display/owned-listing-item.php'        => self::OWNED_ITEM,
+        ]);
+        $page = html_entity_decode($this->previewPage($controller), ENT_QUOTES);
+
+        self::assertNull($this->offeredFor($controller, 'site:owned_template'));
+        self::assertStringContainsString("The collective-owned-listings.php couldn't be read, so Luster can't tell what your owned page looked like.", $page);
+        self::assertSame($this->rowOf('fanatically/templates/display/owned-listing-item.php'), $this->offeredFor($controller, 'site:past_owned_template'));
+    }
+
+    /**
+     * A file either page was made from, changed in the saved preview, and nothing is
+     * imported; a page the file no longer carries can't be imported from it either.
+     *
+     * @dataProvider ownedPartsDamaged
+     * @param array<string, string> $damage what the saved entry says instead
+     * @runInSeparateProcess
+     */
+    public function testAnOwnedPartChangedSinceThePreviewImportsNothing(string $damaged, array $damage, string $message): void
+    {
+        $controller = $this->makeController();
+        $this->upload($controller, [
+            'fanatically/templates/display/owned-listing-item.php' => self::OWNED_ITEM,
+            'fanatically/templates/display/members.php'            => '<p>{members}</p>',
+        ]);
+        $form = $this->formForDestinations($controller, ['site:owned_template', 'site:past_owned_template']);
+
+        $path  = $this->base . '/storage/cache/tpl_rescue_' . $_SESSION['lstr_tpl_rescue_handle'] . '.entries';
+        $lines = file($path);
+        self::assertIsArray($lines);
+        foreach ($lines as $i => $line) {
+            $entry = json_decode($line, true);
+            if (($entry['path'] ?? '') === $damaged) {
+                $lines[$i] = json_encode($damage + $entry) . "\n";
+            }
+        }
+        file_put_contents($path, implode('', $lines));
+
+        $this->post($controller, $form);
+
+        self::assertNotContains('COMMIT', $this->pdo->statements);
+        self::assertFalse($this->setting('owned_template'));
+        self::assertFalse($this->setting('past_owned_template'));
+        self::assertStringContainsString($message, (string) ($_SESSION['lstr_flash_error'] ?? ''));
+    }
+
+    /** @return array<string, array{string, array<string, string>, string}> */
+    public static function ownedPartsDamaged(): array
+    {
+        $site = 'fanatically/templates/display/';
+
+        return [
+            'the item changed' => [$site . 'owned-listing-item.php', ['content' => '<p>{listing_url}</p>'], 'the saved preview is incomplete or damaged'],
+            // The item no longer carries the past page: a past page file appeared.
+            'a past page appearing' => [$site . 'members.php', ['kind' => 'owned-listings-past.php', 'content' => '<div>{content}</div>'], 'would come out differently now'],
+        ];
+    }
+
+    /**
+     * A file with two pages downloads the one asked for (?dest=), each as it would be
+     * saved, and nothing for a page it doesn't have, or with none named.
+     *
+     * @runInSeparateProcess
+     */
+    public function testAFileWithTwoPagesDownloadsTheOneAskedFor(): void
+    {
+        $controller = $this->makeController();
+        $this->upload($controller, [
+            'fanatically/templates/display/owned-listing-item.php' => self::OWNED_ITEM,
+            'fanatically/templates/display/stats.php'              => '<p>{title}</p>',
+        ]);
+        $row  = (string) $this->rowOf('fanatically/templates/display/owned-listing-item.php');
+        $get  = function (array $query) use ($controller): array {
+            unset($_SESSION['lstr_flash_error']);
+            ob_start();
+            $response = $controller->templateDownload(new Request($query, [], ['REQUEST_METHOD' => 'GET'], [], []), []);
+            return [(string) ob_get_clean(), $response->getRedirectUrl(), $_SESSION['lstr_flash_error'] ?? null];
+        };
+
+        self::assertSame(self::ownedPage('owned', null, self::OWNED_ITEM), $get(['id' => $row, 'dest' => 'owned_template'])[0]);
+        self::assertSame(self::ownedPage('past', null, self::OWNED_ITEM), $get(['id' => $row, 'dest' => 'past_owned_template'])[0]);
+        foreach ([['id' => $row], ['id' => $row, 'dest' => 'codes_template'], ['id' => (string) $this->rowOf('fanatically/templates/display/stats.php'), 'dest' => 'owned_template']] as $query) {
+            [$body, $redirect, $error] = $get($query);
+            self::assertSame('', $body, json_encode($query));
+            self::assertStringEndsWith('/admin/import/fanatically/templates/preview', (string) $redirect);
+            self::assertNotNull($error);
+        }
+    }
+
     /**
      * Fanatically's own download ships collective-affiliates.php and
      * collective-codes.php unchanged, so nothing is offered for the collective
@@ -1162,6 +1385,8 @@ final class FanaticallyTemplateApplyTest extends TestCase
         $page = $this->previewPage($controller);
         self::assertStringNotContainsString('name="pick[site:collective_affiliates_section_template]"', $page);
         self::assertStringNotContainsString('name="pick[site:collective_codes_template]"', $page);
+        self::assertStringNotContainsString('name="pick[site:owned_template]"', $page, 'Its owned pages are its defaults too');
+        self::assertStringNotContainsString('name="pick[site:past_owned_template]"', $page);
         $defaults = (string) strstr(html_entity_decode($page, ENT_QUOTES), "Fanatically's own defaults");
         self::assertStringContainsString('templates/display/collective-affiliates.php', $defaults);
         self::assertStringContainsString('templates/display/collective-codes.php', $defaults);
@@ -1185,11 +1410,15 @@ final class FanaticallyTemplateApplyTest extends TestCase
             'templates/display/join.php'           => str_repeat('{form}', 80_000),
             'templates/display/affiliates.php'     => str_repeat('{affiliates}', 40_000),
             'templates/display/affiliate-item.php' => str_repeat('<b>{affiliate_name}</b>', 20_000),
+            // {content} is five copies of the item: refused as copies, before any is built.
+            'templates/display/owned-listings.php'     => str_repeat('{content}', 50_000),
+            'templates/display/owned-listing-item.php' => self::OWNED_ITEM,
         ]);
 
         $page = html_entity_decode($this->previewPage($controller), ENT_QUOTES);
         self::assertStringContainsString('Your page has {codes_list} more than once', $page);
         self::assertStringContainsString('Your page has {form} more than once', $page);
+        self::assertStringContainsString('Your page has {content} more than once', $page);
         self::assertStringContainsString('Translated, this page would be', $page, 'The item alone is too big, so the page is refused before it\'s built');
         self::assertLessThan(128 * 1024 * 1024, memory_get_peak_usage());
     }

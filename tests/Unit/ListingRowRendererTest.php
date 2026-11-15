@@ -910,6 +910,30 @@ final class ListingRowRendererTest extends TestCase
     }
 
     // -----------------------------------------------------------------------
+    // Tokens for Fanatically's owned item (5B-4a)
+    // -----------------------------------------------------------------------
+
+    /** {listing_subject_or_title}: the subject, or the title when there's none, as on the Stats page. */
+    public function testSubjectOrTitleFallsBackToTheTitle(): void
+    {
+        self::assertSame('Test Subject', ListingRowRenderer::render($this->makeListing(), '{listing_subject_or_title}', [], ''));
+        self::assertSame('Test Listing', ListingRowRenderer::render($this->makeListing(subject: ''), '{listing_subject_or_title}', [], ''));
+        self::assertSame('A &amp; B', ListingRowRenderer::render($this->makeListing(name: 'A & B', subject: ''), '{listing_subject_or_title}', [], ''));
+    }
+
+    /** {if_listing_category} and {if_date_opened}: shown only when there's one to show. */
+    public function testCategoryAndOpenedDateConditionsBothWays(): void
+    {
+        $tpl = '{if_listing_category}[{listing_category}]{/if_listing_category}{if_date_opened}<{date_opened}>{/if_date_opened}';
+
+        self::assertSame('[Anime]<2020-01-05>', ListingRowRenderer::render($this->makeListing(opened: '2020-01-05'), $tpl, [], '', 'Anime'));
+        self::assertSame('', ListingRowRenderer::render($this->makeListing(), $tpl, [], '', ''));
+        self::assertSame('<2020-01-05>', ListingRowRenderer::render($this->makeListing(opened: '2020-01-05'), $tpl, [], '', ''));
+        self::assertSame('[Anime]', ListingRowRenderer::render($this->makeListing(opened: ''), $tpl, [], '', 'Anime'));
+        self::assertSame('', ListingRowRenderer::render($this->makeListing(opened: '0000-00-00'), $tpl, [], '', ''), 'An old zero date is no date');
+    }
+
+    // -----------------------------------------------------------------------
     // Lifecycle (Closed / Adopted Out)
     // -----------------------------------------------------------------------
 

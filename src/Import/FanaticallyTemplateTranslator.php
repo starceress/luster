@@ -15,7 +15,9 @@ declare(strict_types=1);
 
 namespace Luster\Import;
 
+use Luster\Core\TemplateEngine;
 use Luster\Repositories\ListingSettingsRepo;
+use Luster\Repositories\SiteSettingsRepo;
 
 /**
  * Translates Fanatically template tokens to Luster equivalents.
@@ -129,8 +131,8 @@ final class FanaticallyTemplateTranslator
         'codes'              => 'codes_template',
         'collective_stats'   => 'collective_stats_template',
         'owned_listings'     => 'owned_template',
-        'owned_listings_past' => null,           // Past listings page: no translation rules for it yet
-        'owned_listing_item' => null,            // Row template; structurally incompatible
+        'owned_listings_past' => 'past_owned_template',
+        'owned_listing_item' => 'owned_template', // the rows of both owned pages (composeOwned())
         'joined_listings'    => 'joined_template',
         'affiliate_item'     => 'affiliates_section_template', // half of the affiliates page (composeAffiliates())
         'wishlist'           => 'wishlist_template',
@@ -245,29 +247,12 @@ final class FanaticallyTemplateTranslator
             // wishlist count, random and latest joined, the pictures and the FFF badge.
         ],
 
-        'owned_listings' => [
-            '{current_count}'        => '{current_owned_count}',
-            '{pending_count}'        => '{pending_owned_count}',
-            '{upcoming_count}'       => '{upcoming_owned_count}',
-            '{closed_count}'         => '{closed_owned_count}',
-            '{adopted_out_count}'    => '{adopted_out_owned_count}',
-            '{if_current_listings}'  => '{if_current_listings}',
-            '{/if_current_listings}' => '{/if_current_listings}',
-            '{if_pending_listings}'  => '{if_pending_listings}',
-            '{/if_pending_listings}' => '{/if_pending_listings}',
-            '{if_upcoming_listings}' => '{if_upcoming_listings}',
-            '{/if_upcoming_listings}'=> '{/if_upcoming_listings}',
-            '{if_closed_listings}'   => '{if_closed_listings}',
-            '{/if_closed_listings}'  => '{/if_closed_listings}',
-            '{if_adopted_out_listings}'  => '{if_adopted_out_listings}',
-            '{/if_adopted_out_listings}' => '{/if_adopted_out_listings}',
-            // No exact Luster match: the list blocks {content}, {current_content},
-            // {pending_content}, {upcoming_content} (Luster uses {each_current} loops instead),
-            // {count} and {if_listings} (they follow the page's view, not always "current"),
-            // {no_listings}, {if_no_listings}, {affiliate_count}, {total_affiliate_count},
-            // {if_affiliates}, {if_total_affiliates} (the owned page doesn't fill them),
-            // {category_nav}, {category_dropdown} and their conditions.
-        ],
+        // Fanatically fills the same tokens on both owned pages. The list blocks
+        // ({content}, {current_content}, ...) become Luster's loops with the item in
+        // them (composeOwned()), {if_listings} is unwrapped, and what Luster can't
+        // show is left out (LEFT_OUT).
+        'owned_listings'      => self::OWNED_PAGE_MAP,
+        'owned_listings_past' => self::OWNED_PAGE_MAP,
 
         'joined_listings' => [
             '{current_count}'       => '{current_count}',
@@ -449,6 +434,51 @@ final class FanaticallyTemplateTranslator
                 'pagination' => 'the page links (Luster puts its own after the codes)',
             ],
         ],
+        'owned_listings'      => self::OWNED_PAGE_LEFT_OUT,
+        'owned_listings_past' => self::OWNED_PAGE_LEFT_OUT,
+        // Luster's last-updated date also counts the newest member, so it isn't
+        // Fanatically's.
+        'owned_listing_item' => [
+            'conditions' => [
+                'last_updated' => 'the last-updated date',
+                'affiliates'   => "each fanlisting's affiliate count",
+                'screenshot'   => 'the screenshot',
+            ],
+            'values' => [
+                'last_updated'    => 'the last-updated date',
+                'affiliate_count' => "each fanlisting's affiliate count",
+                'screenshot'      => 'the screenshot',
+                'screenshot_url'  => 'the screenshot',
+            ],
+        ],
+    ];
+
+    /**
+     * What Luster can't show on Fanatically's owned pages: its empty message (Luster
+     * shows its own, and never draws the template with no listings), the menus
+     * (Luster draws its own category menu above the list) and the affiliate counts.
+     *
+     * @var array{conditions: array<string, string>, values: array<string, string>}
+     */
+    private const OWNED_PAGE_LEFT_OUT = [
+        'conditions' => [
+            'no_listings'       => 'the "no fanlistings" message (Luster shows its own when there are none)',
+            'category_nav'      => 'the category menu (Luster draws its own above the list)',
+            'category_dropdown' => 'the category menu (Luster draws its own above the list)',
+            'category_list'     => 'the category menu (Luster draws its own above the list)',
+            'status_nav'        => 'the Closed / Adopted Out menu',
+            'affiliates'        => 'the affiliate counts',
+            'total_affiliates'  => 'the affiliate counts',
+        ],
+        'values' => [
+            'no_listings'           => 'the "no fanlistings" message (Luster shows its own when there are none)',
+            'category_nav'          => 'the category menu (Luster draws its own above the list)',
+            'category_dropdown'     => 'the category menu (Luster draws its own above the list)',
+            'category_list'         => 'the category menu (Luster draws its own above the list)',
+            'status_nav'            => 'the Closed / Adopted Out menu',
+            'affiliate_count'       => 'the affiliate counts',
+            'total_affiliate_count' => 'the affiliate counts',
+        ],
     ];
 
     /**
@@ -479,7 +509,134 @@ final class FanaticallyTemplateTranslator
             '{apply_button}'    => 'its apply button',
             '{apply_form}'      => 'its application form',
         ],
+        'owned_listings'      => self::OWNED_PAGE_BLOCKS,
+        'owned_listings_past' => self::OWNED_PAGE_BLOCKS,
     ];
+
+    /** @var array<string, string> */
+    private const OWNED_PAGE_BLOCKS = [
+        '{content}'             => 'its fanlistings',
+        '{current_content}'     => 'its current fanlistings',
+        '{pending_content}'     => 'its pending fanlistings',
+        '{upcoming_content}'    => 'its upcoming fanlistings',
+        '{closed_content}'      => 'its closed fanlistings',
+        '{adopted_out_content}' => 'its adopted-out fanlistings',
+    ];
+
+    /**
+     * The tokens Fanatically fills on both owned pages that Luster's owned
+     * templates fill the same (ListingRowRenderer::renderTemplate()). Each count is
+     * the view's, as Luster draws a template for one view at a time.
+     *
+     * @var array<string, string>
+     */
+    private const OWNED_PAGE_MAP = [
+        '{count}'                    => '{total_count}',
+        '{current_count}'            => '{current_owned_count}',
+        '{pending_count}'            => '{pending_owned_count}',
+        '{upcoming_count}'           => '{upcoming_owned_count}',
+        '{closed_count}'             => '{closed_owned_count}',
+        '{adopted_out_count}'        => '{adopted_out_owned_count}',
+        '{if_current_listings}'      => '{if_current_listings}',
+        '{/if_current_listings}'     => '{/if_current_listings}',
+        '{if_pending_listings}'      => '{if_pending_listings}',
+        '{/if_pending_listings}'     => '{/if_pending_listings}',
+        '{if_upcoming_listings}'     => '{if_upcoming_listings}',
+        '{/if_upcoming_listings}'    => '{/if_upcoming_listings}',
+        '{if_closed_listings}'       => '{if_closed_listings}',
+        '{/if_closed_listings}'      => '{/if_closed_listings}',
+        '{if_adopted_out_listings}'  => '{if_adopted_out_listings}',
+        '{/if_adopted_out_listings}' => '{/if_adopted_out_listings}',
+    ];
+
+    /**
+     * Fanatically's two owned pages, which one item file draws the rows of, and the
+     * Luster template each becomes: the Past view's, and the one Luster's other
+     * views use (All Listings shows every status). 'statuses': the loops {content}
+     * stands for. 'loop': the one loop of Luster's built-in template, which holds
+     * every status at once and is split into these for an owner's item.
+     *
+     * @var array<string, array{type: string, key: string, statuses: list<string>, loop: string}>
+     */
+    private const OWNED_PAGES = [
+        'owned' => [
+            'type'     => 'owned_listings',
+            'key'      => 'owned_template',
+            'statuses' => ['current', 'pending', 'upcoming', 'closed', 'adopted_out'],
+            'loop'     => 'listing',
+        ],
+        'past' => [
+            'type'     => 'owned_listings_past',
+            'key'      => 'past_owned_template',
+            'statuses' => ['closed', 'adopted_out'],
+            'loop'     => 'past',
+        ],
+    ];
+
+    /** The block for each status's own section, on either page. @var array<string, string> */
+    private const OWNED_SECTION_BLOCKS = [
+        '{current_content}'     => 'current',
+        '{pending_content}'     => 'pending',
+        '{upcoming_content}'    => 'upcoming',
+        '{closed_content}'      => 'closed',
+        '{adopted_out_content}' => 'adopted_out',
+    ];
+
+    /** Fanatically's {status_label} for each status. @var array<string, string> */
+    private const OWNED_STATUS_LABELS = [
+        'current'     => 'Current',
+        'pending'     => 'Pending',
+        'upcoming'    => 'Upcoming',
+        'closed'      => 'Closed',
+        'adopted_out' => 'Adopted Out',
+    ];
+
+    /**
+     * Fanatically's owned-listing-item.php tokens, each to the token Luster's owned
+     * loops fill for one listing (TemplateContracts::rowTokens()). What's the same
+     * for every row of a loop isn't here: OWNED_ITEM_FIXED is worked out per loop.
+     * {listing_image} is a whole picture (OWNED_IMAGE).
+     *
+     * @var array<string, string>
+     */
+    private const OWNED_ITEM_MAP = [
+        '{listing_title}'    => '{listing_title}',
+        // Fanatically shows the title when there's no subject.
+        '{listing_subject}'  => '{listing_subject_or_title}',
+        '{listing_url}'      => '{listing_url}',
+        '{member_count}'     => '{member_count}',
+        '{pending_count}'    => '{member_pending_count}',
+        '{countries_count}'  => '{country_count}',
+        '{categories}'       => '{listing_category}',
+        '{opened_date}'      => '{date_opened}',
+        '{if_image}'         => '{if_listing_image}',
+        '{/if_image}'        => '{/if_listing_image}',
+        '{if_url}'           => '{if_listing_url}',
+        '{/if_url}'          => '{/if_listing_url}',
+        '{if_no_url}'        => '{if_no_listing_url}',
+        '{/if_no_url}'       => '{/if_no_listing_url}',
+        '{if_pending}'       => '{if_pending}',
+        '{/if_pending}'      => '{/if_pending}',
+        '{if_countries}'     => '{if_countries}',
+        '{/if_countries}'    => '{/if_countries}',
+        '{if_categories}'    => '{if_listing_category}',
+        '{/if_categories}'   => '{/if_listing_category}',
+        '{if_opened_date}'   => '{if_date_opened}',
+        '{/if_opened_date}'  => '{/if_date_opened}',
+    ];
+
+    /**
+     * What's the same for every row of one of Luster's owned loops, so each loop's
+     * copy of the item has it worked out (ownedItemFor()): the section the row is
+     * in ({if_current}: Fanatically's current section), its status, and the label.
+     */
+    private const OWNED_ITEM_FIXED = [
+        'conditions' => ['current', 'not_current', 'closed', 'adopted_out', 'upcoming'],
+        'values'     => ['{status}', '{status_label}'],
+    ];
+
+    /** Fanatically's whole picture tag for {listing_image}, with Luster's address in it. */
+    private const OWNED_IMAGE = '<img src="{listing_image_url}" alt="{listing_subject_or_title}" style="max-width:300px; height:auto; display:block;">';
 
     /**
      * Fanatically's affiliate-item.php tokens, each to the token Luster's
@@ -597,6 +754,17 @@ final class FanaticallyTemplateTranslator
         }
         if ($type === 'affiliate_item') {
             return $this->composeAffiliates(null, $content);
+        }
+        // The owned pages too: a page with Luster's default rows, or the item inside
+        // Luster's own owned page.
+        if ($type === 'owned_listings') {
+            return $this->composeOwned('owned', $content, null);
+        }
+        if ($type === 'owned_listings_past') {
+            return $this->composeOwned('past', $content, null);
+        }
+        if ($type === 'owned_listing_item') {
+            return $this->composeOwned('owned', null, $content);
         }
 
         $containsPhp = $this->detectPhp($content);
@@ -979,6 +1147,260 @@ final class FanaticallyTemplateTranslator
         $part = self::partOf($text, $open, $close);
 
         return substr($part, strlen($open), strlen($part) - strlen($open) - strlen($close));
+    }
+
+    /**
+     * One of Fanatically's owned pages ($view: 'owned' or 'past', OWNED_PAGES) as a
+     * Luster template: the page with the item (owned-listing-item.php) in one of
+     * Luster's loops for each status it lists. Fanatically drew each half from its
+     * collective version, else the site-wide file, else its default; the caller
+     * works out which, and names them for the reasons.
+     *
+     * A null half is Luster's own: its built-in owned (or past) template, whose one
+     * loop holds every status and so is split into a loop per status; its row for
+     * the item.
+     *
+     * Each loop gets its own copy of the item, with what's the same for all its rows
+     * worked out (ownedItemFor()): Fanatically's {if_current} meant its current
+     * section, and every row in a loop has that loop's status. Every copy counts
+     * towards the size, which is worked out before the page is built.
+     */
+    public function composeOwned(string $view, ?string $page, ?string $item, string $pageName = 'its owned-listings.php', string $itemName = 'its owned-listing-item.php'): TranslationResult
+    {
+        $spec     = self::OWNED_PAGES[$view];
+        $key      = $spec['key'];
+        $original = $page ?? $item ?? '';
+        $comments = false;
+        $leftOut  = [];
+        $notes    = ['Fanatically grouped your fanlistings under category headings, unless you turned them off. Luster lists them without, with its own category menu above the list.'];
+
+        $default = (string) SiteSettingsRepo::collectiveDefaults()[$key];
+        $open    = '{each_' . $spec['loop'] . '}';
+        $close   = '{/each_' . $spec['loop'] . '}';
+        $row     = self::innerOf($default, $open, $close);
+        if ($item !== null) {
+            $done     = $this->translateOwnedItem($item, $itemName);
+            $comments = $done['comments'];
+            $leftOut  = $done['left_out'];
+            if ($done['content'] === null) {
+                return $this->composedResult($key, $original, false, $done['unmapped'], $done['php'], $done['reason'], $comments, $leftOut, $notes);
+            }
+            $row = $done['content'];
+        }
+
+        // A copy of the item for each status (each no longer than the item checked
+        // above, plus a few letters per {status}).
+        $copies = [];
+        foreach (array_keys(self::OWNED_STATUS_LABELS) as $status) {
+            $copies[$status] = self::ownedItemFor($row, $status);
+        }
+
+        if ($page === null) {
+            // Luster's own page, its one loop split into a loop per status.
+            $loop      = self::partOf($default, $open, $close);
+            $loops     = self::ownedLoops($copies, $spec['statuses']);
+            $projected = strlen($default) - strlen($loop) + strlen($loops);
+            if ($projected > self::MAX_TEMPLATE_BYTES) {
+                return $this->composedResult($key, $original, false, [], false, $this->tooBigReason($projected), $comments, $leftOut, $notes);
+            }
+            $translated = substr_replace($default, $loops, (int) strpos($default, $loop), strlen($loop));
+            $reason     = TemplateContracts::missing($key, $translated);
+
+            return $this->composedResult($key, $translated, $reason === null, [], false, $reason, $comments, $leftOut, $notes);
+        }
+
+        [$working, $pageComments] = FanaticallyPageCleanup::stripComments($spec['type'], $page);
+        $comments = $comments || $pageComments;
+        if ($this->detectPhp($working)) {
+            return $this->composedResult($key, $original, false, [], true, null, $comments, $leftOut, $notes);
+        }
+        // {if_listings} is always on where Luster uses the template: Luster only
+        // draws it when the view has listings.
+        $working = FanaticallyPageCleanup::unwrap($working, 'listings');
+        $cleaned = FanaticallyPageCleanup::leaveOut($working, self::LEFT_OUT[$spec['type']]['conditions'], self::LEFT_OUT[$spec['type']]['values']);
+        $working = $cleaned['content'];
+        $leftOut = array_values(array_unique(array_merge($cleaned['left_out'], $leftOut)));
+
+        $tokenMap = self::TOKEN_MAPS[$spec['type']];
+        $unmapped = $this->unmappedTokens($working, $tokenMap, $key, array_keys(self::OWNED_PAGE_BLOCKS));
+        // Checked on the owner's page before anything is built.
+        $problem = $this->blockProblem($spec['type'], $working) ?? ($cleaned['in_tag'] !== [] ? $this->inTagReason($cleaned['in_tag']) : null);
+        if ($problem !== null) {
+            return $this->composedResult($key, $original, false, $unmapped, false, $problem, $comments, $leftOut, $notes);
+        }
+        $blocks = ['{content}' => self::ownedLoops($copies, $spec['statuses'])];
+        foreach (self::OWNED_SECTION_BLOCKS as $token => $status) {
+            $blocks[$token] = self::ownedLoops($copies, [$status]);
+        }
+        $replacements = $tokenMap + $blocks;
+        $projected    = $this->projectedLength($working, $replacements);
+        if ($projected > self::MAX_TEMPLATE_BYTES) {
+            return $this->composedResult($key, $original, false, $unmapped, false, $this->tooBigReason($projected), $comments, $leftOut, $notes);
+        }
+
+        $translated = strtr($working, $replacements);
+        $stray      = FanaticallyPageCleanup::unbalancedCondition($translated);
+        $reason     = $stray !== null ? $this->unbalancedReason($stray, $tokenMap) : TemplateContracts::missing($key, $translated);
+
+        // What the page has no place for, where Luster would list it with this template.
+        $missing = array_values(array_filter($spec['statuses'], static fn(string $s): bool => !str_contains($translated, '{each_' . $s . '}')));
+        if ($missing !== [] && $reason === null) {
+            $names   = array_map(static fn(string $s): string => strtolower(str_replace(' ', '-', self::OWNED_STATUS_LABELS[$s])), $missing);
+            $list    = count($names) > 1 ? implode(', ', array_slice($names, 0, -1)) . ' or ' . end($names) : $names[0];
+            $notes[] = $view === 'past'
+                ? sprintf('Your past page has no place for %s fanlistings, so Luster\'s Past view won\'t show them.', $list)
+                : sprintf('Your page has no place for %s fanlistings. Luster uses this template for each view of your owned fanlistings, All Listings included, so they won\'t show in those views.', $list);
+        }
+        if ($view === 'owned' && preg_match('/\{if_(pending|upcoming)_listings\}/', $working) === 1) {
+            $notes[] = 'Luster\'s Pending and Upcoming views have a heading of their own, so a heading of yours inside {if_pending_listings} or {if_upcoming_listings} shows under it.';
+        }
+
+        return $this->composedResult($key, $translated, $unmapped === [] && $reason === null, $unmapped, false, $reason, $comments, $leftOut, $notes);
+    }
+
+    /**
+     * The owned item tokens and what each becomes, so a test can check every one is
+     * a token Luster's owned loops fill.
+     *
+     * @return array<string, string>
+     */
+    public static function ownedItemMap(): array
+    {
+        return self::OWNED_ITEM_MAP;
+    }
+
+    /**
+     * Fanatically's owned-listing-item.php in Luster's terms, ready to copy into each
+     * loop: mapped, each picture Fanatically's own tag with Luster's address (its
+     * condition added only where the owner's {if_image} isn't already around it),
+     * and what Luster can't show left out. What's fixed per loop (OWNED_ITEM_FIXED)
+     * is still as Fanatically wrote it, for ownedItemFor(). Null content, with why,
+     * when it can't come over. Only its HTML comments come out, as Fanatically did.
+     *
+     * @return array{content: ?string, unmapped: list<string>, php: bool, reason: ?string, comments: bool, left_out: list<string>}
+     */
+    private function translateOwnedItem(string $item, string $itemName): array
+    {
+        [$working, $comments] = FanaticallyPageCleanup::stripComments('owned_listing_item', $item);
+        $refused = static fn(array $unmapped, bool $php, ?string $reason, array $leftOut = []): array
+            => ['content' => null, 'unmapped' => $unmapped, 'php' => $php, 'reason' => $reason, 'comments' => $comments, 'left_out' => $leftOut];
+
+        if ($this->detectPhp($working)) {
+            return $refused([], true, ucfirst($itemName) . ' has PHP in it, which Luster never runs. Copy this one by hand.');
+        }
+        $cleaned = FanaticallyPageCleanup::leaveOut($working, self::LEFT_OUT['owned_listing_item']['conditions'], self::LEFT_OUT['owned_listing_item']['values']);
+        $working = $cleaned['content'];
+        $leftOut = $cleaned['left_out'];
+        if ($cleaned['in_tag'] !== []) {
+            return $refused([], false, 'In ' . $itemName . ': ' . $this->inTagReason($cleaned['in_tag']), $leftOut);
+        }
+
+        // Every token must be one Luster's loops fill, one worked out per loop, or
+        // the picture.
+        $fixed = ['{listing_image}' => true];
+        foreach (self::OWNED_ITEM_FIXED['conditions'] as $name) {
+            $fixed['{if_' . $name . '}'] = $fixed['{/if_' . $name . '}'] = true;
+        }
+        foreach (self::OWNED_ITEM_FIXED['values'] as $token) {
+            $fixed[$token] = true;
+        }
+        preg_match_all('/\{\/?\w[\w-]*\}/', $working, $matches);
+        $unmapped = [];
+        foreach (array_unique($matches[0]) as $token) {
+            if (!isset($fixed[$token]) && (!isset(self::OWNED_ITEM_MAP[$token]) || !TemplateContracts::acceptsRow('owned_template', self::OWNED_ITEM_MAP[$token]))) {
+                $unmapped[] = $token;
+            }
+        }
+        sort($unmapped);
+        if ($unmapped !== []) {
+            return $refused($unmapped, false, sprintf('%s uses %s, which Luster has no match for. Copy this one by hand.', ucfirst($itemName), self::tokensForReason($unmapped)), $leftOut);
+        }
+        // The picture is a whole tag: inside another tag, it would break that tag.
+        if (FanaticallyPageCleanup::inMarkup($working, '{listing_image}')) {
+            return $refused([], false, sprintf('%s has {listing_image} inside an HTML tag (or a script or style), where Luster can\'t put a picture. Copy this one by hand.', ucfirst($itemName)), $leftOut);
+        }
+
+        // The size first, from counts: the map, then the pictures. {listing_image} isn't
+        // in the map, so the two add up. A picture outside the owner's {if_image} (by
+        // then {if_listing_image}) gets that condition around it.
+        $outside   = '{if_listing_image}' . self::OWNED_IMAGE . '{/if_listing_image}';
+        $pictures  = FanaticallyPageCleanup::replaceGuarded($working, '{listing_image}', 'image', self::OWNED_IMAGE, $outside, false);
+        $projected = $this->projectedLength($working, self::OWNED_ITEM_MAP) + $pictures['length'] - strlen($working);
+        if ($projected > self::MAX_TEMPLATE_BYTES) {
+            return $refused([], false, $this->tooBigReason($projected), $leftOut);
+        }
+
+        $mapped     = strtr($working, self::OWNED_ITEM_MAP);
+        $translated = FanaticallyPageCleanup::replaceGuarded($mapped, '{listing_image}', 'listing_image', self::OWNED_IMAGE, $outside)['content'];
+        $stray      = FanaticallyPageCleanup::unbalancedCondition($translated);
+        if ($stray !== null) {
+            return $refused([], false, 'In ' . $itemName . ': ' . $this->unbalancedReason($stray, self::OWNED_ITEM_MAP), $leftOut);
+        }
+
+        return ['content' => $translated, 'unmapped' => [], 'php' => false, 'reason' => null, 'comments' => $comments, 'left_out' => $leftOut];
+    }
+
+    /**
+     * The item's copy for one of Luster's owned loops: every row in it has this
+     * status, and only the current loop is Fanatically's current section.
+     */
+    private static function ownedItemFor(string $item, string $status): string
+    {
+        $copy = TemplateEngine::conditionals($item, [
+            'current'     => $status === 'current',
+            'not_current' => $status !== 'current',
+            'closed'      => $status === 'closed',
+            'adopted_out' => $status === 'adopted_out',
+            'upcoming'    => $status === 'upcoming',
+        ]);
+
+        return strtr($copy, ['{status}' => $status, '{status_label}' => self::OWNED_STATUS_LABELS[$status]]);
+    }
+
+    /**
+     * Luster's loop for each of these statuses, each with its copy of the item.
+     *
+     * @param array<string, string> $copies status => the item's copy
+     * @param list<string>          $statuses
+     */
+    private static function ownedLoops(array $copies, array $statuses): string
+    {
+        $loops = '';
+        foreach ($statuses as $status) {
+            $loops .= '{each_' . $status . '}' . $copies[$status] . '{/each_' . $status . '}';
+        }
+
+        return $loops;
+    }
+
+    /**
+     * A composed page's result: the translation when it comes over, else the
+     * owner's original text with why not.
+     *
+     * @param list<string> $unmapped
+     * @param list<string> $leftOut
+     * @param list<string> $notes
+     */
+    private function composedResult(string $key, string $content, bool $importable, array $unmapped, bool $php, ?string $reason, bool $comments, array $leftOut, array $notes): TranslationResult
+    {
+        // Can't happen when the size worked out above is right; kept as a backstop.
+        if ($importable && strlen($content) > self::MAX_TEMPLATE_BYTES) {
+            $importable = false;
+            $reason   ??= $this->tooBigReason(strlen($content));
+        }
+
+        return new TranslationResult(
+            translatedContent:    $content,
+            unmappedTokens:       $unmapped,
+            containsPhp:          $php,
+            unsupportedStructure: false,
+            targetTemplateKey:    $key,
+            importable:           $importable,
+            manualOnlyReason:     $reason,
+            commentsRemoved:      $comments,
+            leftOut:              $leftOut,
+            notes:                $notes,
+        );
     }
 
     /**
