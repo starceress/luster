@@ -74,17 +74,18 @@ final class TemplateContracts
         'past_owned_template' => self::OWNED_PAGE,
         // public/embed/joined.php, through JoinedListingRowRenderer's section mode
         'joined_template' => [
-            'values'       => ['current_count'],
-            'conditions'   => ['current_listings'],
+            'values'       => ['current_count', 'total_count'],
+            'conditions'   => ['current_listings', 'no_current_listings'],
             'needs'        => [],
             'needs_one_of' => ['each_current_joined'],
             'why'          => "Luster lists your joined fanlistings with its own list block, and this template doesn't have one, "
                 . "because Fanatically builds that list itself. Copy your design around Luster's list by hand.",
         ],
-        // public/embed/wishlist.php
+        // public/embed/wishlist.php: a section for each kind of entry, and whether
+        // the page has any at all
         'wishlist_template' => [
-            'values'       => [],
-            'conditions'   => [],
+            'values'       => ['site_name'],
+            'conditions'   => ['has_top', 'has_wanted', 'has_granted', 'has_items', 'no_items'],
             'needs'        => [],
             'needs_one_of' => ['each_wishlist_item', 'each_wishlist_item_top', 'each_wishlist_item_wanted', 'each_wishlist_item_granted'],
             'why'          => "Luster lists your wishlist with its own list blocks, and this template doesn't have one, "
@@ -136,6 +137,21 @@ final class TemplateContracts
         // The same rows in every owned loop; the check draws the one its view lists.
         'owned_template'      => ['loop' => 'each_current'] + self::OWNED_ROW_VALUES,
         'past_owned_template' => ['loop' => 'each_past'] + self::OWNED_ROW_VALUES,
+        // JoinedListingRowRenderer::render()
+        'joined_template' => [
+            'loop'       => 'each_current_joined',
+            'values'     => ['listing_subject', 'listing_url', 'listing_category', 'listing_type', 'listing_image_url',
+                             'date_joined', 'listing_status'],
+            'conditions' => ['listing_image', 'no_listing_image'],
+        ],
+        // public/embed/wishlist.php's row: the same in every wishlist loop; the check
+        // draws the one with every entry in it.
+        'wishlist_template' => [
+            'loop'       => 'each_wishlist_item',
+            'values'     => ['item_subject', 'item_url', 'item_type', 'item_category', 'item_description', 'item_image_url'],
+            'conditions' => ['item_url', 'no_item_url', 'item_category', 'item_description', 'item_image',
+                             'type_top', 'type_wanted', 'type_granted'],
+        ],
     ];
 
     /**

@@ -154,16 +154,21 @@ final class ImportController extends AdminController
 
     /**
      * Fanatically's list pages, each joined from a page file and an item file into
-     * one collective template (FanaticallyTemplateTranslator::composeOwned()).
+     * one collective template (FanaticallyTemplateTranslator::composeList()).
      * Fanatically only ever shows them for the whole collective, so each half is its
      * collective version, else the site-wide file, else the default. One item file
-     * can be half of two pages: then its row has an output for each.
+     * can be half of two pages: then its row has an output for each. The joined page
+     * is one file, with no item.
      *
-     * @var array<string, array{view: string, page: string, item: string, what: string}>
+     * 'each' is what the item draws, in words.
+     *
+     * @var array<string, array{view: string, page: string, item: ?string, what: string, each: string}>
      */
     private const TPL_RESCUE_LIST_PAGES = [
-        'owned_template'      => ['view' => 'owned', 'page' => 'owned-listings.php',      'item' => 'owned-listing-item.php', 'what' => 'owned page'],
-        'past_owned_template' => ['view' => 'past',  'page' => 'owned-listings-past.php', 'item' => 'owned-listing-item.php', 'what' => 'past page'],
+        'owned_template'      => ['view' => 'owned',    'page' => 'owned-listings.php',      'item' => 'owned-listing-item.php', 'what' => 'owned page',    'each' => 'fanlisting'],
+        'past_owned_template' => ['view' => 'past',     'page' => 'owned-listings-past.php', 'item' => 'owned-listing-item.php', 'what' => 'past page',     'each' => 'fanlisting'],
+        'joined_template'     => ['view' => 'joined',   'page' => 'joined.php',              'item' => null,                     'what' => 'joined page',   'each' => 'fanlisting'],
+        'wishlist_template'   => ['view' => 'wishlist', 'page' => 'wishlist.php',            'item' => 'wishlist-item.php',      'what' => 'wishlist page', 'each' => 'wishlist entry'],
     ];
 
     /** Fanlisting folders matched from one ZIP at most. */
@@ -2742,8 +2747,12 @@ final class ImportController extends AdminController
         if (!in_array($entry['level'] ?? null, [ZipTemplateReader::LEVEL_SITE, ZipTemplateReader::LEVEL_COLLECTIVE], true)) {
             return false;
         }
+        $kind = $entry['kind'] ?? null;
+        if (!is_string($kind)) {
+            return false;
+        }
         foreach (self::TPL_RESCUE_LIST_PAGES as $spec) {
-            if (in_array($entry['kind'] ?? null, [$spec['page'], $spec['item']], true)) {
+            if ($kind === $spec['page'] || $kind === $spec['item']) {
                 return true;
             }
         }
@@ -3127,13 +3136,14 @@ final class ImportController extends AdminController
                 continue;
             }
             $page = $lists['collective'][$spec['page']] ?? $lists['site'][$spec['page']] ?? null;
-            $item = $lists['collective'][$spec['item']] ?? $lists['site'][$spec['item']] ?? null;
+            // The joined page has no item file.
+            $item = $spec['item'] === null ? null : ($lists['collective'][$spec['item']] ?? $lists['site'][$spec['item']] ?? null);
             $mine = $part === 'page' ? $page : $item;
             if ($mine === null || $mine['path'] !== $path) {
                 $replacedBy = $mine['path'] ?? $replacedBy;
                 continue;
             }
-            $carrier = ($page !== null && !$page['unreadable']) ? $page : $item;
+            $carrier = ($page !== null && !$page['unreadable']) ? $page : ($item ?? $page);
             if ($carrier['path'] !== $path) {
                 $partOf[$key] = $carrier;
                 continue;
@@ -3182,7 +3192,7 @@ final class ImportController extends AdminController
     /**
      * One list page, joined from the halves Fanatically drew, as a row's output.
      *
-     * @param array{view: string, page: string, item: string, what: string} $spec
+     * @param array{view: string, page: string, item: ?string, what: string, each: string} $spec
      * @param array<string, mixed>|null $page
      * @param array<string, mixed>|null $item
      * @return array<string, mixed>
@@ -3191,8 +3201,9 @@ final class ImportController extends AdminController
     {
         $name = static fn(?array $half, string $file): string
             => $half === null ? '' : ($half['level'] === ZipTemplateReader::LEVEL_COLLECTIVE ? 'the collective-' . $file : 'the site-wide ' . $file);
+        $itemFile = (string) $spec['item']; // '' for the joined page, which has no item
         $pageName = $name($page, $spec['page']);
-        $itemName = $name($item, $spec['item']);
+        $itemName = $name($item, $itemFile);
 
         $components = [];
         foreach (['page' => $page, 'item' => $item] as $which => $half) {
@@ -3224,7 +3235,7 @@ final class ImportController extends AdminController
             return ['stock' => true] + $out;
         }
 
-        $result = $translator->composeOwned($spec['view'], $pageText, $itemText, $pageName ?: 'its ' . $spec['page'], $itemName ?: 'its ' . $spec['item']);
+        $result = $translator->composeList($spec['view'], $pageText, $itemText, $pageName ?: 'its ' . $spec['page'], $itemName ?: 'its ' . $itemFile);
         $madeOf = $out['made_of'];
         // A default file carrying a page that comes over: say it wasn't edited (C12).
         if ($result->importable && $ownStock) {
@@ -3247,7 +3258,7 @@ final class ImportController extends AdminController
     /**
      * What a list page is made of, in words, for the preview.
      *
-     * @param array{view: string, page: string, item: string, what: string} $spec
+     * @param array{view: string, page: string, item: ?string, what: string, each: string} $spec
      * @param array<string, mixed>|null $page
      * @param array<string, mixed>|null $item
      */
@@ -3264,11 +3275,17 @@ final class ImportController extends AdminController
             return ($half['stock'] ? 'Fanatically\'s default ' : 'your ') . $file;
         };
 
+        // The joined page is one file: its list is Luster's own.
+        if ($spec['item'] === null) {
+            return sprintf('Your %s, made of %s, with Luster\'s own list in it.', $spec['what'], $describe($page, $spec['page'], 'Luster\'s own ' . $spec['what']));
+        }
+
         return sprintf(
-            'Your %s, made of %s, with %s for each fanlisting.',
+            'Your %s, made of %s, with %s for each %s.',
             $spec['what'],
             $describe($page, $spec['page'], 'Luster\'s own ' . $spec['what']),
             $describe($item, $spec['item'], 'Luster\'s own layout'),
+            $spec['each'],
         );
     }
 

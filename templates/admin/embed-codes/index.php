@@ -811,6 +811,7 @@ $epSafe = View::e($ep);
                             <tr><td class="actions-col"><code>{current_count}</code></td><td>Number of active joined listings shown.</td></tr>
                             <tr><td class="actions-col"><code>{total_count}</code></td><td>Total number of active joined listings.</td></tr>
                             <tr><td class="actions-col"><code>{if_current_listings}&hellip;{/if_current_listings}</code></td><td>Shows the text inside only when there are active joined listings.</td></tr>
+                            <tr><td class="actions-col"><code>{if_no_current_listings}&hellip;{/if_no_current_listings}</code></td><td>Shows the text inside only when there are no joined listings to show. Works with <code>{each_current_joined}</code>.</td></tr>
                           </tbody>
                         </table>
                         </div>
@@ -1091,6 +1092,8 @@ $epSafe = View::e($ep);
                             <tr><td class="actions-col"><code>{if_has_top}&hellip;{/if_has_top}</code></td><td>Shows the text inside only when this page has at least one Top Wanted item. Put your "Top Wanted" heading and its repeat box inside this.</td></tr>
                             <tr><td class="actions-col"><code>{if_has_wanted}&hellip;{/if_has_wanted}</code></td><td>Shows the text inside only when this page has at least one Wanted item.</td></tr>
                             <tr><td class="actions-col"><code>{if_has_granted}&hellip;{/if_has_granted}</code></td><td>Shows the text inside only when this page has at least one Granted item.</td></tr>
+                            <tr><td class="actions-col"><code>{if_has_items}&hellip;{/if_has_items}</code></td><td>Shows the text inside only when this page has at least one wishlist item.</td></tr>
+                            <tr><td class="actions-col"><code>{if_no_items}&hellip;{/if_no_items}</code></td><td>Shows the text inside only when there are no wishlist items to show. Use it for an empty-state message.</td></tr>
                           </tbody>
                         </table>
                         </div>

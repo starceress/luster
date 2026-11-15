@@ -136,7 +136,7 @@ final class FanaticallyTemplateTranslator
         'joined_listings'    => 'joined_template',
         'affiliate_item'     => 'affiliates_section_template', // half of the affiliates page (composeAffiliates())
         'wishlist'           => 'wishlist_template',
-        'wishlist_item'      => null,            // Row template; structurally incompatible
+        'wishlist_item'      => 'wishlist_template', // half of the wishlist page (composeWishlist())
         'kim_signup'         => null,            // KIM templates: collective scope only; no direct per-listing key
         'kim_item'           => null,            // Row template; structurally incompatible
         'adopt_form'         => null,            // Adoption form: collective scope only
@@ -254,15 +254,18 @@ final class FanaticallyTemplateTranslator
         'owned_listings'      => self::OWNED_PAGE_MAP,
         'owned_listings_past' => self::OWNED_PAGE_MAP,
 
+        // The list blocks ({content}, {content_list}, ...) and {no_listings} become
+        // Luster's own blocks (composeJoined()); the pending section and the category
+        // menus are left out (LEFT_OUT). {if_listings} was always the current
+        // section's, and Luster always draws the template, so it has an empty state.
         'joined_listings' => [
-            '{current_count}'       => '{current_count}',
-            '{if_current_listings}' => '{if_current_listings}',
-            '{/if_current_listings}'=> '{/if_current_listings}',
-            // No exact Luster match: the list blocks {content}, {current_content},
-            // {pending_content}, {content_list}, {current_content_list}, {pending_content_list}
-            // (Luster uses an {each_current_joined} loop), {pending_count},
-            // {if_pending_listings}, {if_listings}, {no_listings}, {if_no_listings},
-            // {category_nav}, {category_dropdown} and their conditions.
+            '{current_count}'        => '{current_count}',
+            '{if_current_listings}'  => '{if_current_listings}',
+            '{/if_current_listings}' => '{/if_current_listings}',
+            '{if_listings}'          => '{if_current_listings}',
+            '{/if_listings}'         => '{/if_current_listings}',
+            '{if_no_listings}'       => '{if_no_current_listings}',
+            '{/if_no_listings}'      => '{/if_no_current_listings}',
         ],
 
         // The form pages' {form}, {if_form}, {if_success} and update's {if_pending} are
@@ -306,11 +309,14 @@ final class FanaticallyTemplateTranslator
             // {size_nav} and {pagination} are left out (LEFT_OUT).
         ],
 
+        // {content} becomes Luster's three kinds of entry with the item in each, and
+        // {no_items} its "no entries" sentence (composeWishlist()). Luster always
+        // draws a saved wishlist template, so both conditions mean what they did.
         'wishlist' => [
-            // Wishlist template: most structure is pre-rendered in Fanatically.
-            // Luster's wishlist_template uses {each_wishlist_item} loops.
-            // No safe flat-token mapping exists; any Fanatically wishlist with {wishlist_items}
-            // or similar block tokens will be unsupportedStructure.
+            '{if_items}'     => '{if_has_items}',
+            '{/if_items}'    => '{/if_has_items}',
+            '{if_no_items}'  => '{if_no_items}',
+            '{/if_no_items}' => '{/if_no_items}',
         ],
 
         'email_join' => [
@@ -451,6 +457,24 @@ final class FanaticallyTemplateTranslator
                 'screenshot_url'  => 'the screenshot',
             ],
         ],
+        // Luster's Pending view lists the pending joined fanlistings, with this same
+        // template, through a link in its own category menu.
+        'joined_listings' => [
+            'conditions' => [
+                'pending_listings'  => 'the pending section (Luster lists them in its own Pending view, with this template)',
+                'category_nav'      => 'the category menu (Luster draws its own above the list)',
+                'category_dropdown' => 'the category menu (Luster draws its own above the list)',
+                'category_list'     => 'the category menu (Luster draws its own above the list)',
+            ],
+            'values' => [
+                'pending_content'      => 'the pending section (Luster lists them in its own Pending view, with this template)',
+                'pending_content_list' => 'the pending section (Luster lists them in its own Pending view, with this template)',
+                'pending_count'        => 'the pending section (Luster lists them in its own Pending view, with this template)',
+                'category_nav'         => 'the category menu (Luster draws its own above the list)',
+                'category_dropdown'    => 'the category menu (Luster draws its own above the list)',
+                'category_list'        => 'the category menu (Luster draws its own above the list)',
+            ],
+        ],
     ];
 
     /**
@@ -511,6 +535,17 @@ final class FanaticallyTemplateTranslator
         ],
         'owned_listings'      => self::OWNED_PAGE_BLOCKS,
         'owned_listings_past' => self::OWNED_PAGE_BLOCKS,
+        'joined_listings'     => [
+            '{content}'              => 'its joined fanlistings',
+            '{current_content}'      => 'its joined fanlistings',
+            '{content_list}'         => 'its list of joined fanlistings',
+            '{current_content_list}' => 'its list of joined fanlistings',
+            '{no_listings}'          => 'its "no joined fanlistings" message',
+        ],
+        'wishlist'            => [
+            '{content}'  => 'its wishlist',
+            '{no_items}' => 'its "no wishlist entries" message',
+        ],
     ];
 
     /** @var array<string, string> */
@@ -639,6 +674,62 @@ final class FanaticallyTemplateTranslator
     private const OWNED_IMAGE = '<img src="{listing_image_url}" alt="{listing_subject_or_title}" style="max-width:300px; height:auto; display:block;">';
 
     /**
+     * Luster's words when its joined page has nothing to list (templates/default/
+     * joined.php), for where Fanatically's {no_listings} was.
+     */
+    private const JOINED_EMPTY = '<p class="fl-empty">No listings to display.</p>';
+
+    /** One row of Fanatically's {content_list}, a plain text link, in Luster's tokens. */
+    private const JOINED_LIST_ROW = '<li><a href="{listing_url}" target="_blank" rel="noopener">{listing_subject}</a></li>';
+
+    /**
+     * Fanatically's three kinds of wishlist entry, in its order, each with its
+     * {type_label}. Luster's built-in wishlist has a section for each, in the same
+     * order ({each_wishlist_item_top}, ...).
+     *
+     * @var array<string, string>
+     */
+    private const WISHLIST_TYPES = [
+        'top'     => 'Top Priority',
+        'wanted'  => 'Wanted',
+        'granted' => 'Granted',
+    ];
+
+    /**
+     * Fanatically's wishlist-item.php tokens, each to the token Luster's wishlist
+     * loops fill for one entry (TemplateContracts::rowTokens()). What's the same for
+     * every entry of a section ({type}, {type_label}, {if_granted}) is worked out
+     * per section (wishlistItemFor()). {image} is a whole picture (WISHLIST_IMAGE).
+     *
+     * @var array<string, string>
+     */
+    private const WISHLIST_ITEM_MAP = [
+        '{subject}'          => '{item_subject}',
+        '{url}'              => '{item_url}',
+        '{category}'         => '{item_category}',
+        '{description}'      => '{item_description}',
+        '{if_url}'           => '{if_item_url}',
+        '{/if_url}'          => '{/if_item_url}',
+        '{if_no_url}'        => '{if_no_item_url}',
+        '{/if_no_url}'       => '{/if_no_item_url}',
+        '{if_image}'         => '{if_item_image}',
+        '{/if_image}'        => '{/if_item_image}',
+        '{if_category}'      => '{if_item_category}',
+        '{/if_category}'     => '{/if_item_category}',
+        '{if_description}'   => '{if_item_description}',
+        '{/if_description}'  => '{/if_item_description}',
+    ];
+
+    /** Fanatically's whole picture tag for {image}, with Luster's address in it. */
+    private const WISHLIST_IMAGE = '<img src="{item_image_url}" alt="{item_subject}">';
+
+    /**
+     * Luster's words when its wishlist has nothing to show (templates/default/
+     * wishlist.php), for where Fanatically's {no_items} was.
+     */
+    private const WISHLIST_EMPTY = '<p class="fl-empty">No wishlist entries to display.</p>';
+
+    /**
      * Fanatically's affiliate-item.php tokens, each to the token Luster's
      * {each_affiliate} loop fills for one affiliate (TemplateContracts::rowTokens()).
      * The item goes inside that loop (composeAffiliates()).
@@ -704,7 +795,6 @@ final class FanaticallyTemplateTranslator
     private const UNSUPPORTED_STRUCTURE_SIGNALS = [
         'affiliates'  => ['{affiliates}', '{affiliates_list}', '{apply_form}'],
         'members_row' => ['{member_name_cell}', '{custom_fields_cells}', '{member_country_cell}'],
-        'wishlist'    => ['{wishlist_items}'],
     ];
 
     // -------------------------------------------------------------------------
@@ -765,6 +855,16 @@ final class FanaticallyTemplateTranslator
         }
         if ($type === 'owned_listing_item') {
             return $this->composeOwned('owned', null, $content);
+        }
+        // The joined page (one file) and the wishlist (a page and an item) as well.
+        if ($type === 'joined_listings') {
+            return $this->composeJoined($content);
+        }
+        if ($type === 'wishlist') {
+            return $this->composeWishlist($content, null);
+        }
+        if ($type === 'wishlist_item') {
+            return $this->composeWishlist(null, $content);
         }
 
         $containsPhp = $this->detectPhp($content);
@@ -1371,6 +1471,253 @@ final class FanaticallyTemplateTranslator
         }
 
         return $loops;
+    }
+
+    /**
+     * One of Fanatically's collective list pages, joined from its halves: the owned
+     * and past pages (composeOwned()), the joined page (composeJoined(), no item) and
+     * the wishlist (composeWishlist()). For the import, which works out the halves.
+     */
+    public function composeList(string $view, ?string $page, ?string $item, string $pageName, string $itemName): TranslationResult
+    {
+        return match ($view) {
+            'joined'   => $this->composeJoined((string) $page, $pageName),
+            'wishlist' => $this->composeWishlist($page, $item, $pageName, $itemName),
+            default    => $this->composeOwned($view, $page, $item, $pageName, $itemName),
+        };
+    }
+
+    /**
+     * Fanatically's joined page (joined.php) as Luster's Joined template. It's one
+     * file, and Fanatically drew the list itself, so its list blocks become Luster's
+     * own (Star's S4), each with Luster's one joined loop ({each_current_joined}):
+     * {content} is Luster's built-in joined list, {content_list} a plain list of
+     * text links like Fanatically's, and {no_listings} Luster's words (joinedBlocks()).
+     *
+     * Luster draws a template with that loop even when there's nothing to list, so
+     * {if_no_listings} becomes its {if_no_current_listings}. The pending section and
+     * the category menus are left out: Luster draws its own menu, with a link to its
+     * Pending view, which lists the pending ones with this same template.
+     */
+    public function composeJoined(string $page, string $pageName = 'its joined.php'): TranslationResult
+    {
+        $type  = 'joined_listings';
+        $key   = 'joined_template';
+        $notes = ['Fanatically grouped your joined fanlistings under category headings. Luster lists them without, in category order, with its own category menu above the list.'];
+
+        [$working, $comments] = FanaticallyPageCleanup::stripComments($type, $page);
+        if ($this->detectPhp($working)) {
+            return $this->composedResult($key, $page, false, [], true, null, $comments, [], $notes);
+        }
+        $cleaned  = FanaticallyPageCleanup::leaveOut($working, self::LEFT_OUT[$type]['conditions'], self::LEFT_OUT[$type]['values']);
+        $working  = $cleaned['content'];
+        $leftOut  = $cleaned['left_out'];
+        $tokenMap = self::TOKEN_MAPS[$type];
+        $unmapped = $this->unmappedTokens($working, $tokenMap, $key, array_keys(self::PAGE_BLOCKS[$type]));
+        // Checked on the owner's page before anything is built.
+        $problem = $this->blockProblem($type, $working) ?? ($cleaned['in_tag'] !== [] ? $this->inTagReason($cleaned['in_tag']) : null);
+        if ($problem !== null) {
+            return $this->composedResult($key, $page, false, $unmapped, false, $problem, $comments, $leftOut, $notes);
+        }
+
+        $replacements = $tokenMap + $this->joinedBlocks($working);
+        $projected    = $this->projectedLength($working, $replacements);
+        if ($projected > self::MAX_TEMPLATE_BYTES) {
+            return $this->composedResult($key, $page, false, $unmapped, false, $this->tooBigReason($projected), $comments, $leftOut, $notes);
+        }
+
+        $translated = strtr($working, $replacements);
+        $stray      = FanaticallyPageCleanup::unbalancedCondition($translated);
+        $reason     = $stray !== null ? $this->unbalancedReason($stray, $tokenMap) : TemplateContracts::missing($key, $translated);
+
+        return $this->composedResult($key, $translated, $unmapped === [] && $reason === null, $unmapped, false, $reason, $comments, $leftOut, $notes);
+    }
+
+    /**
+     * What goes where the joined page had its list blocks. {content} is Luster's
+     * built-in joined template, its loop the one a sectioned template uses; taken
+     * from the built-in itself, so it can't drift from it. {content_list} is
+     * Fanatically's plain list of links.
+     *
+     * Fanatically's lists were nothing when there were no listings, so each goes in
+     * {if_current_listings}, unless the page already has it inside that condition
+     * or {if_listings} (which becomes it): the same condition inside itself is
+     * refused. Each block may appear only once (PAGE_BLOCKS), so its first copy is
+     * its only one.
+     *
+     * @return array<string, string>
+     */
+    private function joinedBlocks(string $working): array
+    {
+        $builtIn = (string) SiteSettingsRepo::collectiveDefaults()['joined_template'];
+        $list    = str_replace(['{each_joined}', '{/each_joined}'], ['{each_current_joined}', '{/each_current_joined}'], $builtIn);
+        $links   = '<ul>{each_current_joined}' . self::JOINED_LIST_ROW . '{/each_current_joined}</ul>';
+
+        $blocks = [];
+        foreach (['{content}' => $list, '{current_content}' => $list, '{content_list}' => $links, '{current_content_list}' => $links] as $token => $block) {
+            $guarded = FanaticallyPageCleanup::insideCondition($working, $token, 'current_listings')
+                || FanaticallyPageCleanup::insideCondition($working, $token, 'listings');
+            $blocks[$token] = $guarded ? $block : '{if_current_listings}' . $block . '{/if_current_listings}';
+        }
+        $blocks['{no_listings}'] = self::JOINED_EMPTY;
+
+        return $blocks;
+    }
+
+    /**
+     * Fanatically's wishlist (wishlist.php around wishlist-item.php) as Luster's
+     * Wishlist template. {content} becomes Luster's built-in wishlist (Star's S4): a
+     * section for each kind of entry, with the item in each section's loop and
+     * what's the same for every entry of it worked out in that copy
+     * (wishlistItemFor()). {no_items} becomes Luster's words, and {if_items} its
+     * {if_has_items}: Luster always draws a saved wishlist template, as Fanatically
+     * always drew its page.
+     *
+     * A null half is Luster's own: its built-in wishlist for the page, its row for
+     * the item. Every copy counts towards the size, worked out before the page is
+     * built.
+     */
+    public function composeWishlist(?string $page, ?string $item, string $pageName = 'its wishlist.php', string $itemName = 'its wishlist-item.php'): TranslationResult
+    {
+        $key      = 'wishlist_template';
+        $original = $page ?? $item ?? '';
+        $comments = false;
+        $notes    = [
+            'Luster shows 25 wishlist entries a page, with page links after them, where Fanatically showed them all at once. The embed\'s $luster_per_page sets how many.',
+            'The headings of the three kinds of entry are Luster\'s own: Top Wanted, Wanted and Granted.',
+            'If Luster\'s Wishlist add-on isn\'t turned on, this is saved for when it is.',
+        ];
+
+        // Luster's built-in wishlist, with the owner's item in each section's loop
+        // (each copy no longer than the item checked, plus a letter per {type}).
+        $sections = SiteSettingsRepo::defaultWishlistTemplate();
+        if ($item !== null) {
+            $done     = $this->translateWishlistItem($item, $itemName);
+            $comments = $done['comments'];
+            if ($done['content'] === null) {
+                return $this->composedResult($key, $original, false, $done['unmapped'], $done['php'], $done['reason'], $comments, [], $notes);
+            }
+            foreach (array_keys(self::WISHLIST_TYPES) as $type) {
+                $open     = '{each_wishlist_item_' . $type . '}';
+                $close    = '{/each_wishlist_item_' . $type . '}';
+                $loop     = self::partOf($sections, $open, $close);
+                $sections = substr_replace($sections, $open . self::wishlistItemFor($done['content'], $type) . $close, (int) strpos($sections, $loop), strlen($loop));
+            }
+        }
+
+        if ($page === null) {
+            if (strlen($sections) > self::MAX_TEMPLATE_BYTES) {
+                return $this->composedResult($key, $original, false, [], false, $this->tooBigReason(strlen($sections)), $comments, [], $notes);
+            }
+            $reason = TemplateContracts::missing($key, $sections);
+
+            return $this->composedResult($key, $sections, $reason === null, [], false, $reason, $comments, [], $notes);
+        }
+
+        [$working, $pageComments] = FanaticallyPageCleanup::stripComments('wishlist', $page);
+        $comments = $comments || $pageComments;
+        if ($this->detectPhp($working)) {
+            return $this->composedResult($key, $original, false, [], true, null, $comments, [], $notes);
+        }
+        $tokenMap = self::TOKEN_MAPS['wishlist'];
+        $unmapped = $this->unmappedTokens($working, $tokenMap, $key, array_keys(self::PAGE_BLOCKS['wishlist']));
+        // Checked on the owner's page before anything is built.
+        $problem = $this->blockProblem('wishlist', $working);
+        if ($problem !== null) {
+            return $this->composedResult($key, $original, false, $unmapped, false, $problem, $comments, [], $notes);
+        }
+        $replacements = $tokenMap + ['{content}' => $sections, '{no_items}' => self::WISHLIST_EMPTY];
+        $projected    = $this->projectedLength($working, $replacements);
+        if ($projected > self::MAX_TEMPLATE_BYTES) {
+            return $this->composedResult($key, $original, false, $unmapped, false, $this->tooBigReason($projected), $comments, [], $notes);
+        }
+
+        $translated = strtr($working, $replacements);
+        $stray      = FanaticallyPageCleanup::unbalancedCondition($translated);
+        $reason     = $stray !== null ? $this->unbalancedReason($stray, $tokenMap) : TemplateContracts::missing($key, $translated);
+
+        return $this->composedResult($key, $translated, $unmapped === [] && $reason === null, $unmapped, false, $reason, $comments, [], $notes);
+    }
+
+    /**
+     * The wishlist item tokens and what each becomes, so a test can check every one
+     * is a token Luster's wishlist loops fill.
+     *
+     * @return array<string, string>
+     */
+    public static function wishlistItemMap(): array
+    {
+        return self::WISHLIST_ITEM_MAP;
+    }
+
+    /**
+     * Fanatically's wishlist-item.php in Luster's terms, ready to copy into each
+     * section's loop: mapped, and each picture Fanatically's own tag with Luster's
+     * address (its condition added only where the owner's {if_image} isn't already
+     * around it). {type}, {type_label} and {if_granted} are still as Fanatically
+     * wrote them, for wishlistItemFor(). Null content, with why, when it can't come
+     * over. Only its HTML comments come out, as Fanatically did.
+     *
+     * @return array{content: ?string, unmapped: list<string>, php: bool, reason: ?string, comments: bool}
+     */
+    private function translateWishlistItem(string $item, string $itemName): array
+    {
+        [$working, $comments] = FanaticallyPageCleanup::stripComments('wishlist_item', $item);
+        $refused = static fn(array $unmapped, bool $php, ?string $reason): array
+            => ['content' => null, 'unmapped' => $unmapped, 'php' => $php, 'reason' => $reason, 'comments' => $comments];
+
+        if ($this->detectPhp($working)) {
+            return $refused([], true, ucfirst($itemName) . ' has PHP in it, which Luster never runs. Copy this one by hand.');
+        }
+
+        // Every token must be one Luster's loops fill, one worked out per section, or
+        // the picture.
+        $fixed = ['{image}' => true, '{type}' => true, '{type_label}' => true, '{if_granted}' => true, '{/if_granted}' => true];
+        preg_match_all('/\{\/?\w[\w-]*\}/', $working, $matches);
+        $unmapped = [];
+        foreach (array_unique($matches[0]) as $token) {
+            if (!isset($fixed[$token]) && (!isset(self::WISHLIST_ITEM_MAP[$token]) || !TemplateContracts::acceptsRow('wishlist_template', self::WISHLIST_ITEM_MAP[$token]))) {
+                $unmapped[] = $token;
+            }
+        }
+        sort($unmapped);
+        if ($unmapped !== []) {
+            return $refused($unmapped, false, sprintf('%s uses %s, which Luster has no match for. Copy this one by hand.', ucfirst($itemName), self::tokensForReason($unmapped)));
+        }
+        // The picture is a whole tag: inside another tag, it would break that tag.
+        if (FanaticallyPageCleanup::inMarkup($working, '{image}')) {
+            return $refused([], false, sprintf('%s has {image} inside an HTML tag (or a script or style), where Luster can\'t put a picture. Copy this one by hand.', ucfirst($itemName)));
+        }
+
+        // The size first, from counts: the map, then the pictures. {image} isn't in
+        // the map, so the two add up. A picture outside the owner's {if_image} (by
+        // then {if_item_image}) gets that condition around it.
+        $outside   = '{if_item_image}' . self::WISHLIST_IMAGE . '{/if_item_image}';
+        $pictures  = FanaticallyPageCleanup::replaceGuarded($working, '{image}', 'image', self::WISHLIST_IMAGE, $outside, false);
+        $projected = $this->projectedLength($working, self::WISHLIST_ITEM_MAP) + $pictures['length'] - strlen($working);
+        if ($projected > self::MAX_TEMPLATE_BYTES) {
+            return $refused([], false, $this->tooBigReason($projected));
+        }
+
+        $mapped     = strtr($working, self::WISHLIST_ITEM_MAP);
+        $translated = FanaticallyPageCleanup::replaceGuarded($mapped, '{image}', 'item_image', self::WISHLIST_IMAGE, $outside)['content'];
+        $stray      = FanaticallyPageCleanup::unbalancedCondition($translated);
+        if ($stray !== null) {
+            return $refused([], false, 'In ' . $itemName . ': ' . $this->unbalancedReason($stray, self::WISHLIST_ITEM_MAP));
+        }
+
+        return ['content' => $translated, 'unmapped' => [], 'php' => false, 'reason' => null, 'comments' => $comments];
+    }
+
+    /**
+     * The item's copy for one section of Luster's wishlist: every entry in it is
+     * this kind, with Fanatically's label for it.
+     */
+    private static function wishlistItemFor(string $item, string $type): string
+    {
+        $copy = TemplateEngine::conditionals($item, ['granted' => $type === 'granted']);
+
+        return strtr($copy, ['{type}' => $type, '{type_label}' => self::WISHLIST_TYPES[$type]]);
     }
 
     /**

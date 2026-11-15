@@ -146,11 +146,15 @@ $_lusterShowListings = $_ljPresenter['show_listings'];
 // ---------------------------------------------------------------------------
 
 $_lusterSiteRepo       = new SiteSettingsRepo($_lusterApp->getDatabase());
-$_lusterJoinedTemplate = $_lusterSiteRepo->get('joined_template')
-    ?? SiteSettingsRepo::collectiveDefaults()['joined_template'];
-if (trim($_lusterJoinedTemplate) === '') {
-    $_lusterJoinedTemplate = SiteSettingsRepo::collectiveDefaults()['joined_template'];
-}
+$_lusterBuiltInJoined  = SiteSettingsRepo::collectiveDefaults()['joined_template'];
+$_lusterSavedJoined    = $_lusterSiteRepo->get('joined_template');
+$_lusterSavedText      = trim(str_replace("\r\n", "\n", (string) ($_lusterSavedJoined ?? '')));
+$_lusterJoinedTemplate = $_lusterSavedText !== '' ? (string) $_lusterSavedJoined : $_lusterBuiltInJoined;
+// A Joined template of the owner's own also draws the Pending view's list. With
+// Luster's built-in one (nothing saved, blank, or the built-in text saved as it
+// is, which saving Collective Templates does), the Pending view keeps its plain
+// list of links.
+$_lusterHasOwnJoined   = $_lusterSavedText !== '' && $_lusterSavedText !== trim($_lusterBuiltInJoined);
 
 $_lusterJoinedTemplate = str_replace('{site_name}', htmlspecialchars((string) $_lusterApp->getConfig()->get('site_name', 'Collective'), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'), $_lusterJoinedTemplate);
 
@@ -201,6 +205,7 @@ $_lusterHtml = $_lusterApp->getView()->renderFragment('joined.php', [
     'listings'           => $_lusterListings,
     'grouped'            => $_lusterGrouped,
     'listing_html'       => $_lusterListingHtml,
+    'pending_uses_template' => $_lusterHasOwnJoined,
     'category_html'      => $_lusterCategoryHtml,
     'show_listings'      => $_lusterShowListings,
     'categories'         => $_lusterCategories,

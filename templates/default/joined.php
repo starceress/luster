@@ -64,7 +64,11 @@ $_renderItem = static function ($fl) use ($uploads_url): void {
 
 <?php if ($show_listings ?? true): ?>
 
-  <?php if (($view ?? '') === 'pending'): ?>
+  <?php if (($view ?? '') === 'pending' && ($pending_uses_template ?? false) && ($listing_html ?? null) !== null && $listing_html !== ''): ?>
+    <!-- the owner's joined_template, drawn with the pending listings -->
+    <?= $listing_html ?>
+
+  <?php elseif (($view ?? '') === 'pending'): ?>
     <?php if (empty($listings)): ?>
       <p class="fl-empty">No pending listings to display.</p>
     <?php else: ?>

@@ -7,6 +7,7 @@ namespace Luster\Tests\Unit;
 use Luster\Import\FanaticallyTemplateTranslator;
 use Luster\Import\TemplateContracts;
 use Luster\Import\TranslationResult;
+use Luster\Repositories\SiteSettingsRepo;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -446,11 +447,243 @@ final class FanaticallyTemplateTranslatorTest extends TestCase
         }
     }
 
-    public function testJoinedContentBlockIsNotImportable(): void
+    // -----------------------------------------------------------------------
+    // The joined page: its lists become Luster's (5B-4b)
+    // -----------------------------------------------------------------------
+
+    /** Luster's built-in joined list, in the loop a grouped Joined template uses. */
+    private static function joinedList(): string
     {
-        $r = $this->translate('templates/display/joined.php', 'display', '{if_listings}{content}{/if_listings}');
+        return str_replace(['{each_joined}', '{/each_joined}'], ['{each_current_joined}', '{/each_current_joined}'], SiteSettingsRepo::collectiveDefaults()['joined_template']);
+    }
+
+    /**
+     * {content} is Luster's own joined list. {if_listings} was always the current
+     * section's; {if_no_listings} becomes Luster's own empty state, since Luster
+     * always draws this template, and {no_listings} its words.
+     */
+    public function testJoinedContentBecomesLustersJoinedList(): void
+    {
+        $page = '<div class="mine">{if_listings}{content}{/if_listings}{if_no_listings}{no_listings}{/if_no_listings}<p>{current_count}</p></div>';
+        $r    = $this->translate('templates/display/joined.php', 'display', $page);
+
+        self::assertTrue($r->importable, (string) $r->manualOnlyReason);
+        self::assertSame('joined_template', $r->targetTemplateKey);
+        self::assertSame('<div class="mine">{if_current_listings}' . self::joinedList() . '{/if_current_listings}'
+            . '{if_no_current_listings}<p class="fl-empty">No listings to display.</p>{/if_no_current_listings}<p>{current_count}</p></div>', $r->translatedContent);
+        self::assertStringContainsString('Fanatically grouped your joined fanlistings under category headings', implode(' ', $r->notes));
+    }
+
+    /**
+     * Fanatically's lists were nothing with no listings, so each goes inside
+     * {if_current_listings}, unless the page already put it there: the same
+     * condition inside itself is refused. {content_list} is a plain list of links.
+     */
+    public function testJoinedListsAreGuardedOnlyWhereThePageDidntGuardThem(): void
+    {
+        $links = '<ul>{each_current_joined}<li><a href="{listing_url}" target="_blank" rel="noopener">{listing_subject}</a></li>{/each_current_joined}</ul>';
+
+        $bare = $this->t->composeJoined('<h2>Joined</h2>{content_list}');
+        self::assertTrue($bare->importable, (string) $bare->manualOnlyReason);
+        self::assertSame('<h2>Joined</h2>{if_current_listings}' . $links . '{/if_current_listings}', $bare->translatedContent);
+
+        $guarded = $this->t->composeJoined('{if_current_listings}{current_content}{/if_current_listings}<hr>{if_listings}{current_content_list}{/if_listings}');
+        self::assertTrue($guarded->importable, (string) $guarded->manualOnlyReason);
+        self::assertSame('{if_current_listings}' . self::joinedList() . '{/if_current_listings}<hr>{if_current_listings}' . $links . '{/if_current_listings}', $guarded->translatedContent);
+    }
+
+    /** The pending section and the menus are left out and named; anything else stops the page. */
+    public function testJoinedLeftOutsAndRefusals(): void
+    {
+        $page = '{if_category_nav}{category_nav}{/if_category_nav}{content}'
+            . '{if_pending_listings}<h2>Pending ({pending_count})</h2>{pending_content}{/if_pending_listings}<p>{category_dropdown}</p>';
+        $r = $this->t->composeJoined($page);
+        self::assertTrue($r->importable, (string) $r->manualOnlyReason);
+        self::assertStringNotContainsString('Pending', $r->translatedContent);
+        self::assertStringContainsString('<p></p>', $r->translatedContent, 'A value left out leaves its text around it');
+        self::assertContains('the category menu (Luster draws its own above the list)', $r->leftOut);
+        self::assertContains('the pending section (Luster lists them in its own Pending view, with this template)', $r->leftOut);
+
+        $cases = [
+            'an unknown token' => ['{content}{if_category_selected}x{/if_category_selected}', '{if_category_selected}'],
+            'a block twice'    => ['{content}{content}', 'Your page has {content} more than once'],
+            'a block in a tag' => ['<div title="{no_listings}">x</div>{content}', 'Your page has {no_listings} inside an HTML tag'],
+            'no list at all'   => ['<p>{current_count}</p>', 'Luster lists your joined fanlistings with its own list block'],
+            'PHP'              => ['{content}<?php echo 1; ?>', ''],
+            'crossed'          => ['{if_listings}{if_no_listings}{content}{/if_listings}{/if_no_listings}', "doesn't open and close in order"],
+        ];
+        foreach ($cases as $what => [$p, $reason]) {
+            $refused = $this->t->composeJoined($p);
+            self::assertFalse($refused->importable, $what);
+            self::assertStringContainsString($reason, (string) $refused->manualOnlyReason . ' ' . implode(' ', $refused->unmappedTokens), $what);
+        }
+        self::assertTrue($this->t->composeJoined('{content}<?php echo 1; ?>')->containsPhp);
+    }
+
+    /** Fanatically 1.2.3's own joined.php, with a line of the owner's, comes over. Needs fanatically.zip. */
+    public function testFanaticallysOwnJoinedPageComesOver(): void
+    {
+        $page = self::fanaticallyFiles(['joined.php'])['joined.php'] . "\n<p class=\"mine\">Mine.</p>";
+        $r    = $this->t->composeJoined($page);
+
+        self::assertTrue($r->importable, implode(', ', $r->unmappedTokens) . ' ' . $r->manualOnlyReason);
+        self::assertTrue($r->commentsRemoved);
+        self::assertStringContainsString('<p class="mine">Mine.</p>', $r->translatedContent);
+        self::assertMatchesRegularExpression('#\{if_no_current_listings\}\s*<p class="fl-empty">No listings to display\.</p>\s*\{/if_no_current_listings\}#', $r->translatedContent);
+        self::assertStringNotContainsString('pending', strtolower($r->translatedContent));
+        self::assertSame(1, substr_count($r->translatedContent, '{each_current_joined}'));
+        self::assertEveryTokenIsFilled('joined_template', $r->translatedContent);
+    }
+
+    // -----------------------------------------------------------------------
+    // The wishlist: Luster's sections with the item in each (5B-4b)
+    // -----------------------------------------------------------------------
+
+    private const WISHLIST_ITEM = '<p class="w-{type}">{subject} ({type_label}){if_granted} done{/if_granted}</p>';
+
+    /**
+     * {content} is Luster's built-in wishlist, a section per kind of entry, each with
+     * its own copy of the item: {type}, {type_label} and {if_granted} are the same for
+     * every entry of a section, so each copy has them worked out.
+     */
+    public function testWishlistContentIsLustersSectionsWithTheItemInEach(): void
+    {
+        $page = '<div class="mine">{if_items}{content}{/if_items}{if_no_items}{no_items}{/if_no_items}</div>';
+        $r    = $this->t->composeWishlist($page, self::WISHLIST_ITEM);
+
+        self::assertTrue($r->importable, (string) $r->manualOnlyReason);
+        self::assertSame('wishlist_template', $r->targetTemplateKey);
+        self::assertStringStartsWith('<div class="mine">{if_has_items}{if_has_top}', $r->translatedContent);
+        self::assertStringEndsWith('{/if_has_items}{if_no_items}<p class="fl-empty">No wishlist entries to display.</p>{/if_no_items}</div>', $r->translatedContent);
+        foreach (['top' => 'Top Priority', 'wanted' => 'Wanted'] as $type => $label) {
+            self::assertStringContainsString('{each_wishlist_item_' . $type . '}<p class="w-' . $type . '">{item_subject} (' . $label . ')</p>{/each_wishlist_item_' . $type . '}', $r->translatedContent);
+        }
+        self::assertStringContainsString('{each_wishlist_item_granted}<p class="w-granted">{item_subject} (Granted) done</p>{/each_wishlist_item_granted}', $r->translatedContent);
+        // Luster's own headings stay.
+        self::assertStringContainsString('<h2>Top Wanted</h2>', $r->translatedContent);
+        $notes = implode(' ', $r->notes);
+        self::assertStringContainsString('Luster shows 25 wishlist entries a page', $notes);
+        self::assertStringContainsString("If Luster's Wishlist add-on isn't turned on, this is saved for when it is.", $notes);
+    }
+
+    /** Fanatically's picture is a whole tag, given its condition only where it has none. */
+    public function testTheWishlistPictureGetsAConditionOnlyWhereItHasNone(): void
+    {
+        $img  = '<img src="{item_image_url}" alt="{item_subject}">';
+        $r    = $this->t->composeWishlist(null, '{if_image}<a href="{url}">{image}</a>{/if_image}<i>{image}</i>');
+
+        self::assertTrue($r->importable, (string) $r->manualOnlyReason);
+        self::assertStringContainsString('{each_wishlist_item_top}{if_item_image}<a href="{item_url}">' . $img . '</a>{/if_item_image}<i>{if_item_image}' . $img . '{/if_item_image}</i>{/each_wishlist_item_top}', $r->translatedContent);
+
+        $inTag = $this->t->composeWishlist(null, '<a title="{image}">x</a>');
+        self::assertFalse($inTag->importable);
+        self::assertStringContainsString('has {image} inside an HTML tag', (string) $inTag->manualOnlyReason);
+    }
+
+    /** Every wishlist item token becomes one Luster's wishlist loops fill for each entry. */
+    public function testEveryWishlistItemTokenIsOneTheLoopsFill(): void
+    {
+        foreach (FanaticallyTemplateTranslator::wishlistItemMap() as $source => $luster) {
+            self::assertTrue(TemplateContracts::acceptsRow('wishlist_template', $luster), $source . ' -> ' . $luster);
+        }
+    }
+
+    /** A missing half is Luster's own: its built-in wishlist, or its row. */
+    public function testAMissingWishlistHalfIsLustersOwn(): void
+    {
+        $noPage = $this->t->composeWishlist(null, self::WISHLIST_ITEM);
+        self::assertTrue($noPage->importable, (string) $noPage->manualOnlyReason);
+        self::assertStringStartsWith('{if_has_top}', $noPage->translatedContent);
+        self::assertSame(3, substr_count($noPage->translatedContent, '<p class="w-'));
+
+        $noItem = $this->t->composeWishlist('<section>{content}</section>', null);
+        self::assertTrue($noItem->importable, (string) $noItem->manualOnlyReason);
+        self::assertSame('<section>' . SiteSettingsRepo::defaultWishlistTemplate() . '</section>', $noItem->translatedContent);
+    }
+
+    /** Anything Luster can't show stops the file, naming the half it's in. */
+    public function testWishlistRefusals(): void
+    {
+        $cases = [
+            'an unknown item token'   => [['{content}', '<b>{email}</b>'], 'The site-wide wishlist-item.php uses {email}, which Luster has no match for.'],
+            'item PHP'                => [['{content}', '<?php echo 1; ?>'], 'The site-wide wishlist-item.php has PHP in it'],
+            'item conditions crossed' => [['{content}', '{if_url}{if_image}x{/if_url}{/if_image}'], 'In the site-wide wishlist-item.php: '],
+            'an unknown page token'   => [['{content}<p>{wishlist_count}</p>', null], '{wishlist_count}'],
+            'a block twice'           => [['{content}{content}', null], 'Your page has {content} more than once'],
+            'a block in a tag'        => [['<p title="{no_items}">x</p>{content}', null], 'Your page has {no_items} inside an HTML tag'],
+            'no list at all'          => [['<p>{no_items}</p>', null], 'Luster lists your wishlist with its own list blocks'],
+        ];
+        foreach ($cases as $what => [[$p, $i], $reason]) {
+            $r = $this->t->composeWishlist($p, $i, 'the site-wide wishlist.php', 'the site-wide wishlist-item.php');
+            self::assertFalse($r->importable, $what);
+            self::assertStringContainsString($reason, (string) $r->manualOnlyReason . ' ' . implode(' ', $r->unmappedTokens), $what);
+        }
+    }
+
+    /** Each section's copy of the item counts towards the size, worked out before it's saved. */
+    public function testEveryCopyOfTheWishlistItemCountsTowardsTheSize(): void
+    {
+        $item = str_repeat('<b>{subject}</b>', 1_400); // 22.4 KB, 29.4 KB translated: fits once, not three times
+        $r    = $this->t->composeWishlist(null, $item);
+
         self::assertFalse($r->importable);
-        self::assertSame(['{/if_listings}', '{content}', '{if_listings}'], $r->unmappedTokens);
+        self::assertStringContainsString('Translated, this page would be', (string) $r->manualOnlyReason);
+        self::assertSame($item, $r->translatedContent, 'Refused: the owner\'s own text');
+        self::assertFalse($this->t->composeWishlist('{content}', $item)->importable);
+    }
+
+    /** Fanatically 1.2.3's own wishlist files, with a line of the owner's, come over. Needs fanatically.zip. */
+    public function testFanaticallysOwnWishlistComesOver(): void
+    {
+        $files = self::fanaticallyFiles(['wishlist.php', 'wishlist-item.php']);
+        $r     = $this->t->composeWishlist($files['wishlist.php'] . "\n<p class=\"mine\">Mine.</p>", $files['wishlist-item.php'] . "\n<small>{subject}</small>");
+
+        self::assertTrue($r->importable, implode(', ', $r->unmappedTokens) . ' ' . $r->manualOnlyReason);
+        self::assertTrue($r->commentsRemoved);
+        self::assertStringContainsString('<p class="mine">Mine.</p>', $r->translatedContent);
+        self::assertStringContainsString('fan-wishlist-item--granted', $r->translatedContent);
+        self::assertSame(3, substr_count($r->translatedContent, '<small>{item_subject}</small>'));
+        self::assertSame(1, substr_count($r->translatedContent, '<span class="fan-wishlist-granted-badge">Granted</span>'), 'Only in the Granted section');
+        self::assertStringNotContainsString('{if_item_image}{if_item_image}', $r->translatedContent);
+        self::assertEveryTokenIsFilled('wishlist_template', $r->translatedContent);
+        self::assertSame('wishlist_template', $this->translate('templates/display/wishlist-item.php', 'display', '<b>{subject}</b>')->targetTemplateKey);
+    }
+
+    /**
+     * Fanatically's shipped files, by name, from fanatically.zip (skipped without it).
+     *
+     * @param list<string> $names
+     * @return array<string, string>
+     */
+    private static function fanaticallyFiles(array $names): array
+    {
+        $zipPath = dirname(__DIR__, 2) . '/fanatically.zip';
+        if (!is_file($zipPath) || !class_exists(\ZipArchive::class)) {
+            self::markTestSkipped('Needs the Fanatically download as fanatically.zip in the checkout.');
+        }
+        $zip = new \ZipArchive();
+        self::assertTrue($zip->open($zipPath));
+        $files = [];
+        foreach ($names as $name) {
+            $files[$name] = $zip->getFromName('admin/default-templates/display/' . $name);
+            if ($files[$name] === false) {
+                $files[$name] = $zip->getFromName('templates/display/' . $name);
+            }
+            self::assertIsString($files[$name], $name);
+        }
+        $zip->close();
+
+        return $files;
+    }
+
+    /** Every token left in a translation is one its destination fills, on the page or in a row, or a loop. */
+    private static function assertEveryTokenIsFilled(string $key, string $content): void
+    {
+        preg_match_all('/\{\/?\w+\}/', $content, $m);
+        foreach (array_unique($m[0]) as $token) {
+            $loop = preg_match('/^\{\/?each_(\w+)\}$/', $token) === 1;
+            self::assertTrue($loop || TemplateContracts::accepts($key, $token) || TemplateContracts::acceptsRow($key, $token), $key . ': ' . $token);
+        }
     }
 
     // -----------------------------------------------------------------------

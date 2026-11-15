@@ -133,6 +133,9 @@ if ($_wishlistTemplate !== null && trim($_wishlistTemplate) !== '') {
         'has_top'     => $_topEntries     !== [],
         'has_wanted'  => $_wantedEntries  !== [],
         'has_granted' => $_grantedEntries !== [],
+        // The template is drawn even with nothing to show, so it can say so.
+        'has_items'   => $_entries !== [],
+        'no_items'    => $_entries === [],
     ]);
 
     $_wishlistTemplateHtml = TemplateEngine::loop($_wishlistTemplateHtml, 'wishlist_item',         $_entries,        $_wishlistRowFn);

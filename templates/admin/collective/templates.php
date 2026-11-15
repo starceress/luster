@@ -771,6 +771,7 @@ $srcBadge = static function (string $key) use ($ct): string {
             <?= $tok('joined_template', '{current_count}',  '{current_count}',  'How many joined listings are being shown.') ?>
             <?= $tok('joined_template', '{total_count}',    '{total_count}',    'The total number of joined listings in this view.') ?>
             <?= $tok('joined_template', '{if_current_listings}{/if_current_listings}', '{if_current_listings}...{/if_current_listings}', 'Shows only when there is at least one joined listing.') ?>
+            <?= $tok('joined_template', '{if_no_current_listings}{/if_no_current_listings}', '{if_no_current_listings}...{/if_no_current_listings}', 'Shows only when there are no joined listings to show. Works with {each_current_joined}.') ?>
           </tbody></table>
         </div>
       </details>
@@ -1170,6 +1171,8 @@ $srcBadge = static function (string $key) use ($ct): string {
             <?= $tok('wishlist_template', '{if_has_top}{/if_has_top}',         '{if_has_top}...{/if_has_top}',         'Shows only when this page has at least one Top Wanted entry. Wrap a heading + {each_wishlist_item_top} block in this to build a conditional section.') ?>
             <?= $tok('wishlist_template', '{if_has_wanted}{/if_has_wanted}',   '{if_has_wanted}...{/if_has_wanted}',   'Shows only when this page has at least one Wanted entry.') ?>
             <?= $tok('wishlist_template', '{if_has_granted}{/if_has_granted}', '{if_has_granted}...{/if_has_granted}', 'Shows only when this page has at least one Granted entry.') ?>
+            <?= $tok('wishlist_template', '{if_has_items}{/if_has_items}',     '{if_has_items}...{/if_has_items}',     'Shows only when this page has at least one wishlist entry.') ?>
+            <?= $tok('wishlist_template', '{if_no_items}{/if_no_items}',       '{if_no_items}...{/if_no_items}',       'Shows only when there are no wishlist entries to show. Use it for an empty-state message.') ?>
           </tbody></table>
         </div>
       </details>

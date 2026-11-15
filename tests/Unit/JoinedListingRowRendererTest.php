@@ -179,6 +179,16 @@ final class JoinedListingRowRendererTest extends TestCase
         self::assertSame('', $html);
     }
 
+    /** A grouped template is drawn even with nothing to list, so it can say so. */
+    public function testRenderTemplateSectionedEmptyStateShowsOnlyWhenNothingToList(): void
+    {
+        $template = '{if_current_listings}<ul>{each_current_joined}<li>{listing_subject}</li>{/each_current_joined}</ul>{/if_current_listings}'
+                  . '{if_no_current_listings}<p>None yet.</p>{/if_no_current_listings}';
+
+        self::assertSame('<p>None yet.</p>', JoinedListingRowRenderer::renderTemplate($template, [], self::UPLOADS_URL));
+        self::assertSame('<ul><li>Alpha</li></ul>', JoinedListingRowRenderer::renderTemplate($template, [$this->makeJoined(name: 'Alpha')], self::UPLOADS_URL));
+    }
+
     // -----------------------------------------------------------------------
     // collectiveDefaults() — random/latest joined listing templates
     // -----------------------------------------------------------------------

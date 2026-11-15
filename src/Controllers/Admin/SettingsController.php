@@ -1262,10 +1262,13 @@ final class SettingsController extends AdminController
             $wanted  = array_values(array_filter($items, static fn(object $e): bool => $e->type === 'wanted'));
             $granted = array_values(array_filter($items, static fn(object $e): bool => $e->type === 'granted'));
 
+            // The same conditions as public/embed/wishlist.php.
             $tpl = TemplateEngine::conditionals($tpl, [
                 'has_top'     => $top     !== [],
                 'has_wanted'  => $wanted  !== [],
                 'has_granted' => $granted !== [],
+                'has_items'   => $items   !== [],
+                'no_items'    => $items   === [],
             ]);
             $tpl = str_replace('{site_name}', $siteNameEsc, $tpl);
             $tpl = TemplateEngine::loop($tpl, 'wishlist_item',         $items,   $rowFn);
@@ -1278,7 +1281,7 @@ final class SettingsController extends AdminController
         $activeHtml = $renderWishlist($rawTpl, $sampleEntries);
         $emptyHtml  = $renderWishlist($rawTpl, []);
 
-        $emptyFallback = '<p style="font-style:italic;color:#888">The template does not include any content when the wishlist is empty. Add an always-visible block outside the <code>{if_has_*}</code> sections if you want an empty-state message.</p>';
+        $emptyFallback = '<p style="font-style:italic;color:#888">The template does not include any content when the wishlist is empty. Add an <code>{if_no_items}...{/if_no_items}</code> block if you want an empty-state message.</p>';
 
         $label = $usingSample ? 'Sample Data' : 'Active Data';
 

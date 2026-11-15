@@ -87,7 +87,10 @@ final class JoinedListingRowRenderer
                 'total_count'   => count($listings),
             ],
             conditions: [
-                'current_listings' => $listings !== [],
+                'current_listings'    => $listings !== [],
+                // A grouped template is drawn even with nothing to list, so it can
+                // say so itself.
+                'no_current_listings' => $listings === [],
             ],
         );
 

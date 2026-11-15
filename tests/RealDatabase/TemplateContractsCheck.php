@@ -7,6 +7,7 @@ namespace Luster\Tests\RealDatabase;
 use Luster\Import\FanaticallyTemplateTranslator;
 use Luster\Import\TemplateContracts;
 use Luster\Import\TemplateRescueScope;
+use Luster\Repositories\SiteSettingsRepo;
 use Luster\Support\SampleTemplateData;
 
 /**
@@ -110,6 +111,8 @@ final class TemplateContractsCheck
             self::checkAffiliatesPage($report, $site, $listing);
             self::checkCollectivePages($report, $site, $listing);
             self::checkOwnedPages($report, $site, $listing, $pastListing);
+            self::checkJoinedPage($report, $site);
+            self::checkWishlistPage($report, $site);
             self::checkPinsRenderTheSame($report, $site, $listing);
         } finally {
             $pdo->prepare('DELETE FROM lstr_listing_lifecycle WHERE fanlisting_id = ?')->execute([$pastListing]);
@@ -634,6 +637,142 @@ final class TemplateContractsCheck
             $report->check("owned pages, {$where}: a row with no opened date (or a zero one) says none", !str_contains($body, ' opened </p>') && !str_contains($body, 'opened 0000-00-00'), $shown->excerpt());
             $left = array_values(array_unique(array_filter($tokens[0], static fn(string $t): bool => str_contains($body, $t))));
             $report->check("owned pages, {$where}: no token is left as typed", $left === [], 'left: ' . implode(' ', $left));
+        }
+    }
+
+    /**
+     * Fanatically's joined page (5B-4b), composed and saved as the Joined template,
+     * drawn through the real joined embed: every visible joined listing once in each
+     * of its two lists (Luster's own and the plain links); the Pending view drawing
+     * the saved template with only the pending ones (Star's S8); a category with
+     * nothing in it showing the empty state; and, with nothing saved, the Pending
+     * view keeping its plain list. A pending joined listing is added for it and
+     * removed afterwards, and the template put back.
+     */
+    private static function checkJoinedPage(Report $report, LusterSite $site): void
+    {
+        $e     = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $page  = '<div class="join-check">{if_current_listings}{current_content}{/if_current_listings}{content_list}'
+            . '{if_no_listings}{no_listings}{/if_no_listings}<p>count {current_count}</p>'
+            . '{if_pending_listings}<h2>Pending</h2>{pending_content}{/if_pending_listings}</div>';
+        $result = (new FanaticallyTemplateTranslator())->composeJoined($page);
+        if (!$report->check('joined page: a changed joined page comes over', $result->importable, (string) $result->manualOnlyReason)) {
+            return;
+        }
+
+        $pdo = $site->pdo();
+        $pdo->exec("INSERT INTO lstr_joined (name, url, category, date_joined, status, active) VALUES ('A Pending Joined', 'https://example.com/pending-joined/', 'Music', '2024-03-04', 'pending', 1)");
+        $pendingId = (int) $pdo->lastInsertId();
+        // What each view should list, read while the pending one is there.
+        $names = [
+            'All Listings'      => array_map('strval', array_column($site->rows('SELECT name FROM lstr_joined WHERE active = 1'), 'name')),
+            'the Pending view'  => array_map('strval', array_column($site->rows("SELECT name FROM lstr_joined WHERE active = 1 AND status = 'pending'"), 'name')),
+            'an empty category' => [],
+        ];
+        $before    = self::save($site, 'joined_template', 'collective', 0, $result->translatedContent);
+        try {
+            $drawn = [
+                'All Listings'   => $site->browser->get('/embed-host.php?embed=joined&listing=0&cat=all'),
+                'the Pending view' => $site->browser->get('/embed-host.php?embed=joined&listing=0&cat=__pending__'),
+                'an empty category' => $site->browser->get('/embed-host.php?embed=joined&listing=0&cat=' . rawurlencode('No Such Category')),
+            ];
+            // Luster's built-in template, saved or not, keeps the Pending view's plain
+            // list. Saving Collective Templates saves its text as it is (from a
+            // browser, with Windows line endings).
+            $plain = [];
+            $builtIn = (string) SiteSettingsRepo::collectiveDefaults()['joined_template'];
+            foreach (['nothing saved' => null, 'the built-in text saved' => str_replace("\n", "\r\n", $builtIn)] as $what => $value) {
+                self::save($site, 'joined_template', 'collective', 0, $value);
+                $plain[$what] = $site->browser->get('/embed-host.php?embed=joined&listing=0&cat=__pending__');
+            }
+        } finally {
+            self::save($site, 'joined_template', 'collective', 0, $before);
+            $pdo->prepare('DELETE FROM lstr_joined WHERE id = ?')->execute([$pendingId]);
+        }
+
+        preg_match_all('/\{\/?\w+\}/', $page . $result->translatedContent, $tokens);
+        foreach ($drawn as $where => $shown) {
+            $body = $shown->body;
+            $report->check("joined page, {$where}: the owner's design is drawn", str_contains($body, '<div class="join-check">'), $shown->excerpt());
+            $counts = [];
+            foreach ($names[$where] as $name) {
+                $counts[$name] = [
+                    substr_count($body, '>' . $e($name) . '</a>') - substr_count($body, 'rel="noopener">' . $e($name) . '</a></li>'),
+                    substr_count($body, 'rel="noopener">' . $e($name) . '</a></li>'),
+                ];
+            }
+            $report->check("joined page, {$where}: each joined listing it lists shows once in each list (" . count($counts) . ')',
+                array_filter($counts, static fn(array $c): bool => $c !== [1, 1]) === [] && ($where !== 'All Listings' || $counts !== []), json_encode($counts));
+            $report->check("joined page, {$where}: the count is the listings drawn", str_contains($body, '<p>count ' . count($names[$where]) . '</p>'), $shown->excerpt());
+            $empty = str_contains($body, '<p class="fl-empty">No listings to display.</p>');
+            $report->check("joined page, {$where}: the empty state " . ($names[$where] === [] ? 'shows' : "doesn't show"), $empty === ($names[$where] === []), $shown->excerpt());
+            $left = array_values(array_unique(array_filter($tokens[0], static fn(string $t): bool => str_contains($body, $t))));
+            $report->check("joined page, {$where}: no token is left as typed", $left === [], 'left: ' . implode(' ', $left));
+        }
+        $report->check('joined page, the Pending view: the approved listing is not in it',
+            !str_contains($drawn['the Pending view']->body, '>' . $e('A Joined Listing') . '</a>'), $drawn['the Pending view']->excerpt());
+        foreach ($plain as $what => $shown) {
+            $report->check("joined page, the Pending view with {$what}: Luster's plain list",
+                str_contains($shown->body, '<ul class="fl-joined-list">') && str_contains($shown->body, $e('A Pending Joined')) && !str_contains($shown->body, '<div class="fl-joined-list">'),
+                $shown->excerpt());
+        }
+    }
+
+    /**
+     * Fanatically's wishlist (5B-4b), its page and item composed and saved as the
+     * Wishlist template, drawn through the real wishlist embed: every entry once, in
+     * its own kind's section, with that kind and Fanatically's label worked out; and
+     * a page past the last showing the empty state. An entry of each other kind is
+     * added for it and removed afterwards, and the template put back.
+     */
+    private static function checkWishlistPage(Report $report, LusterSite $site): void
+    {
+        $e      = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $page   = '<div class="wish-check">{if_items}{content}{/if_items}{if_no_items}{no_items}{/if_no_items}</div>';
+        $item   = '<p class="wish-row">{subject}|{type}|{type_label}{if_granted} (done){/if_granted}</p>';
+        $result = (new FanaticallyTemplateTranslator())->composeWishlist($page, $item);
+        if (!$report->check('wishlist: a changed wishlist page and item come over', $result->importable, (string) $result->manualOnlyReason)) {
+            return;
+        }
+
+        $pdo   = $site->pdo();
+        $added = [];
+        foreach (['Top Wish' => 'top', 'Granted Wish' => 'granted'] as $subject => $type) {
+            $pdo->prepare("INSERT INTO lstr_wishlist (subject, url, type, added_at) VALUES (?, '', ?, '2024-02-04')")->execute([$subject, $type]);
+            $added[] = (int) $pdo->lastInsertId();
+        }
+        $before = self::save($site, 'wishlist_template', 'collective', 0, $result->translatedContent);
+        try {
+            $shown = $site->browser->get('/embed-host.php?embed=wishlist&listing=0');
+            $empty = $site->browser->get('/embed-host.php?embed=wishlist&listing=0&page=99');
+        } finally {
+            self::save($site, 'wishlist_template', 'collective', 0, $before);
+            foreach ($added as $id) {
+                $pdo->prepare('DELETE FROM lstr_wishlist WHERE id = ?')->execute([$id]);
+            }
+        }
+
+        $labels   = ['top' => 'Top Priority', 'wanted' => 'Wanted', 'granted' => 'Granted (done)'];
+        $entries  = $site->rows("SELECT subject, type FROM lstr_wishlist WHERE active = 1");
+        $expected = [];
+        foreach ($entries as $entry) {
+            $expected[] = '<p class="wish-row">' . $e((string) $entry['subject']) . '|' . $entry['type'] . '|' . $labels[(string) $entry['type']] . '</p>';
+        }
+        $expected[] = '<p class="wish-row">Top Wish|top|Top Priority</p>';
+        $expected[] = '<p class="wish-row">Granted Wish|granted|Granted (done)</p>';
+        $counts = array_map(static fn(string $row): int => substr_count($shown->body, $row), $expected);
+        $report->check('wishlist: the owner\'s design is drawn', str_contains($shown->body, '<div class="wish-check">'), $shown->excerpt());
+        $report->check('wishlist: every entry shows once, in its own section with its kind and label (' . count($expected) . ')',
+            array_unique($counts) === [1] && substr_count($shown->body, '<p class="wish-row">') === count($expected), json_encode(array_combine($expected, $counts)));
+        $report->check('wishlist: only granted entries say so', substr_count($shown->body, ' (done)') === 1, $shown->excerpt());
+        $report->check('wishlist: no empty state with entries', !str_contains($shown->body, 'No wishlist entries to display.'), $shown->excerpt());
+        $report->check('wishlist, past the last page: the empty state shows in the owner\'s design',
+            str_contains($empty->body, '<div class="wish-check">') && str_contains($empty->body, '<p class="fl-empty">No wishlist entries to display.</p>') && !str_contains($empty->body, 'wish-row'),
+            $empty->excerpt());
+        preg_match_all('/\{\/?\w+\}/', $page . $item . $result->translatedContent, $tokens);
+        foreach (['wishlist' => $shown, 'wishlist, past the last page' => $empty] as $where => $drawn) {
+            $left = array_values(array_unique(array_filter($tokens[0], static fn(string $t): bool => str_contains($drawn->body, $t))));
+            $report->check("{$where}: no token is left as typed", $left === [], 'left: ' . implode(' ', $left));
         }
     }
 

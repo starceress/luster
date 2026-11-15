@@ -1364,6 +1364,161 @@ final class FanaticallyTemplateApplyTest extends TestCase
         }
     }
 
+    // -----------------------------------------------------------------------
+    // The joined page and the wishlist (5B-4b)
+    // -----------------------------------------------------------------------
+
+    private const JOINED_PAGE   = '<section class="mine">{if_listings}{content}{/if_listings}{if_no_listings}{no_listings}{/if_no_listings}</section>';
+    private const WISHLIST_PAGE = '<section class="wish">{if_items}{content}{/if_items}</section>';
+    private const WISHLIST_ITEM = '<p class="w-{type}">{subject}{if_granted} (granted){/if_granted}</p>';
+
+    /**
+     * A changed joined.php comes over as the Joined template, with Luster's list
+     * where Fanatically's was, saved with its History.
+     *
+     * @runInSeparateProcess
+     */
+    public function testAChangedJoinedPageComesOverAsTheJoinedTemplate(): void
+    {
+        $controller = $this->makeController();
+        $this->upload($controller, ['fanatically/templates/display/joined.php' => self::JOINED_PAGE]);
+        $page = html_entity_decode($this->previewPage($controller), ENT_QUOTES);
+
+        self::assertSame($this->rowOf('fanatically/templates/display/joined.php'), $this->offeredFor($controller, 'site:joined_template'));
+        self::assertStringContainsString("Your joined page, made of your joined.php (the site-wide one), with Luster's own list in it.", $page);
+
+        $this->post($controller, $this->formForDestinations($controller, ['site:joined_template']));
+
+        self::assertSame((new FanaticallyTemplateTranslator())->composeJoined(self::JOINED_PAGE)->translatedContent, $this->setting('joined_template'));
+        self::assertSame(1, (int) $this->pdo->query('SELECT COUNT(*) FROM lstr_template_revisions WHERE fanlisting_id = ' . TemplateRevisionRepo::COLLECTIVE_ID)->fetchColumn());
+    }
+
+    /**
+     * Fanatically's joined page used collective-joined.php over the site-wide file,
+     * which it then never showed (C20).
+     *
+     * @runInSeparateProcess
+     */
+    public function testACollectiveJoinedPageWinsOverTheSiteWideOne(): void
+    {
+        $controller = $this->makeController();
+        $this->upload($controller, [
+            'fanatically/templates/display/joined.php'            => '<div class="old">{content}</div>',
+            'fanatically/templates/display/collective-joined.php' => self::JOINED_PAGE,
+        ]);
+        $page     = html_entity_decode($this->previewPage($controller), ENT_QUOTES);
+        $copySect = substr($page, (int) strpos($page, 'Copy by hand (download to adapt)'));
+
+        self::assertSame($this->rowOf('fanatically/templates/display/collective-joined.php'), $this->offeredFor($controller, 'site:joined_template'));
+        self::assertStringContainsString('fanatically/templates/display/joined.php', $copySect);
+        self::assertStringContainsString('Fanatically never showed this file: your collective-joined.php is used instead.', $copySect);
+
+        $this->post($controller, $this->formForDestinations($controller, ['site:joined_template']));
+        self::assertSame((new FanaticallyTemplateTranslator())->composeJoined(self::JOINED_PAGE)->translatedContent, $this->setting('joined_template'));
+    }
+
+    /**
+     * A collective-joined.php that can't be read means Luster can't tell what the
+     * joined page showed, and the site-wide file isn't used instead.
+     *
+     * @runInSeparateProcess
+     */
+    public function testAnUnreadableCollectiveJoinedPageLeavesThePageAlone(): void
+    {
+        $controller = $this->makeController();
+        $this->upload($controller, [
+            'fanatically/templates/display/joined.php'            => self::JOINED_PAGE,
+            'fanatically/templates/display/collective-joined.php' => "<p>\x01</p>",
+        ]);
+        $page = html_entity_decode($this->previewPage($controller), ENT_QUOTES);
+
+        self::assertNull($this->offeredFor($controller, 'site:joined_template'));
+        self::assertStringContainsString('Fanatically never showed this file: your collective-joined.php is used instead.', $page);
+    }
+
+    /**
+     * With no wishlist.php of the owner's, their wishlist-item.php comes over inside
+     * Luster's own wishlist, a copy in each kind's section.
+     *
+     * @runInSeparateProcess
+     */
+    public function testAWishlistItemComesOverInsideLustersOwnWishlist(): void
+    {
+        $controller = $this->makeController();
+        $this->upload($controller, ['fanatically/templates/display/wishlist-item.php' => self::WISHLIST_ITEM]);
+        $page = html_entity_decode($this->previewPage($controller), ENT_QUOTES);
+
+        self::assertSame($this->rowOf('fanatically/templates/display/wishlist-item.php'), $this->offeredFor($controller, 'site:wishlist_template'));
+        self::assertStringContainsString("Your wishlist page, made of Luster's own wishlist page, with your wishlist-item.php (the site-wide one) for each wishlist entry.", $page);
+
+        $this->post($controller, $this->formForDestinations($controller, ['site:wishlist_template']));
+
+        $saved = $this->setting('wishlist_template');
+        self::assertSame((new FanaticallyTemplateTranslator())->composeWishlist(null, self::WISHLIST_ITEM)->translatedContent, $saved);
+        self::assertStringContainsString('{each_wishlist_item_granted}<p class="w-granted">{item_subject} (granted)</p>{/each_wishlist_item_granted}', (string) $saved);
+    }
+
+    /**
+     * A wishlist.php carries the page, with the collective item in it: the
+     * collective version wins half by half, so the site-wide item was never shown.
+     * The collective item comes over as part of the page.
+     *
+     * @runInSeparateProcess
+     */
+    public function testAWishlistPageCarriesTheCollectiveItem(): void
+    {
+        $controller = $this->makeController();
+        $this->upload($controller, [
+            'fanatically/templates/display/wishlist.php'                 => self::WISHLIST_PAGE,
+            'fanatically/templates/display/wishlist-item.php'            => '<p class="old">{subject}</p>',
+            'fanatically/templates/display/collective-wishlist-item.php' => self::WISHLIST_ITEM,
+        ]);
+        $page     = html_entity_decode($this->previewPage($controller), ENT_QUOTES);
+        $copySect = substr($page, (int) strpos($page, 'Copy by hand (download to adapt)'));
+
+        self::assertSame($this->rowOf('fanatically/templates/display/wishlist.php'), $this->offeredFor($controller, 'site:wishlist_template'));
+        self::assertStringContainsString('Your wishlist page, made of your wishlist.php (the site-wide one), with your collective-wishlist-item.php for each wishlist entry.', $page);
+        self::assertStringContainsString('Fanatically never showed this file: your collective-wishlist-item.php is used instead.', $copySect);
+        self::assertStringNotContainsString('fanatically/templates/display/collective-wishlist-item.php', $copySect, 'It comes over inside the page');
+
+        $this->post($controller, $this->formForDestinations($controller, ['site:wishlist_template']));
+
+        self::assertSame((new FanaticallyTemplateTranslator())->composeWishlist(self::WISHLIST_PAGE, self::WISHLIST_ITEM)->translatedContent, $this->setting('wishlist_template'));
+    }
+
+    /**
+     * The wishlist item changed in the saved preview after the page was offered
+     * with it in: nothing is imported.
+     *
+     * @runInSeparateProcess
+     */
+    public function testAWishlistPartChangedSinceThePreviewImportsNothing(): void
+    {
+        $controller = $this->makeController();
+        $this->upload($controller, [
+            'fanatically/templates/display/wishlist.php'      => self::WISHLIST_PAGE,
+            'fanatically/templates/display/wishlist-item.php' => self::WISHLIST_ITEM,
+        ]);
+        $form = $this->formForDestinations($controller, ['site:wishlist_template']);
+
+        $path  = $this->base . '/storage/cache/tpl_rescue_' . $_SESSION['lstr_tpl_rescue_handle'] . '.entries';
+        $lines = file($path);
+        self::assertIsArray($lines);
+        foreach ($lines as $i => $line) {
+            $entry = json_decode($line, true);
+            if (($entry['path'] ?? '') === 'fanatically/templates/display/wishlist-item.php') {
+                $lines[$i] = json_encode(['content' => '<p>{url}</p>'] + $entry) . "\n";
+            }
+        }
+        file_put_contents($path, implode('', $lines));
+
+        $this->post($controller, $form);
+
+        self::assertNotContains('COMMIT', $this->pdo->statements);
+        self::assertFalse($this->setting('wishlist_template'));
+        self::assertStringContainsString('the saved preview is incomplete or damaged', (string) ($_SESSION['lstr_flash_error'] ?? ''));
+    }
+
     /**
      * Fanatically's own download ships collective-affiliates.php and
      * collective-codes.php unchanged, so nothing is offered for the collective
@@ -1387,6 +1542,8 @@ final class FanaticallyTemplateApplyTest extends TestCase
         self::assertStringNotContainsString('name="pick[site:collective_codes_template]"', $page);
         self::assertStringNotContainsString('name="pick[site:owned_template]"', $page, 'Its owned pages are its defaults too');
         self::assertStringNotContainsString('name="pick[site:past_owned_template]"', $page);
+        self::assertStringNotContainsString('name="pick[site:joined_template]"', $page, 'Nor its joined page and wishlist');
+        self::assertStringNotContainsString('name="pick[site:wishlist_template]"', $page);
         $defaults = (string) strstr(html_entity_decode($page, ENT_QUOTES), "Fanatically's own defaults");
         self::assertStringContainsString('templates/display/collective-affiliates.php', $defaults);
         self::assertStringContainsString('templates/display/collective-codes.php', $defaults);
@@ -1413,12 +1570,17 @@ final class FanaticallyTemplateApplyTest extends TestCase
             // {content} is five copies of the item: refused as copies, before any is built.
             'templates/display/owned-listings.php'     => str_repeat('{content}', 50_000),
             'templates/display/owned-listing-item.php' => self::OWNED_ITEM,
+            // The joined page and the wishlist: each block once, checked before building.
+            'templates/display/joined.php'             => str_repeat('{content_list}', 30_000),
+            'templates/display/wishlist.php'           => str_repeat('{content}', 50_000),
+            'templates/display/wishlist-item.php'      => self::WISHLIST_ITEM,
         ]);
 
         $page = html_entity_decode($this->previewPage($controller), ENT_QUOTES);
         self::assertStringContainsString('Your page has {codes_list} more than once', $page);
         self::assertStringContainsString('Your page has {form} more than once', $page);
         self::assertStringContainsString('Your page has {content} more than once', $page);
+        self::assertStringContainsString('Your page has {content_list} more than once', $page);
         self::assertStringContainsString('Translated, this page would be', $page, 'The item alone is too big, so the page is refused before it\'s built');
         self::assertLessThan(128 * 1024 * 1024, memory_get_peak_usage());
     }
