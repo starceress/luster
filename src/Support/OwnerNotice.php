@@ -67,7 +67,52 @@ final class OwnerNotice
      */
     public function send(?int $scope, string $type, array $tokens, string $to, string $toName, string $what, array $attachments = []): void
     {
+        // A caller that knows where its notice should point gives its own link (an
+        // update notice: held, or saved straight away), and that one stays.
+        $adminUrl = $this->adminUrl($type, $scope);
+        if ($adminUrl !== null && !array_key_exists('{admin_url}', $tokens)) {
+            $tokens = ['{admin_url}' => $adminUrl] + $tokens;
+        }
         $this->attempt($scope, $type, $tokens, $to, $toName, $what, $attachments);
+    }
+
+    /**
+     * A listing's members in the admin ($listingId null: every listing's): the ones
+     * waiting for approval, where held joins and held updates show, or all of them.
+     */
+    public function membersUrl(?int $listingId, bool $waiting): string
+    {
+        $query = ($listingId !== null ? 'listing_id=' . $listingId . '&' : '') . 'status=' . ($waiting ? 'pending' : 'all');
+
+        return $this->adminPage('/admin/members?' . $query);
+    }
+
+    /**
+     * {admin_url} for the notices that have one: the admin page where the thing it's
+     * about is waiting, for its listing or the collective ($scope null). Null for any
+     * other notice.
+     *
+     * An update notice's own sender knows whether the change was held, and gives the
+     * link itself (UpdateController::notifyOwner()). Without that, it's all the
+     * listing's members: never a Pending page with nothing on it.
+     */
+    private function adminUrl(string $type, ?int $scope): ?string
+    {
+        return match ($type) {
+            // A join always waits for approval.
+            EmailTemplateRepo::TYPE_NOTIFY_JOIN       => $this->membersUrl($scope, true),
+            EmailTemplateRepo::TYPE_NOTIFY_UPDATE     => $this->membersUrl($scope, false),
+            EmailTemplateRepo::TYPE_NOTIFY_CODE       => $this->adminPage($scope !== null ? '/admin/codes?listing_id=' . $scope . '&tab=pending' : '/admin/codes?collective=1&tab=pending'),
+            EmailTemplateRepo::TYPE_AFFILIATE_APPLIED => $this->adminPage('/admin/affiliates?tab=pending&scope=' . ($scope !== null ? (string) $scope : 'collective')),
+            EmailTemplateRepo::TYPE_KIM_APPLIED       => $this->adminPage($scope !== null ? '/admin/kim?listing_id=' . $scope . '&tab=pending' : '/admin/kim?tab=pending'),
+            default                                   => null,
+        };
+    }
+
+    /** An admin page's address, from Luster's own address (app_url), so the install folder is in it. */
+    private function adminPage(string $path): string
+    {
+        return rtrim((string) $this->config->get('app_url', ''), '/') . $path;
     }
 
     /**

@@ -102,7 +102,7 @@ function authFixture(string $root, array $s): array
     file_put_contents($cfgPath, '<?php return ' . var_export([
         'enth_table_prefix' => $isOwned ? '' : 'enth_',
         'db_name'           => 'lstr_test',
-        'app_url'           => 'https://luster.test',
+        'app_url'           => $s['app_url'] ?? 'https://luster.test',
         'site_url'          => 'https://fans.test',
         'site_name'         => 'Test Collective',
         'owner_name'        => 'Owner',
@@ -598,6 +598,16 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
                     break;
                 case 'admin_reject':
                     (new MemberController($app))->reject($post(['member_email' => $email]), ['id' => (string) $listing]);
+                    break;
+                // The admin's own emails to members, each with its own token list.
+                case 'admin_email_member':
+                    (new MemberController($app))->emailMemberSend($post(['member_email' => $email, 'subject_suffix' => (string) $step['subject'], 'body' => (string) $step['body']]), ['id' => (string) $listing]);
+                    break;
+                case 'admin_email_selected':
+                    (new MemberController($app))->emailSelectedSend($post(['emails' => [$email], 'subject' => (string) $step['subject'], 'body' => (string) $step['body']]), ['id' => (string) $listing]);
+                    break;
+                case 'admin_bulk_email':
+                    (new BulkEmailController($app))->send($post(['listing_id' => (string) $listing, 'subject' => (string) $step['subject'], 'body' => (string) $step['body']]), []);
                     break;
                 case 'bulk':
                     (new MemberController($app))->bulk($post(['bulk_action' => $step['action'], 'emails' => [$email]]), ['id' => (string) $listing]);

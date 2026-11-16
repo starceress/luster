@@ -401,7 +401,9 @@ final class BulkEmailController extends AdminController
     }
 
     /**
-     * Replaces all supported tokens in a string with per-recipient values.
+     * Replaces all supported tokens in a string with per-recipient values, in one pass
+     * (EmailTemplateRepo::applyTokens()), so a value that looks like a token, such as
+     * a subject with {site_name} in it, is sent as it's written.
      *
      * @param array{name:string,email:string,url:string,country:string,listing_title:string,listing_subject:string,listing_url:string,listing_email:string,form_url_join:string,form_url_update:string,form_url_reset:string} $recipient
      */
@@ -412,23 +414,26 @@ final class BulkEmailController extends AdminController
         string $ownerName,
         string $ownerEmail,
     ): string {
-        return str_replace(
-            [
-                '{fan_name}', '{fan_email}', '{fan_url}', '{fan_country}',
-                '{listing_title}',            '{listing_subject}',            '{listing_type}',            '{listing_url}', '{listing_email}',
-                '{join_url}', '{update_url}', '{form_url_reset}',
-                '{form_url_join}', '{form_url_update}',
-                '{site_name}',  '{owner_name}', '{owner_email}',
-            ],
-            [
-                $recipient['name'], $recipient['email'], $recipient['url'], $recipient['country'],
-                $recipient['listing_title'], $recipient['listing_subject'], $recipient['listing_type'] ?? 'listing', $recipient['listing_url'], $recipient['listing_email'] ?? '',
-                $recipient['form_url_join'] ?? '', $recipient['form_url_update'] ?? '', $recipient['form_url_reset'] ?? '',
-                $recipient['form_url_join'] ?? '', $recipient['form_url_update'] ?? '',
-                $siteName,      $ownerName,     $ownerEmail,
-            ],
-            $text,
-        );
+        return EmailTemplateRepo::applyTokens($text, [
+            '{fan_name}'                 => $recipient['name'],
+            '{fan_email}'                => $recipient['email'],
+            '{fan_url}'                  => $recipient['url'],
+            '{fan_country}'              => $recipient['country'],
+            '{listing_title}'            => $recipient['listing_title'],
+            '{listing_subject}'          => $recipient['listing_subject'],
+            '{listing_subject_or_title}' => EmailTemplateRepo::subjectOrTitle($recipient['listing_subject'], $recipient['listing_title']),
+            '{listing_type}'             => $recipient['listing_type'] ?? 'listing',
+            '{listing_url}'              => $recipient['listing_url'],
+            '{listing_email}'            => $recipient['listing_email'] ?? '',
+            '{join_url}'                 => $recipient['form_url_join'] ?? '',
+            '{update_url}'               => $recipient['form_url_update'] ?? '',
+            '{form_url_reset}'           => $recipient['form_url_reset'] ?? '',
+            '{form_url_join}'            => $recipient['form_url_join'] ?? '',
+            '{form_url_update}'          => $recipient['form_url_update'] ?? '',
+            '{site_name}'                => $siteName,
+            '{owner_name}'               => $ownerName,
+            '{owner_email}'              => $ownerEmail,
+        ]);
     }
 
 }

@@ -1383,6 +1383,7 @@ function lstrTodayIso() {
       added_at:        '',
       listing_title:    md.listingName    || '',
       listing_subject: md.listingSubject || '',
+      listing_subject_or_title: (md.listingSubject || '').trim() !== '' ? md.listingSubject : (md.listingName || ''),
       listing_type:    md.listingType    || 'listing',
       listing_url:     md.listingUrl     || '',
       listing_title:   md.listingName    || '',
@@ -1462,6 +1463,10 @@ function lstrTodayIso() {
     '{reset_url}':       'https://batmanfan.com/reset/1/confirm?token=abc123',
     '{listing_title}':   pd.dataset.listingName || 'The Dark Knight',
     '{listing_subject}': pd.dataset.listingSubject || 'Batman',
+    // The listing's subject, or its title when the subject is empty or only spaces, as
+    // the emails do. Reads the subject as saved: the page already gives 'Batman' when
+    // there's no listing, and a fallback here would cover up a listing's blank subject.
+    '{listing_subject_or_title}': (pd.dataset.listingSubject || '').trim() !== '' ? pd.dataset.listingSubject : (pd.dataset.listingName || 'The Dark Knight'),
     '{listing_type}':    pd.dataset.listingType    || 'fanlisting',
     '{listing_url}':     pd.dataset.listingUrl     || 'https://batmanfan.com/',
     '{join_url}':        pd.dataset.listingUrl     || 'https://batmanfan.com/join',
@@ -1489,6 +1494,7 @@ function lstrTodayIso() {
     '{verify_url}':      'https://waynetech.net/update?_luster_cu_token=abc123',
     '{membership_list}': '- The Dark Knight (Batman)\n- Justice League Watchtower (DC Heroes)',
     '{changes}':         '  Name: Bruce -> Bruce Wayne\n  Website: (blank) -> https://waynetech.net',
+    '{admin_url}':       'https://batmanfan.com/luster/admin/members?status=pending',
   };
 
   function updatePreview(type) {
@@ -1737,6 +1743,7 @@ function lstrTodayIso() {
     '{fan_country}':     'United States',
     '{listing_title}':   'The Dark Knight',
     '{listing_subject}': 'Batman',
+    '{listing_subject_or_title}': 'Batman',
     '{listing_type}':    'listing',
     '{listing_url}':     'https://waynetech.net/the-dark-knight',
     '{site_name}':       'Wayne Enterprises',
@@ -3252,6 +3259,7 @@ document.addEventListener('click', function (e) {
       listing_title:    listName,
       listing_title:   listName,
       listing_subject: selSubject,
+      listing_subject_or_title: selSubject.trim() !== '' ? selSubject : listName,
       listing_type:    selType,
       listing_url:     selUrl,
       site_name:       md.siteName  || '',
@@ -5214,6 +5222,7 @@ function adminWireFilterPanel(btnId, panelId, htmlClass) {
       .replace(/\{aff_url\}/g,          'https://gcpd.org/')
       .replace(/\{listing_title\}/g,    sampleListingName  || sampleSite)
       .replace(/\{listing_subject\}/g,  sampleListingSubject)
+      .replace(/\{listing_subject_or_title\}/g, sampleListingSubject.trim() !== '' ? sampleListingSubject : (sampleListingName || sampleSite))
       .replace(/\{listing_type\}/g,     'listing')
       .replace(/\{listing_url\}/g,      sampleListingUrl   || sampleSiteUrl)
       .replace(/\{listing_title\}/g,    sampleListingName  || sampleSite)

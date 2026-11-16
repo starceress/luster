@@ -2007,7 +2007,7 @@ final class MemberController extends AdminController
         ) : ['{join_url}' => '', '{update_url}' => '', '{form_url_reset}' => ''];
 
         $search  = ['{fan_name}', '{fan_email}', '{fan_url}', '{fan_country}',
-                    '{listing_title}', '{listing_subject}', '{listing_type}', '{listing_url}', '{listing_email}',
+                    '{listing_title}', '{listing_subject}', '{listing_subject_or_title}', '{listing_type}', '{listing_url}', '{listing_email}',
                     '{join_url}', '{update_url}', '{form_url_reset}',
                     '{form_url_join}', '{form_url_update}',
                     '{site_name}', '{owner_name}', '{owner_email}'];
@@ -2018,6 +2018,7 @@ final class MemberController extends AdminController
             $member ? $member->country : '',
             $listing ? $listing->title   : '',
             $listing ? $listing->subject : '',
+            $listing ? $listing->subjectOrTitle() : '',
             $listing ? (new ListingSettingsRepo($db))->getListingType($id) : 'listing',
             $listing ? $listing->url     : '',
             $listing ? $listing->email   : '',
@@ -2031,8 +2032,12 @@ final class MemberController extends AdminController
             (string) $config->get('owner_email', ''),
         ];
 
-        $finalSubject = str_replace($search, $replace, $subject);
-        $finalBody    = str_replace($search, $replace, $body);
+        // One pass, so a value that looks like a token (a subject with {site_name} in it)
+        // is sent as it's written. The listing's name in front of the subject is never
+        // read as a token either: only the part the admin typed is.
+        $tokens       = array_combine($search, $replace);
+        $finalSubject = ($flName !== '' ? $flName . ': ' : '') . EmailTemplateRepo::applyTokens($suffix, $tokens);
+        $finalBody    = EmailTemplateRepo::applyTokens($body, $tokens);
 
         try {
             $mailer = new \Luster\Core\Mailer($config);
@@ -2185,18 +2190,20 @@ final class MemberController extends AdminController
             $country = $member ? $member->country : '';
 
             $search  = ['{fan_name}', '{fan_email}', '{fan_url}', '{fan_country}',
-                        '{listing_title}', '{listing_subject}', '{listing_type}', '{listing_url}', '{listing_email}',
+                        '{listing_title}', '{listing_subject}', '{listing_subject_or_title}', '{listing_type}', '{listing_url}', '{listing_email}',
                         '{join_url}', '{update_url}', '{form_url_reset}',
                         '{form_url_join}', '{form_url_update}',
                         '{site_name}', '{owner_name}', '{owner_email}'];
             $replace = [$name,        $email,        $url,        $country,
-                        $listing->title, $listing->subject, (new ListingSettingsRepo($db))->getListingType($id), $listing->url, $listing->email,
+                        $listing->title, $listing->subject, $listing->subjectOrTitle(), (new ListingSettingsRepo($db))->getListingType($id), $listing->url, $listing->email,
                         $_formTokens['{join_url}'], $_formTokens['{update_url}'], $_formTokens['{form_url_reset}'],
                         $_formTokens['{join_url}'], $_formTokens['{update_url}'],
                         $siteName,    $ownerName,    $ownerEmail];
 
-            $personalSubject = str_replace($search, $replace, $subject);
-            $personalBody    = str_replace($search, $replace, $body);
+            // One pass, so a value that looks like a token is sent as it's written.
+            $tokens          = array_combine($search, $replace);
+            $personalSubject = EmailTemplateRepo::applyTokens($subject, $tokens);
+            $personalBody    = EmailTemplateRepo::applyTokens($body, $tokens);
 
             try {
                 $mailer->send($email, $name, $personalSubject, $personalBody);

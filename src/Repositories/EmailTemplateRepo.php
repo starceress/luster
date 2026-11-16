@@ -47,6 +47,9 @@ use Luster\Core\Database;
  *   {fan_country}       — member's country
  *   {listing_title}      — name / title of the listing
  *   {listing_subject}   — subject / topic of the listing
+ *   {listing_subject_or_title} — the subject, or the title when there's none (also in
+ *                       the KIM emails). Fanatically's approval emails meant this by
+ *                       {listing_title}, so its imported approvals use it.
  *   {listing_type}      — type of listing (listing, clique, etc.)
  *   {listing_url}       — URL of the listing
  *   {site_name}         — collective / site name from config
@@ -68,6 +71,9 @@ use Luster\Core\Database;
  *                       {owner_name}, {owner_email}.
  *   In those last two, {fan_name} and {kim_*} only come from the listings that email is
  *   about. A fan with different names on them gets each one, separated by commas.
+ *   {admin_url} — in notify_join, notify_update, notify_code, affiliate_applied and
+ *                 kim_applied only: the admin page where that thing is waiting
+ *                 (OwnerNotice::adminUrl()).
  *
  * Affiliate application tokens (affiliate_applied / affiliate_approved / affiliate_rejected):
  *   {aff_name}          — applicant's site name
@@ -948,6 +954,7 @@ final class EmailTemplateRepo
             '{reset_url}'        => $resetUrl,
             '{listing_title}'    => $listingName,
             '{listing_subject}'  => $listingSubject,
+            '{listing_subject_or_title}' => self::subjectOrTitle($listingSubject, $listingName),
             '{listing_type}'     => $listingType,
             '{listing_url}'      => $listingUrl,
             '{listing_email}'    => $listingEmail !== '' ? $listingEmail : $ownerEmail,
@@ -961,6 +968,16 @@ final class EmailTemplateRepo
             '{form_url_update}'  => self::resolveFormUrl($formUrlUpdate, $listingUrl),
             '{form_url_reset}'   => self::resolveFormUrl($formUrlReset, $listingUrl),
         ];
+    }
+
+    /**
+     * The subject, or the title when there's none, as Listing::subjectOrTitle() does.
+     * A caller with no listing passes the site's name as the title, so that's what
+     * it shows then.
+     */
+    public static function subjectOrTitle(string $subject, string $title): string
+    {
+        return trim($subject) !== '' ? $subject : $title;
     }
 
     /**
@@ -1078,6 +1095,7 @@ final class EmailTemplateRepo
         return [
             '{listing_title}'    => $listingName,
             '{listing_subject}'  => $listingSubject,
+            '{listing_subject_or_title}' => self::subjectOrTitle($listingSubject, $listingName),
             '{listing_type}'     => $listingType,
             '{listing_url}'      => $listingUrl,
             '{site_name}'        => $siteName,

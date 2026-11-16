@@ -412,7 +412,8 @@ final class UpdateController
                     error_log('[Luster] Remove email failed: ' . $e->getMessage());
                 }
 
-                $this->notifyOwner($listing, $listingId, $member, $email, $embedSettings, $globalDefaults, $settingsRepo, [MemberChangeList::REMOVED_MEMBERSHIP]);
+                // Removed: nothing is left waiting.
+                $this->notifyOwner($listing, $listingId, $member, $email, $embedSettings, $globalDefaults, $settingsRepo, [MemberChangeList::REMOVED_MEMBERSHIP], false);
             };
 
             MemberSignIn::forget($session, $listingId);
@@ -609,8 +610,11 @@ final class UpdateController
         }
 
         if ($changeLines !== []) {
-            $afterRelease = function () use ($listing, $listingId, $member, $email, $embedSettings, $globalDefaults, $settingsRepo, $changeLines): void {
-                $this->notifyOwner($listing, $listingId, $member, $email, $embedSettings, $globalDefaults, $settingsRepo, $changeLines);
+            // Held for approval only when something went in the queue. A password on its
+            // own is saved straight away.
+            $held = $shouldQueue && $updateData !== [];
+            $afterRelease = function () use ($listing, $listingId, $member, $email, $embedSettings, $globalDefaults, $settingsRepo, $changeLines, $held): void {
+                $this->notifyOwner($listing, $listingId, $member, $email, $embedSettings, $globalDefaults, $settingsRepo, $changeLines, $held);
             };
         }
 
@@ -619,7 +623,9 @@ final class UpdateController
 
     /**
      * Tells the owner what this form just did (best-effort: the fan's change is already
-     * saved, or waiting for approval).
+     * saved, or waiting for approval). Its {admin_url} goes to the listing's waiting
+     * members when the change is $held, else to all its members, since a saved change
+     * or a removal leaves nothing waiting.
      *
      * @param array<string,mixed> $embedSettings
      * @param array<string,mixed> $globalDefaults
@@ -634,6 +640,7 @@ final class UpdateController
         array $globalDefaults,
         ListingSettingsRepo $settingsRepo,
         array $changeLines,
+        bool $held,
     ): void {
         $notice = OwnerNotice::for($this->app);
         $what   = "member update notice for {$listing->title}";
@@ -656,7 +663,10 @@ final class UpdateController
                 formUrlUpdate:  (string) ($embedSettings['form_url_update'] ?: $globalDefaults['form_url_update']),
                 formUrlReset:   (string) ($embedSettings['form_url_reset']  ?: $globalDefaults['form_url_reset']),
                 listingType:    $settingsRepo->getListingType($listingId),
-            ) + ['{changes}' => MemberChangeList::forOneListing($changeLines)];
+            ) + [
+                '{changes}'   => MemberChangeList::forOneListing($changeLines),
+                '{admin_url}' => $notice->membersUrl($listingId, $held),
+            ];
 
             $notice->send($listingId, EmailTemplateRepo::TYPE_NOTIFY_UPDATE, $tokens, $notice->addressFor($listing), $listing->title, $what);
         } catch (\Throwable $e) {

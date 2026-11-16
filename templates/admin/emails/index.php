@@ -109,6 +109,7 @@ $allTokenDesc = [
     '{reset_url}'       => "The secure link the fan clicks to set a new password",
     '{listing_title}'    => "The listing's display name",
     '{listing_subject}' => "What the listing is about",
+    '{listing_subject_or_title}' => "What the listing is about, or its display name when it has no subject",
     '{listing_type}'    => "Type of listing (listing, clique, etc.)",
     '{listing_url}'     => "The listing's website link",
     '{listing_email}'   => "The listing's own Email, or your Contact Email if the listing has none",
@@ -119,6 +120,7 @@ $allTokenDesc = [
     '{site_url}'        => "Your collective or site URL",
     '{owner_name}'      => "Your owner/admin name",
     '{owner_email}'     => "Your owner/admin email address",
+    '{admin_url}'       => "A link to the admin page where this is waiting for you",
     '{aff_name}'           => "Affiliate applicant's site name",
     '{aff_url}'            => "Affiliate applicant's site link",
     '{aff_email}'          => "Affiliate applicant's email address",
@@ -136,7 +138,7 @@ $allTokenDesc = [
     '{membership_list}'    => "Bullet list of the fanlistings this email is registered for, one per line as \"- Title (Subject)\"",
 ];
 
-$commonTokens = ['{fan_name}', '{fan_email}', '{fan_url}', '{fan_country}', '{listing_title}', '{listing_subject}', '{listing_type}', '{listing_url}', '{listing_email}', '{join_url}', '{update_url}', '{site_name}', '{site_url}', '{owner_name}', '{owner_email}'];
+$commonTokens = ['{fan_name}', '{fan_email}', '{fan_url}', '{fan_country}', '{listing_title}', '{listing_subject}', '{listing_subject_or_title}', '{listing_type}', '{listing_url}', '{listing_email}', '{join_url}', '{update_url}', '{site_name}', '{site_url}', '{owner_name}', '{owner_email}'];
 $typeTokens   = array_fill_keys(EmailTemplateRepo::TYPES, $commonTokens);
 $typeTokens[EmailTemplateRepo::TYPE_JOIN] = array_merge($commonTokens, ['{reset_url}', '{fan_password}']);
 $typeTokens[EmailTemplateRepo::TYPE_APPROVE] = array_merge($commonTokens, ['{reset_url}']);
@@ -148,13 +150,13 @@ $affiliateTokens = ['{aff_name}', '{aff_url}', '{aff_email}', '{aff_message}', '
 $typeTokens[EmailTemplateRepo::TYPE_AFFILIATE_APPLIED]  = $affiliateTokens;
 $typeTokens[EmailTemplateRepo::TYPE_AFFILIATE_APPROVED] = $affiliateTokens;
 $typeTokens[EmailTemplateRepo::TYPE_AFFILIATE_REJECTED] = $affiliateTokens;
-$typeTokens[EmailTemplateRepo::TYPE_CODE_APPROVED] = ['{fan_name}', '{fan_email}', '{fan_url}', '{listing_title}', '{listing_subject}', '{listing_type}', '{listing_url}', '{listing_email}', '{site_name}', '{owner_name}', '{owner_email}'];
+$typeTokens[EmailTemplateRepo::TYPE_CODE_APPROVED] = ['{fan_name}', '{fan_email}', '{fan_url}', '{listing_title}', '{listing_subject}', '{listing_subject_or_title}', '{listing_type}', '{listing_url}', '{listing_email}', '{site_name}', '{owner_name}', '{owner_email}'];
 $typeTokens[EmailTemplateRepo::TYPE_NOTIFY_CODE] = $typeTokens[EmailTemplateRepo::TYPE_CODE_APPROVED];
 $adoptionTokens = ['{applicant_name}', '{applicant_email}', '{applicant_url}', '{applicant_message}', '{listing_title}', '{listing_subject}', '{listing_type}', '{listing_url}', '{site_name}', '{owner_name}', '{owner_email}'];
 $typeTokens[EmailTemplateRepo::TYPE_ADOPTION_APPLIED]   = $adoptionTokens;
 $typeTokens[EmailTemplateRepo::TYPE_ADOPTION_APPROVED]  = $adoptionTokens;
 $typeTokens[EmailTemplateRepo::TYPE_ADOPTION_REJECTED]  = $adoptionTokens;
-$kimTokens = ['{kim_name}', '{kim_email}', '{kim_url}', '{kim_update_url}', '{listing_title}', '{listing_subject}', '{listing_type}', '{listing_url}', '{site_name}', '{owner_name}', '{owner_email}'];
+$kimTokens = ['{kim_name}', '{kim_email}', '{kim_url}', '{kim_update_url}', '{listing_title}', '{listing_subject}', '{listing_subject_or_title}', '{listing_type}', '{listing_url}', '{site_name}', '{owner_name}', '{owner_email}'];
 $typeTokens[EmailTemplateRepo::TYPE_KIM_SIGNUP]   = array_merge(['{reset_url}'], $kimTokens, ['{kim_password}']);
 $typeTokens[EmailTemplateRepo::TYPE_KIM_APPLIED]  = $kimTokens;
 $typeTokens[EmailTemplateRepo::TYPE_KIM_APPROVED] = array_merge(['{reset_url}'], $kimTokens);
@@ -166,6 +168,10 @@ $typeTokens[EmailTemplateRepo::TYPE_NOTIFY_UPDATE] = array_merge($commonTokens, 
 $typeTokens[EmailTemplateRepo::TYPE_NOTIFY_KIM_UPDATE] = ['{kim_name}', '{kim_email}', '{kim_url}', '{changes}', '{site_name}', '{site_url}', '{owner_name}', '{owner_email}'];
 $typeTokens[EmailTemplateRepo::TYPE_NOTIFY_COLL_UPDATE] = ['{fan_name}', '{fan_email}', '{changes}', '{site_name}', '{site_url}', '{owner_name}', '{owner_email}'];
 $typeTokens[EmailTemplateRepo::TYPE_COLLECTIVE_UPDATE_CONFIRM] = ['{membership_list}', '{site_name}', '{site_url}', '{owner_name}', '{owner_email}'];
+// The notices that link to where the thing is waiting (OwnerNotice).
+foreach ([EmailTemplateRepo::TYPE_NOTIFY_JOIN, EmailTemplateRepo::TYPE_NOTIFY_UPDATE, EmailTemplateRepo::TYPE_NOTIFY_CODE, EmailTemplateRepo::TYPE_AFFILIATE_APPLIED, EmailTemplateRepo::TYPE_KIM_APPLIED] as $_noticeType) {
+    $typeTokens[$_noticeType][] = '{admin_url}';
+}
 
 $typeExtraHints = [
     EmailTemplateRepo::TYPE_JOIN  => 'Include {reset_url} so fans can reset their password later. {fan_password} still works, but it isn\'t recommended, because an emailed password stays in someone\'s inbox.',
@@ -196,6 +202,7 @@ $bulkTokens = [
     '{fan_country}'     => $allTokenDesc['{fan_country}'],
     '{listing_title}'    => $allTokenDesc['{listing_title}'],
     '{listing_subject}' => $allTokenDesc['{listing_subject}'],
+    '{listing_subject_or_title}' => $allTokenDesc['{listing_subject_or_title}'],
     '{listing_type}'    => $allTokenDesc['{listing_type}'],
     '{listing_url}'     => $allTokenDesc['{listing_url}'],
     '{listing_email}'   => $allTokenDesc['{listing_email}'],
