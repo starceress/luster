@@ -203,7 +203,25 @@ final class ImportController extends AdminController
         'remove'                      => 'Removal',
         'reset'                       => 'Password Reset',
         'notify_join'                 => 'Admin Join Notification',
+        'notify_update'               => 'Admin Member Update Notification',
+        'notify_code'                 => 'Admin Code Donation Notification',
         'code_approved'               => 'Code Approved',
+        'affiliate_applied'           => 'Affiliate Application Notification',
+        'affiliate_approved'          => 'Affiliate Approved',
+        'kim_applied'                 => 'Admin KIM Sign-Up Notification',
+        'kim_approved'                => 'KIM Sign-Up Approved',
+    ];
+
+    /**
+     * The emails Fanatically sent for a fanlisting and for the collective from the
+     * same file, where Luster keeps a global email and a collective one. Each such
+     * file is offered for both, to tick on its own (C28). donor-code-approved.txt
+     * isn't here: Fanatically never sent it for a collective code.
+     */
+    private const TPL_RESCUE_EMAILS_BOTH_SCOPES = [
+        EmailTemplateRepo::TYPE_AFFILIATE_APPLIED,
+        EmailTemplateRepo::TYPE_AFFILIATE_APPROVED,
+        EmailTemplateRepo::TYPE_NOTIFY_CODE,
     ];
 
     // -----------------------------------------------------------------------
@@ -2678,6 +2696,8 @@ final class ImportController extends AdminController
             'left_out'              => $result->leftOut,
             'taken_out'             => $result->takenOut,
             'notes'                 => $result->notes,
+            // And what Luster put in (an approval email's set-password sentence).
+            'added'                 => $result->added,
         ];
     }
 
@@ -3519,12 +3539,15 @@ final class ImportController extends AdminController
      * Where an importable row goes in Luster: none when it has nowhere to go (a
      * listing folder that isn't matched to a listing, or a file that can't import),
      * and two for a site-wide affiliates or codes page with 'also_collective', whose
-     * Global Template and collective template are picked separately.
+     * Global Template and collective template are picked separately. Likewise two for
+     * an email Fanatically sent for fanlistings and the collective alike
+     * (TPL_RESCUE_EMAILS_BOTH_SCOPES).
      *
      * - site:<setting>: a collective template (history under COLLECTIVE_ID), or a
      *   Global Template, listing_default_<column> (history under GLOBAL_DEFAULTS_ID).
      * - listing:<id>:<column>: one listing's own template.
-     * - email:<id>:<type>: the global (0) or collective (-1) email.
+     * - email:<id>:<type>: the global (0) or collective (-1) email. Only the
+     *   collective one for an email Luster keeps for the collective alone (KIM).
      *
      * A Global Template comes with pins for the listings whose folder held something
      * else (TemplateRescueScope), so each keeps looking the way it did. A collective
@@ -3558,9 +3581,16 @@ final class ImportController extends AdminController
 
         if ($level === ZipTemplateReader::LEVEL_SITE) {
             if (str_starts_with($key, 'email:')) {
-                $type  = substr($key, 6);
-                $scope = in_array($type, EmailTemplateRepo::COLLECTIVE_ONLY_TYPES, true) ? EmailTemplateRepo::COLLECTIVE_ID : 0;
-                return [['id' => 'email:' . $scope . ':' . $type, 'type' => 'email', 'key' => $type, 'scope' => $scope]];
+                $type   = substr($key, 6);
+                $scopes = match (true) {
+                    in_array($type, EmailTemplateRepo::COLLECTIVE_ONLY_TYPES, true) => [EmailTemplateRepo::COLLECTIVE_ID],
+                    in_array($type, self::TPL_RESCUE_EMAILS_BOTH_SCOPES, true)    => [0, EmailTemplateRepo::COLLECTIVE_ID],
+                    default                                                        => [0],
+                };
+                return array_map(
+                    static fn(int $scope): array => ['id' => 'email:' . $scope . ':' . $type, 'type' => 'email', 'key' => $type, 'scope' => $scope],
+                    $scopes,
+                );
             }
             if (in_array($key, self::COLLECTIVE_SCOPE_KEYS, true)) {
                 return [$collective($key, false)];
@@ -3681,6 +3711,12 @@ final class ImportController extends AdminController
                 $replaces    = $row !== null && trim($row->body) !== '';
                 if ($row !== null && !$row->enabled) {
                     $notes[] = 'This email is turned off in Luster. Importing changes its words and leaves it off.';
+                }
+                if ($dest['scope'] === EmailTemplateRepo::COLLECTIVE_ID && in_array($dest['key'], self::TPL_RESCUE_EMAILS_BOTH_SCOPES, true)) {
+                    $notes[] = 'Fanatically used the same file for the collective, so it\'s offered for Luster\'s collective email too, to tick on its own.';
+                    if ($dest['key'] === EmailTemplateRepo::TYPE_NOTIFY_CODE) {
+                        $notes[] = 'For a code donated to the collective, Fanatically left {listing_title} blank. Luster fills it with your website\'s name.';
+                    }
                 }
                 if ($dest['scope'] === 0) {
                     $stmt = $db->prepare(

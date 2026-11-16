@@ -214,16 +214,42 @@ final class ApprovalEmailsTest extends TestCase
         self::assertOneEmailWithALink($results['KIM'], self::KIM_PAGE, 'KIM');
     }
 
-    public function testChangingTheSavedWordingAtAllKeepsItAsWritten(): void
+    /**
+     * Any change to the body is sent as written, except Luster's sentence offering a
+     * link, which only goes out with one: it promises a link that works for 3 days.
+     */
+    public function testAnEditedEmailKeepsItsWordsAndOnlyOffersALinkWithOne(): void
     {
-        $edited = str_replace('Thanks for joining!', 'Thanks a million!', EmailTemplateRepo::defaultBody('approve'));
-        self::assertNotSame(EmailTemplateRepo::defaultBody('approve'), $edited);
+        $member = str_replace('Thanks for joining!', 'Thanks a million!', EmailTemplateRepo::defaultBody('approve'));
+        $kim    = str_replace('We will let you know', 'We will tell you', EmailTemplateRepo::defaultBody('kim_approved'));
+        self::assertNotSame(EmailTemplateRepo::defaultBody('approve'), $member);
+        self::assertNotSame(EmailTemplateRepo::defaultBody('kim_approved'), $kim);
+        $memberEmail = ['do' => 'template', 'scope' => 0, 'type' => 'approve', 'subject' => 'Welcome', 'body' => $member];
+        $kimEmail    = ['do' => 'template', 'scope' => -1, 'type' => 'kim_approved', 'subject' => 'Welcome', 'body' => $kim];
 
-        $r = $this->runOne(self::memberScenario([['do' => 'template', 'scope' => 0, 'type' => 'approve', 'subject' => 'Welcome', 'body' => $edited], ['do' => 'member_approve']]));
+        $results = $this->runScenarios([
+            'member, no Reset page' => self::memberScenario([$memberEmail, ['do' => 'member_approve']]),
+            'KIM, no Reset page'    => self::kimScenario([$kimEmail, self::KIM_ENTRY, ['do' => 'kim_approve', 'entry' => 'one']]),
+            'member, a Reset page'  => self::memberScenario([self::MEMBER_RESET_SET, $memberEmail, ['do' => 'member_approve']]),
+            'KIM, a Reset page'     => self::kimScenario([self::KIM_RESET_SET, $kimEmail, self::KIM_ENTRY, ['do' => 'kim_approve', 'entry' => 'one']]),
+        ]);
 
-        self::assertStringContainsString('Thanks a million!', self::mailText($r));
-        self::assertStringContainsString(self::LINK_WORDS, self::mailText($r), 'an email the owner wrote is sent as they wrote it');
-        self::assertSame([], $r['resets']);
+        foreach (['member, no Reset page' => 'Thanks a million!', 'KIM, no Reset page' => 'We will tell you'] as $label => $words) {
+            $r = $results[$label];
+            self::assertNull($r['error'], $label);
+            self::assertSame(1, substr_count((string) $r['mail'], '--LSTR-MAIL-END--'), $label . ': one email');
+            self::assertStringContainsString($words, self::mailText($r), $label . ': the rest is sent as written');
+            self::assertStringNotContainsString(self::LINK_WORDS, self::mailText($r), $label);
+            self::assertStringNotContainsString('It works for 3 days', self::mailText($r), $label);
+            self::assertStringNotContainsString('token=', self::mailText($r), $label);
+            self::assertSame([], $r['resets'], $label);
+            self::assertSame(0, $r['kim_tokens'], $label);
+        }
+
+        self::assertOneEmailWithALink($results['member, a Reset page'], self::RESET_PAGE, 'member, a Reset page');
+        self::assertStringContainsString('Thanks a million!', self::mailText($results['member, a Reset page']));
+        self::assertOneEmailWithALink($results['KIM, a Reset page'], self::KIM_PAGE, 'KIM, a Reset page');
+        self::assertStringContainsString('We will tell you', self::mailText($results['KIM, a Reset page']));
     }
 
     public function testAChangedSubjectStillDropsTheOfferWhenTheBodyIsLustersOwn(): void

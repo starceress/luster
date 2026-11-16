@@ -29,25 +29,45 @@ final class TemplateContractsTest extends TestCase
         self::assertFalse(TemplateContracts::accepts('members_template', '{fan_name}'));
     }
 
-    /** @dataProvider memberEmails */
-    public function testMemberEmailsTakeTheirTokensFromBuildTokens(string $key): void
+    /**
+     * Each email's tokens come from the builder its sender uses, plus {admin_url} for
+     * the owner's notices that link to where their thing is waiting.
+     *
+     * @dataProvider emailBuilders
+     * @param list<string> $built
+     */
+    public function testEmailsTakeTheirTokensFromTheirBuilder(string $type, array $built, bool $adminLink): void
     {
-        self::assertSame(array_keys(EmailTemplateRepo::buildTokens('', '', '')), TemplateContracts::tokens($key));
+        self::assertSame($adminLink ? [...$built, '{admin_url}'] : $built, TemplateContracts::tokens('email:' . $type));
     }
 
-    /** @return array<string, array{string}> */
-    public static function memberEmails(): array
+    /** @return array<string, array{string, list<string>, bool}> */
+    public static function emailBuilders(): array
     {
-        $keys = [];
-        foreach (['join', 'approve', 'update', 'remove', 'reset', 'notify_join', 'code_approved'] as $type) {
-            $keys[$type] = ['email:' . $type];
-        }
-        return $keys;
+        $member    = array_keys(EmailTemplateRepo::buildTokens('', '', ''));
+        $affiliate = array_keys(EmailTemplateRepo::buildAffiliateTokens('', '', ''));
+        $kim       = array_keys(EmailTemplateRepo::buildKimTokens());
+        return [
+            'join'               => ['join', $member, false],
+            'approve'            => ['approve', $member, false],
+            'update'             => ['update', $member, false],
+            'remove'             => ['remove', $member, false],
+            'reset'              => ['reset', $member, false],
+            'notify_join'        => ['notify_join', $member, true],
+            'notify_update'      => ['notify_update', $member, true],
+            'notify_code'        => ['notify_code', $member, true],
+            'code_approved'      => ['code_approved', $member, false],
+            'affiliate_applied'  => ['affiliate_applied', $affiliate, true],
+            'affiliate_approved' => ['affiliate_approved', $affiliate, false],
+            'kim_applied'        => ['kim_applied', $kim, true],
+            'kim_approved'       => ['kim_approved', $kim, false],
+        ];
     }
 
-    public function testKimApprovalTakesItsTokensFromBuildKimTokens(): void
+    public function testAnEmailNoImportWritesHasNoContract(): void
     {
-        self::assertSame(array_keys(EmailTemplateRepo::buildKimTokens()), TemplateContracts::tokens('email:kim_approved'));
+        self::assertNull(TemplateContracts::tokens('email:adoption_applied'));
+        self::assertNull(TemplateContracts::tokens('email:kim_signup'));
     }
 
     /** @dataProvider emailKeys */

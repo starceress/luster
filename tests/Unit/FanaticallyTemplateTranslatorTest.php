@@ -18,6 +18,9 @@ use PHPUnit\Framework\TestCase;
  */
 final class FanaticallyTemplateTranslatorTest extends TestCase
 {
+    /** Luster's set-password sentence, which an imported approval email gets (Star's S3). */
+    private const SET_PASSWORD = 'You can set or change your password here: {reset_url} It works for 3 days. After that, you can ask for a new one on the same page.';
+
     private FanaticallyTemplateTranslator $t;
 
     protected function setUp(): void
@@ -934,48 +937,58 @@ final class FanaticallyTemplateTranslatorTest extends TestCase
         self::assertSame('email:approve', $r->targetTemplateKey);
     }
 
-    public function testApprovalEmailWithoutTheSetPasswordLinkIsAManualCopy(): void
+    public function testAnApprovalEmailWithoutASetPasswordLinkGetsLustersSentenceBeforeItsSignOff(): void
     {
-        // Fanatically's shipped approved.txt. Every token maps, but there's no {reset_url},
-        // and ApprovalEmails only makes a set-password link when the email has one, so a
-        // fan who left the password box blank at join would never get in.
-        $source = "Hello {name},\n\nYour membership to {listing_title} has been approved!\n\n"
+        // Fanatically's shipped approved.txt. ApprovalEmails only makes a set-password
+        // link when the email has {reset_url}, so Luster's own sentence goes in, as its
+        // own paragraph before the last one (Star's S3).
+        $source = "Hello {name},\n\nYour membership to {listing_title} has been approved! Welcome to the fanlisting.\n\n"
             . "You can update your information at any time here:\n  {update_link}\n\n"
-            . "{listing_title} is part of {collective_name}, maintained by {owner_name}.\n\n{owner_name}\n";
+            . "{listing_title} is part of {collective_name}, maintained by {owner_name}.\n\nThank you for joining!\n{owner_name}\n";
         $r = $this->translate('templates/email/approved.txt', 'email', $source);
 
-        self::assertSame([], $r->unmappedTokens);
-        self::assertFalse($r->importable);
-        self::assertNotNull($r->manualOnlyReason);
-        self::assertStringContainsString('{reset_url}', $r->manualOnlyReason);
+        self::assertTrue($r->importable);
+        self::assertSame(
+            "Hello {fan_name},\n\nYour membership to {listing_subject_or_title} has been approved! Welcome to the fanlisting.\n\n"
+            . "You can update your information at any time here:\n  {update_url}\n\n"
+            . "{listing_subject_or_title} is part of {site_name}, maintained by {owner_name}.\n\n"
+            . self::SET_PASSWORD . "\n\nThank you for joining!\n{owner_name}\n",
+            $r->translatedContent,
+        );
+        self::assertSame([self::SET_PASSWORD], $r->added);
     }
 
     public function testALusterTokenTypedIntoAFanaticallyEmailIsStillUnmapped(): void
     {
-        // Fanatically has no {reset_url}, so it isn't in the map. A token passes only
-        // through the map, never on its name, even one Luster fills.
-        $r = $this->translate('templates/email/approved.txt', 'email', 'Hi {name}, set your password: {reset_url}');
+        // A token passes only through the map, never on its name, even one Luster fills.
+        $r = $this->translate('templates/email/approved.txt', 'email', 'Hi {name}, write to {fan_email}');
         self::assertFalse($r->importable);
-        self::assertSame(['{reset_url}'], $r->unmappedTokens);
+        self::assertSame(['{fan_email}'], $r->unmappedTokens);
     }
 
     public function testAdminNewMemberEmailUsesItsOwnMap(): void
     {
         // The map used to be filed under a type nothing resolves to, so none of these mapped.
         $r = $this->translate('templates/email/admin-new-member.txt', 'email',
-            "New member for {listing_title}\nName: {name}\nEmail: {email}\nURL: {url}\nCountry: {country}");
+            "New member for {listing_title}\nName: {name}\nEmail: {email}\nURL: {url}\nCountry: {country}\nReview: {admin_url}");
         self::assertTrue($r->importable);
         self::assertSame(
-            "New member for {listing_title}\nName: {fan_name}\nEmail: {fan_email}\nURL: {fan_url}\nCountry: {fan_country}",
+            "New member for {listing_title}\nName: {fan_name}\nEmail: {fan_email}\nURL: {fan_url}\nCountry: {fan_country}\nReview: {admin_url}",
             $r->translatedContent,
         );
     }
 
-    public function testAdminNewMemberEmailStillRefusesTokensWithNoMatch(): void
+    public function testATokenAnEmailsSendNeverFilledStopsIt(): void
     {
-        $r = $this->translate('templates/email/admin-new-member.txt', 'email', "{name}\n{status_message}\n{admin_url}");
-        self::assertSame(['{admin_url}', '{status_message}'], $r->unmappedTokens);
+        // Fanatically's new-member notice was never given these, so they went out as typed.
+        $r = $this->translate('templates/email/admin-new-member.txt', 'email', "{name}\n{collective_name}\n{owner_name}");
+        self::assertSame(['{collective_name}', '{owner_name}'], $r->unmappedTokens);
         self::assertFalse($r->importable);
+
+        // The code approval was given {donor_name}, never {name}.
+        $code = $this->translate('templates/email/donor-code-approved.txt', 'email', 'Hello {name}, and thank you!');
+        self::assertSame(['{name}'], $code->unmappedTokens);
+        self::assertFalse($code->importable);
     }
 
     public function testLostPasswordEmailIsManualOnlyEvenWhenEveryTokenIsKnown(): void
@@ -1002,6 +1015,232 @@ final class FanaticallyTemplateTranslatorTest extends TestCase
     {
         $r = $this->translate('templates/email/admin-new-member.txt', 'email', '{name}');
         self::assertSame('email:notify_join', $r->targetTemplateKey);
+    }
+
+    /** @dataProvider emailDestinations */
+    public function testEachEmailGoesToTheLusterEmailSentAtTheSameMoment(string $file, string $key): void
+    {
+        $r = $this->translate('templates/email/' . $file, 'email', 'Hello');
+        self::assertSame($key, $r->targetTemplateKey);
+        self::assertTrue($r->importable, $file);
+    }
+
+    /** @return array<string, array{string, string}> */
+    public static function emailDestinations(): array
+    {
+        return [
+            'join'                  => ['join.txt', 'email:join'],
+            'approval'              => ['approved.txt', 'email:approve'],
+            'removal'               => ['removal.txt', 'email:remove'],
+            // Luster's one update email goes out when you approve a held update, and
+            // both of Fanatically's are offered for it (Star's S9).
+            'update saved'          => ['update.txt', 'email:update'],
+            'update approved'       => ['update-approved.txt', 'email:update'],
+            'new member notice'     => ['admin-new-member.txt', 'email:notify_join'],
+            'member update notice'  => ['admin-member-update.txt', 'email:notify_update'],
+            'affiliate application' => ['admin-new-affiliate.txt', 'email:affiliate_applied'],
+            'affiliate approved'    => ['affiliate-approved.txt', 'email:affiliate_approved'],
+            'code donation notice'  => ['admin-new-code-donation.txt', 'email:notify_code'],
+            'code approved'         => ['donor-code-approved.txt', 'email:code_approved'],
+            'KIM sign-up notice'    => ['kim-suggestion.txt', 'email:kim_applied'],
+            'KIM approved'          => ['kim-approved.txt', 'email:kim_approved'],
+        ];
+    }
+
+    /** @dataProvider emailsWithNowhereToGo */
+    public function testAnEmailWithNoLusterEmailSaysWhy(string $file, string $why): void
+    {
+        $r = $this->translate('templates/email/' . $file, 'email', 'Hello {name}');
+        self::assertNull($r->targetTemplateKey);
+        self::assertFalse($r->importable);
+        self::assertFalse($r->unsupportedStructure);
+        self::assertStringContainsString($why, (string) $r->manualOnlyReason);
+    }
+
+    /** @return array<string, array{string, string}> */
+    public static function emailsWithNowhereToGo(): array
+    {
+        return [
+            'update held'          => ['update-pending.txt', 'Luster doesn\'t email the fan then'],
+            'admin password reset' => ['reset-password.txt', 'reset your own admin password'],
+            'overdue reminder'     => ['admin-overdue-listings.txt', 'overdue for an update'],
+        ];
+    }
+
+    /**
+     * Fanatically filled {listing_title} with the subject (or the title without one) in
+     * its approvals and the KIM emails, and with the title everywhere else.
+     *
+     * @dataProvider listingTitleMeanings
+     */
+    public function testListingTitleMeansWhatThatEmailWasGiven(string $file, string $expected): void
+    {
+        $r = $this->translate('templates/email/' . $file, 'email', 'Re: {listing_title}');
+        self::assertStringStartsWith('Re: ' . $expected, $r->translatedContent, $file);
+    }
+
+    /** @return array<string, array{string, string}> */
+    public static function listingTitleMeanings(): array
+    {
+        $title   = '{listing_title}';
+        $subject = '{listing_subject_or_title}';
+        return [
+            'join'                  => ['join.txt', $title],
+            'approval'              => ['approved.txt', $subject],
+            'removal'               => ['removal.txt', $title],
+            'update saved'          => ['update.txt', $title],
+            'update approved'       => ['update-approved.txt', $subject],
+            'new member notice'     => ['admin-new-member.txt', $title],
+            'member update notice'  => ['admin-member-update.txt', $title],
+            'affiliate application' => ['admin-new-affiliate.txt', $title],
+            'code donation notice'  => ['admin-new-code-donation.txt', $title],
+            'code approved'         => ['donor-code-approved.txt', $subject],
+            'KIM sign-up notice'    => ['kim-suggestion.txt', $subject],
+            'KIM approved'          => ['kim-approved.txt', $subject],
+        ];
+    }
+
+    public function testTheUpdateLinkIsTheUpdatePagesAddress(): void
+    {
+        // Fanatically's {update_link} was the fanlisting's address; Luster's {update_url}
+        // is the Update page's, and the fanlisting's when there's none.
+        foreach (['join.txt', 'approved.txt', 'update-approved.txt'] as $file) {
+            $r = $this->translate('templates/email/' . $file, 'email', 'Update: {update_link}');
+            self::assertStringStartsWith('Update: {update_url}', $r->translatedContent, $file);
+        }
+        $join = $this->translate('templates/email/join.txt', 'email', 'Joined {listing_url}');
+        self::assertTrue($join->importable);
+        self::assertSame('Joined {listing_url}', $join->translatedContent);
+    }
+
+    public function testAHeldJoinsStatusMessageBecomesFanaticallysWordsForIt(): void
+    {
+        // Every Luster join waits for approval, so it's always Fanatically's held-join text.
+        $r = $this->translate('templates/email/admin-new-member.txt', 'email', "New: {name}\n\n{status_message}\n");
+        self::assertTrue($r->importable);
+        self::assertSame("New: {fan_name}\n\nPending approval \u{2014} awaiting review in the admin.\n", $r->translatedContent);
+        self::assertCount(1, $r->notes);
+        self::assertStringContainsString('{status_message}', $r->notes[0]);
+
+        self::assertSame([], $this->translate('templates/email/admin-new-member.txt', 'email', 'New: {name}')->notes, 'Only said when it\'s used');
+    }
+
+    public function testAnOwnersNoticeLeavesOutWhatLusterCantFillAndKeepsItsWords(): void
+    {
+        $code = $this->translate('templates/email/admin-new-code-donation.txt', 'email',
+            "New code for {listing_title}\nDonor: {donor_name}\nSize: {size_label}\nReview: {admin_url}\n");
+        self::assertTrue($code->importable);
+        self::assertSame("New code for {listing_title}\nDonor: {fan_name}\nSize: \nReview: {admin_url}\n", $code->translatedContent);
+        self::assertSame(['the code\'s size'], $code->leftOut);
+
+        $kim = $this->translate('templates/email/kim-suggestion.txt', 'email', "Name: {sender_name}\nNotes: {notes}\n");
+        self::assertTrue($kim->importable);
+        self::assertSame("Name: {kim_name}\nNotes: \n", $kim->translatedContent);
+        self::assertCount(1, $kim->leftOut);
+        self::assertStringStartsWith('the sign-up\'s notes', $kim->leftOut[0]);
+
+        self::assertSame([], $this->translate('templates/email/kim-suggestion.txt', 'email', 'Name: {sender_name}')->leftOut);
+    }
+
+    public function testAnEmailToAFanNeverLosesATokenQuietly(): void
+    {
+        // Left-outs are only for the owner's notices; anywhere else an unknown token stops the email.
+        $r = $this->translate('templates/email/donor-code-approved.txt', 'email', 'Thanks, {donor_name}! Your {size_label} code is up.');
+        self::assertFalse($r->importable);
+        self::assertSame(['{size_label}'], $r->unmappedTokens);
+    }
+
+    public function testTheKimNoticesOlderTokenNamesStillMap(): void
+    {
+        $r = $this->translate('templates/email/kim-suggestion.txt', 'email', '{sender_name} for {subject}: {url} / {sender_url}');
+        self::assertTrue($r->importable);
+        self::assertSame('{kim_name} for {listing_subject_or_title}: {kim_url} / {kim_url}', $r->translatedContent);
+    }
+
+    /** @dataProvider emailNotes */
+    public function testThePreviewSaysWhatsDifferentAboutAnEmail(string $file, string $source, string $note): void
+    {
+        $r = $this->translate('templates/email/' . $file, 'email', $source);
+        self::assertTrue($r->importable, $file);
+        self::assertCount(1, $r->notes, $file);
+        self::assertStringContainsString($note, $r->notes[0], $file);
+    }
+
+    /** @return array<string, array{string, string, string}> */
+    public static function emailNotes(): array
+    {
+        return [
+            'update saved'    => ['update.txt', 'Updated, {name}', 'saved straight away'],
+            'update approved' => ['update-approved.txt', 'Approved, {name}', 'when you approved'],
+            'code approved'   => ['donor-code-approved.txt', 'Thanks, {donor_name}', 'never sent this for codes donated to the collective'],
+            'donor URL'       => ['admin-new-code-donation.txt', 'From {donor_url}', 'Luster fills it with the donor\'s website'],
+        ];
+    }
+
+    // -----------------------------------------------------------------------
+    // The set-password sentence in an approval email (Star's S3)
+    // -----------------------------------------------------------------------
+
+    /** @dataProvider setPasswordPlacements */
+    public function testTheSetPasswordSentenceGoesBeforeTheLastParagraph(string $file, string $source, string $expected): void
+    {
+        $r = $this->translate('templates/email/' . $file, 'email', $source);
+        self::assertTrue($r->importable);
+        self::assertSame(str_replace('SENTENCE', self::SET_PASSWORD, $expected), $r->translatedContent);
+        self::assertSame([self::SET_PASSWORD], $r->added);
+    }
+
+    /** @return array<string, array{string, string, string}> */
+    public static function setPasswordPlacements(): array
+    {
+        return [
+            'one paragraph'               => ['approved.txt', 'Hi {name}, you\'re in!', "Hi {fan_name}, you're in!\n\nSENTENCE"],
+            'one paragraph, line at end'  => ['approved.txt', "Hi {name}\n", "Hi {fan_name}\n\nSENTENCE\n"],
+            'Windows line endings'        => ['approved.txt', "Hi {name},\r\n\r\nYou're in.\r\n\r\nBye!\r\n{owner_name}\r\n", "Hi {fan_name},\r\n\r\nYou're in.\r\n\r\nSENTENCE\r\n\r\nBye!\r\n{owner_name}\r\n"],
+            'several blank lines'         => ['approved.txt', "Hi\n\n  \n\nBye", "Hi\n\n  \n\nSENTENCE\n\nBye"],
+            'an indented last paragraph'  => ['approved.txt', "Hi\n\n  {update_link}", "Hi\n\nSENTENCE\n\n  {update_url}"],
+            'an empty email'              => ['approved.txt', '', 'SENTENCE'],
+            'KIM approval'                => ['kim-approved.txt', "Hello {name},\n\nThank you!\n{owner_name}\n", "Hello {kim_name},\n\nSENTENCE\n\nThank you!\n{owner_name}\n"],
+        ];
+    }
+
+    /** @dataProvider approvalFiles */
+    public function testAnApprovalWithItsOwnSetPasswordLinkIsLeftAlone(string $file): void
+    {
+        $r = $this->translate('templates/email/' . $file, 'email', "Hi {name}\n\nSet it here: {reset_url}\n\nBye");
+        self::assertTrue($r->importable);
+        self::assertSame(1, substr_count($r->translatedContent, '{reset_url}'));
+        self::assertStringNotContainsString('It works for 3 days', $r->translatedContent);
+        self::assertSame([], $r->added);
+    }
+
+    /** @return array<string, array{string}> */
+    public static function approvalFiles(): array
+    {
+        return ['member' => ['approved.txt'], 'KIM' => ['kim-approved.txt']];
+    }
+
+    public function testNoOtherEmailGetsTheSetPasswordSentence(): void
+    {
+        foreach (['join.txt', 'update-approved.txt', 'removal.txt', 'affiliate-approved.txt'] as $file) {
+            $r = $this->translate('templates/email/' . $file, 'email', "Hello\n\nBye");
+            self::assertSame("Hello\n\nBye", $r->translatedContent, $file);
+            self::assertSame([], $r->added, $file);
+        }
+    }
+
+    public function testAnApprovalIsMeasuredWithTheSentenceInIt(): void
+    {
+        // "Hi", a blank line, then a long paragraph: the sentence and a blank line go before it.
+        $fits = 'Hi' . "\n\n" . str_repeat('a', FanaticallyTemplateTranslator::MAX_TEMPLATE_BYTES - 4 - strlen(self::SET_PASSWORD) - 2);
+        $r    = $this->translate('templates/email/approved.txt', 'email', $fits);
+        self::assertTrue($r->importable);
+        self::assertSame(FanaticallyTemplateTranslator::MAX_TEMPLATE_BYTES, strlen($r->translatedContent));
+
+        $over = $this->translate('templates/email/approved.txt', 'email', $fits . 'a');
+        self::assertFalse($over->importable);
+        self::assertStringContainsString(number_format(FanaticallyTemplateTranslator::MAX_TEMPLATE_BYTES + 1) . ' bytes', (string) $over->manualOnlyReason);
+        self::assertSame($fits . 'a', $over->translatedContent, 'Refused before it was built');
     }
 
     // -----------------------------------------------------------------------
@@ -1502,7 +1741,11 @@ final class FanaticallyTemplateTranslatorTest extends TestCase
             $path = self::pathFor($type);
             foreach ($entry['map'] as $source => $luster) {
                 $r = $this->translate($path, str_starts_with($path, 'templates/email/') ? 'email' : 'display', '<' . $source . '>');
-                self::assertSame('<' . $luster . '>', $r->translatedContent, "{$type}: {$source}");
+                // An approval email with no set-password link gets Luster's at the end.
+                $link = in_array($type, ['email_approve', 'email_kim_approved'], true) && $luster !== '{reset_url}'
+                    ? "\n\n" . self::SET_PASSWORD
+                    : '';
+                self::assertSame('<' . $luster . '>' . $link, $r->translatedContent, "{$type}: {$source}");
             }
         }
     }
@@ -1518,8 +1761,15 @@ final class FanaticallyTemplateTranslatorTest extends TestCase
             'codes' => 'templates/display/codes.php', 'wishlist' => 'templates/display/wishlist.php',
             'email_join' => 'templates/email/join.txt', 'email_approve' => 'templates/email/approved.txt',
             'email_remove' => 'templates/email/removal.txt', 'email_update' => 'templates/email/update.txt',
+            'email_update_approved' => 'templates/email/update-approved.txt',
             'email_admin_new_member' => 'templates/email/admin-new-member.txt',
+            'email_admin_member_update' => 'templates/email/admin-member-update.txt',
+            'email_admin_new_affiliate' => 'templates/email/admin-new-affiliate.txt',
+            'email_affiliate_approved' => 'templates/email/affiliate-approved.txt',
+            'email_admin_code_donation' => 'templates/email/admin-new-code-donation.txt',
             'email_code_approved' => 'templates/email/donor-code-approved.txt',
+            'email_kim_suggestion' => 'templates/email/kim-suggestion.txt',
+            'email_kim_approved' => 'templates/email/kim-approved.txt',
         ];
         self::assertArrayHasKey($type, $paths, "Add {$type}'s file to pathFor()");
 

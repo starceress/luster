@@ -34,7 +34,9 @@ namespace Luster\Import;
  * the owner's own words that came out because Luster shows that part its own way
  * (a form's success message), each with what it was for, and notes says anything
  * else the owner should know before ticking it (that a form template only covers
- * a page's first step). translatedContent is the translation, except for a file
+ * a page's first step). added holds what Luster put in that the owner didn't
+ * write (the set-password sentence in an approval email), word for word, for the
+ * preview to show. translatedContent is the translation, except for a file
  * refused before it was translated (PHP, a structure Luster can't take, a block
  * Luster draws itself that's there twice or inside a tag, or one too big once
  * translated), where it's the original, since building the translation could be
@@ -59,5 +61,7 @@ final class TranslationResult
         public readonly array   $takenOut = [],
         /** @var list<string> */
         public readonly array   $notes = [],
+        /** @var list<string> */
+        public readonly array   $added = [],
     ) {}
 }

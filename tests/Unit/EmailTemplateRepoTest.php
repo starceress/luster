@@ -42,6 +42,58 @@ final class EmailTemplateRepoTest extends TestCase
         self::assertStringNotContainsString('If you ever need', EmailTemplateRepo::defaultBody(EmailTemplateRepo::TYPE_KIM_SIGNUP));
     }
 
+    /** @return array<string, array{0: string, 1: string}> */
+    public static function sentencePlaces(): array
+    {
+        $s = EmailTemplateRepo::KIM_SIGNUP_PASSWORD_SENTENCE;
+        return [
+            'between two paragraphs' => ["Hi!\n\n{$s}\n\nBye", "Hi!\n\nBye"],
+            'the first paragraph'    => ["{$s}\n\nBye", 'Bye'],
+            'the last paragraph'     => ["Hi!\n\n{$s}", 'Hi!'],
+            'last, then a line end'  => ["Hi!\n\n{$s}\n", "Hi!\n"],
+            "a form's line endings"  => ["Hi!\r\n\r\n{$s}\r\n\r\nBye", "Hi!\r\n\r\nBye"],
+            'inside a paragraph'     => ["Hi! {$s} Bye", 'Hi! Bye'],
+            'twice'                  => ["{$s}\n\nHi!\n\n{$s}", 'Hi!'],
+            "the owner's own link"   => ["Yours: {reset_url}\n\n{$s}\n\nBye", "Yours: {reset_url}\n\nBye"],
+            'not there'              => ["Hi!\n\nReset here: {reset_url}", "Hi!\n\nReset here: {reset_url}"],
+        ];
+    }
+
+    /**
+     * With no set-password link, Luster's sentence offering one comes out of a saved
+     * approval email, with the blank line that set it apart, and nothing else does.
+     *
+     * @dataProvider sentencePlaces
+     */
+    public function testWithNoLinkLustersSentenceComesOutAndTheRestStays(string $body, string $expected): void
+    {
+        self::assertSame($expected, EmailTemplateRepo::withoutPasswordSentence(EmailTemplateRepo::TYPE_APPROVE, $body));
+    }
+
+    public function testLustersOwnApprovalsWithoutTheSentenceAreTheirNoLinkVersions(): void
+    {
+        foreach ([EmailTemplateRepo::TYPE_APPROVE, EmailTemplateRepo::TYPE_KIM_APPROVED] as $type) {
+            $noLink = EmailTemplateRepo::builtInWithoutResetLink($type);
+            self::assertSame($noLink, EmailTemplateRepo::withoutPasswordSentence($type, EmailTemplateRepo::defaultBody($type)), $type);
+            self::assertSame(
+                str_replace("\n", "\r\n", $noLink),
+                EmailTemplateRepo::withoutPasswordSentence($type, str_replace("\n", "\r\n", EmailTemplateRepo::defaultBody($type))),
+                $type . ", saved from the Emails page's form",
+            );
+        }
+    }
+
+    public function testAnEmailThatWasOnlyTheSentenceBecomesLustersOwnWithoutIt(): void
+    {
+        foreach ([EmailTemplateRepo::TYPE_APPROVE, EmailTemplateRepo::TYPE_KIM_APPROVED] as $type) {
+            self::assertSame(
+                EmailTemplateRepo::builtInWithoutResetLink($type),
+                EmailTemplateRepo::withoutPasswordSentence($type, EmailTemplateRepo::KIM_SIGNUP_PASSWORD_SENTENCE . "\r\n"),
+                $type,
+            );
+        }
+    }
+
     public function testAPasswordTokenInAnOwnersEmailStillGetsFilledIn(): void
     {
         $tokens = EmailTemplateRepo::buildTokens(listingName: 'Example', listingUrl: 'https://example.test/', siteName: 'Luster', fanPassword: 'secret123');

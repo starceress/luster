@@ -16,6 +16,7 @@ declare(strict_types=1);
 namespace Luster\Import;
 
 use Luster\Core\TemplateEngine;
+use Luster\Repositories\EmailTemplateRepo;
 use Luster\Repositories\ListingSettingsRepo;
 use Luster\Repositories\SiteSettingsRepo;
 
@@ -32,8 +33,10 @@ use Luster\Repositories\SiteSettingsRepo;
  * ever added something (LEFT_OUT), and both are reported. On a form page, the
  * messages for after the form was sent are taken out and shown (FORM_PAGES). Where
  * Fanatically drew a whole block itself, Luster's own goes in its place: the form
- * for {form}, the codes list for {codes_list} (PAGE_BLOCKS). Emails are left as
- * they are.
+ * for {form}, the codes list for {codes_list} (PAGE_BLOCKS). Emails keep their
+ * comments and line breaks, as Fanatically sent them; an owner's notice loses only
+ * what Luster can't fill (EMAIL_LEFT_OUT), and an approval email with no
+ * set-password link gets Luster's sentence with one (LINK_EMAILS).
  *
  * An entry is importable only when:
  *  - every token in the source is in its type's map (unmappedTokens is empty), and
@@ -143,23 +146,43 @@ final class FanaticallyTemplateTranslator
         'rules'              => null,            // Rules body managed by RulesAddon, not a template key
         'delete_form'        => null,            // No delete form template in Luster
         'head'               => null,            // CSS/head include; not a Luster template
-        'email_join'         => 'email:join',
-        'email_approve'      => 'email:approve',
-        'email_reset'        => 'email:reset',
-        'email_remove'       => 'email:remove',
-        'email_update'       => 'email:update',
-        'email_update_approved' => null,         // Luster merges approve + approve_pending into one type
-        'email_update_pending'  => null,         // No direct equivalent
-        'email_admin_new_member'      => 'email:notify_join',
-        'email_affiliate_approved'    => null,   // No affiliate-approved email in Luster
-        'email_admin_new_affiliate'   => null,
-        'email_reset_password'        => null,   // Luster uses reset_form for token-based reset; no "new password" email
-        'email_code_approved'         => 'email:code_approved',
-        'email_admin_code_donation'   => null,
-        'email_kim_approved'          => null,
-        'email_kim_suggestion'        => null,
-        'email_admin_overdue'         => null,
-        'email_admin_member_update'   => null,   // Admin notice of a member's update: Luster has no such email
+        // Fanatically's emails, from its send code. Luster's update email goes out when
+        // you approve a held update, so both of Fanatically's update emails are offered
+        // for it and the owner picks one (Star's S9). The three with nowhere to go say
+        // why (NO_LUSTER_EMAIL).
+        'email_join'                => 'email:join',
+        'email_approve'             => 'email:approve',
+        'email_reset'               => 'email:reset',
+        'email_remove'              => 'email:remove',
+        'email_update'              => 'email:update',
+        'email_update_approved'     => 'email:update',
+        'email_update_pending'      => null,
+        'email_admin_new_member'    => 'email:notify_join',
+        'email_admin_member_update' => 'email:notify_update',
+        'email_affiliate_approved'  => 'email:affiliate_approved',
+        'email_admin_new_affiliate' => 'email:affiliate_applied',
+        'email_reset_password'      => null,
+        'email_code_approved'       => 'email:code_approved',
+        'email_admin_code_donation' => 'email:notify_code',
+        'email_kim_approved'        => 'email:kim_approved',
+        'email_kim_suggestion'      => 'email:kim_applied',
+        'email_admin_overdue'       => null,
+    ];
+
+    /**
+     * Fanatically's emails with no Luster email to go to, each with why, for the
+     * preview.
+     *
+     * @var array<string, string>
+     */
+    private const NO_LUSTER_EMAIL = [
+        'email_update_pending' => 'Fanatically sent this when a fan\'s update was waiting for you to approve. Luster doesn\'t email '
+            . 'the fan then, so there\'s nowhere for it to go. Its words could go in Luster\'s Update Confirmation, which goes out '
+            . 'when you approve the update.',
+        'email_reset_password' => 'This is the email Fanatically sent you to reset your own admin password. Luster\'s admin '
+            . 'password reset isn\'t an email you can change, so there\'s nowhere for it to go.',
+        'email_admin_overdue'  => 'Luster\'s reminder about fanlistings that are overdue for an update isn\'t an email you can '
+            . 'change, so there\'s nowhere for this one to go.',
     ];
 
     /**
@@ -319,21 +342,32 @@ final class FanaticallyTemplateTranslator
             '{/if_no_items}' => '{/if_no_items}',
         ],
 
+        // The emails. Each map is what that email's send code gives it, plus what
+        // Fanatically's own copy of the file uses; a token the send never filled went
+        // out as typed, so it stops the file. {listing_title} isn't the same in every
+        // email: the approvals got the subject, or the title when there's none, so
+        // there it's {listing_subject_or_title}. {update_link} was the fanlisting's
+        // address, which Luster's {update_url} falls back to when there's no Update
+        // page saved.
         'email_join' => [
             '{name}'            => '{fan_name}',
             '{listing_title}'   => '{listing_title}',
+            '{listing_url}'     => '{listing_url}',
             '{password}'        => '{fan_password}',
-            '{update_link}'     => '{form_url_update}',
+            '{update_link}'     => '{update_url}',
             '{collective_name}' => '{site_name}',
             '{owner_name}'      => '{owner_name}',
         ],
 
+        // {reset_url} isn't Fanatically's, but an approval keeps one the owner already
+        // wrote in, and Luster adds its own otherwise (withSetPasswordLink()).
         'email_approve' => [
             '{name}'            => '{fan_name}',
-            '{listing_title}'   => '{listing_title}',
-            '{update_link}'     => '{form_url_update}',
+            '{listing_title}'   => '{listing_subject_or_title}',
+            '{update_link}'     => '{update_url}',
             '{collective_name}' => '{site_name}',
             '{owner_name}'      => '{owner_name}',
+            '{reset_url}'       => '{reset_url}',
         ],
 
         // email_reset has no map: it is manual-only (see MANUAL_ONLY_TYPES).
@@ -345,6 +379,7 @@ final class FanaticallyTemplateTranslator
             '{owner_name}'      => '{owner_name}',
         ],
 
+        // update.txt: an update saved straight away.
         'email_update' => [
             '{name}'            => '{fan_name}',
             '{listing_title}'   => '{listing_title}',
@@ -352,23 +387,87 @@ final class FanaticallyTemplateTranslator
             '{owner_name}'      => '{owner_name}',
         ],
 
-        // admin-new-member.txt. Filed under the type it resolves to, or it never had a map.
+        // update-approved.txt: an update you approved.
+        'email_update_approved' => [
+            '{name}'            => '{fan_name}',
+            '{listing_title}'   => '{listing_subject_or_title}',
+            '{update_link}'     => '{update_url}',
+            '{collective_name}' => '{site_name}',
+            '{owner_name}'      => '{owner_name}',
+        ],
+
+        // admin-new-member.txt. {status_message} is fixed words (EMAIL_WORDS).
         'email_admin_new_member' => [
             '{name}'            => '{fan_name}',
             '{email}'           => '{fan_email}',
             '{url}'             => '{fan_url}',
             '{country}'         => '{fan_country}',
             '{listing_title}'   => '{listing_title}',
+            '{admin_url}'       => '{admin_url}',
+        ],
+
+        'email_admin_member_update' => [
+            '{name}'            => '{fan_name}',
+            '{email}'           => '{fan_email}',
+            '{listing_title}'   => '{listing_title}',
+            '{admin_url}'       => '{admin_url}',
+        ],
+
+        // Sent for a listing and the collective alike. On the collective's,
+        // {listing_title} was the site's name in Fanatically too.
+        'email_admin_new_affiliate' => [
+            '{subject}'         => '{aff_name}',
+            '{url}'             => '{aff_url}',
+            '{email}'           => '{aff_email}',
+            '{listing_title}'   => '{listing_title}',
+            '{admin_url}'       => '{admin_url}',
+        ],
+
+        'email_affiliate_approved' => [
+            '{subject}'         => '{aff_name}',
+            '{url}'             => '{aff_url}',
             '{collective_name}' => '{site_name}',
             '{owner_name}'      => '{owner_name}',
-            // No exact Luster match: {admin_url}, {status_message}.
+        ],
+
+        // {donor_url} was never filled (Fanatically's own copy uses it anyway); Luster
+        // fills it. {size_label} is left out (EMAIL_LEFT_OUT).
+        'email_admin_code_donation' => [
+            '{donor_name}'      => '{fan_name}',
+            '{donor_email}'     => '{fan_email}',
+            '{donor_url}'       => '{fan_url}',
+            '{listing_title}'   => '{listing_title}',
+            '{admin_url}'       => '{admin_url}',
         ],
 
         'email_code_approved' => [
-            '{name}'            => '{fan_name}',
-            '{listing_title}'   => '{listing_title}',
+            '{donor_name}'      => '{fan_name}',
+            '{listing_title}'   => '{listing_subject_or_title}',
             '{collective_name}' => '{site_name}',
             '{owner_name}'      => '{owner_name}',
+        ],
+
+        // Fanatically's KIM sign-up notice to the owner. {subject} and {url} are its
+        // older names for the fanlisting and the website. {notes} is left out
+        // (EMAIL_LEFT_OUT).
+        'email_kim_suggestion' => [
+            '{sender_name}'     => '{kim_name}',
+            '{sender_email}'    => '{kim_email}',
+            '{sender_url}'      => '{kim_url}',
+            '{url}'             => '{kim_url}',
+            '{listing_title}'   => '{listing_subject_or_title}',
+            '{subject}'         => '{listing_subject_or_title}',
+            '{collective_name}' => '{site_name}',
+            '{admin_url}'       => '{admin_url}',
+        ],
+
+        // As email_approve, {reset_url} is kept, or Luster adds its own.
+        'email_kim_approved' => [
+            '{name}'            => '{kim_name}',
+            '{listing_title}'   => '{listing_subject_or_title}',
+            '{collective_name}' => '{site_name}',
+            '{owner_name}'      => '{owner_name}',
+            '{reset_url}'       => '{reset_url}',
         ],
 
         // Types with no safe mapping (null in TYPE_TO_TARGET_KEY) have no entry here —
@@ -391,6 +490,65 @@ final class FanaticallyTemplateTranslator
         'email_reset' => 'Fanatically emails a new password here, but Luster emails a one-time reset link instead. '
             . 'Copy any wording you want into Luster\'s password reset email by hand, and keep its {reset_url} link.',
     ];
+
+    /**
+     * Email tokens that become fixed words. Fanatically's {status_message} said
+     * whether a new member was approved straight away or waiting, and every join
+     * waits for approval in Luster, so it's always Fanatically's own words for that.
+     *
+     * @var array<string, array<string, string>>
+     */
+    private const EMAIL_WORDS = [
+        'email_admin_new_member' => [
+            '{status_message}' => "Pending approval \u{2014} awaiting review in the admin.",
+        ],
+    ];
+
+    /**
+     * What Luster can't fill in an owner's notice, taken out with its words around it
+     * kept, and named on the preview (C25). Only in notices to the owner: an email to
+     * a fan never loses anything quietly, so an unknown token still stops it.
+     *
+     * @var array<string, array<string, string>>
+     */
+    private const EMAIL_LEFT_OUT = [
+        'email_admin_code_donation' => ['{size_label}' => 'the code\'s size'],
+        'email_kim_suggestion'      => ['{notes}' => 'the sign-up\'s notes (Luster\'s KIM sign-up form doesn\'t ask for any)'],
+    ];
+
+    /**
+     * What the preview says about an email, each only when the file has the token
+     * given (null: always).
+     *
+     * @var array<string, list<array{0: string|null, 1: string}>>
+     */
+    private const EMAIL_NOTES = [
+        'email_update' => [
+            [null, 'Fanatically sent this when a fan\'s update was saved straight away. Luster doesn\'t email the fan then: its '
+                . 'Update Confirmation goes out when you approve an update that was waiting for you.'],
+        ],
+        'email_update_approved' => [
+            [null, 'Fanatically sent this when you approved a fan\'s update, the same time Luster sends its Update Confirmation.'],
+        ],
+        'email_admin_new_member' => [
+            ['{status_message}', 'Every new member waits for your approval in Luster, so {status_message} becomes the words '
+                . "Fanatically used for that: \"Pending approval \u{2014} awaiting review in the admin.\""],
+        ],
+        'email_admin_code_donation' => [
+            ['{donor_url}', 'Fanatically never filled in {donor_url}, so it went out as typed. Luster fills it with the donor\'s website.'],
+        ],
+        'email_code_approved' => [
+            [null, 'Fanatically never sent this for codes donated to the collective, so it only becomes the email for '
+                . 'fanlistings\' codes. The collective\'s keeps its own words.'],
+        ],
+    ];
+
+    /**
+     * The approval emails, which Luster sends with a link for setting a password
+     * (ApprovalEmails). Fanatically's had none, so Luster's own sentence with the
+     * link goes in where there isn't one (Star's S3, withSetPasswordLink()).
+     */
+    private const LINK_EMAILS = ['email_approve', 'email_kim_approved'];
 
     /**
      * The parts of a page Luster can't show and that only ever added something to
@@ -831,9 +989,10 @@ final class FanaticallyTemplateTranslator
                 translatedContent:    $content,
                 unmappedTokens:       [],
                 containsPhp:          $this->detectPhp($content),
-                unsupportedStructure: true,
+                unsupportedStructure: !isset(self::NO_LUSTER_EMAIL[$type]),
                 targetTemplateKey:    null,
                 importable:           false,
+                manualOnlyReason:     self::NO_LUSTER_EMAIL[$type] ?? null,
             );
         }
 
@@ -916,6 +1075,21 @@ final class FanaticallyTemplateTranslator
                 }
             }
             $blocks = $this->blocksFor($type, $targetKey);
+        } else {
+            // An email's fixed words, and what an owner's notice can't fill, which goes
+            // with nothing in its place. Both in the one pass with the map.
+            $blocks = self::EMAIL_WORDS[$type] ?? [];
+            foreach (self::EMAIL_LEFT_OUT[$type] ?? [] as $token => $what) {
+                if (str_contains($working, $token)) {
+                    $blocks[$token] = '';
+                    $leftOut[]      = $what;
+                }
+            }
+            foreach (self::EMAIL_NOTES[$type] ?? [] as [$token, $note]) {
+                if ($token === null || str_contains($working, $token)) {
+                    $notes[] = $note;
+                }
+            }
         }
 
         $unsupported = $this->detectUnsupportedStructure($type, $working);
@@ -943,8 +1117,13 @@ final class FanaticallyTemplateTranslator
         // draws itself that's there twice or inside a tag, and a translation too big to
         // save. Built first, either could take far more memory than the file holds:
         // 40,000 {codes_list} make a 480 KB file and a translation of about 28 MB.
+        // An approval email with no set-password link gets Luster's (Star's S3), so its
+        // size is counted too. The map keeps an owner's own {reset_url} as it is, so
+        // the source says whether the translation will have one.
+        $addLink      = in_array($type, self::LINK_EMAILS, true) && !str_contains($working, '{reset_url}');
         $blockProblem = $isPage ? $this->blockProblem($type, $working) : null;
-        $projected    = $this->projectedLength($working, $replacements);
+        $projected    = $this->projectedLength($working, $replacements)
+            + ($addLink ? strlen(self::setPasswordLinkAt($working)[1]) : 0);
         if ($blockProblem !== null || $projected > self::MAX_TEMPLATE_BYTES) {
             return new TranslationResult(
                 translatedContent:    $content,
@@ -966,6 +1145,13 @@ final class FanaticallyTemplateTranslator
         // a value that's also a later key would be changed twice. The blocks go in
         // the same pass, so Luster's tokens in them are never read as Fanatically's.
         $translated = $replacements === [] ? $working : strtr($working, $replacements);
+
+        $added = [];
+        if ($addLink) {
+            [$at, $insert] = self::setPasswordLinkAt($translated);
+            $translated    = substr_replace($translated, $insert, $at, 0);
+            $added[]       = EmailTemplateRepo::KIM_SIGNUP_PASSWORD_SENTENCE;
+        }
 
         // Every token can be filled, but the page may still be one Luster can't show
         // as it is: a left-out token in a tag, conditions out of order, or a
@@ -999,7 +1185,38 @@ final class FanaticallyTemplateTranslator
             leftOut:              $leftOut,
             takenOut:             $takenOut,
             notes:                $notes,
+            added:                $added,
         );
+    }
+
+    /**
+     * Where Luster's set-password sentence goes in an approval email, and the text
+     * that goes in there: as its own paragraph before the last one (Fanatically's
+     * ends with its sign-off, "Thank you for joining!" and the owner's name), or at
+     * the end of an email that's one paragraph. Paragraphs are split on blank lines,
+     * and the email's own line endings are used.
+     *
+     * Translating never adds or removes a line or a paragraph, so it's the same for
+     * the owner's file as for its translation, and the size check uses that.
+     *
+     * @return array{0: int, 1: string} the offset, and what goes in at it
+     */
+    private static function setPasswordLinkAt(string $text): array
+    {
+        $sentence = EmailTemplateRepo::KIM_SIGNUP_PASSWORD_SENTENCE;
+        $eol      = str_contains($text, "\r\n") ? "\r\n" : "\n";
+        $body     = rtrim($text, "\r\n");
+        if (trim($body) === '') {
+            return [0, $sentence];
+        }
+
+        preg_match_all('/\r?\n[ \t]*\r?\n(?:[ \t]*\r?\n)*/', $body, $breaks, PREG_OFFSET_CAPTURE);
+        if ($breaks[0] === []) {
+            return [strlen($body), $eol . $eol . $sentence];
+        }
+        [$break, $offset] = end($breaks[0]);
+
+        return [$offset + strlen($break), $sentence . $eol . $eol];
     }
 
     /**

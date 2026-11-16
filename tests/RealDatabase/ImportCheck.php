@@ -17,6 +17,7 @@ use Luster\Import\ImportSourceInterface;
 use Luster\Import\ListingAdminImportSource;
 use Luster\Import\SqlDumpLoader;
 use Luster\Import\TemplateRescueScope;
+use Luster\Repositories\EmailTemplateRepo;
 use Luster\Repositories\ImportRecordRepo;
 use Luster\Repositories\ListingRepo;
 use Luster\Repositories\TemplateRevisionRepo;
@@ -784,7 +785,10 @@ final class ImportCheck
             // No settings row for Moon or Sun, so their templates have to add one (INSERT ... SELECT).
             $pdo->prepare('DELETE FROM lstr_fanlisting_settings WHERE fanlisting_id IN (?, ?)')->execute([$moon, $sun]);
             $pdo->exec("DELETE FROM lstr_site_settings WHERE setting_key IN ('collective_stats_template', 'listing_default_stats_template')");
-            $pdo->exec("DELETE FROM lstr_email_templates WHERE fanlisting_id = 0 AND type = 'join'");
+            $pdo->exec("DELETE FROM lstr_email_templates WHERE (fanlisting_id = 0 AND type IN ('join', 'approve', 'affiliate_applied'))
+                OR (fanlisting_id = -1 AND type IN ('affiliate_applied', 'kim_applied'))");
+            $pdo->exec("DELETE FROM lstr_email_template_revisions WHERE (fanlisting_id = 0 AND type IN ('approve', 'affiliate_applied'))
+                OR (fanlisting_id = -1 AND type IN ('affiliate_applied', 'kim_applied'))");
             $historyFrom = (int) $stored('SELECT COALESCE(MAX(id), 0) FROM lstr_template_revisions');
 
             // Translated, {title} becomes {listing_title}: 65,535 bytes for Moon, one more for Star.
@@ -796,6 +800,11 @@ final class ImportCheck
             $zip->addFromString('fanlistings/rdbsun/templates/stats.php', '<p>RDB stock {title}</p>');
             $zip->addFromString('fanatically/templates/display/collective-stats.php', '<p>{owned_count}</p>');
             $zip->addFromString('fanatically/templates/email/join.txt', 'Dear {name},');
+            // Offered for the global email and the collective one; for the collective's
+            // only; and an approval that gets Luster's set-password sentence.
+            $zip->addFromString('fanatically/templates/email/admin-new-affiliate.txt', "RDB {subject} applied\nReview: {admin_url}");
+            $zip->addFromString('fanatically/templates/email/kim-suggestion.txt', "RDB {sender_name} for {listing_title}\nReview: {admin_url}");
+            $zip->addFromString('fanatically/templates/email/approved.txt', "RDB hi {name}\r\n\r\nBye\r\n{owner_name}");
             $zip->addFromString('fanlistings/rdbmoon/templates/stats.php', '<p>' . str_repeat('x', 65_513) . '{title}</p>');
             $zip->addFromString('fanlistings/rdbstar/templates/stats.php', '<p>' . str_repeat('x', 65_514) . '{title}</p>');
             $zip->close();
@@ -834,10 +843,13 @@ final class ImportCheck
                 $menuOf['fanlistings/rdbstar']['index'] => '0',
             ]]);
             $form = self::templateForm($page);
-            $wanted = ['email:0:join', 'listing:' . $moon . ':stats_template', 'site:collective_stats_template', 'site:listing_default_stats_template'];
+            $wanted = [
+                'email:-1:affiliate_applied', 'email:-1:kim_applied', 'email:0:affiliate_applied', 'email:0:approve', 'email:0:join',
+                'listing:' . $moon . ':stats_template', 'site:collective_stats_template', 'site:listing_default_stats_template',
+            ];
             $offered = array_keys($form['pick']);
             sort($offered);
-            if (!$report->check('template rescue: the matched folder, the collective and Global Stats and the Join email are offered', $offered === $wanted, implode(', ', $offered) . ' | ' . $page->excerpt())) {
+            if (!$report->check('template rescue: the matched folder, the collective and Global Stats and the emails are offered', $offered === $wanted, implode(', ', $offered) . ' | ' . $page->excerpt())) {
                 return;
             }
             $report->check(
@@ -860,7 +872,30 @@ final class ImportCheck
 
             $pdo->exec("DELETE FROM lstr_site_settings WHERE setting_key = 'collective_stats_template'");
             $page = $site->browser->post('/public/admin/import/fanatically/templates/apply', self::templateForm($site->browser->get('/public/admin/import/fanatically/templates/preview')));
-            $report->check('template rescue: the four save together, with the pin', $page->contains('Imported 4 templates') && $page->contains('looking the way it did'), $page->excerpt());
+            $report->check('template rescue: the eight save together, with the pin', $page->contains('Imported 8 templates') && $page->contains('looking the way it did'), $page->excerpt());
+            $email = static fn(int $scope, string $type): array => $site->rows('SELECT subject, body FROM lstr_email_templates WHERE fanlisting_id = ? AND type = ?', [$scope, $type]);
+            $report->check(
+                'template rescue: an email Fanatically sent for both is saved as the global email and the collective one',
+                $email(0, 'affiliate_applied') === [['subject' => EmailTemplateRepo::defaultSubject('affiliate_applied'), 'body' => "RDB {aff_name} applied\nReview: {admin_url}"]]
+                    && $email(-1, 'affiliate_applied') === [['subject' => EmailTemplateRepo::collectiveDefaultSubject('affiliate_applied'), 'body' => "RDB {aff_name} applied\nReview: {admin_url}"]],
+                var_export([$email(0, 'affiliate_applied'), $email(-1, 'affiliate_applied')], true),
+            );
+            $report->check(
+                'template rescue: the KIM sign-up notice is saved as the collective\'s only',
+                $email(-1, 'kim_applied') === [['subject' => EmailTemplateRepo::collectiveDefaultSubject('kim_applied'), 'body' => "RDB {kim_name} for {listing_subject_or_title}\nReview: {admin_url}"]]
+                    && $email(0, 'kim_applied') === [],
+                var_export($email(-1, 'kim_applied'), true),
+            );
+            $report->check(
+                'template rescue: an approval email is saved with Luster\'s set-password sentence, in its own line endings',
+                $email(0, 'approve') === [['subject' => EmailTemplateRepo::defaultSubject('approve'), 'body' => "RDB hi {fan_name}\r\n\r\n" . EmailTemplateRepo::KIM_SIGNUP_PASSWORD_SENTENCE . "\r\n\r\nBye\r\n{owner_name}"]],
+                var_export($email(0, 'approve'), true),
+            );
+            $report->check(
+                'template rescue: each imported email can be undone from the Emails page',
+                (int) $stored("SELECT COUNT(*) FROM lstr_email_template_revisions WHERE (fanlisting_id = 0 AND type IN ('approve', 'affiliate_applied'))
+                    OR (fanlisting_id = -1 AND type IN ('affiliate_applied', 'kim_applied'))") === 4,
+            );
             $report->check(
                 'template rescue: the Global Stats is saved, and the pinned listing keeps Luster\'s standard Stats',
                 $stored("SELECT setting_value FROM lstr_site_settings WHERE setting_key = 'listing_default_stats_template'") === '<p>RDB site {listing_title}</p>'

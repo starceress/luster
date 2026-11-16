@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Luster\Import;
 
 use Luster\Repositories\EmailTemplateRepo;
+use Luster\Support\OwnerNotice;
 
 /**
  * The tokens each import destination fills, and what it needs to work.
@@ -209,16 +210,25 @@ final class TemplateContracts
         'conditions' => ['aff_image', 'no_aff_image'],
     ];
 
-    /** Member emails, all filled by EmailTemplateRepo::buildTokens(). */
-    private const MEMBER_EMAILS = ['join', 'approve', 'update', 'remove', 'reset', 'notify_join', 'code_approved'];
+    /**
+     * Member emails, all filled by EmailTemplateRepo::buildTokens(), and the owner's
+     * notices about members and code donations, which are too. A code donation for
+     * the collective fills the listing's tokens with the site's.
+     */
+    private const MEMBER_EMAILS = ['join', 'approve', 'update', 'remove', 'reset', 'notify_join', 'notify_update', 'notify_code', 'code_approved'];
+
+    /** Affiliate emails, filled by EmailTemplateRepo::buildAffiliateTokens(). */
+    private const AFFILIATE_EMAILS = ['affiliate_applied', 'affiliate_approved'];
 
     /** KIM emails, filled by EmailTemplateRepo::buildKimTokens(). */
-    private const KIM_EMAILS = ['kim_approved'];
+    private const KIM_EMAILS = ['kim_approved', 'kim_applied'];
 
     /**
      * Emails that send a set-password link, which ApprovalEmails only makes when the
      * email has {reset_url}. Without it, a fan who didn't choose a password at join
-     * would never get one.
+     * would never get one. The Fanatically import adds Luster's own sentence with the
+     * link to an approval email that has none (Star's S3), so for that import this is
+     * only a safety net.
      */
     private const LINK_EMAILS = [
         'approve'      => "Fanatically's approval email has no set-password link ({reset_url}). Luster's approval email "
@@ -286,14 +296,20 @@ final class TemplateContracts
         }
 
         $type = self::emailType($key);
-        if ($type !== null && in_array($type, self::MEMBER_EMAILS, true)) {
-            return array_keys(EmailTemplateRepo::buildTokens('', '', ''));
-        }
-        if ($type !== null && in_array($type, self::KIM_EMAILS, true)) {
-            return array_keys(EmailTemplateRepo::buildKimTokens());
+        $tokens = match (true) {
+            $type === null                                => null,
+            in_array($type, self::MEMBER_EMAILS, true)    => array_keys(EmailTemplateRepo::buildTokens('', '', '')),
+            in_array($type, self::AFFILIATE_EMAILS, true) => array_keys(EmailTemplateRepo::buildAffiliateTokens('', '', '')),
+            in_array($type, self::KIM_EMAILS, true)       => array_keys(EmailTemplateRepo::buildKimTokens()),
+            default                                       => null,
+        };
+        // The owner's notices that link to where their thing is waiting add it when
+        // they're sent (OwnerNotice::send()).
+        if ($tokens !== null && in_array($type, OwnerNotice::ADMIN_LINK_TYPES, true)) {
+            $tokens[] = '{admin_url}';
         }
 
-        return null;
+        return $tokens;
     }
 
     /**

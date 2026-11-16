@@ -2625,6 +2625,134 @@ final class FanaticallyTemplateApplyTest extends TestCase
         self::assertSame(['enabled' => 1, 'subject' => 'Updated at our place', 'body' => 'Updated, {fan_name}'], $this->email(0, 'update'));
     }
 
+    /** Fanatically's emails it sent for a fanlisting and for the collective alike (C28). */
+    private const BOTH_PLACES_EMAILS = [
+        'templates/email/admin-new-affiliate.txt'     => "Apply: {subject} for {listing_title}\nReview: {admin_url}",
+        'templates/email/affiliate-approved.txt'      => "You're in, {subject}!\n{owner_name}",
+        'templates/email/admin-new-code-donation.txt' => "Code for {listing_title} from {donor_name}\nReview: {admin_url}",
+        'templates/email/donor-code-approved.txt'     => "Thanks, {donor_name}!\n{owner_name}",
+    ];
+
+    /** Each file's Luster email, and what it becomes. */
+    private const BOTH_PLACES_TRANSLATED = [
+        'affiliate_applied'  => "Apply: {aff_name} for {listing_title}\nReview: {admin_url}",
+        'affiliate_approved' => "You're in, {aff_name}!\n{owner_name}",
+        'notify_code'        => "Code for {listing_title} from {fan_name}\nReview: {admin_url}",
+    ];
+
+    /**
+     * Each of these is offered for Luster's global email and its collective one, and
+     * each is saved only where it's ticked. Fanatically never sent its code approval
+     * for a collective code, so that one is offered for the global email only.
+     *
+     * @dataProvider emailPlaces
+     * @param list<string> $picked
+     * @runInSeparateProcess
+     */
+    public function testAnEmailFanaticallySentForBothIsOfferedForBothPlaces(array $picked): void
+    {
+        $controller = $this->makeController();
+        $this->upload($controller, self::BOTH_PLACES_EMAILS);
+
+        $page = html_entity_decode($this->previewPage($controller), ENT_QUOTES);
+        self::assertSame(3, substr_count($page, "Fanatically used the same file for the collective, so it's offered for Luster's collective email too, to tick on its own."));
+        self::assertSame(1, substr_count($page, "For a code donated to the collective, Fanatically left {listing_title} blank. Luster fills it with your website's name."));
+        self::assertStringContainsString('Fanatically never sent this for codes donated to the collective', $page);
+        self::assertStringNotContainsString('pick[email:-1:code_approved]', $page);
+
+        $this->post($controller, $this->formForDestinations($controller, $picked));
+
+        foreach (self::BOTH_PLACES_TRANSLATED as $type => $body) {
+            foreach ([0 => EmailTemplateRepo::defaultSubject($type), -1 => EmailTemplateRepo::collectiveDefaultSubject($type)] as $scope => $subject) {
+                $ticked = in_array('email:' . $scope . ':' . $type, $picked, true);
+                self::assertSame($ticked ? ['enabled' => 1, 'subject' => $subject, 'body' => $body] : false, $this->email($scope, $type), "{$type} at {$scope}");
+            }
+        }
+        $codeApproved = in_array('email:0:code_approved', $picked, true);
+        self::assertSame($codeApproved ? "Thanks, {fan_name}!\n{owner_name}" : false, $this->email(0, 'code_approved')['body'] ?? false);
+        self::assertFalse($this->email(-1, 'code_approved'));
+    }
+
+    /** @return array<string, array{list<string>}> */
+    public static function emailPlaces(): array
+    {
+        $global     = ['email:0:affiliate_applied', 'email:0:affiliate_approved', 'email:0:notify_code', 'email:0:code_approved'];
+        $collective = ['email:-1:affiliate_applied', 'email:-1:affiliate_approved', 'email:-1:notify_code'];
+        return [
+            'global only'     => [$global],
+            'collective only' => [$collective],
+            'both'            => [[...$global, ...$collective]],
+        ];
+    }
+
+    /**
+     * Luster has one update email, sent when you approve a held update, and
+     * Fanatically had two (Star's S9): both are offered for it, each saying when
+     * Fanatically sent it, and the one picked is saved.
+     *
+     * @runInSeparateProcess
+     */
+    public function testBothOfFanaticallysUpdateEmailsAreOfferedForLustersOne(): void
+    {
+        $controller = $this->makeController();
+        $this->upload($controller, [
+            'templates/email/update.txt'          => 'Saved, {name}',
+            'templates/email/update-approved.txt' => 'Approved for {listing_title}, {name}',
+        ]);
+
+        $page = html_entity_decode($this->previewPage($controller), ENT_QUOTES);
+        $saved    = $this->rowOf('templates/email/update.txt');
+        $approved = $this->rowOf('templates/email/update-approved.txt');
+        self::assertStringContainsString('name="pick[email:0:update]" value="' . $saved . '"', $page);
+        self::assertStringContainsString('name="pick[email:0:update]" value="' . $approved . '"', $page);
+        self::assertStringContainsString('name="pick[email:0:update]" value="" checked', $page, 'Nothing is picked until the owner picks');
+        self::assertStringContainsString("Fanatically sent this when a fan's update was saved straight away.", $page);
+        self::assertStringContainsString("Fanatically sent this when you approved a fan's update", $page);
+
+        $form = $this->formForDestinations($controller, []);
+        $form['pick']['email:0:update'] = (string) $approved;
+        $this->post($controller, $form);
+
+        self::assertSame('Approved for {listing_subject_or_title}, {fan_name}', $this->email(0, 'update')['body'] ?? null);
+    }
+
+    /**
+     * An approval email from Fanatically has no set-password link. The preview shows
+     * the sentence Luster adds, and it's saved with it.
+     *
+     * @runInSeparateProcess
+     */
+    public function testAnImportedApprovalEmailShowsAndSavesTheSentenceLusterAdds(): void
+    {
+        $controller = $this->makeController();
+        $this->upload($controller, ['templates/email/approved.txt' => "Hi {name}!\n\nBye,\n{owner_name}"]);
+
+        $sentence = EmailTemplateRepo::KIM_SIGNUP_PASSWORD_SENTENCE;
+        $page     = html_entity_decode($this->previewPage($controller), ENT_QUOTES);
+        self::assertStringContainsString("Luster adds this, so they can set a password: \u{201C}{$sentence}\u{201D} With no Reset page to link to, it's left out when the email is sent.", $page);
+
+        $this->submit($controller, [$this->rowOf('templates/email/approved.txt')]);
+
+        self::assertSame("Hi {fan_name}!\n\n{$sentence}\n\nBye,\n{owner_name}", $this->email(0, 'approve')['body'] ?? null);
+    }
+
+    /** @runInSeparateProcess */
+    public function testAnEmailWithNoLusterEmailIsListedToCopyByHandWithWhy(): void
+    {
+        $controller = $this->makeController();
+        $this->upload($controller, [
+            'templates/email/update-pending.txt'         => 'Waiting, {name}',
+            'templates/email/reset-password.txt'         => 'Reset: {reset_link}',
+            'templates/email/admin-overdue-listings.txt' => 'Overdue: {listings}',
+        ]);
+
+        $page = html_entity_decode($this->previewPage($controller), ENT_QUOTES);
+        self::assertStringContainsString("Luster doesn't email the fan then, so there's nowhere for it to go.", $page);
+        self::assertStringContainsString('the email Fanatically sent you to reset your own admin password', $page);
+        self::assertStringContainsString("Luster's reminder about fanlistings that are overdue for an update isn't an email you can change", $page);
+        self::assertStringNotContainsString('name="pick[', $page);
+    }
+
     // -------------------------------------------------------------------------
     // Something changed between the preview and the save
     // -------------------------------------------------------------------------

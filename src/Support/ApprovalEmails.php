@@ -330,14 +330,21 @@ final class ApprovalEmails
 
     /**
      * Luster's own email only offers a link when there is one. An email the owner
-     * wrote is sent as they wrote it.
+     * wrote is sent as they wrote it, except that Luster's sentence offering a link
+     * comes out when there's none (withoutPasswordSentence()). It promises a link
+     * that works for 3 days, and an imported email has it without the owner typing it.
      *
      * @param array{subject: string, body: string, builtIn: bool} $template
      * @param array<string, string> $tokens
      */
     private function send(string $to, string $name, string $type, array $template, string $link, array $tokens): string
     {
-        $body = $template['builtIn'] && $link === '' ? EmailTemplateRepo::builtInWithoutResetLink($type) : $template['body'];
+        $body = $template['body'];
+        if ($link === '') {
+            $body = $template['builtIn']
+                ? EmailTemplateRepo::builtInWithoutResetLink($type)
+                : EmailTemplateRepo::withoutPasswordSentence($type, $body);
+        }
 
         (new Mailer($this->app->getConfig()))->send(
             $to,

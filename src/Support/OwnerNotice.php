@@ -38,6 +38,19 @@ final class OwnerNotice
     private const NO_ADDRESS = 'no address';
     private const FAILED     = 'failed';
 
+    /**
+     * The notices with an {admin_url}, each linking to its page in adminUrl(). The
+     * template import reads this to know which emails fill it
+     * (TemplateContracts), and a test checks it's exactly the ones adminUrl() has.
+     */
+    public const ADMIN_LINK_TYPES = [
+        EmailTemplateRepo::TYPE_NOTIFY_JOIN,
+        EmailTemplateRepo::TYPE_NOTIFY_UPDATE,
+        EmailTemplateRepo::TYPE_NOTIFY_CODE,
+        EmailTemplateRepo::TYPE_AFFILIATE_APPLIED,
+        EmailTemplateRepo::TYPE_KIM_APPLIED,
+    ];
+
     public function __construct(
         private readonly Database $db,
         private readonly Config $config,

@@ -38,7 +38,9 @@ use Luster\Addons\Kim\Controllers\KimUpdateController;
 use Luster\Addons\Kim\KimMemberRepo;
 use Luster\Addons\Kim\KimPasswordResetRepo;
 use Luster\Addons\Kim\KimSignIn;
+use Luster\Controllers\Admin\AffiliateController;
 use Luster\Controllers\Admin\AuthController;
+use Luster\Controllers\Admin\GlobalCodesController;
 use Luster\Controllers\Admin\ListingController;
 use Luster\Controllers\Admin\MemberController;
 use Luster\Controllers\Admin\BulkEmailController;
@@ -645,6 +647,14 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
                     break;
                 case 'adopt_collective':
                     (new AdoptPublicController($app))->collectiveSubmit($post($body + ReadyForm::fields($app->getDatabase(), 'adopt', 0) + ['_luster_embed_form' => 'm1', 'listing_id' => (string) $listing, 'name' => 'Adopter', 'email' => $email, 'url' => '', 'message' => '', 'captcha_answer' => '7']), []);
+                    break;
+                // The owner approving the newest affiliate application or code, which
+                // emails whoever sent it.
+                case 'affiliate_approve':
+                    (new AffiliateController($app))->approve($post([]), ['id' => (string) $maxId('lstr_affiliates')]);
+                    break;
+                case 'code_approve':
+                    (new GlobalCodesController($app))->approve($post([]), ['id' => (string) $maxId('lstr_codes')]);
                     break;
                 case 'codes':
                     // $listing 0 is the collective's form. A small real image stands in for the

@@ -1206,6 +1206,29 @@ final class EmailTemplateRepo
         };
     }
 
+    /**
+     * A saved approval email for when there's no set-password link: Luster's own
+     * sentence offering one comes out, because it promises a link that works for 3
+     * days. It's in Luster's own approval emails, so an owner who changed something
+     * else still has it, and the Fanatically import adds it to an email that had no
+     * link. The rest goes out as written, the owner's own {reset_url} included.
+     *
+     * The sentence goes with the blank line that set it apart, so the paragraphs
+     * around it stay as they were. An email that was nothing but the sentence becomes
+     * Luster's own without it.
+     */
+    public static function withoutPasswordSentence(string $type, string $body): string
+    {
+        $sentence = self::KIM_SIGNUP_PASSWORD_SENTENCE;
+        foreach (["\r\n", "\n"] as $eol) {
+            $body = str_replace($sentence . $eol . $eol, '', $body); // a paragraph with another after it
+            $body = str_replace($eol . $eol . $sentence, '', $body); // the last paragraph
+        }
+        $body = str_replace([$sentence . ' ', $sentence], '', $body); // inside a paragraph
+
+        return trim($body) === '' ? self::builtInWithoutResetLink($type) : $body;
+    }
+
     // -----------------------------------------------------------------------
     // Private helpers
     // -----------------------------------------------------------------------
