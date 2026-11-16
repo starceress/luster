@@ -91,7 +91,7 @@ final class EnthusiastImportLocationTest extends TestCase
         self::assertStringContainsString('far', $this->allText($result));
     }
 
-    public function testCodexsCaseARemoteRegistryAndAListingSayingLocalhostIsNotConfirmed(): void
+    public function testARemoteRegistryAndAListingSayingLocalhostIsNotConfirmed(): void
     {
         [$src, $tgt] = $this->elsewhere('localhost', 'enth');
 
