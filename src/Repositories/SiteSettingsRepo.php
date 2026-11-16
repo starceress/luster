@@ -694,7 +694,7 @@ HTML;
     }
 
     /**
-     * Returns all eight listing-level global template defaults from lstr_site_settings.
+     * Returns the listing-level global template defaults from lstr_site_settings.
      * Any key that has never been saved returns null (cascade falls to built-in default).
      *
      * @return array<string, string|null>
@@ -714,6 +714,7 @@ HTML;
             'listing_default_codes_template',
             'listing_default_contact_form_template',
             'listing_default_contact_sent_template',
+            'listing_default_success_template',
         ]);
     }
 }

@@ -511,6 +511,23 @@ final class ListingSettingsRepo
     }
 
     /**
+     * Saves (upserts) the listing's Success Message, the message a fan sees after
+     * one of its forms worked (Support\ListingSuccessMessage). Null or blank clears
+     * it, so the listing uses the Global one, else Luster's built-in sentences.
+     *
+     * Kept apart from saveTemplates(), whose arguments are positional.
+     */
+    public function saveSuccessTemplate(int $listingId, ?string $template): void
+    {
+        $stmt = $this->db->prepare(
+            'INSERT INTO lstr_fanlisting_settings (fanlisting_id, success_template)
+             VALUES (:id, :val)
+             ON DUPLICATE KEY UPDATE success_template = VALUES(success_template)'
+        );
+        $stmt->execute(['id' => $listingId, 'val' => ($template !== null && trim($template) !== '') ? $template : null]);
+    }
+
+    /**
      * Returns the per-listing contact-sent confirmation template string, or null
      * when not set / when Migration 64 has not been run yet.
      */

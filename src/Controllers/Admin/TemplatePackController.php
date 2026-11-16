@@ -21,7 +21,9 @@ use Luster\Repositories\ListingRepo;
 use Luster\Repositories\ListingSettingsRepo;
 use Luster\Repositories\SiteSettingsRepo;
 use Luster\Repositories\TemplateRevisionRepo;
+use Luster\Support\ListingSuccessMessage;
 use Luster\Support\ListingTemplateResolver;
+use Luster\Support\SuccessRenderer;
 
 final class TemplatePackController
 {
@@ -38,6 +40,7 @@ final class TemplatePackController
         'contact_form_template',
         'update_form_template',
         'reset_form_template',
+        'success_template',
     ];
 
     /** Human-readable labels for template keys. */
@@ -53,6 +56,7 @@ final class TemplatePackController
         'contact_form_template'         => 'Contact Form',
         'update_form_template'          => 'Update Form',
         'reset_form_template'           => 'Password Reset Form',
+        'success_template'              => 'Success Message',
     ];
 
     /**
@@ -85,6 +89,7 @@ final class TemplatePackController
         'contact_form_template'         => 'listing_default_contact_form_template',
         'update_form_template'          => 'listing_default_update_form_template',
         'reset_form_template'           => 'listing_default_reset_form_template',
+        'success_template'              => ListingSuccessMessage::GLOBAL_KEY,
     ];
 
     /** Collective template keys — storage key names are the pack key names. */
@@ -174,6 +179,7 @@ final class TemplatePackController
         $settingsRepo = new ListingSettingsRepo($db);
         $templates    = $settingsRepo->getTemplates($id);
         $templates['codes_template'] = $settingsRepo->getCodesTemplate($id);
+        $templates['success_template'] = $settingsRepo->getSuccessTemplate($id);
 
         $pack = [
             'luster_template_pack' => '1.0',
@@ -228,6 +234,7 @@ final class TemplatePackController
         $settingsRepo = new ListingSettingsRepo($db);
         $raw          = $settingsRepo->getTemplates($id);
         $raw['codes_template'] = $settingsRepo->getCodesTemplate($id);
+        $raw['success_template'] = $settingsRepo->getSuccessTemplate($id);
 
         $templates = [];
         foreach (self::TEMPLATE_KEYS as $key) {
@@ -304,6 +311,7 @@ final class TemplatePackController
         $settingsRepo = new ListingSettingsRepo($db);
         $current      = $settingsRepo->getTemplates($id);
         $current['codes_template'] = $settingsRepo->getCodesTemplate($id);
+        $current['success_template'] = $settingsRepo->getSuccessTemplate($id);
 
         $changes = [];
         foreach (self::TEMPLATE_KEYS as $key) {
@@ -380,6 +388,7 @@ final class TemplatePackController
         $revisionRepo  = new TemplateRevisionRepo($db);
         $currentValues = $settingsRepo->getTemplates($id);
         $currentValues['codes_template'] = $settingsRepo->getCodesTemplate($id);
+        $currentValues['success_template'] = $settingsRepo->getSuccessTemplate($id);
 
         // Build the set of changes to apply (only keys the caller confirmed)
         $incoming = [];
@@ -434,9 +443,11 @@ final class TemplatePackController
         $settingsRepo = new ListingSettingsRepo($db);
         $templates    = $settingsRepo->getTemplates($sourceId);
         $templates['codes_template'] = $settingsRepo->getCodesTemplate($sourceId);
+        $templates['success_template'] = $settingsRepo->getSuccessTemplate($sourceId);
 
         $current = $settingsRepo->getTemplates($id);
         $current['codes_template'] = $settingsRepo->getCodesTemplate($id);
+        $current['success_template'] = $settingsRepo->getSuccessTemplate($id);
 
         $changes = [];
         foreach (self::TEMPLATE_KEYS as $key) {
@@ -518,9 +529,11 @@ final class TemplatePackController
 
         $sourceTemplates  = $settingsRepo->getTemplates($sourceId);
         $sourceTemplates['codes_template'] = $settingsRepo->getCodesTemplate($sourceId);
+        $sourceTemplates['success_template'] = $settingsRepo->getSuccessTemplate($sourceId);
 
         $currentValues = $settingsRepo->getTemplates($id);
         $currentValues['codes_template'] = $settingsRepo->getCodesTemplate($id);
+        $currentValues['success_template'] = $settingsRepo->getSuccessTemplate($id);
 
         // Only include keys that exist in the source and were confirmed
         $incoming = $currentValues; // start with current to preserve non-copied keys
@@ -698,6 +711,7 @@ final class TemplatePackController
         $settingsRepo  = new ListingSettingsRepo($db);
         $currentValues = $settingsRepo->getTemplates($listingId);
         $currentValues['codes_template'] = $settingsRepo->getCodesTemplate($listingId);
+        $currentValues['success_template'] = $settingsRepo->getSuccessTemplate($listingId);
 
         // Record the current value before replacing it
         $revisionRepo->record($listingId, $key, $currentValues[$key] ?? null, $adminId);
@@ -1054,6 +1068,7 @@ final class TemplatePackController
         $settingsRepo    = new ListingSettingsRepo($db);
         $perListing      = $settingsRepo->getTemplates($sourceId);
         $perListing['codes_template'] = $settingsRepo->getCodesTemplate($sourceId);
+        $perListing['success_template'] = $settingsRepo->getSuccessTemplate($sourceId);
         $globalTemplates = $siteRepo->getGlobalTemplates();
 
         $builtIns = [
@@ -1068,6 +1083,7 @@ final class TemplatePackController
             'contact_form_template'         => ListingSettingsRepo::defaultContactFormTemplate(),
             'update_form_template'          => ListingSettingsRepo::defaultUpdateFormTemplate(),
             'reset_form_template'           => ListingSettingsRepo::defaultResetFormTemplate(),
+            'success_template'              => SuccessRenderer::defaultListingTemplate(),
         ];
 
         $resolved = [];
@@ -1733,5 +1749,6 @@ final class TemplatePackController
             $incoming['reset_form_template']           ?? null,
         );
         $settingsRepo->saveCodesTemplate($listingId, $incoming['codes_template'] ?? null);
+        $settingsRepo->saveSuccessTemplate($listingId, $incoming['success_template'] ?? null);
     }
 }

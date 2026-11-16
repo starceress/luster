@@ -97,6 +97,23 @@ final class SuccessRenderer
     ];
 
     /**
+     * What each of LISTING_ACTIONS is, in words, for the editor's Preview and
+     * token list. Same keys, same order.
+     *
+     * @var array<string, string>
+     */
+    public const LISTING_ACTION_LABELS = [
+        'joined-pending'  => 'After joining',
+        'updated'         => 'After an update that saves right away',
+        'updated-pending' => 'After an update that waits for your approval',
+        'removed'         => 'After a member removes themselves',
+        'reset-sent'      => 'After asking for a new password link',
+        'reset-done'      => 'After setting a new password',
+        'code-submitted'  => 'After donating a code',
+        'adopt-submitted' => 'After applying to adopt (Adoption add-on)',
+    ];
+
+    /**
      * Actions that no longer happen, mapped to the action used in their place.
      *
      * 'joined' was the "your membership is now live" message for auto-approved

@@ -4757,6 +4757,7 @@ function adminWireFilterPanel(btnId, panelId, htmlClass) {
     codes_submit_form: 'Code Donation Form Preview', rules_intro: 'Join Rules Intro Preview',
     rules: 'Join Rules Preview',
     join_form: 'Join Form Preview', update_form: 'Update Form Preview', reset_form: 'Password Reset Form Preview',
+    success: 'Success Message Preview',
     affiliate_apply_form: 'Affiliate Application Preview',
     contact_form: 'Contact Form Preview',
     collective_affiliate_apply_form: 'Collective Affiliate Application Preview',
@@ -4815,7 +4816,9 @@ function adminWireFilterPanel(btnId, panelId, htmlClass) {
     var ta       = taId ? document.getElementById(taId) : null;
     var tplHtml  = ta ? ta.value : '';
     if (!type) return;
-    if (!tplHtml.trim()) {
+    // An empty Success Message still means something (the Global message, or Luster's
+    // own sentences), so the server draws that instead.
+    if (!tplHtml.trim() && type !== 'success') {
       if (!coltplModal || !coltplIframe) return;
       if (coltplTitle) coltplTitle.textContent = COLTPL_LABELS[type] || 'Preview';
       if (coltplSpinner) coltplSpinner.style.display = 'none';

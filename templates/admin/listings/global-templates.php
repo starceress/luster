@@ -10,6 +10,7 @@
 declare(strict_types=1);
 use Luster\Core\View;
 use Luster\Repositories\ListingSettingsRepo;
+use Luster\Support\SuccessRenderer;
 
 $b  = rtrim(View::e($base_url ?? ''), '/');
 $g  = $globals ?? [];
@@ -25,6 +26,7 @@ $d  = [
     'listing_default_reset_form_template'           => ListingSettingsRepo::defaultResetFormTemplate(),
     'listing_default_codes_template'                => ListingSettingsRepo::defaultCodesTemplate(),
     'listing_default_contact_form_template'         => ListingSettingsRepo::defaultContactFormTemplate(),
+    'listing_default_success_template'              => SuccessRenderer::defaultListingTemplate(),
 ];
 
 // Resolve display value: prefer stored global, otherwise fall through to built-in.
@@ -77,7 +79,7 @@ $srcBadge = static function (string $key) use ($tplSrc): string {
 
 <?php
 $activeGroup = (string) ($_GET['group'] ?? 'all');
-$_validGroups = ['all', 'members', 'join-form', 'update-form', 'reset-form', 'statistics', 'codes', 'codes-form', 'contact-form', 'affiliates', 'affiliate-form', 'newsfeed'];
+$_validGroups = ['all', 'members', 'join-form', 'update-form', 'reset-form', 'success', 'statistics', 'codes', 'codes-form', 'contact-form', 'affiliates', 'affiliate-form', 'newsfeed'];
 if (!in_array($activeGroup, $_validGroups, true)) { $activeGroup = 'all'; }
 $_grp = static fn(string $g) => ($activeGroup !== 'all' && $activeGroup !== $g) ? 'hidden' : '';
 ?>
@@ -98,6 +100,7 @@ $_grp = static fn(string $g) => ($activeGroup !== 'all' && $activeGroup !== $g) 
         <option value="members"<?= $activeGroup === 'members' ? ' selected' : '' ?>>Members List</option>
         <option value="newsfeed"<?= $activeGroup === 'newsfeed' ? ' selected' : '' ?>>News Feed</option>
         <option value="statistics"<?= $activeGroup === 'statistics' ? ' selected' : '' ?>>Statistics</option>
+        <option value="success"<?= $activeGroup === 'success' ? ' selected' : '' ?>>Success Message</option>
         <option value="update-form"<?= $activeGroup === 'update-form' ? ' selected' : '' ?>>Update Form</option>
       </select>
     </div>
@@ -222,6 +225,18 @@ $_grp = static fn(string $g) => ($activeGroup !== 'all' && $activeGroup !== $g) 
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="reset_form" data-textarea="listing_default_reset_form_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
             <button type="button" class="btn btn-quaternary btn-xs" data-textarea="listing_default_reset_form_template">Reset to Luster Default</button>
+          </div>
+        </div>
+
+        <div class="tpl-group-section" data-tpl-group="success" <?= $_grp('success') ?>>
+          <div class="section-label">Success Message <?= $srcBadge('success_template') ?></div>
+          <p class="form-hint form-hint--spaced">What a fan sees after a listing's form worked, for every listing without a Success Message of its own. Each moment has its own part. Delete a part, and that moment shows Luster's own sentence instead.</p>
+          <div class="field-group">
+            <textarea name="listing_default_success_template" id="listing_default_success_template" class="form form-mono" spellcheck="false"><?= View::e($val('listing_default_success_template')) ?></textarea>
+          </div>
+          <div class="tpl-reset-row">
+            <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="success" data-textarea="listing_default_success_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
+            <button type="button" class="btn btn-quaternary btn-xs" data-textarea="listing_default_success_template">Reset to Luster Default</button>
           </div>
         </div>
 
@@ -502,6 +517,28 @@ $_grp = static fn(string $g) => ($activeGroup !== 'all' && $activeGroup !== $g) 
             <?= $tok('listing_default_reset_form_template', '{listing_title}',   '{listing_title}',   'The listing&rsquo;s display name.') ?>
             <?= $tok('listing_default_reset_form_template', '{listing_subject}', '{listing_subject}', 'What the listing is about (the subject/topic, e.g. "Archaeology").') ?>
             <?= $tok('listing_default_reset_form_template', '{listing_url}',     '{listing_url}',     'The link to the listing.') ?>
+          </tbody></table>
+        </div>
+      </details>
+
+      <!-- Success Message -->
+      <details class="card chevron" data-token-card data-tpl-group="success" <?= $_grp('success') ?>>
+        <summary class="chevron-head">Success Message Tokens</summary>
+        <div class="chevron-body">
+          <p class="form-hint form-hint--spaced" data-token-search-help>One message with a part for each moment, and each part shows only at its moment. A moment your message shows nothing for (its part deleted, or left with nothing to see) gets Luster&rsquo;s own sentence instead, so a fan never gets an empty box.</p>
+          <table class="et-token-table et-token-table--compact"><tbody>
+            <?= $tok('listing_default_success_template', '{if_joined_pending}{/if_joined_pending}',   '{if_joined_pending}...{/if_joined_pending}',   'Shows after someone joins. Every join waits for approval first.') ?>
+            <?= $tok('listing_default_success_template', '{if_updated}{/if_updated}',                 '{if_updated}...{/if_updated}',                 'Shows after a member updates their details and the change is saved right away, or sets a new password and changes nothing else.') ?>
+            <?= $tok('listing_default_success_template', '{if_updated_pending}{/if_updated_pending}', '{if_updated_pending}...{/if_updated_pending}', 'Shows after a member updates their details and the change waits for review (a listing&rsquo;s Hold updates for review, on its General tab).') ?>
+            <?= $tok('listing_default_success_template', '{if_removed}{/if_removed}',                 '{if_removed}...{/if_removed}',                 'Shows after a member removes themselves from the listing.') ?>
+            <?= $tok('listing_default_success_template', '{if_reset_sent}{/if_reset_sent}',           '{if_reset_sent}...{/if_reset_sent}',           'Shows after someone asks for a new password link. It shows whether or not the address was found, so it never tells anyone who is a member.') ?>
+            <?= $tok('listing_default_success_template', '{if_reset_done}{/if_reset_done}',           '{if_reset_done}...{/if_reset_done}',           'Shows after a member sets a new password with the emailed link.') ?>
+            <?= $tok('listing_default_success_template', '{if_code_submitted}{/if_code_submitted}',   '{if_code_submitted}...{/if_code_submitted}',   'Shows after someone donates a code.') ?>
+            <?= $tok('listing_default_success_template', '{if_adopt_submitted}{/if_adopt_submitted}', '{if_adopt_submitted}...{/if_adopt_submitted}', 'Shows after someone applies to adopt a listing. Only with the Adoption add-on.') ?>
+            <?= $tok('listing_default_success_template', '{listing_title}', '{listing_title}', 'The listing&rsquo;s display name.') ?>
+            <?= $tok('listing_default_success_template', '{listing_url}',   '{listing_url}',   'The link to the listing.') ?>
+            <?= $tok('listing_default_success_template', '{fan_name}',      '{fan_name}',      'The name the fan typed. Only after joining; blank at every other moment.') ?>
+            <?= $tok('listing_default_success_template', '{action}',        '{action}',        'Which moment it is: joined-pending, updated, updated-pending, removed, reset-sent, reset-done, code-submitted or adopt-submitted. Handy in a class name.') ?>
           </tbody></table>
         </div>
       </details>

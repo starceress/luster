@@ -13,6 +13,7 @@ use Luster\Core\View;
 use Luster\Repositories\ListingSettingsRepo;
 use Luster\Support\ListingTemplateResolver;
 use Luster\Support\RulesBodyRenderer;
+use Luster\Support\SuccessRenderer;
 $b  = rtrim(View::e($base_url), '/');
 $fe = $field_errors ?? [];
 
@@ -706,9 +707,10 @@ $tplCodesVal        = ($templates['codes_template']                  ?? '') ?: $
 $tplUpdateFormVal   = ($templates['update_form_template']             ?? '') ?: $_gFallback(ListingSettingsRepo::defaultUpdateFormTemplate(), 'listing_default_update_form_template');
 $tplResetFormVal    = ($templates['reset_form_template']              ?? '') ?: $_gFallback(ListingSettingsRepo::defaultResetFormTemplate(),  'listing_default_reset_form_template');
 $tplContactFormVal  = ($templates['contact_form_template']           ?? '') ?: $_gFallback(ListingSettingsRepo::defaultContactFormTemplate(), 'listing_default_contact_form_template');
+$tplSuccessVal      = ($templates['success_template']                ?? '') ?: $_gFallback(SuccessRenderer::defaultListingTemplate(), 'listing_default_success_template');
 
 $activeGroup = (string) ($_GET['group'] ?? 'all');
-$_validGroups = ['all', 'members', 'join-form', 'update-form', 'reset-form', 'statistics', 'codes', 'codes-form', 'affiliates', 'affiliate-form', 'newsfeed', 'contact-form'];
+$_validGroups = ['all', 'members', 'join-form', 'update-form', 'reset-form', 'success', 'statistics', 'codes', 'codes-form', 'affiliates', 'affiliate-form', 'newsfeed', 'contact-form'];
 if (!in_array($activeGroup, $_validGroups, true)) { $activeGroup = 'all'; }
 $_grp = static fn(string $g) => ($activeGroup !== 'all' && $activeGroup !== $g) ? 'hidden' : '';
 
@@ -756,6 +758,7 @@ $_tplCsrf = View::e($csrf_token ?? '');
         <option value="members"<?= $activeGroup === 'members' ? ' selected' : '' ?>>Members List</option>
         <option value="newsfeed"<?= $activeGroup === 'newsfeed' ? ' selected' : '' ?>>News Feed</option>
         <option value="statistics"<?= $activeGroup === 'statistics' ? ' selected' : '' ?>>Statistics</option>
+        <option value="success"<?= $activeGroup === 'success' ? ' selected' : '' ?>>Success Message</option>
         <option value="update-form"<?= $activeGroup === 'update-form' ? ' selected' : '' ?>>Update Form</option>
       </select>
     </div>
@@ -877,6 +880,18 @@ $_tplCsrf = View::e($csrf_token ?? '');
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="reset_form" data-textarea="reset_form_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
             <button type="button" class="btn btn-quaternary btn-xs" data-textarea="reset_form_template">Reset to Default</button>
+          </div>
+        </div>
+
+        <div class="tpl-group-section" data-tpl-group="success" <?= $_grp('success') ?>>
+          <div class="section-label">Success Message <?= $srcBadge('success_template') ?></div>
+          <p class="form-hint form-hint--spaced">What a fan sees after one of this listing's forms worked: joining, updating, removing themselves, the password reset, donating a code or applying to adopt. Each moment has its own part. Delete a part, and that moment shows Luster's own sentence instead.</p>
+          <div class="field-group">
+            <textarea id="success_template" name="success_template" class="form form-mono" spellcheck="false"><?= View::e($tplSuccessVal) ?></textarea>
+          </div>
+          <div class="tpl-reset-row">
+            <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="success" data-textarea="success_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
+            <button type="button" class="btn btn-quaternary btn-xs" data-textarea="success_template">Reset to Default</button>
           </div>
         </div>
 
@@ -1178,6 +1193,28 @@ $_tplCsrf = View::e($csrf_token ?? '');
         </div>
       </details>
 
+      <!-- Success Message -->
+      <details class="card chevron" data-token-card data-tpl-group="success" <?= $_grp('success') ?>>
+        <summary class="chevron-head">Success Message Tokens</summary>
+        <div class="chevron-body">
+          <p class="form-hint form-hint--spaced" data-token-search-help>One message with a part for each moment, and each part shows only at its moment. A moment your message shows nothing for (its part deleted, or left with nothing to see) gets Luster's own sentence instead, so a fan never gets an empty box.</p>
+          <table class="et-token-table et-token-table--compact"><tbody>
+            <?= $ltok('success_template', '{if_joined_pending}{/if_joined_pending}',   '{if_joined_pending}...{/if_joined_pending}',   'Shows after someone joins. Every join waits for your approval first.') ?>
+            <?= $ltok('success_template', '{if_updated}{/if_updated}',                 '{if_updated}...{/if_updated}',                 'Shows after a member updates their details and the change is saved right away, or sets a new password and changes nothing else.') ?>
+            <?= $ltok('success_template', '{if_updated_pending}{/if_updated_pending}', '{if_updated_pending}...{/if_updated_pending}', 'Shows after a member updates their details and the change waits for your review (Hold updates for review, on the General tab).') ?>
+            <?= $ltok('success_template', '{if_removed}{/if_removed}',                 '{if_removed}...{/if_removed}',                 'Shows after a member removes themselves from the listing.') ?>
+            <?= $ltok('success_template', '{if_reset_sent}{/if_reset_sent}',           '{if_reset_sent}...{/if_reset_sent}',           'Shows after someone asks for a new password link. It shows whether or not the address was found, so it never tells anyone who is a member.') ?>
+            <?= $ltok('success_template', '{if_reset_done}{/if_reset_done}',           '{if_reset_done}...{/if_reset_done}',           'Shows after a member sets a new password with the emailed link.') ?>
+            <?= $ltok('success_template', '{if_code_submitted}{/if_code_submitted}',   '{if_code_submitted}...{/if_code_submitted}',   'Shows after someone donates a code.') ?>
+            <?= $ltok('success_template', '{if_adopt_submitted}{/if_adopt_submitted}', '{if_adopt_submitted}...{/if_adopt_submitted}', 'Shows after someone applies to adopt this listing. Only with the Adoption add-on.') ?>
+            <?= $ltok('success_template', '{listing_title}', '{listing_title}', 'The listing\'s display name.') ?>
+            <?= $ltok('success_template', '{listing_url}',   '{listing_url}',   'The link to the listing.') ?>
+            <?= $ltok('success_template', '{fan_name}',      '{fan_name}',      'The name the fan typed. Only after joining; blank at every other moment.') ?>
+            <?= $ltok('success_template', '{action}',        '{action}',        'Which moment it is: joined-pending, updated, updated-pending, removed, reset-sent, reset-done, code-submitted or adopt-submitted. Handy in a class name.') ?>
+          </tbody></table>
+        </div>
+      </details>
+
       <!-- Statistics -->
       <details class="card chevron" data-token-card data-tpl-group="statistics" <?= $_grp('statistics') ?>>
         <summary class="chevron-head">Statistics Tokens</summary>
@@ -1420,6 +1457,7 @@ $_tplCsrf = View::e($csrf_token ?? '');
     'affiliate_apply_form_template' => $_gFallback(ListingSettingsRepo::defaultAffiliateApplyFormTemplate(),  'listing_default_affiliate_apply_form_template'),
     'codes_template'                => $_gFallback(ListingSettingsRepo::defaultCodesTemplate(),               'listing_default_codes_template'),
     'contact_form_template'         => $_gFallback(ListingSettingsRepo::defaultContactFormTemplate(),         'listing_default_contact_form_template'),
+    'success_template'              => $_gFallback(SuccessRenderer::defaultListingTemplate(),                 'listing_default_success_template'),
     'rules-body'                    => RulesBodyRenderer::defaultBody(),
 ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?>
 </script>

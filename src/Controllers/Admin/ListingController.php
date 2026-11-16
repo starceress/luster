@@ -48,6 +48,7 @@ use Luster\Support\ApprovedByLink;
 use Luster\Support\CodesTemplateRenderer;
 use Luster\Support\DateFormatter;
 use Luster\Support\FormTemplateRenderer;
+use Luster\Support\ListingSuccessMessage;
 use Luster\Support\ListingTemplateResolver;
 use Luster\Support\MemberStatsService;
 use Luster\Support\MembersTemplateRenderer;
@@ -1852,6 +1853,7 @@ final class ListingController extends AdminController
             'codes_template'                => ListingSettingsRepo::defaultCodesTemplate(),
             'update_form_template'          => ListingSettingsRepo::defaultUpdateFormTemplate(),
             'reset_form_template'           => ListingSettingsRepo::defaultResetFormTemplate(),
+            'success_template'              => SuccessRenderer::defaultListingTemplate(),
         ];
         $globalMap = [
             'stats_template'                => 'listing_default_stats_template',
@@ -1865,6 +1867,7 @@ final class ListingController extends AdminController
             'codes_template'                => 'listing_default_codes_template',
             'update_form_template'          => 'listing_default_update_form_template',
             'reset_form_template'           => 'listing_default_reset_form_template',
+            'success_template'              => ListingSuccessMessage::GLOBAL_KEY,
         ];
         $globalDefaults = (new SiteSettingsRepo($db))->getGlobalTemplates();
         $normalize = static fn(string $v): string => trim(str_replace("\r\n", "\n", $v));
@@ -1896,6 +1899,7 @@ final class ListingController extends AdminController
         $updateFormTemplate         = $nil((string) $request->post('update_form_template',            ''), 'update_form_template');
         $resetFormTemplate          = $nil((string) $request->post('reset_form_template',             ''), 'reset_form_template');
         $codesTemplate              = $nil((string) $request->post('codes_template',                  ''), 'codes_template');
+        $successTemplate            = $nil((string) $request->post('success_template',                ''), 'success_template');
 
         // Blank means "use the global default" — distinct from an explicit
         // choice, same as the template-nulling above. Must NOT default to 25
@@ -1932,6 +1936,7 @@ final class ListingController extends AdminController
         $existingTemplates  = $settingsRepo->getTemplates($id);
         $adoptFormTemplate  = $existingTemplates['adopt_form_template'];
         $existingCodesTemplate = $settingsRepo->getCodesTemplate($id);
+        $existingSuccessTemplate = $settingsRepo->getSuccessTemplate($id);
 
         // Record revisions for any templates about to change.
         $incoming = [
@@ -1946,8 +1951,12 @@ final class ListingController extends AdminController
             'update_form_template'          => $updateFormTemplate,
             'reset_form_template'           => $resetFormTemplate,
             'codes_template'                => $codesTemplate,
+            'success_template'              => $successTemplate,
         ];
-        $oldValues = array_merge($existingTemplates, ['codes_template' => $existingCodesTemplate]);
+        $oldValues = array_merge($existingTemplates, [
+            'codes_template'   => $existingCodesTemplate,
+            'success_template' => $existingSuccessTemplate,
+        ]);
         $adminId   = (int) $this->app->getSession()->get('lstr_admin_id');
         (new \Luster\Repositories\TemplateRevisionRepo($db))->recordChanged($id, $oldValues, $incoming, $adminId);
 
@@ -1959,6 +1968,7 @@ final class ListingController extends AdminController
             $updateFormTemplate, $resetFormTemplate,
         );
         $settingsRepo->saveCodesTemplate($id, $codesTemplate);
+        $settingsRepo->saveSuccessTemplate($id, $successTemplate);
         $settingsRepo->saveMembersPerPage($id, $membersPerPage);
         $settingsRepo->setStatNewmembersLimit($id, $statNewmembersLimit);
         if ($affiliateApplyEnabled && array_key_exists('affiliate_apply_style', $postData)) {
@@ -1979,7 +1989,7 @@ final class ListingController extends AdminController
         $this->app->getSession()->set('lstr_flash_success', 'Templates saved successfully.');
 
         $returnGroup = (string) $request->post('return_group', 'all');
-        $validGroups = ['all', 'members', 'join-form', 'update-form', 'reset-form', 'statistics', 'codes', 'codes-form', 'affiliates', 'affiliate-form', 'newsfeed', 'contact-form'];
+        $validGroups = ['all', 'members', 'join-form', 'update-form', 'reset-form', 'success', 'statistics', 'codes', 'codes-form', 'affiliates', 'affiliate-form', 'newsfeed', 'contact-form'];
         if (!in_array($returnGroup, $validGroups, true)) {
             $returnGroup = 'all';
         }
@@ -2013,6 +2023,7 @@ final class ListingController extends AdminController
             $id, null, null, null, null, null, null, null, null, null, null, null,
         );
         $settingsRepo->saveCodesTemplate($id, null);
+        $settingsRepo->saveSuccessTemplate($id, null);
 
         $session->set('lstr_flash_success', 'All templates reset to global defaults.');
         return Response::redirect($baseUrl . '/admin/listings/' . $id . '/edit#tab-templates');
@@ -2047,11 +2058,13 @@ final class ListingController extends AdminController
             return $this->previewWrap('<p style="color:#c00">Listing not found.</p>', $appUrl);
         }
 
-        $allowed = ['members', 'affiliates_section', 'stats', 'newsfeed', 'codes', 'codes_submit_form', 'rules', 'join_form', 'affiliate_apply_form', 'contact_form', 'update_form', 'reset_form'];
+        $allowed = ['members', 'affiliates_section', 'stats', 'newsfeed', 'codes', 'codes_submit_form', 'rules', 'join_form', 'affiliate_apply_form', 'contact_form', 'update_form', 'reset_form', 'success'];
         if (!in_array($type, $allowed, true)) {
             return $this->previewWrap('<p style="color:#c00">Unknown template type.</p>', $appUrl);
         }
-        if ($tpl === '') {
+        // An empty Success Message box saves as "nothing of its own", which fans see as
+        // the Global message or Luster's sentences, so its Preview shows that.
+        if ($tpl === '' && $type !== 'success') {
             return $this->previewWrap('<p style="color:#c00">Template is empty.</p>', $appUrl);
         }
 
@@ -2076,6 +2089,11 @@ final class ListingController extends AdminController
                 'contact_form'         => $this->ltplPreviewContactForm($tpl, $listing),
                 'update_form'          => $this->ltplPreviewUpdateForm($tpl, $listing),
                 'reset_form'           => $this->ltplPreviewResetForm($tpl, $listing),
+                'success'              => $this->previewSuccessMoments(
+                    self::successAfterSave($tpl, (new SiteSettingsRepo($db))->getGlobalTemplates()[ListingSuccessMessage::GLOBAL_KEY] ?? null),
+                    (string) $listing->title,
+                    (string) $listing->url,
+                ),
                 default                => throw new \LogicException("Unhandled preview type: {$type}"),
             };
         } catch (\Throwable $e) {
@@ -2123,6 +2141,44 @@ final class ListingController extends AdminController
             . 'text-transform:uppercase;letter-spacing:.04em">'
             . htmlspecialchars($label, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')
             . '</div>';
+    }
+
+    /**
+     * The Success Message's Preview, on the listing's Templates tab and on Global
+     * Templates: every moment under its own label, drawn by SuccessRenderer just as
+     * a fan sees it, so a moment the message says nothing for shows Luster's own
+     * sentence. Only joining fills {fan_name}, as on the real forms.
+     */
+    private function previewSuccessMoments(string $tpl, string $title, string $url): string
+    {
+        $html = '';
+        foreach (SuccessRenderer::LISTING_ACTION_LABELS as $action => $label) {
+            $context = ['listing_title' => $title, 'listing_url' => $url];
+            if ($action === 'joined-pending') {
+                $context['fan_name'] = 'Usagi';
+            }
+            $html .= $this->previewSectionLabel($label) . SuccessRenderer::render($tpl, $action, $context);
+        }
+
+        return $html;
+    }
+
+    /**
+     * What fans get from a listing's Success Message box once it's saved as it is, by
+     * saveTemplates()'s rule: blank or Luster's default saves nothing of the listing's
+     * own, so fans get the Global message, else Luster's sentences (''). Anything else
+     * is shown as sent. (The Global text saves nothing too, but shows the same either way.)
+     *
+     * The Global box needs none of this: there's no level above it, so a blank box and
+     * Luster's default already draw as Luster's sentences.
+     */
+    private static function successAfterSave(string $sent, ?string $global): string
+    {
+        $normalize = static fn(string $v): string => trim(str_replace("\r\n", "\n", $v));
+        $n         = $normalize($sent);
+        $ownSaved  = $n !== '' && $n !== $normalize(SuccessRenderer::defaultListingTemplate());
+
+        return ListingTemplateResolver::resolve($ownSaved ? $sent : null, $global, '')['value'];
     }
 
     private function ltplPreviewMembers(string $tpl, object $listing, \Luster\Core\Database $db, \Luster\Core\Config $config, string $uploadsUrl): string
@@ -2540,6 +2596,7 @@ final class ListingController extends AdminController
         $fields               = $fieldRepo->getFieldsForListing($id);
         $templates            = $settingsRepo->getTemplates($id);
         $templates['codes_template'] = $settingsRepo->getCodesTemplate($id);
+        $templates['success_template'] = $settingsRepo->getSuccessTemplate($id);
         $siteSettingsRepo     = new SiteSettingsRepo($db);
         $globalTemplates      = $siteSettingsRepo->getGlobalTemplates();
         $globalFormUrls       = $siteSettingsRepo->getGlobalFormUrls();
@@ -2555,6 +2612,7 @@ final class ListingController extends AdminController
             'codes_template'                => ListingSettingsRepo::defaultCodesTemplate(),
             'update_form_template'          => ListingSettingsRepo::defaultUpdateFormTemplate(),
             'reset_form_template'           => ListingSettingsRepo::defaultResetFormTemplate(),
+            'success_template'              => SuccessRenderer::defaultListingTemplate(),
         ];
         $tplGlobalKeyMap = [
             'stats_template'                => 'listing_default_stats_template',
@@ -2568,6 +2626,7 @@ final class ListingController extends AdminController
             'codes_template'                => 'listing_default_codes_template',
             'update_form_template'          => 'listing_default_update_form_template',
             'reset_form_template'           => 'listing_default_reset_form_template',
+            'success_template'              => ListingSuccessMessage::GLOBAL_KEY,
         ];
         $templateSources = [];
         foreach ($tplBuiltIns as $tplKey => $builtIn) {
@@ -3541,6 +3600,7 @@ final class ListingController extends AdminController
             'codes_template'                => ListingSettingsRepo::defaultCodesTemplate(),
             'update_form_template'          => ListingSettingsRepo::defaultUpdateFormTemplate(),
             'reset_form_template'           => ListingSettingsRepo::defaultResetFormTemplate(),
+            'success_template'              => SuccessRenderer::defaultListingTemplate(),
         ];
         $tplGlobalKeyMap = [
             'stats_template'                => 'listing_default_stats_template',
@@ -3554,6 +3614,7 @@ final class ListingController extends AdminController
             'codes_template'                => 'listing_default_codes_template',
             'update_form_template'          => 'listing_default_update_form_template',
             'reset_form_template'           => 'listing_default_reset_form_template',
+            'success_template'              => ListingSuccessMessage::GLOBAL_KEY,
         ];
         $templateSources = [];
         foreach ($tplBuiltIns as $tplKey => $builtIn) {
@@ -3615,6 +3676,7 @@ final class ListingController extends AdminController
             'listing_default_reset_form_template'           => ListingSettingsRepo::defaultResetFormTemplate(),
             'listing_default_codes_template'                => ListingSettingsRepo::defaultCodesTemplate(),
             'listing_default_contact_form_template'         => ListingSettingsRepo::defaultContactFormTemplate(),
+            ListingSuccessMessage::GLOBAL_KEY               => SuccessRenderer::defaultListingTemplate(),
         ];
 
         $siteRepo = new SiteSettingsRepo($db);
@@ -3687,6 +3749,7 @@ final class ListingController extends AdminController
             'listing_default_reset_form_template',
             'listing_default_codes_template',
             'listing_default_contact_form_template',
+            ListingSuccessMessage::GLOBAL_KEY,
             'listing_default_contact_sent_template',
         ];
 
@@ -3731,11 +3794,12 @@ final class ListingController extends AdminController
         $type = (string) $request->post('template_type', '');
         $tpl  = (string) $request->post('template_html', '');
 
-        $allowed = ['members', 'affiliates_section', 'stats', 'newsfeed', 'join_form', 'update_form', 'reset_form', 'codes', 'codes_submit_form', 'affiliate_apply_form', 'contact_form'];
+        $allowed = ['members', 'affiliates_section', 'stats', 'newsfeed', 'join_form', 'update_form', 'reset_form', 'codes', 'codes_submit_form', 'affiliate_apply_form', 'contact_form', 'success'];
         if (!in_array($type, $allowed, true)) {
             return $this->previewWrap('<p style="color:#c00">Unknown template type.</p>', $appUrl);
         }
-        if ($tpl === '') {
+        // An empty Success Message box saves as nothing, which fans see as Luster's sentences.
+        if ($tpl === '' && $type !== 'success') {
             return $this->previewWrap('<p style="color:#c00">Template is empty.</p>', $appUrl);
         }
 
@@ -3752,6 +3816,7 @@ final class ListingController extends AdminController
                 'reset_form'           => $this->gtplPreviewResetForm($tpl),
                 'codes'                => $this->gtplPreviewCodes($tpl, $request),
                 'contact_form'         => $this->gtplPreviewContactForm($tpl),
+                'success'              => $this->previewSuccessMoments($tpl, SampleTemplateData::LISTING_TITLE, SampleTemplateData::LISTING_URL),
             };
         } catch (\Throwable $e) {
             $html = '<p style="color:#c00;font-family:monospace">Preview error: '

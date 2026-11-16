@@ -11,6 +11,10 @@ final class EverydayWorkCheck
 {
     public const SUBJECT = 'Real Database Cats';
 
+    /** The listing's Success Message, and the Global one it's saved over. */
+    private const OWN_SUCCESS    = '{if_joined_pending}<p class="fl-success">Thanks, {fan_name}! {listing_title} has you down.</p>{/if_joined_pending}';
+    private const GLOBAL_SUCCESS = '{if_joined_pending}<p class="fl-success">Thanks from every listing.</p>{/if_joined_pending}';
+
     /**
      * Leaves the site with data on it, so the page walk later has something to show.
      *
@@ -22,6 +26,7 @@ final class EverydayWorkCheck
 
         $listing = self::addListing($report, $site);
         self::addMembers($report, $site, $listing);
+        self::setSuccessMessages($report, $site, $listing);
         self::joinAsAFan($report, $site, $listing);
         self::approveTheFan($report, $site, $listing);
         self::setSpamQuestions($report, $site, $listing);
@@ -126,6 +131,30 @@ final class EverydayWorkCheck
         $table   = (string) $listing['dbtable'];
         $pending = $site->value("SELECT pending FROM `{$table}` WHERE email = :email", ['email' => 'fan@example.com']);
         $report->check('a fan can join and waits for approval', $pending !== false && (int) $pending === 1, $page->excerpt());
+        $report->check("the fan who joined sees the listing's own Success Message", $page->contains('Thanks, A Real Fan! Cats has you down.'), $page->excerpt(600));
+    }
+
+    /**
+     * The Success Message saved on Global Templates and on the listing's Templates
+     * tab, through the real pages, and both read back from the real tables. The fan
+     * who joins next sees the listing's own one (joinAsAFan()).
+     *
+     * @param array<string, mixed> $listing
+     */
+    private static function setSuccessMessages(Report $report, LusterSite $site, array $listing): void
+    {
+        $id = (int) $listing['listingid'];
+
+        $site->browser->get('/public/admin/listings/global-templates');
+        $page  = $site->browser->post('/public/admin/listings/global-templates', ['listing_default_success_template' => self::GLOBAL_SUCCESS]);
+        $saved = $site->value('SELECT setting_value FROM lstr_site_settings WHERE setting_key = :key', ['key' => 'listing_default_success_template']);
+        $report->check('Global Templates saves the Success Message', $saved === self::GLOBAL_SUCCESS, $page->excerpt());
+
+        $site->browser->get('/public/admin/listings/' . $id . '/edit');
+        $page  = $site->browser->post('/public/admin/listings/' . $id . '/templates', ['success_template' => self::OWN_SUCCESS]);
+        $saved = $site->value('SELECT success_template FROM lstr_fanlisting_settings WHERE fanlisting_id = :id', ['id' => $id]);
+        $report->check("the listing's Templates tab saves its own Success Message", $saved === self::OWN_SUCCESS, $page->excerpt());
+        $report->check("the Templates tab shows the listing's Success Message after saving", $page->contains(htmlspecialchars(self::OWN_SUCCESS, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')), $page->excerpt());
     }
 
     /**
