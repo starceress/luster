@@ -10,13 +10,17 @@ use Luster\Core\Database;
 use Luster\Core\Request;
 use Luster\Core\Response;
 use Luster\Import\FanaticallyTemplateTranslator;
+use Luster\Import\TemplateContracts;
 use Luster\Import\TemplateRescueScope;
 use Luster\Import\ZipTemplateReader;
 use Luster\Repositories\EmailTemplateRepo;
 use Luster\Repositories\ListingRepo;
 use Luster\Repositories\TemplateRevisionRepo;
 use Luster\Support\EmailTemplateChanges;
+use Luster\Tests\Unit\Support\EmailSends;
+use Luster\Tests\Unit\Support\RunsMemberAuthHarness;
 use Luster\Tests\Unit\Support\TracingPdo;
+use PHPUnit\Framework\ExpectationFailedException;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -31,9 +35,15 @@ use PHPUnit\Framework\TestCase;
  *
  * Runs in a separate process because it defines the global LUSTER_BASE (the
  * preview cache lives under LUSTER_BASE/storage/cache).
+ *
+ * The whole-download tests read Fanatically's own download from fanatically.zip in
+ * the checkout (skipped without it), and send the emails they import for real
+ * through member-auth-harness.php.
  */
 final class FanaticallyTemplateApplyTest extends TestCase
 {
+    use RunsMemberAuthHarness;
+
     private const HANDLE = '0123456789abcdef0123456789abcdef';
 
     private string $base = '';
@@ -2751,6 +2761,604 @@ final class FanaticallyTemplateApplyTest extends TestCase
         self::assertStringContainsString('the email Fanatically sent you to reset your own admin password', $page);
         self::assertStringContainsString("Luster's reminder about fanlistings that are overdue for an update isn't an email you can change", $page);
         self::assertStringNotContainsString('name="pick[', $page);
+    }
+
+    // -------------------------------------------------------------------------
+    // Fanatically's whole download: all 41 of its template files
+    // -------------------------------------------------------------------------
+
+    /**
+     * Fanatically 1.2.3's 41 template files (23 pages, 17 emails, the stylesheet),
+     * each changed by one line of the owner's, and what the preview does with each:
+     * the places it's offered for, the page it comes over as part of, or copy by
+     * hand with the start of why.
+     */
+    private const DOWNLOAD_CHANGED = [
+        'templates/display/adopt.php'                 => 'copy by hand: No matching Luster template',
+        'templates/display/affiliate-item.php'        => 'part of templates/display/affiliates.php',
+        'templates/display/affiliates.php'            => 'offered: site:listing_default_affiliates_section_template',
+        'templates/display/codes.php'                 => 'offered: site:listing_default_codes_template',
+        'templates/display/collective-affiliates.php' => 'offered: site:collective_affiliates_section_template',
+        'templates/display/collective-codes.php'      => 'offered: site:collective_codes_template',
+        'templates/display/collective-stats.php'      => 'offered: site:collective_stats_template',
+        'templates/display/delete.php'                => 'copy by hand: No matching Luster template',
+        'templates/display/head.php'                  => 'copy by hand: Contains PHP',
+        'templates/display/join.php'                  => 'offered: site:listing_default_join_form_template',
+        'templates/display/joined.php'                => 'offered: site:joined_template',
+        'templates/display/kim-item.php'              => 'copy by hand: No matching Luster template',
+        'templates/display/kim.php'                   => 'copy by hand: No matching Luster template',
+        'templates/display/lostpass.php'              => 'offered: site:listing_default_reset_form_template',
+        'templates/display/members.php'               => 'copy by hand: No matching Luster template',
+        'templates/display/owned-listing-item.php'    => 'part of templates/display/owned-listings.php',
+        'templates/display/owned-listings-past.php'   => 'offered: site:past_owned_template',
+        'templates/display/owned-listings.php'        => 'offered: site:owned_template',
+        'templates/display/rules.php'                 => 'copy by hand: No matching Luster template',
+        'templates/display/stats.php'                 => 'offered: site:listing_default_stats_template',
+        'templates/display/update.php'                => 'offered: site:listing_default_update_form_template',
+        'templates/display/wishlist-item.php'         => 'part of templates/display/wishlist.php',
+        'templates/display/wishlist.php'              => 'offered: site:wishlist_template',
+        'templates/email/admin-member-update.txt'     => 'offered: email:0:notify_update',
+        'templates/email/admin-new-affiliate.txt'     => 'offered: email:-1:affiliate_applied, email:0:affiliate_applied',
+        'templates/email/admin-new-code-donation.txt' => 'offered: email:-1:notify_code, email:0:notify_code',
+        'templates/email/admin-new-member.txt'        => 'offered: email:0:notify_join',
+        'templates/email/admin-overdue-listings.txt'  => "copy by hand: Luster's reminder about fanlistings that are overdue",
+        'templates/email/affiliate-approved.txt'      => 'offered: email:-1:affiliate_approved, email:0:affiliate_approved',
+        'templates/email/approved.txt'                => 'offered: email:0:approve',
+        'templates/email/donor-code-approved.txt'     => 'offered: email:0:code_approved',
+        'templates/email/join.txt'                    => 'offered: email:0:join',
+        'templates/email/kim-approved.txt'            => 'offered: email:-1:kim_approved',
+        'templates/email/kim-suggestion.txt'          => 'offered: email:-1:kim_applied',
+        'templates/email/lostpassword.txt'            => 'copy by hand: Fanatically emails a new password here',
+        'templates/email/removal.txt'                 => 'offered: email:0:remove',
+        'templates/email/reset-password.txt'          => 'copy by hand: This is the email Fanatically sent you to reset your own admin password',
+        'templates/email/update-approved.txt'         => 'offered: email:0:update',
+        'templates/email/update-pending.txt'          => "copy by hand: Fanatically sent this when a fan's update was waiting",
+        'templates/email/update.txt'                  => 'offered: email:0:update',
+        'templates/style.css'                         => "copy by hand: Fanatically's stylesheet styles its own class names",
+    ];
+
+    /** The item files, and the pages each is drawn into, so its line is in those too. */
+    private const DOWNLOAD_ITEMS = [
+        'templates/display/affiliate-item.php'     => ['site:listing_default_affiliates_section_template', 'site:collective_affiliates_section_template'],
+        'templates/display/owned-listing-item.php' => ['site:owned_template', 'site:past_owned_template'],
+        'templates/display/wishlist-item.php'      => ['site:wishlist_template'],
+    ];
+
+    /**
+     * Fanatically's download as an owner would upload their site: the git-excluded
+     * fanatically.zip (its files can't ship with Luster; skipped without it), as it
+     * is or with one line of the owner's added to each of its 41 templates. Its own
+     * defaults under admin/default-templates stay as they are, so each file is
+     * compared with them.
+     */
+    private function fanaticallyDownload(bool $changed): string
+    {
+        $source = dirname(__DIR__, 2) . '/fanatically.zip';
+        if (!is_file($source) || !class_exists(\ZipArchive::class)) {
+            self::markTestSkipped('Needs the Fanatically download as fanatically.zip in the checkout.');
+        }
+        $copy = $this->base . '/fanatically-copy.zip';
+        self::assertTrue(copy($source, $copy));
+        if (!$changed) {
+            return $copy;
+        }
+
+        $zip = new \ZipArchive();
+        self::assertTrue($zip->open($copy));
+        foreach (array_keys(self::DOWNLOAD_CHANGED) as $path) {
+            $content = $zip->getFromName($path);
+            self::assertIsString($content, $path);
+            $zip->addFromString($path, rtrim($content, "\r\n") . self::ownersLine($path));
+        }
+        self::assertTrue($zip->close());
+
+        return $copy;
+    }
+
+    /** The line of the owner's added to a file: a different one in each, so it can be found again. */
+    private static function ownersLine(string $path): string
+    {
+        $name = basename($path);
+        return match (true) {
+            str_ends_with($name, '.css') => "\n/* Changed: {$name} */\n",
+            str_ends_with($name, '.txt') => "\nChanged: {$name}\n",
+            default                      => "\n<p class=\"mine\">Changed: {$name}</p>\n",
+        };
+    }
+
+    /**
+     * What the preview page does with each file, as many times as the page shows
+     * it: "offered: <places>" (every place it can be ticked or picked for), "copy by
+     * hand: <why>", "default" (Fanatically's own), "not matched" or "couldn't
+     * read". A file that comes over inside another file's page has no row of its
+     * own: it's "part of <that file>", from the saved preview, and that page's
+     * "made of" line has to name it.
+     *
+     * @return array<string, list<string>> path => what the page does with it, in path order
+     */
+    private function downloadOutcomes(string $page): array
+    {
+        $page = html_entity_decode($page, ENT_QUOTES);
+        $rows = [];
+        foreach ($this->meta()['rows'] as $row) {
+            $rows[(int) $row['id']] = $row;
+        }
+        $found = [];
+
+        preg_match_all('~name="pick\[([^\]"]+)\]" value="(\d+)"~', $page, $picks, PREG_SET_ORDER);
+        $places = [];
+        foreach ($picks as [, $dest, $id]) {
+            $places[(string) $rows[(int) $id]['source_path']][] = $dest;
+        }
+        foreach ($places as $path => $dests) {
+            sort($dests);
+            $found[$path][] = 'offered: ' . implode(', ', $dests);
+        }
+
+        // The lists under the import form, each from its heading to the next.
+        foreach (preg_split('~(?=<h2 class="section-heading">|<summary class="chevron-head">)~', $page) as $section) {
+            $what = match (true) {
+                str_starts_with($section, '<h2 class="section-heading">Copy by hand')                  => 'copy by hand',
+                str_starts_with($section, '<summary class="chevron-head">Fanatically\'s own defaults') => 'default',
+                str_starts_with($section, '<h2 class="section-heading">Not matched')                   => 'not matched',
+                str_starts_with($section, '<h2 class="section-heading">Files Luster couldn\'t read')   => 'couldn\'t read',
+                default                                                                                => null,
+            };
+            if ($what === null) {
+                continue;
+            }
+            preg_match_all('~<tr>(.*?)</tr>~s', $section, $tableRows);
+            foreach ($tableRows[1] as $tr) {
+                if (preg_match('~<code class="mono-sm">(.*?)</code>~', $tr, $code) !== 1) {
+                    continue; // the table's heading
+                }
+                // Why it's copy by hand: the reason, else the badge.
+                $why = '';
+                if ($what === 'copy by hand') {
+                    if (preg_match('~<p class="form-hint">(.*?)</p>~s', $tr, $m) === 1) {
+                        $why = ': ' . trim($m[1]);
+                    } elseif (preg_match('~<span class="badge[^"]*">(.*?)</span>~s', $tr, $m) === 1) {
+                        $why = ': ' . trim($m[1]);
+                    }
+                }
+                $found[$code[1]][] = $what . $why;
+            }
+        }
+
+        // A file inside another's page.
+        preg_match_all('~<div class="form-hint">([^<]*made of[^<]*)</div>~i', $page, $madeOf);
+        foreach ($rows as $row) {
+            $path = (string) $row['source_path'];
+            if (isset($found[$path]) || ($row['joined_to'] ?? null) === null) {
+                continue;
+            }
+            $named = array_filter($madeOf[1], static fn(string $line): bool => str_contains($line, basename($path)));
+            self::assertNotSame([], $named, $path . ' is named on the page it comes over in');
+            $found[$path][] = 'part of ' . $rows[(int) $row['joined_to']]['source_path'];
+        }
+
+        foreach ($rows as $row) {
+            self::assertArrayHasKey((string) $row['source_path'], $found, 'Every file of the preview is on the page');
+        }
+        ksort($found);
+
+        return $found;
+    }
+
+    /**
+     * Every token left in a saved template is one its place fills. Each of the
+     * place's own loops is cut out the way it's drawn: TemplateEngine::loop() draws
+     * every copy, public/embed/affiliates.php only the first {each_affiliate}.
+     * Inside a loop go the row's tokens, and the page's, which every list page
+     * fills over its rows too. What's left must be the page's, or one the page
+     * needs (a form's {submit_button}). So a loop the place doesn't draw, one that
+     * isn't closed, or a row's token outside its loop fails, since each of those
+     * would show on the page as typed. The codes list and its "no codes yet"
+     * message are Luster's own blocks, cut from its built-in codes template, so
+     * their tokens are its own too.
+     */
+    private static function assertEveryTokenIsFilled(string $key, string $content, string $label): void
+    {
+        self::assertTrue(TemplateContracts::has($key), $label . ': ' . $key);
+        $content = str_replace([FanaticallyTemplateTranslator::codesListBlock(), FanaticallyTemplateTranslator::noCodesBlock()], '', $content);
+        $page    = TemplateContracts::pages()[$key] ?? ['needs' => [], 'needs_one_of' => []];
+        $needs   = array_map(static fn(string $name): string => '{' . $name . '}', $page['needs']);
+
+        foreach ($page['needs_one_of'] as $loop) {
+            $content = (string) preg_replace_callback(
+                '/\{' . preg_quote($loop, '/') . '\}(.*?)\{\/' . preg_quote($loop, '/') . '\}/s',
+                static function (array $row) use ($key, $label, $loop): string {
+                    preg_match_all('/\{\/?\w+\}/', $row[1], $m);
+                    foreach (array_unique($m[0]) as $token) {
+                        self::assertTrue(
+                            TemplateContracts::acceptsRow($key, $token) || TemplateContracts::accepts($key, $token),
+                            $label . ': ' . $token . ' in {' . $loop . '}',
+                        );
+                    }
+                    return '';
+                },
+                $content,
+                $loop === 'each_affiliate' ? 1 : -1,
+            );
+        }
+
+        preg_match_all('/\{\/?\w+\}/', $content, $m);
+        foreach (array_unique($m[0]) as $token) {
+            self::assertTrue(in_array($token, $needs, true) || TemplateContracts::accepts($key, $token), $label . ': ' . $token);
+        }
+    }
+
+    /**
+     * The token check's own proof: content it must refuse, and the token it names.
+     *
+     * @return array<string, array{string, string, string}>
+     */
+    public static function unfilledTokens(): array
+    {
+        $row = '{listing_title}';
+        return [
+            'a loop no place draws'           => ['owned_template', '{each_bogus}' . $row . '{/each_bogus}', '{each_bogus}'],
+            'the affiliates loop, owned page' => ['owned_template', '{each_affiliate}' . $row . '{/each_affiliate}', '{each_affiliate}'],
+            'the owned loop, wishlist page'   => ['wishlist_template', '{each_current}{item_subject}{/each_current}', '{each_current}'],
+            'the codes loop, joined page'     => ['joined_template', '{each_code}{code_image}{/each_code}', '{each_code}'],
+            'a loop in an email'              => ['email:join', '{each_affiliate}{aff_name}{/each_affiliate}', '{each_affiliate}'],
+            'a loop never closed'             => ['owned_template', '{each_current}' . $row, '{each_current}'],
+            'a second affiliates loop'        => ['affiliates_section_template', str_repeat('{each_affiliate}{aff_name}{/each_affiliate}', 2), '{each_affiliate}'],
+            'a row token outside its loop'    => ['owned_template', '<p>' . $row . '</p>{each_current}' . $row . '{/each_current}', $row],
+            'another page\'s row in a loop'   => ['owned_template', '{each_current}{aff_name}{/each_current}', '{aff_name} in {each_current}'],
+        ];
+    }
+
+    /** @dataProvider unfilledTokens */
+    public function testTheTokenCheckRefusesWhatWouldShowAsTyped(string $key, string $content, string $token): void
+    {
+        try {
+            self::assertEveryTokenIsFilled($key, $content, 'saved');
+        } catch (ExpectationFailedException $e) {
+            self::assertStringStartsWith('saved: ' . $token . "\n", $e->getMessage());
+            return;
+        }
+        self::fail('The token check let ' . $token . ' through');
+    }
+
+    /**
+     * Each place's own loops, with its row's tokens inside and the page's anywhere,
+     * go through: the check refuses only what wouldn't be drawn.
+     */
+    public function testTheTokenCheckTakesEachPlacesOwnLoops(): void
+    {
+        $owned = '{if_current_listings}<ul>{each_current}<li>{if_listing_url}<a href="{listing_url}">{/if_listing_url}'
+            . '{listing_title}{if_listing_url}</a>{/if_listing_url}</li>{/each_current}</ul>{/if_current_listings}'
+            . '{each_past}{listing_subject_or_title} of {total_count}{/each_past} {total_count}';
+        self::assertEveryTokenIsFilled('owned_template', $owned, 'owned');
+        self::assertEveryTokenIsFilled('wishlist_template', '{each_wishlist_item_top}{item_subject}{/each_wishlist_item_top}{site_name}', 'wishlist');
+        self::assertEveryTokenIsFilled('affiliates_section_template', '{if_affiliates}{each_affiliate}{aff_image}{/each_affiliate}{/if_affiliates}', 'affiliates');
+        self::assertEveryTokenIsFilled('join_form_template', '{field_name}{submit_button}', 'join');
+        self::assertEveryTokenIsFilled('email:join', 'Hi {fan_name}', 'email');
+    }
+
+    /**
+     * Fanatically's download as it comes: every one of its 41 files is listed once,
+     * with Fanatically's own defaults, and nothing is offered, because Luster keeps
+     * its own defaults for those.
+     *
+     * @runInSeparateProcess
+     */
+    public function testFanaticallysDownloadAsItComesOffersNothing(): void
+    {
+        $controller = $this->makeController();
+        $zipPath    = $this->fanaticallyDownload(false);
+
+        // The table above names every template in the download.
+        $zip   = new \ZipArchive();
+        self::assertTrue($zip->open($zipPath));
+        $files = [];
+        for ($i = 0; $i < $zip->numFiles; $i++) {
+            $name = (string) $zip->getNameIndex($i);
+            if (preg_match('#^templates/(?:display/[^/]+\.php|email/[^/]+\.txt|style\.css)$#', $name) === 1) {
+                $files[] = $name;
+            }
+        }
+        $zip->close();
+        sort($files);
+        $named = array_keys(self::DOWNLOAD_CHANGED);
+        sort($named);
+        self::assertSame($named, $files);
+        self::assertCount(41, $files);
+
+        $this->uploadZip($controller, $zipPath);
+        $page = $this->previewPage($controller);
+
+        self::assertStringNotContainsString('name="pick[', $page);
+        self::assertSame(array_fill_keys($files, ['default']), $this->downloadOutcomes($page));
+        self::assertStringContainsString("Fanatically's own defaults (41)", html_entity_decode($page, ENT_QUOTES));
+    }
+
+    /**
+     * Every one of Fanatically's 41 files with a line of the owner's added, in one
+     * upload: each is listed exactly once, with what the table says.
+     *
+     * @runInSeparateProcess
+     */
+    public function testEveryFileInFanaticallysDownloadIsListedOnceWithWhatHappensToIt(): void
+    {
+        $controller = $this->makeController();
+        $this->uploadZip($controller, $this->fanaticallyDownload(true));
+        $page = $this->previewPage($controller);
+
+        $found = $this->downloadOutcomes($page);
+        foreach ($found as $path => $outcomes) {
+            self::assertCount(1, $outcomes, $path . ' is listed more than once: ' . implode(' / ', $outcomes));
+        }
+        $actual = array_map(static fn(array $outcomes): string => $outcomes[0], $found);
+        // The table gives the start of each copy-by-hand reason.
+        foreach ($actual as $path => $outcome) {
+            $want = self::DOWNLOAD_CHANGED[$path] ?? '';
+            if (str_starts_with($want, 'copy by hand: ') && str_starts_with($outcome, $want)) {
+                $actual[$path] = $want;
+            }
+        }
+        $expected = self::DOWNLOAD_CHANGED;
+        ksort($expected);
+        self::assertSame($expected, $actual);
+
+        // Every file shown in the import form can be ticked or picked there.
+        $form = (string) strstr((string) strstr($page, 'Templates ready to import'), '</form>', true);
+        preg_match_all('~name="pick\[[^\]"]+\]" value="\d+"~', $form, $inputs);
+        self::assertSame(substr_count($form, '<code class="mono-sm">'), count($inputs[0]));
+    }
+
+    /** @return array<string, array{string}> */
+    public static function updateEmailChoices(): array
+    {
+        return [
+            'update.txt'          => ['update.txt'],
+            'update-approved.txt' => ['update-approved.txt'],
+        ];
+    }
+
+    /**
+     * What each imported email says when it's sent: Fanatically's own words around
+     * the values Luster fills in. %s is the listing's subject, or its title when the
+     * subject is blank, where Fanatically used that; those are sent both ways
+     * ('either'). Listing 1 is "Moon FL" with the subject "The Moon FL", and the
+     * site is "Test Collective" (member-auth-harness.php).
+     *
+     * @return array<string, array{file: string, either: bool, says: list<string>}> by EmailSends name
+     */
+    private static function downloadEmailValues(string $updateFile): array
+    {
+        $admin  = 'https://fans.test/luster/admin/';
+        $update = $updateFile === 'update.txt'
+            ? ['file' => 'update.txt', 'either' => false, 'says' => ['Your membership information for Moon FL has been updated successfully.']]
+            : ['file' => 'update-approved.txt', 'either' => true, 'says' => [
+                'Your updated membership information for %s has been approved',
+                "You can make further changes at any time here:\n  https://fans.test/fl_moon/",
+            ]];
+
+        return [
+            'join' => ['file' => 'join.txt', 'either' => false, 'says' => [
+                'Hello Joined Fan,',
+                'Thank you for joining Moon FL!',
+                "You can update your information at any time here:\n  https://fans.test/fl_moon/",
+                'Moon FL is part of Test Collective, maintained by Owner.',
+            ]],
+            'approve' => ['file' => 'approved.txt', 'either' => true, 'says' => [
+                'Hello Fan A,',
+                'Your membership to %s has been approved!',
+                '%s is part of Test Collective, maintained by Owner.',
+                'You can set or change your password here: https://fans.test/reset.php?token=',
+            ]],
+            'update' => $update,
+            'remove' => ['file' => 'removal.txt', 'either' => false, 'says' => [
+                'Your membership in Moon FL has been removed as requested.',
+            ]],
+            'notify_join' => ['file' => 'admin-new-member.txt', 'either' => false, 'says' => [
+                'New member application for Moon FL',
+                'Name: Joined Fan',
+                'Pending approval',
+                'Review members: ' . $admin . 'members?listing_id=1&status=pending',
+            ]],
+            'notify_update' => ['file' => 'admin-member-update.txt', 'either' => false, 'says' => [
+                'Member update submitted for Moon FL',
+                'Review and approve: ' . $admin . 'members?listing_id=1&status=all',
+            ]],
+            'notify_code' => ['file' => 'admin-new-code-donation.txt', 'either' => false, 'says' => [
+                'New code donation for Moon FL',
+                'Donor: Code Donor',
+                'Donor URL: https://donor.test/',
+                'Review codes: ' . $admin . 'codes?listing_id=1&tab=pending',
+            ]],
+            'notify_code, collective' => ['file' => 'admin-new-code-donation.txt', 'either' => false, 'says' => [
+                'New code donation for Test Collective',
+                'Review codes: ' . $admin . 'codes?collective=1&tab=pending',
+            ]],
+            'code_approved' => ['file' => 'donor-code-approved.txt', 'either' => true, 'says' => [
+                'Hello Code Donor,',
+                'for donating a code to %s!',
+            ]],
+            'affiliate_applied' => ['file' => 'admin-new-affiliate.txt', 'either' => false, 'says' => [
+                'New affiliate application for Moon FL',
+                'Site: Aff Site',
+                'URL: https://aff.test/',
+                'Review affiliates: ' . $admin . 'affiliates?tab=pending&scope=1',
+            ]],
+            'affiliate_applied, collective' => ['file' => 'admin-new-affiliate.txt', 'either' => false, 'says' => [
+                'New affiliate application for Test Collective',
+                'Review affiliates: ' . $admin . 'affiliates?tab=pending&scope=collective',
+            ]],
+            'affiliate_approved' => ['file' => 'affiliate-approved.txt', 'either' => false, 'says' => [
+                'Your affiliate application for Aff Site (https://aff.test/) has been approved',
+                'Test Collective is maintained by Owner.',
+            ]],
+            'affiliate_approved, collective' => ['file' => 'affiliate-approved.txt', 'either' => false, 'says' => [
+                'Your affiliate application for Aff Site (https://aff.test/) has been approved',
+                'Test Collective is maintained by Owner.',
+            ]],
+            'kim_applied' => ['file' => 'kim-suggestion.txt', 'either' => true, 'says' => [
+                'Someone wants to be on the Keep in Mind list for %s on Test Collective.',
+                'Name: Signed Up',
+                'Manage your KIM list: ' . $admin . 'kim?listing_id=1&tab=pending',
+            ]],
+            'kim_approved' => ['file' => 'kim-approved.txt', 'either' => true, 'says' => [
+                'Hello Signed Up,',
+                'You have been added to the Keep in Mind list for %s!',
+                'You can set or change your password here: https://fans.test/kim-reset.php?token=',
+            ]],
+        ];
+    }
+
+    /** The email in the captured mail with this line of the owner's in it, as written, or null. */
+    private static function sentWith(string $mail, string $line): ?string
+    {
+        foreach (explode('--LSTR-MAIL-END--', $mail) as $one) {
+            // Quoted-printable's soft line breaks and = taken back out.
+            $one = str_replace(["=\r\n", "=\n"], '', $one);
+            $one = str_replace(['=3D', "\r\n"], ['=', "\n"], $one);
+            if (str_contains($one, $line)) {
+                return $one;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Everything offered from Fanatically's changed download, imported together,
+     * with each of its two update emails in turn: every place is saved once, with
+     * the owner's line in it and no token its place doesn't fill. Then each imported
+     * email is sent for real and says what Fanatically's did, with real values: the
+     * listing's subject, or its title, where Fanatically used that, and links to the
+     * admin page where the thing it's about is waiting.
+     *
+     * @dataProvider updateEmailChoices
+     * @runInSeparateProcess
+     */
+    public function testEverythingOfferedFromFanaticallysDownloadImportsAndSendsRealValues(string $updateFile): void
+    {
+        $controller = $this->makeController();
+        $this->uploadZip($controller, $this->fanaticallyDownload(true));
+        $page = $this->previewPage($controller);
+
+        // Everything ticked, and this run's update email picked.
+        $paths = [];
+        foreach ($this->meta()['rows'] as $row) {
+            $paths[(int) $row['id']] = (string) $row['source_path'];
+        }
+        preg_match_all('~name="pick\[([^\]"]+)\]" value="(\d+)"~', $page, $picks, PREG_SET_ORDER);
+        preg_match_all('~name="expect\[([^\]"]+)\]" value="([0-9a-f]{64})"~', $page, $expects, PREG_SET_ORDER);
+        $form = ['pick' => [], 'expect' => [], 'scope' => $this->scopeOf($page)];
+        foreach ($picks as [, $dest, $row]) {
+            if ($dest !== 'email:0:update' || $paths[(int) $row] === 'templates/email/' . $updateFile) {
+                $form['pick'][$dest] = $row;
+            }
+        }
+        foreach ($expects as [, $dest, $fingerprint]) {
+            $form['expect'][$dest] = $fingerprint;
+        }
+        $this->post($controller, $form);
+
+        self::assertArrayNotHasKey('lstr_flash_error', $_SESSION, (string) ($_SESSION['lstr_flash_error'] ?? ''));
+        self::assertContains('COMMIT', $this->pdo->statements);
+        self::assertStringContainsString('Imported 28 templates', (string) ($_SESSION['lstr_flash_success'] ?? ''));
+
+        // Each place, and the files whose line it carries.
+        $places = [];
+        foreach (self::DOWNLOAD_CHANGED as $path => $outcome) {
+            if (!str_starts_with($outcome, 'offered: ')) {
+                continue;
+            }
+            foreach (explode(', ', substr($outcome, strlen('offered: '))) as $dest) {
+                if ($dest !== 'email:0:update' || $path === 'templates/email/' . $updateFile) {
+                    $places[$dest][] = $path;
+                }
+            }
+        }
+        foreach (self::DOWNLOAD_ITEMS as $item => $dests) {
+            foreach ($dests as $dest) {
+                $places[$dest][] = $item;
+            }
+        }
+        ksort($places);
+        self::assertCount(28, $places);
+
+        $saved = [];
+        foreach ($this->pdo->query('SELECT setting_key, setting_value FROM lstr_site_settings')->fetchAll() as $row) {
+            $saved['site:' . $row['setting_key']] = (string) $row['setting_value'];
+        }
+        foreach ($this->pdo->query('SELECT fanlisting_id, type, body FROM lstr_email_templates')->fetchAll() as $row) {
+            $saved['email:' . $row['fanlisting_id'] . ':' . $row['type']] = (string) $row['body'];
+        }
+        ksort($saved);
+        self::assertSame(array_keys($places), array_keys($saved), 'Every place offered is saved, and nothing else');
+
+        // Saved once: one history entry for each place.
+        self::assertSame([13, 13], array_map('intval', $this->pdo->query(
+            'SELECT COUNT(*), COUNT(DISTINCT fanlisting_id || \':\' || template_key) FROM lstr_template_revisions'
+        )->fetch(\PDO::FETCH_NUM)));
+        self::assertSame([15, 15], array_map('intval', $this->pdo->query(
+            'SELECT COUNT(*), COUNT(DISTINCT fanlisting_id || \':\' || type) FROM lstr_email_template_revisions'
+        )->fetch(\PDO::FETCH_NUM)));
+
+        foreach ($saved as $dest => $value) {
+            $key = str_starts_with($dest, 'email:')
+                ? 'email:' . explode(':', $dest)[2]
+                : (string) preg_replace('/^site:(?:listing_default_)?/', '', $dest);
+            self::assertEveryTokenIsFilled($key, $value, $dest);
+            foreach ($places[$dest] as $path) {
+                self::assertStringContainsString('Changed: ' . basename($path), $value, "{$dest} has {$path}'s line");
+            }
+        }
+
+        // Each imported email sent for real, through what really sends it.
+        $values = self::downloadEmailValues($updateFile);
+        $names  = array_keys($values);
+        sort($names);
+        $every  = array_keys(EmailSends::all());
+        sort($every);
+        self::assertSame($every, $names, 'Every email the import can write is sent here');
+
+        $scenarios = [];
+        $expected  = [];
+        foreach ($values as $name => $email) {
+            $send = EmailSends::all()[$name];
+            $row  = $this->email($send['scope'], $send['type']);
+            self::assertIsArray($row, $name);
+            $ways = $email['either']
+                ? ['with a subject' => ['The Moon FL', []], 'without one' => ['Moon FL', [['do' => 'sql', 'sql' => "UPDATE owned SET subject = '' WHERE listingid = 1"]]]]
+                : ['' => ['', []]];
+            foreach ($ways as $way => [$listingName, $setup]) {
+                $key = $way === '' ? $name : "{$name}, {$way}";
+                $scenarios[$key] = [
+                    'layout'        => 'owned',
+                    'owner_notices' => true,
+                    'owner_email'   => 'contact@x.test',
+                    'app_url'       => 'https://fans.test/luster',
+                    'steps'         => [
+                        ['do' => 'admin_user'],
+                        ['do' => 'site_setting', 'key' => 'global_form_url_reset', 'value' => 'https://fans.test/reset.php'],
+                        ['do' => 'site_setting', 'key' => 'kim_url_reset', 'value' => 'https://fans.test/kim-reset.php'],
+                        ...$setup,
+                        ['do' => 'template', 'scope' => $send['scope'], 'type' => $send['type'], 'subject' => (string) $row['subject'], 'body' => (string) $row['body']],
+                        ...$send['steps'],
+                    ],
+                ];
+                $expected[$key] = [
+                    'line' => 'Changed: ' . $email['file'],
+                    'says' => array_map(static fn(string $words): string => str_replace('%s', $listingName, $words), $email['says']),
+                ];
+            }
+        }
+
+        foreach ($this->runScenarios($scenarios) as $key => $r) {
+            self::assertNull($r['error'], $key);
+            $mail = self::sentWith((string) $r['mail'], $expected[$key]['line']);
+            self::assertNotNull($mail, "{$key}: the imported email wasn't sent");
+            foreach ($expected[$key]['says'] as $words) {
+                self::assertStringContainsString($words, $mail, $key);
+            }
+            self::assertDoesNotMatchRegularExpression('/\{\/?\w+\}/', $mail, "{$key}: a token went out as typed");
+        }
     }
 
     // -------------------------------------------------------------------------

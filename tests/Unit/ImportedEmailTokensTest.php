@@ -8,6 +8,7 @@ use Luster\Import\FanaticallyTemplateTranslator;
 use Luster\Import\TemplateContracts;
 use Luster\Repositories\EmailTemplateRepo;
 use Luster\Support\OwnerNotice;
+use Luster\Tests\Unit\Support\EmailSends;
 use Luster\Tests\Unit\Support\RunsMemberAuthHarness;
 use PHPUnit\Framework\TestCase;
 
@@ -29,42 +30,10 @@ final class ImportedEmailTokensTest extends TestCase
     private const RESET_PAGE = 'https://fans.test/reset.php';
     private const KIM_PAGE   = 'https://fans.test/kim-reset.php';
 
-    /**
-     * Each email the import can write, at each scope it's offered, and how to send it.
-     *
-     * @return array<string, array{type: string, scope: int, steps: list<array<string, mixed>>, queue_updates?: bool}>
-     */
-    private static function sends(): array
-    {
-        $member   = ['do' => 'insert_member', 'member' => ['listing' => 1, 'email' => self::FAN, 'name' => 'Fan A', 'password' => self::PASS]];
-        $pending  = ['do' => 'insert_member', 'member' => ['listing' => 1, 'email' => self::FAN, 'name' => 'Fan A', 'password' => self::PASS, 'status' => 'pending']];
-        $signedIn = [$member, ['do' => 'signed_in']];
-        $join     = ['do' => 'join', 'email' => 'new@x.test', 'post' => ['send_email' => '1']];
-
-        return [
-            'join'                          => ['type' => 'join', 'scope' => 0, 'steps' => [$join]],
-            'approve'                       => ['type' => 'approve', 'scope' => 0, 'steps' => [$pending, ['do' => 'member_approve']]],
-            // Luster's update email goes out when a held update is approved.
-            'update'                        => ['type' => 'update', 'scope' => 0, 'steps' => [$member, ['do' => 'queue', 'changes' => ['name' => 'New Name']], ['do' => 'approve']]],
-            'remove'                        => ['type' => 'remove', 'scope' => 0, 'steps' => [...$signedIn, ['do' => 'submit', 'use_token' => true, 'post' => ['email' => self::FAN, 'delete_membership' => '1']]]],
-            'notify_join'                   => ['type' => 'notify_join', 'scope' => 0, 'steps' => [$join]],
-            'notify_update'                 => ['type' => 'notify_update', 'scope' => 0, 'steps' => [...$signedIn, ['do' => 'submit', 'use_token' => true, 'post' => ['email' => self::FAN, 'new_name' => 'New Name']]]],
-            'notify_code'                   => ['type' => 'notify_code', 'scope' => 0, 'steps' => [['do' => 'codes']]],
-            'notify_code, collective'       => ['type' => 'notify_code', 'scope' => -1, 'steps' => [['do' => 'codes', 'listing' => 0]]],
-            'code_approved'                 => ['type' => 'code_approved', 'scope' => 0, 'steps' => [['do' => 'codes'], ['do' => 'code_approve']]],
-            'affiliate_applied'             => ['type' => 'affiliate_applied', 'scope' => 0, 'steps' => [['do' => 'affiliate']]],
-            'affiliate_applied, collective' => ['type' => 'affiliate_applied', 'scope' => -1, 'steps' => [['do' => 'affiliate_collective']]],
-            'affiliate_approved'            => ['type' => 'affiliate_approved', 'scope' => 0, 'steps' => [['do' => 'affiliate'], ['do' => 'affiliate_approve']]],
-            'affiliate_approved, collective' => ['type' => 'affiliate_approved', 'scope' => -1, 'steps' => [['do' => 'affiliate_collective'], ['do' => 'affiliate_approve']]],
-            'kim_applied'                   => ['type' => 'kim_applied', 'scope' => -1, 'steps' => [['do' => 'kim_signup']]],
-            'kim_approved'                  => ['type' => 'kim_approved', 'scope' => -1, 'steps' => [['do' => 'kim_signup'], ['do' => 'kim_approve', 'entry' => 'signed_up']]],
-        ];
-    }
-
     public function testEveryTokenAnImportCanWriteIsFilledWhenTheEmailIsSent(): void
     {
         $scenarios = [];
-        foreach (self::sends() as $name => $send) {
+        foreach (EmailSends::all() as $name => $send) {
             $tokens = TemplateContracts::tokens('email:' . $send['type']);
             self::assertNotNull($tokens, $name);
             // One token a line, so no line is long enough to be wrapped in the mail.
@@ -87,7 +56,7 @@ final class ImportedEmailTokensTest extends TestCase
             self::assertNull($r['error'], $name);
             $sent = self::sentBody((string) $r['mail']);
             self::assertNotNull($sent, "{$name}: the email with the imported text wasn't sent");
-            foreach ((array) TemplateContracts::tokens('email:' . self::sends()[$name]['type']) as $token) {
+            foreach ((array) TemplateContracts::tokens('email:' . EmailSends::all()[$name]['type']) as $token) {
                 self::assertStringNotContainsString($token, $sent, "{$name}: {$token} went out as typed");
             }
         }
@@ -95,7 +64,7 @@ final class ImportedEmailTokensTest extends TestCase
 
     public function testEveryEmailTheImportCanWriteIsSentAbove(): void
     {
-        $sent = array_unique(array_column(self::sends(), 'type'));
+        $sent = array_unique(array_column(EmailSends::all(), 'type'));
         foreach (FanaticallyTemplateTranslator::targetKeys() as $key) {
             // The reset email never comes over (manual only).
             if (str_starts_with($key, 'email:') && $key !== 'email:reset') {
