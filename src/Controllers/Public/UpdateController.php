@@ -33,9 +33,11 @@ use Luster\Repositories\BlacklistRepo;
 use Luster\Repositories\MemberFormSessionRepo;
 use Luster\Repositories\MemberRepo;
 use Luster\Repositories\PendingUpdateRepo;
+use Luster\Repositories\SiteSettingsRepo;
 use Luster\Support\FieldAnswers;
 use Luster\Support\FormGuard;
 use Luster\Support\ListingFormUrlResolver;
+use Luster\Support\ListingSuccessMessage;
 use Luster\Support\MemberAddressBusy;
 use Luster\Support\MemberChangeList;
 use Luster\Support\MemberEmailRekey;
@@ -44,7 +46,6 @@ use Luster\Support\MemberRemoval;
 use Luster\Support\MemberSignIn;
 use Luster\Support\MemberWidths;
 use Luster\Support\OwnerNotice;
-use Luster\Support\SuccessRenderer;
 
 /**
  * Fan update form — two-step flow.
@@ -252,13 +253,11 @@ final class UpdateController
             return $this->refuse($marker, 'Too many attempts. Please try again later.', $old, $backTo);
         }
 
-        // Honeypot — silent reject; fake success so bots see no difference
-        $guard = new FormGuard($this->app->getDatabase());
-        if ($guard->isTrapped($request)) {
-            $session->remove('lstr_embed_return_to');
-            $session->set('lstr_flash_success_html:' . $marker, SuccessRenderer::render('', 'updated'));
-            return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $formUrl);
-        }
+        // Honeypot. A caught request goes through every check a real one does and is
+        // only stopped where the real one would start writing (applySubmission()), so
+        // what it's shown, an error, "sign in again" or the success message, is what a
+        // real request would be shown.
+        $trapped = (new FormGuard($this->app->getDatabase()))->isTrapped($request);
 
         // Must be authenticated before reaching the update form. If the session
         // auth key is missing (e.g. lost between sign-in and submit), fall back
@@ -290,8 +289,8 @@ final class UpdateController
         try {
             $response = $this->app->getMemberAddressLock()->run(
                 $addresses,
-                function () use ($request, $listing, $listingId, $fields, $fieldRepo, $settingsRepo, $embedSettings, $globalDefaults, $formUrl, $embedReturnTo, $marker, $ip, $email, $formToken, $action, $old, &$afterRelease): Response {
-                    return $this->applySubmission($request, $listing, $listingId, $fields, $fieldRepo, $settingsRepo, $embedSettings, $globalDefaults, $formUrl, $embedReturnTo, $marker, $ip, $email, $formToken, $action, $old, $afterRelease);
+                function () use ($request, $listing, $listingId, $fields, $fieldRepo, $settingsRepo, $embedSettings, $globalDefaults, $formUrl, $embedReturnTo, $marker, $ip, $email, $formToken, $action, $old, $trapped, &$afterRelease): Response {
+                    return $this->applySubmission($request, $listing, $listingId, $fields, $fieldRepo, $settingsRepo, $embedSettings, $globalDefaults, $formUrl, $embedReturnTo, $marker, $ip, $email, $formToken, $action, $old, $trapped, $afterRelease);
                 },
             );
         } catch (MemberAddressBusy) {
@@ -316,6 +315,8 @@ final class UpdateController
      * @param array<string,mixed> $embedSettings
      * @param array<string,mixed> $globalDefaults
      * @param array<string,mixed> $old          What the form shows again if this is refused.
+     * @param bool                $trapped      Caught by the spam trap: checked like any other,
+     *                                          then stopped before anything is written.
      * @param ?callable           $afterRelease Set to whatever has to wait for the locks to go.
      */
     private function applySubmission(
@@ -335,6 +336,7 @@ final class UpdateController
         string $formToken,
         string $action,
         array $old,
+        bool $trapped,
         ?callable &$afterRelease,
     ): Response {
         $session   = $this->app->getSession();
@@ -379,6 +381,9 @@ final class UpdateController
             if ($formToken !== '' && $tokens->consume($listingId, $formToken, $action) === null) {
                 return $this->signInAgain($listingId, $marker, $backTo);
             }
+            if ($trapped) {
+                return $this->trappedSuccess($listing, $listingId, $marker, $backTo, self::successAction(true, false, []));
+            }
 
             $memberName = $member->name;
             MemberRemoval::for($this->app)->remove($listingId, $listing->dbprefix, $email);
@@ -418,11 +423,7 @@ final class UpdateController
 
             MemberSignIn::forget($session, $listingId);
             $session->remove('lstr_embed_return_to');
-            $successTpl = $settingsRepo->getSuccessTemplate($listingId) ?? '';
-            $session->set('lstr_flash_success_html:' . $marker, SuccessRenderer::render($successTpl, 'removed', [
-                'listing_title' => $listing->title,
-                'listing_url'   => $listing->url,
-            ]));
+            $session->set('lstr_flash_success_html:' . $marker, $this->successMessage()->render($listing, self::successAction(true, false, [])));
             return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $formUrl);
         }
 
@@ -540,6 +541,10 @@ final class UpdateController
         }
 
         $shouldQueue = $settingsRepo->getQueueUpdates($listingId);
+        $moment      = self::successAction(false, $shouldQueue, $updateData);
+        if ($trapped) {
+            return $this->trappedSuccess($listing, $listingId, $marker, $backTo, $moment);
+        }
 
         // What to tell the owner, read before these columns change.
         $changeLines = MemberChangeList::lines(
@@ -562,17 +567,14 @@ final class UpdateController
             $memberRepo->update($listing->dbprefix, $email, ['password' => $passwordHash]);
         }
 
-        if ($shouldQueue && $updateData !== []) {
+        // Held for the owner's approval: something changed, and this listing holds updates.
+        if ($moment === 'updated-pending') {
             $pendingRepo = new PendingUpdateRepo($this->app->getDatabase());
             $pendingRepo->insert($listingId, $email, $updateData);
 
             MemberSignIn::forget($session, $listingId);
             $session->remove('lstr_embed_return_to');
-            $successTpl = $settingsRepo->getSuccessTemplate($listingId) ?? '';
-            $session->set('lstr_flash_success_html:' . $marker, SuccessRenderer::render($successTpl, 'updated-pending', [
-                'listing_title' => $listing->title,
-                'listing_url'   => $listing->url,
-            ]));
+            $session->set('lstr_flash_success_html:' . $marker, $this->successMessage()->render($listing, $moment));
         } else {
             if ($renaming) {
                 $rekey = MemberEmailRekey::for($this->app)->run(
@@ -602,11 +604,7 @@ final class UpdateController
 
             MemberSignIn::forget($session, $listingId);
             $session->remove('lstr_embed_return_to');
-            $successTpl = $settingsRepo->getSuccessTemplate($listingId) ?? '';
-            $session->set('lstr_flash_success_html:' . $marker, SuccessRenderer::render($successTpl, 'updated', [
-                'listing_title' => $listing->title,
-                'listing_url'   => $listing->url,
-            ]));
+            $session->set('lstr_flash_success_html:' . $marker, $this->successMessage()->render($listing, $moment));
         }
 
         if ($changeLines !== []) {
@@ -619,6 +617,47 @@ final class UpdateController
         }
 
         return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $formUrl);
+    }
+
+    /**
+     * Which success message a submission gets, read from what it does and writing
+     * nothing, so a real request and one caught by the spam trap get the same one:
+     * removed; held for approval (this listing holds updates and something changed);
+     * or saved (saved straight away, or only a new password, which is never held).
+     *
+     * @param array<string, mixed> $updateData What would change, unchanged columns left out.
+     */
+    public static function successAction(bool $deleting, bool $queued, array $updateData): string
+    {
+        if ($deleting) {
+            return 'removed';
+        }
+
+        return $queued && $updateData !== [] ? 'updated-pending' : 'updated';
+    }
+
+    /**
+     * A request caught by the spam trap, at the point the real one would start
+     * writing: the sign-in ends as it would (its form token is already used), the
+     * member, the queue and the emails are left alone, and the fan-facing answer is
+     * the real one's.
+     */
+    private function trappedSuccess(Listing $listing, int $listingId, string $marker, string $backTo, string $moment): Response
+    {
+        $session = $this->app->getSession();
+        MemberSignIn::forget($session, $listingId);
+        $session->remove('lstr_embed_return_to');
+        $session->set('lstr_flash_success_html:' . $marker, $this->successMessage()->render($listing, $moment));
+
+        return Response::redirect($backTo);
+    }
+
+    /** The listing's Success Message. */
+    private function successMessage(): ListingSuccessMessage
+    {
+        $db = $this->app->getDatabase();
+
+        return new ListingSuccessMessage(new ListingSettingsRepo($db), new SiteSettingsRepo($db));
     }
 
     /**

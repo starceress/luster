@@ -736,7 +736,7 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
 
                 // ---- Resets and Collective Update ----
                 case 'reset_request':
-                    (new ResetController($app))->submit($post(['email' => $email, '_luster_embed_form' => 'm1']), ['id' => (string) $listing]);
+                    (new ResetController($app))->submit($post($body + ['email' => $email, '_luster_embed_form' => 'm1']), ['id' => (string) $listing]);
                     break;
                 case 'reset_token':
                     $raw = bin2hex(random_bytes(32));

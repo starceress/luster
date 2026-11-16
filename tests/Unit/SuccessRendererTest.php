@@ -19,9 +19,111 @@ final class SuccessRendererTest extends TestCase
         return [
             'joined-pending', 'updated', 'updated-pending',
             'removed', 'reset-sent', 'reset-done', 'code-submitted',
-            'kim-signed-up', 'kim-updated', 'kim-reset-done',
+            'kim-signed-up', 'kim-updated', 'kim-reset-done', 'kim-removed',
             'adopt-submitted', 'contact-sent', 'affiliate-apply-sent',
         ];
+    }
+
+    public function testRemovingKimEntriesSaysSoInsteadOfDone(): void
+    {
+        $html = SuccessRenderer::render('', 'kim-removed');
+        self::assertStringContainsString('KIM List entries have been removed', $html);
+        self::assertStringNotContainsString('Done.', $html);
+        self::assertSame('yes', SuccessRenderer::render('{if_kim_removed}yes{/if_kim_removed}', 'kim-removed'));
+    }
+
+    // -----------------------------------------------------------------------
+    // A listing's default Success Message
+    // -----------------------------------------------------------------------
+
+    public function testTheDefaultListingMessageHasAPartForEachListingMoment(): void
+    {
+        $default = SuccessRenderer::defaultListingTemplate();
+        self::assertSame(
+            ['joined-pending', 'updated', 'updated-pending', 'removed', 'reset-sent', 'reset-done', 'code-submitted', 'adopt-submitted'],
+            SuccessRenderer::LISTING_ACTIONS,
+        );
+        foreach (SuccessRenderer::LISTING_ACTIONS as $action) {
+            $condition = str_replace('-', '_', $action);
+            self::assertSame(1, substr_count($default, '{if_' . $condition . '}'), $action);
+            self::assertSame(1, substr_count($default, '{/if_' . $condition . '}'), $action);
+        }
+        self::assertCount(8, explode("\n", $default), 'one part to a line');
+    }
+
+    /** Saving the default unchanged must change nothing anyone sees. */
+    public function testTheDefaultListingMessageDrawsEachMomentsBuiltInMessage(): void
+    {
+        $default = SuccessRenderer::defaultListingTemplate();
+        foreach (SuccessRenderer::LISTING_ACTIONS as $action) {
+            $drawn = SuccessRenderer::render($default, $action, ['fan_name' => 'Alice', 'listing_title' => 'Moon FL']);
+            self::assertSame(SuccessRenderer::render('', $action), trim($drawn), $action);
+            self::assertSame(SuccessRenderer::defaultTemplate($action), trim($drawn), $action);
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // A moment the saved message shows nothing for
+    // -----------------------------------------------------------------------
+
+    /** @return array<string, array{string, bool}> */
+    public static function shownOrNot(): array
+    {
+        $nbsp = "\u{00A0}";
+        $zwsp = "\u{200B}";
+        return [
+            'nothing'                     => ['', true],
+            'tags only'                   => ['<div class="fl-success"><p></p></div>', true],
+            'spaces and line breaks'      => [" \n\t<p> </p>\r\n", true],
+            '&nbsp;'                      => ['<p>&nbsp;</p>', true],
+            '&#160;'                      => ['<p>&#160;</p>', true],
+            '&#xA0;'                      => ['<p>&#xA0;</p>', true],
+            'a raw no-break space'        => ['<p>' . $nbsp . '</p>', true],
+            '&#8203; (zero-width space)'  => ['<p>&#8203;</p>', true],
+            'a raw zero-width space'      => ['<p>' . $zwsp . '</p>', true],
+            '&zwnj; and a BOM'            => ["<p>&zwnj;\u{FEFF}</p>", true],
+            'a comment'                   => ['<!-- thanks! --><p></p>', true],
+            'a style element'             => ['<style>.fl-success{color:red}</style>', true],
+            'a script element'            => ['<script>var x = "hi";</script>', true],
+            'text'                        => ['<p>Thanks!</p>', false],
+            'text after a no-break space' => ['<p>&nbsp;Thanks</p>', false],
+            'one character'               => ['x', false],
+            'an image'                    => ['<img src="thanks.gif" alt="">', false],
+            'an image, capitals, no space' => ['<IMG/src=x>', false],
+            'an image, a newline after'   => ["<img\nsrc=\"x\">", false],
+            'an image, a tab after'       => ["<img\tsrc=\"x\">", false],
+            'inline svg'                  => ['<svg viewBox="0 0 1 1"><circle r="1"/></svg>', false],
+            'svg with a newline after'    => ["<svg\nwidth=\"1\"></svg>", false],
+            'imgx is not an image'        => ['<imgx src="x">', true],
+            'svgfoo is not svg'           => ['<svgfoo></svgfoo>', true],
+            'an image only in a comment'  => ['<!-- <img src="x"> -->', true],
+            'not valid UTF-8'             => ["<p>\xC3\x28</p>", false],
+        ];
+    }
+
+    /** @dataProvider shownOrNot */
+    public function testShowsNothingReadsTheMarkup(string $html, bool $nothing): void
+    {
+        self::assertSame($nothing, SuccessRenderer::showsNothing($html));
+    }
+
+    public function testAMomentTheMessageLeavesEmptyGetsItsBuiltInMessage(): void
+    {
+        $tpl = '{if_joined_pending}<p>Welcome, {fan_name}!</p>{/if_joined_pending}';
+        self::assertSame('<p>Welcome, Alice!</p>', SuccessRenderer::render($tpl, 'joined-pending', ['fan_name' => 'Alice']));
+        self::assertSame(SuccessRenderer::defaultTemplate('updated'), SuccessRenderer::render($tpl, 'updated'));
+    }
+
+    public function testAPartLeftWithOnlyANoBreakSpaceGetsTheBuiltInMessage(): void
+    {
+        $tpl = '{if_updated}<div class="fl-success"><p>&nbsp;</p></div>{/if_updated}';
+        self::assertSame(SuccessRenderer::defaultTemplate('updated'), SuccessRenderer::render($tpl, 'updated'));
+    }
+
+    public function testAPartWithOnlyAPictureIsKept(): void
+    {
+        $tpl = "{if_updated}<img\nsrc=\"saved.gif\" alt=\"\">{/if_updated}";
+        self::assertSame("<img\nsrc=\"saved.gif\" alt=\"\">", SuccessRenderer::render($tpl, 'updated'));
     }
 
     public function testDefaultContainsFlSuccessWrapperForAllActions(): void

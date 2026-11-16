@@ -30,6 +30,7 @@ use Luster\Repositories\SiteSettingsRepo;
 use Luster\Support\CollectiveFormUrlResolver;
 use Luster\Support\FormGuard;
 use Luster\Support\FormTextRules;
+use Luster\Support\ListingSuccessMessage;
 use Luster\Support\OwnerNotice;
 use Luster\Support\SuccessRenderer;
 
@@ -123,7 +124,7 @@ final class CodesSubmitController
         $guard = new FormGuard($this->app->getDatabase());
         if ($guard->isTrapped($request)) {
             $session->remove('lstr_embed_return_to');
-            $session->set('lstr_flash_success_html:' . $marker, SuccessRenderer::render('', 'code-submitted'));
+            $session->set('lstr_flash_success_html:' . $marker, $this->successHtml($listing));
             return Response::redirect($formUrl);
         }
 
@@ -344,9 +345,23 @@ final class CodesSubmitController
         $this->notifyOwner($listing, $submitterName, $submitterEmail, $submitterUrl);
 
         $session->remove('lstr_embed_return_to');
-        $successTpl = isset($settingsRepo) ? ($settingsRepo->getSuccessTemplate($listingId) ?? '') : '';
-        $session->set('lstr_flash_success_html:' . $marker, SuccessRenderer::render($successTpl, 'code-submitted'));
+        $session->set('lstr_flash_success_html:' . $marker, $this->successHtml($listing));
         return Response::redirect($formUrl);
+    }
+
+    /**
+     * What the donor sees, after a real donation and the trap's fake one alike: the
+     * listing's Success Message, or, on the collective's form (no listing), Luster's
+     * own message.
+     */
+    private function successHtml(?Listing $listing): string
+    {
+        if ($listing === null) {
+            return SuccessRenderer::render('', 'code-submitted');
+        }
+        $db = $this->app->getDatabase();
+
+        return (new ListingSuccessMessage(new ListingSettingsRepo($db), new SiteSettingsRepo($db)))->render($listing, 'code-submitted');
     }
 
     /**

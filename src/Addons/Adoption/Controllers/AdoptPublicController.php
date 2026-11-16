@@ -28,6 +28,7 @@ use Luster\Repositories\SiteSettingsRepo;
 use Luster\Support\CollectiveFormUrlResolver;
 use Luster\Support\FormGuard;
 use Luster\Support\FormTextRules;
+use Luster\Support\ListingSuccessMessage;
 use Luster\Support\OwnerNotice;
 use Luster\Support\SuccessRenderer;
 
@@ -81,8 +82,7 @@ final class AdoptPublicController
         $guard = new FormGuard($this->app->getDatabase());
         if ($guard->isTrapped($request)) {
             $session->remove('lstr_embed_return_to');
-            $successTpl = (new ListingSettingsRepo($this->app->getDatabase()))->getSuccessTemplate($listingId) ?? '';
-            $session->set('lstr_flash_success_html:' . $marker, SuccessRenderer::render($successTpl, 'adopt-submitted'));
+            $session->set('lstr_flash_success_html:' . $marker, $this->successMessage()->render($listing, 'adopt-submitted'));
             return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $fallbackUrl);
         }
 
@@ -190,12 +190,19 @@ final class AdoptPublicController
         }
 
         $session->remove('lstr_embed_return_to');
-        $successTpl = (new ListingSettingsRepo($this->app->getDatabase()))->getSuccessTemplate($listingId) ?? '';
-        $session->set('lstr_flash_success_html:' . $marker, SuccessRenderer::render($successTpl, 'adopt-submitted', [
-            'listing_title' => $listing->title,
-            'listing_url'   => $listing->url,
-        ]));
+        $session->set('lstr_flash_success_html:' . $marker, $this->successMessage()->render($listing, 'adopt-submitted'));
         return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $fallbackUrl);
+    }
+
+    /**
+     * The listing's Success Message, for a real application and the trap's fake one
+     * alike. The collective's form (collectiveSubmit()) keeps Luster's own message.
+     */
+    private function successMessage(): ListingSuccessMessage
+    {
+        $db = $this->app->getDatabase();
+
+        return new ListingSuccessMessage(new ListingSettingsRepo($db), new SiteSettingsRepo($db));
     }
 
     // -----------------------------------------------------------------------

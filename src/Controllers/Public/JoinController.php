@@ -38,12 +38,12 @@ use Luster\Support\FieldAnswers;
 use Luster\Support\FormGuard;
 use Luster\Support\FormTextRules;
 use Luster\Support\ListingFormUrlResolver;
+use Luster\Support\ListingSuccessMessage;
 use Luster\Support\MemberAddressBusy;
 use Luster\Support\MemberAddressHandover;
 use Luster\Support\MemberStorageUnavailable;
 use Luster\Support\MemberWidths;
 use Luster\Support\OwnerNotice;
-use Luster\Support\SuccessRenderer;
 
 /**
  * Public join form.
@@ -137,7 +137,9 @@ final class JoinController
         $guard = new FormGuard($this->app->getDatabase());
         if ($guard->isTrapped($request)) {
             $session->remove('lstr_embed_return_to');
-            $session->set('lstr_flash_success_html:' . $marker, SuccessRenderer::render('', 'joined-pending'));
+            $session->set('lstr_flash_success_html:' . $marker, $this->successMessage()->render($listing, 'joined-pending', [
+                'fan_name' => trim((string) $request->post('name', '')),
+            ]));
             return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $formUrl);
         }
 
@@ -354,13 +356,18 @@ final class JoinController
         }
 
         $session->remove('lstr_embed_return_to');
-        $successTpl = (new ListingSettingsRepo($this->app->getDatabase()))->getSuccessTemplate($listingId) ?? '';
-        $session->set('lstr_flash_success_html:' . $marker, SuccessRenderer::render($successTpl, 'joined-pending', [
-            'fan_name'      => $name,
-            'listing_title' => $listing->title,
-            'listing_url'   => $listing->url,
+        $session->set('lstr_flash_success_html:' . $marker, $this->successMessage()->render($listing, 'joined-pending', [
+            'fan_name' => $name,
         ]));
         return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $formUrl);
+    }
+
+    /** The listing's Success Message, for the real join and the trap's fake one alike. */
+    private function successMessage(): ListingSuccessMessage
+    {
+        $db = $this->app->getDatabase();
+
+        return new ListingSuccessMessage(new ListingSettingsRepo($db), new SiteSettingsRepo($db));
     }
 
     // -----------------------------------------------------------------------

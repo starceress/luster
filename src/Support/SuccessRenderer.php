@@ -38,7 +38,7 @@ use Luster\Core\TemplateEngine;
  * Conditions resolved from $action (key = action slug, '-' → '_'):
  *   joined_pending, updated, updated_pending, removed,
  *   reset_sent, reset_done, code_submitted,
- *   kim_signed_up, kim_updated,
+ *   kim_signed_up, kim_updated, kim_reset_done, kim_removed,
  *   adopt_submitted, contact_sent, affiliate_apply_sent
  *
  * Additional context-based conditions:
@@ -47,6 +47,11 @@ use Luster\Core\TemplateEngine;
  *
  * Retired actions (see RETIRED_ACTIONS) still have their condition registered,
  * always false, so an old saved template's block is hidden rather than printed.
+ *
+ * A saved template that shows nothing for this action (showsNothing()) gives
+ * the action's built-in message instead, so a fan never gets an empty box: a
+ * listing's Success Message only has to say something for the moments it
+ * wants to change.
  */
 final class SuccessRenderer
 {
@@ -66,9 +71,29 @@ final class SuccessRenderer
         'kim-signed-up'        => '<div class="fl-success"><p>Thank you for signing up! Your entry is pending approval.</p></div>',
         'kim-updated'          => '<div class="fl-success"><p>Your KIM List entry has been updated successfully.</p></div>',
         'kim-reset-done'       => '<div class="fl-success"><p>Your KIM List password has been updated successfully.</p></div>',
+        'kim-removed'          => '<div class="fl-success"><p>Your KIM List entries have been removed.</p></div>',
         'adopt-submitted'      => '<div class="fl-success"><p>Thank you for your interest in adopting this fanlisting. Your application has been received.</p></div>',
         'contact-sent'         => '<div class="fl-success"><p>Your message has been sent. Thank you for getting in touch!</p></div>',
         'affiliate-apply-sent' => '<div class="fl-success"><p>Your application has been received. Thank you!</p></div>',
+    ];
+
+    /**
+     * The moments a listing's Success Message covers, in the order its forms
+     * come: Join, Update (saved, held, removed), Reset (link sent, password
+     * set), code donation and adoption. Each is a part of the default
+     * message (defaultListingTemplate()).
+     *
+     * @var list<string>
+     */
+    public const LISTING_ACTIONS = [
+        'joined-pending',
+        'updated',
+        'updated-pending',
+        'removed',
+        'reset-sent',
+        'reset-done',
+        'code-submitted',
+        'adopt-submitted',
     ];
 
     /**
@@ -98,6 +123,52 @@ final class SuccessRenderer
     }
 
     /**
+     * The default listing Success Message: one part for each moment in
+     * LISTING_ACTIONS, each holding that moment's built-in message, one part to
+     * a line. Drawn for any of those moments, it gives exactly that moment's
+     * built-in message, apart from the line breaks around it.
+     */
+    public static function defaultListingTemplate(): string
+    {
+        $parts = [];
+        foreach (self::LISTING_ACTIONS as $action) {
+            $condition = str_replace('-', '_', $action);
+            $parts[]   = '{if_' . $condition . '}' . self::DEFAULTS[$action] . '{/if_' . $condition . '}';
+        }
+
+        return implode("\n", $parts);
+    }
+
+    /**
+     * Whether drawn HTML shows a fan nothing at all. It reads the markup, not
+     * the CSS, so it can't know what a style hides:
+     *
+     * - comments, and <script> and <style> elements with what's in them, show nothing;
+     * - an <img> or inline <svg> tag shows something;
+     * - otherwise what's left is the text, with entities decoded, and every
+     *   Unicode space, separator, control and format character taken out (the
+     *   no-break space that &nbsp; and &#160; become, zero-width spaces and
+     *   joiners, the BOM). Anything left shows.
+     *
+     * Text that isn't valid UTF-8 counts as showing something, so an owner's
+     * message is never swapped for the built-in one by mistake.
+     */
+    public static function showsNothing(string $html): bool
+    {
+        $markup = preg_replace(['/<!--.*?-->/s', '/<(script|style)\b[^>]*>.*?<\/\1\s*>/is'], '', $html);
+        if ($markup === null) {
+            return false;
+        }
+        if (preg_match('/<(?:img|svg)[\s\/>]/i', $markup) === 1) {
+            return false;
+        }
+
+        $text = html_entity_decode(strip_tags($markup), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+
+        return preg_replace('/[\s\p{Z}\p{Cc}\p{Cf}]+/u', '', $text) === '';
+    }
+
+    /**
      * Renders success HTML for the given action.
      *
      * @param array<string, string> $context  plain-text token values — escaped by TemplateEngine
@@ -107,10 +178,11 @@ final class SuccessRenderer
         string $action,
         array $context = [],
     ): string {
-        $action = self::RETIRED_ACTIONS[$action] ?? $action;
+        $action  = self::RETIRED_ACTIONS[$action] ?? $action;
+        $builtIn = self::DEFAULTS[$action] ?? '<div class="fl-success"><p>Done.</p></div>';
 
         if ($template === '') {
-            return self::DEFAULTS[$action] ?? '<div class="fl-success"><p>Done.</p></div>';
+            return $builtIn;
         }
 
         // Build action-based conditions: 'joined-pending' → condition key 'joined_pending'
@@ -145,6 +217,10 @@ final class SuccessRenderer
             'aff_email'     => '',
         ], array_map('strval', $context));
 
-        return TemplateEngine::render($template, $escaped, [], $conditions);
+        $html = TemplateEngine::render($template, $escaped, [], $conditions);
+
+        // Nothing for this moment (its part deleted, or a message that only
+        // covers others): the built-in message, never an empty box.
+        return self::showsNothing($html) ? $builtIn : $html;
     }
 }

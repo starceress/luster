@@ -28,11 +28,12 @@ use Luster\Repositories\ListingRepo;
 use Luster\Repositories\ListingSettingsRepo;
 use Luster\Repositories\FanPasswordResetRepo;
 use Luster\Repositories\MemberRepo;
+use Luster\Repositories\SiteSettingsRepo;
 use Luster\Support\FormGuard;
 use Luster\Support\ListingFormUrlResolver;
+use Luster\Support\ListingSuccessMessage;
 use Luster\Support\MemberAddressBusy;
 use Luster\Support\MemberStorageUnavailable;
-use Luster\Support\SuccessRenderer;
 
 /**
  * Fan password reset — allows fans to recover access when they forget their password.
@@ -103,7 +104,7 @@ final class ResetController
 
         if ($rateLimit->isBlocked($ip, RateLimit::ACTION_PUBLIC_RESET)) {
             $session->remove('lstr_embed_return_to');
-            $session->set('lstr_flash_success_html:' . $marker, SuccessRenderer::render('', 'reset-sent'));
+            $session->set('lstr_flash_success_html:' . $marker, $this->successMessage()->render($listing, 'reset-sent'));
             return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $formUrl);
         }
 
@@ -111,7 +112,7 @@ final class ResetController
         $guard = new FormGuard($this->app->getDatabase());
         if ($guard->isTrapped($request)) {
             $session->remove('lstr_embed_return_to');
-            $session->set('lstr_flash_success_html:' . $marker, SuccessRenderer::render('', 'reset-sent'));
+            $session->set('lstr_flash_success_html:' . $marker, $this->successMessage()->render($listing, 'reset-sent'));
             return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $formUrl);
         }
 
@@ -133,8 +134,7 @@ final class ResetController
         // Always redirect with the same neutral message so the block is not revealed.
         if ((new BlacklistRepo($this->app->getDatabase()))->isBlocked($email)) {
             $session->remove('lstr_embed_return_to');
-            $successTpl = $settingsRepo->getSuccessTemplate($listingId) ?? '';
-            $session->set('lstr_flash_success_html:' . $marker, SuccessRenderer::render($successTpl, 'reset-sent'));
+            $session->set('lstr_flash_success_html:' . $marker, $this->successMessage()->render($listing, 'reset-sent'));
             return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $formUrl);
         }
 
@@ -203,8 +203,7 @@ final class ResetController
 
         // Always flash the same neutral message and redirect to host page — never reveal whether the email was found
         $session->remove('lstr_embed_return_to');
-        $successTpl = $settingsRepo->getSuccessTemplate($listingId) ?? '';
-        $session->set('lstr_flash_success_html:' . $marker, SuccessRenderer::render($successTpl, 'reset-sent'));
+        $session->set('lstr_flash_success_html:' . $marker, $this->successMessage()->render($listing, 'reset-sent'));
         return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $formUrl);
     }
 
@@ -342,12 +341,18 @@ final class ResetController
         $rateLimit->clear($ip, RateLimit::ACTION_PUBLIC_RESET);
 
         $session->remove('lstr_embed_return_to');
-        $successTpl = (new ListingSettingsRepo($this->app->getDatabase()))->getSuccessTemplate($listingId) ?? '';
-        $session->set('lstr_flash_success_html:' . $marker, SuccessRenderer::render($successTpl, 'reset-done', [
-            'listing_title' => $listing->title,
-            'listing_url'   => $listing->url,
-        ]));
+        $session->set('lstr_flash_success_html:' . $marker, $this->successMessage()->render($listing, 'reset-done'));
         return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $resetPageUrl);
     }
 
+    /**
+     * The listing's Success Message. A reset request shows the same one whether the
+     * address was found, blocked, rate limited or caught by the trap.
+     */
+    private function successMessage(): ListingSuccessMessage
+    {
+        $db = $this->app->getDatabase();
+
+        return new ListingSuccessMessage(new ListingSettingsRepo($db), new SiteSettingsRepo($db));
+    }
 }
