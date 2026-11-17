@@ -7,7 +7,10 @@ namespace Luster\Tests\RealDatabase;
 use Luster\Import\FanaticallyTemplateTranslator;
 use Luster\Import\TemplateContracts;
 use Luster\Import\TemplateRescueScope;
+use Luster\Repositories\ListingRepo;
+use Luster\Repositories\ListingSettingsRepo;
 use Luster\Repositories\SiteSettingsRepo;
+use Luster\Support\ListingSuccessMessage;
 use Luster\Support\SampleTemplateData;
 
 /**
@@ -53,7 +56,8 @@ final class TemplateContractsCheck
         $report->section('Imported templates only use tokens their pages fill');
 
         $listed = array_keys(TemplateContracts::pages());
-        $drawn  = array_keys(self::PAGES);
+        // The Success Message has no embed of its own (checkSuccessMessage()).
+        $drawn  = [...array_keys(self::PAGES), 'success_template'];
         sort($listed);
         sort($drawn);
         $report->check('every page template with a contract is checked here', $listed === $drawn,
@@ -113,6 +117,7 @@ final class TemplateContractsCheck
             self::checkOwnedPages($report, $site, $listing, $pastListing);
             self::checkJoinedPage($report, $site);
             self::checkWishlistPage($report, $site);
+            self::checkSuccessMessage($report, $site, $listing);
             self::checkPinsRenderTheSame($report, $site, $listing);
         } finally {
             $pdo->prepare('DELETE FROM lstr_listing_lifecycle WHERE fanlisting_id = ?')->execute([$pastListing]);
@@ -818,6 +823,49 @@ final class TemplateContractsCheck
         }
 
         return implode("\n", $parts);
+    }
+
+    /**
+     * A listing's Success Message, which no embed shows without a real form sent, so
+     * it's drawn through ListingSuccessMessage, the one place every listing form draws
+     * it. Saved as the listing's own with a part for each moment on its list, each
+     * holding its own marker and every value token. Each moment must show its marker
+     * and no other's, with every token filled. Put back afterwards.
+     */
+    private static function checkSuccessMessage(Report $report, LusterSite $site, int $listing): void
+    {
+        $key     = 'success_template';
+        $tokens  = TemplateContracts::tokens($key) ?? [];
+        $values  = array_values(array_filter($tokens, static fn(string $t): bool => !str_starts_with($t, '{if_') && !str_starts_with($t, '{/if_')));
+        $parts   = [];
+        $markers = []; // moment => its marker
+        foreach ($tokens as $token) {
+            if (preg_match('/^\{if_(\w+)\}$/', $token, $m) === 1) {
+                // Closed with a colon, so one marker is never part of another
+                // (updated, updated_pending).
+                $markers[str_replace('_', '-', $m[1])] = 'contract-check-success:' . $m[1] . ':';
+                $parts[] = $token . '<p>' . end($markers) . ' [' . implode('] [', $values) . ']</p>{/if_' . $m[1] . '}';
+            }
+        }
+
+        $db      = $site->luster();
+        $message = new ListingSuccessMessage(new ListingSettingsRepo($db), new SiteSettingsRepo($db));
+        $row     = (new ListingRepo($db, $site->config()))->getById($listing);
+        if (!$report->check($key . ': the listing to draw it for is there', $row !== null)) {
+            return;
+        }
+        $before = self::save($site, $key, 'listing', $listing, implode("\n", $parts));
+        try {
+            foreach ($markers as $action => $marker) {
+                $html   = $message->render($row, $action);
+                $left   = array_values(array_filter($tokens, static fn(string $t): bool => str_contains($html, $t)));
+                $others = array_values(array_filter($markers, static fn(string $m): bool => $m !== $marker && str_contains($html, $m)));
+                $report->check("{$key}: {$action} draws its own part", str_contains($html, $marker) && $others === [], $html);
+                $report->check("{$key}: {$action} fills every token on its list (" . count($tokens) . ')', $left === [], 'left as typed: ' . implode(' ', $left));
+            }
+        } finally {
+            self::save($site, $key, 'listing', $listing, $before);
+        }
     }
 
     /**

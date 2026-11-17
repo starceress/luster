@@ -19,6 +19,7 @@ use Luster\Core\TemplateEngine;
 use Luster\Repositories\EmailTemplateRepo;
 use Luster\Repositories\ListingSettingsRepo;
 use Luster\Repositories\SiteSettingsRepo;
+use Luster\Support\SuccessRenderer;
 
 /**
  * Translates Fanatically template tokens to Luster equivalents.
@@ -943,6 +944,86 @@ final class FanaticallyTemplateTranslator
                 . 'a new password comes after it and is Luster\'s own, so your design reaches only the first step.',
         ],
     ];
+
+    /**
+     * The Fanatically pages that had a thank-you message of the owner's, which comes
+     * over as Luster's Success Message (composeSuccess()): file name => type. In the
+     * order a place's message is carried: the first of these a level has, readable,
+     * carries it (ImportController).
+     *
+     * @var array<string, string>
+     */
+    public const SUCCESS_FILES = [
+        'join.php'     => 'join_form',
+        'update.php'   => 'update_form',
+        'lostpass.php' => 'reset_form',
+        'delete.php'   => 'delete_form',
+    ];
+
+    /**
+     * How Fanatically drew each of those pages after it was sent, for each moment of
+     * Luster's Success Message it covers (show-fanatically-*.php): the conditions in
+     * Fanatically's own order, each on or off; which of them holds the owner's words
+     * for that moment ('own'); and whether {form} drew Fanatically's own sentence
+     * there ('sentence'). Only Update did: its {form} always holds Fanatically's
+     * "updated" or "awaiting approval" sentence, and its {if_success} and {if_pending}
+     * were extra words beside it (Star's S1 keeps Luster's sentence where it was).
+     * Join, Lost Password and Delete drew an empty {form} once sent.
+     *
+     * Keyed by Luster's moment (SuccessRenderer::LISTING_ACTIONS).
+     *
+     * @var array<string, array<string, array{own: string, conditions: array<string, bool>, sentence: bool}>>
+     */
+    private const SUCCESS_MOMENTS = [
+        'join_form' => [
+            'joined-pending' => ['own' => 'success', 'conditions' => ['success' => true, 'form' => false], 'sentence' => false],
+        ],
+        'update_form' => [
+            'updated'         => ['own' => 'success', 'conditions' => ['success' => true, 'pending' => false, 'form' => true], 'sentence' => true],
+            'updated-pending' => ['own' => 'pending', 'conditions' => ['success' => false, 'pending' => true, 'form' => true], 'sentence' => true],
+        ],
+        'reset_form' => [
+            'reset-sent' => ['own' => 'success', 'conditions' => ['success' => true, 'form' => false], 'sentence' => false],
+        ],
+        'delete_form' => [
+            'removed' => ['own' => 'success', 'conditions' => ['success' => true, 'form' => false], 'sentence' => false],
+        ],
+    ];
+
+    /**
+     * The tokens each of those pages filled, as Luster's Success Message fills them.
+     * {listing_url} only on Join, the one page Fanatically filled it on (elsewhere it
+     * showed as typed, so it can't come over). {subject} has no match: a Success
+     * Message doesn't fill it. No conditions: any left after drawing the moment is
+     * one Fanatically didn't have there, so the message can't come over.
+     *
+     * @var array<string, array<string, string>>
+     */
+    private const SUCCESS_TOKEN_MAPS = [
+        'join_form'   => ['{title}' => '{listing_title}', '{listing_url}' => '{listing_url}'],
+        'update_form' => ['{title}' => '{listing_title}'],
+        'reset_form'  => ['{title}' => '{listing_title}'],
+        'delete_form' => ['{title}' => '{listing_title}'],
+    ];
+
+    /**
+     * Fanatically's own thank-you block in each page it ships, spaces evened out
+     * (sameWords()). A message that's only this isn't the owner's words, so Luster
+     * keeps its own sentence there, as it does for an untouched default file. The
+     * Fanatically download test checks these against the real files. Update ships
+     * none.
+     *
+     * @var array<string, string>
+     */
+    private const FANATICALLY_DEFAULT_MESSAGES = [
+        'join_form'   => '<div class="fan-success"><p>Thank you for joining <strong>{title}</strong>!</p></div>',
+        'reset_form'  => '<div class="fan-success"><p>If that email address is registered with <strong>{title}</strong>, a new password has been sent to it.</p></div>',
+        'delete_form' => '<div class="fan-success"><p>You have been removed from <strong>{title}</strong>. A confirmation email has been sent to your address.</p></div>',
+    ];
+
+    /** What marks the owner's words while a moment is drawn. A file holding a NUL can't come over. */
+    private const SUCCESS_OPEN  = "\0open\0";
+    private const SUCCESS_CLOSE = "\0close\0";
 
     /**
      * Tokens that indicate an unsupported structure when present in a template body.
@@ -1964,6 +2045,297 @@ final class FanaticallyTemplateTranslator
             commentsRemoved:      $comments,
             leftOut:              $leftOut,
             notes:                $notes,
+        );
+    }
+
+    // -------------------------------------------------------------------------
+    // The Success Message
+    // -------------------------------------------------------------------------
+
+    /**
+     * One place's Success Message, made from the thank-you messages in the pages
+     * Fanatically used there (SUCCESS_FILES). For a fanlisting folder that's each page
+     * from the folder when it has one, else the site-wide one, as Fanatically looked
+     * them up; the caller works that out. Each is given as its text, as Fanatically's
+     * untouched default ('default'), or as one that couldn't be read ('unreadable').
+     *
+     * Each moment the owner wrote words for becomes a part ({if_joined_pending}...),
+     * in the order of Luster's default message, so a moment they didn't write keeps
+     * Luster's sentence (SuccessRenderer's blank-moment fallback). Null when there
+     * are no words of the owner's at all: nothing to bring.
+     *
+     * One page that can't come over (unreadable, or a message Luster can't show the
+     * way Fanatically did) means none of it comes over (Star's S3): the rest alone
+     * would show Luster's sentence where Fanatically showed the owner's words. Then
+     * translatedContent is empty, since there's no one file it was made from.
+     *
+     * @param list<array{type: string, name: string, state: string, content?: string}> $files
+     *        one per page kind; name is the file as the owner knows it (moon/join.php)
+     */
+    public function composeSuccess(array $files): ?TranslationResult
+    {
+        $moments = [];
+        $notes   = [];
+        $seen    = [];
+        foreach ($files as $file) {
+            $type = $file['type'];
+            if (!isset(self::SUCCESS_MOMENTS[$type]) || isset($seen[$type])) {
+                throw new \InvalidArgumentException('Expected one page of each kind with a thank-you message, got ' . $type);
+            }
+            $seen[$type] = true;
+            if ($file['state'] === 'default') {
+                continue;
+            }
+            if ($file['state'] !== 'text') {
+                return $this->refusedSuccess(sprintf('%s couldn\'t be read, so Luster can\'t tell what its thank-you message said.', $file['name']), [], false);
+            }
+            $pieces = $this->successPieces($type, (string) ($file['content'] ?? ''), $file['name']);
+            if ($pieces['reason'] !== null) {
+                return $this->refusedSuccess($pieces['reason'], $pieces['unmapped'], $pieces['php']);
+            }
+            $moments += $pieces['moments'];
+            array_push($notes, ...$pieces['notes']);
+        }
+        if ($moments === []) {
+            return null;
+        }
+
+        $parts = [];
+        foreach (SuccessRenderer::LISTING_ACTIONS as $action) {
+            if (isset($moments[$action])) {
+                $condition = str_replace('-', '_', $action);
+                $parts[]   = '{if_' . $condition . "}\n" . $moments[$action] . "\n{/if_" . $condition . '}';
+            }
+        }
+        $message = implode("\n", $parts);
+        // Each part was measured before it was built (successPieces()), so this is at
+        // most five parts' worth; together they must still fit one template.
+        if (strlen($message) > self::MAX_TEMPLATE_BYTES) {
+            return $this->refusedSuccess(sprintf(
+                'Together, your thank-you messages would be %s bytes, more than the %s Luster can keep in one template.',
+                number_format(strlen($message)),
+                number_format(self::MAX_TEMPLATE_BYTES),
+            ), [], false);
+        }
+        if (isset($moments['reset-sent'])) {
+            $notes[] = 'Fanatically emailed a new password, and Luster emails a link to choose one, so check the words of your message for '
+                . lcfirst(SuccessRenderer::LISTING_ACTION_LABELS['reset-sent']) . '.';
+        }
+
+        return new TranslationResult(
+            translatedContent:    $message,
+            unmappedTokens:       [],
+            containsPhp:          false,
+            unsupportedStructure: false,
+            targetTemplateKey:    'success_template',
+            importable:           true,
+            notes:                $notes,
+        );
+    }
+
+    /**
+     * The owner's thank-you words in one page, for each moment it covers, in Luster's
+     * tokens. Each moment is drawn the way Fanatically drew the page once it was sent
+     * (fanatically_parse_template(): each condition in its order, from {if_x} to the
+     * first {/if_x}, kept when on and removed when off), with the moment's own blocks
+     * marked, so what's left of them can be picked out (drawMoment()). A block inside
+     * one that's off ({if_form} once someone has joined, {if_pending} after an update
+     * that saved) gives nothing, as it showed nothing. The rest of the page (headings,
+     * wrappers) belongs to the form template, so it isn't part of the message.
+     *
+     * {form} draws nothing, except on Update, where Luster's sentence for the moment
+     * goes where Fanatically's own was (SUCCESS_MOMENTS); a moment that would draw it
+     * twice can't come over. A moment with nothing of the owner's to show, or only
+     * Fanatically's own default words, has no part.
+     *
+     * When the page's message can't come over, 'reason' says why, naming the moment,
+     * and 'moments' is empty.
+     *
+     * @return array{moments: array<string, string>, reason: ?string, unmapped: list<string>, php: bool, notes: list<string>}
+     */
+    public function successPieces(string $type, string $content, string $name): array
+    {
+        $spec = self::SUCCESS_MOMENTS[$type] ?? throw new \InvalidArgumentException('Not a page with a thank-you message: ' . $type);
+        $refuse = static fn(string $reason, array $unmapped = [], bool $php = false): array
+            => ['moments' => [], 'reason' => $reason, 'unmapped' => $unmapped, 'php' => $php, 'notes' => []];
+
+        [$working] = FanaticallyPageCleanup::stripComments($type, $content);
+        if (str_contains($working, "\0")) {
+            return $refuse(sprintf('%s has a character Luster can\'t read in it (a NUL), so Luster can\'t tell what its thank-you message said.', $name));
+        }
+        // Picked out, a block whose tag sits inside an HTML tag (or a script or
+        // style) would carry half of that tag with it.
+        foreach (array_unique(array_column($spec, 'own')) as $own) {
+            foreach (['{if_' . $own . '}', '{/if_' . $own . '}'] as $tag) {
+                if (FanaticallyPageCleanup::inMarkup($working, $tag)) {
+                    return $refuse(sprintf('%s has %s inside an HTML tag (or a script or style), so Luster can\'t pick its thank-you message out.', $name, $tag));
+                }
+            }
+        }
+
+        $map     = self::SUCCESS_TOKEN_MAPS[$type];
+        $moments = [];
+        $notes   = [];
+        foreach ($spec as $action => $moment) {
+            $what     = sprintf('your message for %s in %s', lcfirst(SuccessRenderer::LISTING_ACTION_LABELS[$action]), $name);
+            $segments = self::drawMoment($working, $moment);
+            if ($segments === null) {
+                return $refuse(sprintf('%s sits in conditions that don\'t open and close in order, so Luster can\'t tell when Fanatically showed it.', ucfirst($what)));
+            }
+            $words = array_column(array_filter($segments, static fn(array $s): bool => $s[0] === 'words'), 1);
+            // Nothing of the owner's showed here: no block, or only empty ones (an Update
+            // {if_success} inside {if_pending} leaves an empty pending block), or only
+            // {form}, which is Fanatically's sentence or nothing. A block that wraps
+            // {form} in markup counts: on Update that's the owner's design around the
+            // sentence, which is what its {if_success} and {if_pending} were for.
+            if (trim(str_replace('{form}', '', implode('', $words))) === '') {
+                continue;
+            }
+            if (isset(self::FANATICALLY_DEFAULT_MESSAGES[$type]) && self::sameWords(implode("\n", $words)) === self::FANATICALLY_DEFAULT_MESSAGES[$type]) {
+                $notes[] = sprintf('%s is Fanatically\'s default, so Luster keeps its own sentence there.', ucfirst($what));
+                continue;
+            }
+
+            $text     = implode("\n", array_map(static fn(array $s): string => $s[0] === 'words' ? $s[1] : '{form}', $segments));
+            $sentence = '';
+            if ($moment['sentence']) {
+                $forms = substr_count($text, '{form}');
+                if ($forms > 1) {
+                    return $refuse(sprintf('%s comes with {form} more than once, where Fanatically showed its own sentence, and Luster can only put its sentence in one place.', ucfirst($what)));
+                }
+                if ($forms === 1 && FanaticallyPageCleanup::inMarkup($text, '{form}')) {
+                    return $refuse(sprintf('%s has {form} inside an HTML tag (or a script or style), where Luster can\'t put its sentence.', ucfirst($what)));
+                }
+                if ($forms === 1) {
+                    $sentence = SuccessRenderer::defaultTemplate($action);
+                    $notes[]  = sprintf('%s keeps Luster\'s own sentence with it, where Fanatically showed its own.', ucfirst($what));
+                }
+            }
+            // At most one copy on Update, any number drawing nothing elsewhere.
+            $text = str_replace('{form}', $sentence, $text);
+
+            if ($this->detectPhp($text)) {
+                return $refuse(sprintf('%s has PHP in it, which Luster doesn\'t run.', ucfirst($what)), [], true);
+            }
+            $unmapped = $this->unmappedTokens($text, $map, 'success_template');
+            if ($unmapped !== []) {
+                return $refuse(sprintf('%s uses %s, which Luster\'s Success Message doesn\'t fill.', ucfirst($what), self::tokensForReason($unmapped)), $unmapped);
+            }
+            $projected = $this->projectedLength($text, $map);
+            if ($projected > self::MAX_TEMPLATE_BYTES) {
+                return $refuse(sprintf(
+                    'Translated, %s would be %s bytes, more than the %s Luster can keep in one template.',
+                    $what,
+                    number_format($projected),
+                    number_format(self::MAX_TEMPLATE_BYTES),
+                ));
+            }
+            $translated = trim(strtr($text, $map));
+            // Only markup, spaces or an empty block: Luster would show its sentence
+            // anyway. (Never with Luster's sentence in it, which shows.)
+            if (SuccessRenderer::showsNothing($translated)) {
+                continue;
+            }
+            $moments[$action] = $translated;
+        }
+
+        return ['moments' => $moments, 'reason' => null, 'unmapped' => [], 'php' => false, 'notes' => $notes];
+    }
+
+    /**
+     * Each page's tokens as the Success Message fills them, so a test can check every
+     * value is one it does.
+     *
+     * @return array<string, array<string, string>>
+     */
+    public static function successTokenMaps(): array
+    {
+        return self::SUCCESS_TOKEN_MAPS;
+    }
+
+    /**
+     * One moment of a page, drawn the way Fanatically drew it: what's left of the
+     * owner's blocks for it ('words'), and on Update each {form} drawn outside them
+     * ('form'), in page order. The moment's own blocks are wrapped in marks as they're
+     * kept, and every condition after can still remove them, as Fanatically's did.
+     * Null when a pattern fails, or the marks come out crossed (conditions that don't
+     * nest in order cut one in half), so Luster can't tell what showed.
+     *
+     * @param array{own: string, conditions: array<string, bool>, sentence: bool} $moment
+     * @return list<array{0: string, 1: string}>|null
+     */
+    private static function drawMoment(string $page, array $moment): ?array
+    {
+        foreach ($moment['conditions'] as $name => $on) {
+            $pattern = '/\{if_' . preg_quote($name, '/') . '\}(.*?)\{\/if_' . preg_quote($name, '/') . '\}/s';
+            $page    = preg_replace_callback(
+                $pattern,
+                static fn(array $m): string => !$on ? '' : ($name === $moment['own'] ? self::SUCCESS_OPEN . $m[1] . self::SUCCESS_CLOSE : $m[1]),
+                $page,
+            );
+            if (!is_string($page)) {
+                return null;
+            }
+        }
+
+        $parts = preg_split(
+            '/(' . preg_quote(self::SUCCESS_OPEN, '/') . '|' . preg_quote(self::SUCCESS_CLOSE, '/') . ')/',
+            $page,
+            -1,
+            PREG_SPLIT_DELIM_CAPTURE,
+        );
+        if ($parts === false) {
+            return null;
+        }
+        $segments = [];
+        $inside   = false;
+        $forms    = 0;
+        foreach ($parts as $part) {
+            if ($part === self::SUCCESS_OPEN || $part === self::SUCCESS_CLOSE) {
+                if (($part === self::SUCCESS_OPEN) === $inside) {
+                    return null;
+                }
+                $inside = !$inside;
+                continue;
+            }
+            if ($inside) {
+                $segments[] = ['words', $part];
+                continue;
+            }
+            // Outside the owner's words only {form} matters, and only where it drew
+            // Fanatically's sentence. Two are enough to refuse, so no more are kept.
+            for ($n = $moment['sentence'] ? substr_count($part, '{form}') : 0; $n > 0 && $forms < 2; $n--) {
+                $segments[] = ['form', ''];
+                $forms++;
+            }
+        }
+
+        return $inside ? null : $segments;
+    }
+
+    /** Markup with its spaces evened out: runs made one space, none between tags, none at the ends. */
+    private static function sameWords(string $html): string
+    {
+        $even = (string) preg_replace('/\s+/', ' ', $html);
+
+        return trim((string) preg_replace('/>\s+</', '><', $even));
+    }
+
+    /**
+     * A Success Message that can't come over, with why (Star's S3: all of it or none).
+     *
+     * @param list<string> $unmapped
+     */
+    private function refusedSuccess(string $reason, array $unmapped, bool $php): TranslationResult
+    {
+        return new TranslationResult(
+            translatedContent:    '',
+            unmappedTokens:       $unmapped,
+            containsPhp:          $php,
+            unsupportedStructure: false,
+            targetTemplateKey:    'success_template',
+            importable:           false,
+            manualOnlyReason:     $reason . ' Luster brings a Success Message whole or not at all, so copy your thank-you messages by hand.',
         );
     }
 

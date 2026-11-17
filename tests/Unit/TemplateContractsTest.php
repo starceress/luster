@@ -159,7 +159,7 @@ final class TemplateContractsTest extends TestCase
         $pages = TemplateContracts::pages();
         foreach (['stats_template', 'collective_stats_template', 'owned_template', 'joined_template',
                   'affiliates_section_template', 'codes_template', 'wishlist_template',
-                  'join_form_template', 'update_form_template', 'reset_form_template'] as $key) {
+                  'join_form_template', 'update_form_template', 'reset_form_template', 'success_template'] as $key) {
             self::assertArrayHasKey($key, $pages);
         }
     }

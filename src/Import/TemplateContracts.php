@@ -21,7 +21,8 @@ use Luster\Support\OwnerNotice;
  * Page templates are listed by hand, from the code that draws them (public/embed/*.php
  * and the renderers they call). The real-database check (TemplateContractsCheck) saves
  * a template holding every token listed here into each destination, draws the real
- * embed, and fails if any of them is still in the page, so a list can't claim a token
+ * embed (the Success Message through ListingSuccessMessage, which every listing form
+ * calls), and fails if any of them is still in the page, so a list can't claim a token
  * its page doesn't fill.
  *
  * Email templates are taken from the builder their emails use, so they can't drift.
@@ -122,6 +123,19 @@ final class TemplateContracts
             'needs_one_of' => [],
             'why'          => "This page has no {form}, so there's nowhere for Luster to put its form. Saved as it is, your "
                 . "Reset page would have no form. Copy your design around Luster's form by hand.",
+        ],
+        // A listing's Success Message, shown by every listing form once it's sent
+        // (Support\ListingSuccessMessage, the one place they all draw it). Only the
+        // moments the Fanatically import writes (FanaticallyTemplateTranslator::
+        // composeSuccess()); {fan_name} and {action} are filled too, but nothing maps to
+        // them. No embed shows it without a real form sent, so the real-database check
+        // draws it through ListingSuccessMessage.
+        'success_template' => [
+            'values'       => ['listing_title', 'listing_url'],
+            'conditions'   => ['joined_pending', 'updated', 'updated_pending', 'removed', 'reset_sent'],
+            'needs'        => [],
+            'needs_one_of' => [],
+            'why'          => '',
         ],
     ];
 
