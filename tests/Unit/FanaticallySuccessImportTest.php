@@ -338,7 +338,8 @@ final class FanaticallySuccessImportTest extends TestCase
 
         $page = $this->previewPage($controller);
         self::assertStringContainsString('Not matched to a listing', $page);
-        self::assertStringContainsString('download?upload=' . $_SESSION['lstr_tpl_rescue_handle'] . '&amp;id=' . $this->rowOf('moon/templates/delete.php') . '"', (string) strstr($page, 'Not matched to a listing'));
+        // The message is the part that's waiting, so that's what its download gives.
+        self::assertStringContainsString('download?upload=' . $_SESSION['lstr_tpl_rescue_handle'] . '&amp;id=' . $this->rowOf('moon/templates/delete.php') . '&amp;dest=success_template"', (string) strstr($page, 'Not matched to a listing'));
     }
 
     // -----------------------------------------------------------------------

@@ -193,7 +193,8 @@ final class ZipTemplateReaderTest extends TestCase
 
         $entry = self::entry($reader, 'fanatically/templates/stats.php');
         self::assertFalse($entry['known']);
-        self::assertStringContainsString('can\'t tell which listing', (string) $entry['note']);
+        self::assertTrue($entry['unused'], 'Fanatically reads its templates from templates/display/, never from here');
+        self::assertStringContainsString('so this copy wasn\'t used', (string) $entry['note']);
     }
 
     public function testATemplatesFolderAtTheTopWithNoFolderAroundItIsListed(): void
@@ -579,7 +580,36 @@ final class ZipTemplateReaderTest extends TestCase
             'kind'   => 'stats.php',
             'level'  => ZipTemplateReader::LEVEL_LISTING,
             'folder' => 'moon',
+            'known'  => true,
+            'note'   => null,
+            'unused' => false,
         ]], $reader->getRejected());
+    }
+
+    /**
+     * A file too big to read keeps what its path says it is: a copy Fanatically
+     * never read where it is (at the top of its own templates folder, or a page it
+     * only reads site-wide in a fanlisting's folder) stays one, with its reason.
+     */
+    public function testAFileTooBigToReadStillSaysWhetherFanaticallyReadIt(): void
+    {
+        $big    = str_repeat('a', ZipTemplateReader::MAX_ENTRY_BYTES + 1);
+        $reader = $this->readZip([
+            'fanatically/templates/display/stats.php' => '<p>site</p>',
+            'fanatically/templates/stats.php'         => $big,
+            'moon/templates/owned-listings.php'       => $big,
+            'moon/templates/join.php'                 => $big,
+        ]);
+
+        $rejected = array_column($reader->getRejected(), null, 'path');
+        foreach (['fanatically/templates/stats.php', 'moon/templates/owned-listings.php'] as $path) {
+            self::assertFalse($rejected[$path]['known'], $path);
+            self::assertTrue($rejected[$path]['unused'], $path);
+            self::assertStringContainsString('wasn\'t used', (string) $rejected[$path]['note'], $path);
+        }
+        self::assertTrue($rejected['moon/templates/join.php']['known']);
+        self::assertFalse($rejected['moon/templates/join.php']['unused']);
+        self::assertNull($rejected['moon/templates/join.php']['note']);
     }
 
     public function testPathsDifferingOnlyInCapitalsAreBothRejected(): void

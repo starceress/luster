@@ -119,7 +119,7 @@ final class ZipTemplateReader
 
     /**
      * @var list<array{path: string, category: string, kind: string, level: string, folder: ?string,
-     *                 known: bool, note: ?string, content: string, sha256: string,
+     *                 known: bool, note: ?string, unused: bool, content: string, sha256: string,
      *                 state: string, reference: ?string, conflict: ?string}>
      */
     private array $entries = [];
@@ -172,7 +172,7 @@ final class ZipTemplateReader
      * reference: what decided it; see FanaticallyStockTemplates.
      *
      * @return list<array{path: string, category: string, kind: string, level: string, folder: ?string,
-     *                    known: bool, note: ?string, content: string, sha256: string,
+     *                    known: bool, note: ?string, unused: bool, content: string, sha256: string,
      *                    state: string, reference: ?string, conflict: ?string}>
      */
     public function getEntries(): array
@@ -184,7 +184,11 @@ final class ZipTemplateReader
      * Files that look like templates but couldn't be read, with the reason, and what
      * they are when the path says so.
      *
-     * @return list<array{path: string, reason: string, kind: ?string, level: ?string, folder: ?string}>
+     * known, note and unused are as for a file that could be read, so a copy
+     * Fanatically never read where it is isn't taken for that place's template.
+     *
+     * @return list<array{path: string, reason: string, kind: ?string, level: ?string, folder: ?string,
+     *                    known: bool, note: ?string, unused: bool}>
      */
     public function getRejected(): array
     {
@@ -358,6 +362,8 @@ final class ZipTemplateReader
                         'folder'    => $what['folder'],
                         'known'     => (bool) $what['known'],
                         'note'      => $what['note'],
+                        // A copy Fanatically never read where it is.
+                        'unused'    => !empty($what['unused']),
                         'content'   => $bytes,
                         'sha256'    => $sha,
                         'state'     => $state['state'],
@@ -479,6 +485,9 @@ final class ZipTemplateReader
             'kind'   => isset($what['kind']) ? (string) $what['kind'] : null,
             'level'  => isset($what['level']) ? (string) $what['level'] : null,
             'folder' => isset($what['folder']) ? (string) $what['folder'] : null,
+            'known'  => !empty($what['known']),
+            'note'   => isset($what['note']) ? (string) $what['note'] : null,
+            'unused' => !empty($what['unused']),
         ];
     }
 
@@ -589,7 +598,7 @@ final class ZipTemplateReader
      * category: 'display' / 'email' / 'style' for templates, 'default' (key) for a
      * shipped default, 'defaults_json'.
      *
-     * @return ?array{category: string, kind?: string, level?: string, folder?: ?string, known?: bool, note?: ?string, key?: string}
+     * @return ?array{category: string, kind?: string, level?: string, folder?: ?string, known?: bool, note?: ?string, unused?: bool, key?: string}
      */
     private function classify(string $path): ?array
     {
@@ -624,8 +633,8 @@ final class ZipTemplateReader
         if ($root !== null && ($folder === $root || self::isInside($folder, $root === '' ? 'admin' : $root . '/admin')
             || self::isInside($folder, $root === '' ? 'templates' : $root . '/templates'))) {
             return $folder === $root
-                ? self::listed('display', $file, self::LEVEL_LISTING, $folder,
-                    'This is in Fanatically\'s own templates folder, not a fanlisting\'s folder, so Luster can\'t tell which listing it belongs to.')
+                ? ['unused' => true] + self::listed('display', $file, self::LEVEL_LISTING, $folder,
+                    'This is in Fanatically\'s own templates folder, not a fanlisting\'s folder. Fanatically reads its templates from templates/display/ there, so this copy wasn\'t used.')
                 : null;
         }
         if ($folder === '') {
@@ -633,7 +642,7 @@ final class ZipTemplateReader
                 'Luster can\'t tell which fanlisting\'s folder this came from. Zip the fanlisting\'s folder itself, with its templates folder inside.');
         }
         if (!in_array($file, self::LISTING_NAMES, true)) {
-            return self::listed('display', $file, self::LEVEL_LISTING, $folder,
+            return ['unused' => true] + self::listed('display', $file, self::LEVEL_LISTING, $folder,
                 'Fanatically never reads ' . $file . ' from a fanlisting\'s folder, so this copy wasn\'t used.');
         }
 

@@ -11,6 +11,7 @@ use Luster\Core\Request;
 use Luster\Core\Response;
 use Luster\Import\FanaticallyTemplateTranslator;
 use Luster\Import\TemplateContracts;
+use Luster\Import\TemplateRescueGroups;
 use Luster\Import\TemplateRescueScope;
 use Luster\Import\ZipTemplateReader;
 use Luster\Repositories\EmailTemplateRepo;
@@ -451,7 +452,7 @@ final class FanaticallyTemplateApplyTest extends TestCase
         $page = html_entity_decode($this->previewPage($controller), ENT_QUOTES);
 
         self::assertStringNotContainsString("Won't reach", $page);
-        self::assertStringContainsString('never used this file, so it doesn\'t change anything', $page, 'The unreadable item is named, not counted');
+        self::assertStringContainsString('shows a plain list of links instead, so it doesn\'t change anything', $page, 'The unreadable item is named, not counted');
         self::assertStringContainsString("so your affiliate-item.php in this folder isn't used", $page);
         self::assertStringContainsString('Comes out the same as the site-wide one.', $page);
 
@@ -2597,7 +2598,7 @@ final class FanaticallyTemplateApplyTest extends TestCase
         'templates/display/collective-codes.php'      => 'offered: site:collective_codes_template',
         'templates/display/collective-stats.php'      => 'offered: site:collective_stats_template',
         'templates/display/delete.php'                => 'copy by hand: No matching Luster template',
-        'templates/display/head.php'                  => 'copy by hand: Contains PHP',
+        'templates/display/head.php'                  => 'copy by hand: Fanatically put this inside each page\'s head',
         'templates/display/join.php'                  => 'offered: site:listing_default_join_form_template',
         'templates/display/joined.php'                => 'offered: site:joined_template',
         'templates/display/kim-item.php'              => 'copy by hand: No matching Luster template',
@@ -2716,6 +2717,7 @@ final class FanaticallyTemplateApplyTest extends TestCase
                 str_starts_with($section, '<h2 class="section-heading">Copy by hand')                  => 'copy by hand',
                 str_starts_with($section, '<summary class="chevron-head">Fanatically\'s own defaults') => 'default',
                 str_starts_with($section, '<h2 class="section-heading">Not matched')                   => 'not matched',
+                str_starts_with($section, '<h2 class="section-heading">Fanatically didn\'t use these') => 'not used',
                 str_starts_with($section, '<h2 class="section-heading">Files Luster couldn\'t read')   => 'couldn\'t read',
                 default                                                                                => null,
             };
@@ -2921,6 +2923,313 @@ final class FanaticallyTemplateApplyTest extends TestCase
         $form = (string) strstr((string) strstr($page, 'Templates ready to import'), '</form>', true);
         preg_match_all('~name="pick\[[^\]"]+\]" value="\d+"~', $form, $inputs);
         self::assertSame(substr_count($form, '<code class="mono-sm">'), count($inputs[0]));
+    }
+
+    /**
+     * Fanatically's download, as it comes and with every file changed: each part at
+     * each place it can go, and each part with none, is in exactly one line, and every
+     * file in the upload is named by at least one (TemplateRescueGroups, 5C-2).
+     *
+     * @runInSeparateProcess
+     */
+    public function testEveryPartOfFanaticallysDownloadIsOneLineAndEveryFileIsNamed(): void
+    {
+        $controller = $this->makeController();
+        foreach ([false, true] as $changed) {
+            $this->uploadZip($controller, $this->fanaticallyDownload($changed));
+            $lines = $this->linesCoveringTheUpload($controller);
+            self::assertNotSame([], $lines);
+        }
+    }
+
+    /**
+     * A line in every group, from one upload: each file in the group it belongs to,
+     * the page's lists drawn from those lines, and the whole upload covered.
+     *
+     * @runInSeparateProcess
+     */
+    public function testEachFileIsInTheGroupThatSaysWhatHappensToIt(): void
+    {
+        $controller = $this->makeController();
+        $moon       = $this->addListing('Moon', 'https://site.net/moon/');
+        $this->addListing('Sun', 'https://site.net/sun/');
+        $f = 'fanatically/templates/display/';
+        $this->upload($controller, [
+            $f . 'stats.php'                                    => '<p>Site {title}</p>',
+            'moon/templates/stats.php'                          => '<p>Moon {title}</p>',
+            'sun/templates/stats.php'                           => '<p>Sun {title}</p>',
+            'moon/templates/owned-listings.php'                 => '<p>Never read from here</p>',
+            $f . 'members.php'                                  => '<p>{name}</p>',
+            $f . 'head.php'                                     => '<title>Mine</title>',
+            $f . 'owned-listings.php'                           => self::OWNED_PAGE,
+            $f . 'owned-listings-past.php'                      => '<div><?php echo "past"; ?>{content}</div>',
+            $f . 'owned-listing-item.php'                       => self::OWNED_ITEM,
+            $f . 'wishlist-item.php'                            => '<li>{subject}</li>',
+            $f . 'collective-wishlist-item.php'                 => '<li>Collective {subject}</li>',
+            $f . 'rules.php'                                    => str_repeat('x', 600 * 1024),
+            $f . 'kim.php'                                      => '<p>Stock KIM</p>',
+            'fanatically/admin/default-templates/display/kim.php' => '<p>Stock KIM</p>',
+        ]);
+        $this->matchFolders($controller, ['moon' => $moon]);
+
+        $lines = $this->linesCoveringTheUpload($controller);
+        $rows  = [];
+        foreach ($this->meta()['rows'] as $row) {
+            $rows[(int) $row['id']] = $row;
+        }
+        $groupsOf = static function (string $path) use ($lines, $rows): array {
+            $groups = [];
+            foreach ($lines as $line) {
+                if ($line['row'] !== null && $rows[$line['row']]['source_path'] === $path) {
+                    $groups[] = $line['group'] . ($line['part'] === null || $line['part'] === '' ? '' : ':' . $line['part']);
+                }
+            }
+            return $groups;
+        };
+        self::assertSame(['ready'], $groupsOf($f . 'stats.php'));
+        self::assertSame(['ready'], $groupsOf('moon/templates/stats.php'));
+        self::assertSame(['waiting'], $groupsOf('sun/templates/stats.php'));
+        self::assertSame(['unused'], $groupsOf('moon/templates/owned-listings.php'));
+        self::assertSame(['copy'], $groupsOf($f . 'members.php'));
+        self::assertSame(['copy'], $groupsOf($f . 'head.php'));
+        self::assertSame(['ready:owned_template'], $groupsOf($f . 'owned-listings.php'));
+        self::assertSame(['copy:past_owned_template'], $groupsOf($f . 'owned-listings-past.php'));
+        self::assertSame(['copy'], $groupsOf($f . 'owned-listing-item.php'), 'The item only for the past page, which can\'t come over');
+        self::assertSame(['unused'], $groupsOf($f . 'wishlist-item.php'));
+        self::assertSame(['stock'], $groupsOf($f . 'kim.php'));
+        self::assertSame(['unreadable'], array_column(array_filter($lines, static fn(array $l): bool => $l['rejected'] !== null), 'group'));
+
+        $page    = html_entity_decode($this->previewPage($controller), ENT_QUOTES);
+        $section = static function (string $heading) use ($page): string {
+            $from = strpos($page, '<h2 class="section-heading">' . $heading);
+            self::assertNotFalse($from, $heading);
+            $rest = substr($page, $from + 1);
+            $next = min(array_filter([strpos($rest, '<h2 class="section-heading">'), strpos($rest, '<details'), strlen($rest)], static fn($at): bool => $at !== false));
+            return substr($rest, 0, $next);
+        };
+        $copy   = $section('Copy by hand');
+        $unused = $section('Fanatically didn\'t use these');
+        foreach (['moon/templates/owned-listings.php', $f . 'wishlist-item.php'] as $path) {
+            self::assertStringContainsString($path, $unused);
+            self::assertStringNotContainsString($path . '<', $copy, $path . ' isn\'t to copy by hand');
+        }
+        self::assertStringContainsString('Fanatically never reads owned-listings.php from a fanlisting\'s folder', $unused);
+        self::assertStringContainsString('Fanatically put this inside each page\'s head', $copy);
+        self::assertSame(1, substr_count($copy, '<code class="mono-sm">' . $f . 'owned-listing-item.php</code>'), 'The item is listed once');
+        self::assertStringContainsString('Part of your past page in ' . $f . 'owned-listings-past.php, which can\'t come over', $copy);
+        self::assertStringNotContainsString('Comes over as part of', $copy, 'A line saying it can\'t come over doesn\'t also say it comes over');
+        self::assertStringContainsString('which can\'t come over: it has PHP in it.', $copy);
+        self::assertStringContainsString($f . 'rules.php', $section('Files Luster couldn\'t read'));
+        self::assertStringContainsString('It\'s still in your ZIP.', $section('Files Luster couldn\'t read'));
+        self::assertStringContainsString('sun/templates/stats.php', $section('Not matched to a listing'));
+    }
+
+    /**
+     * A site-wide affiliate-item.php is also the item of each folder's affiliates
+     * page, and of the collective page, with no item of its own. It's listed to copy
+     * by hand for each of those that can't come over, whatever the site-wide page
+     * does, and for one Luster couldn't read, which might draw it. It's unused only
+     * when no page draws it.
+     *
+     * @runInSeparateProcess
+     */
+    public function testASiteWideItemFollowsEveryPageThatDrawsIt(): void
+    {
+        $controller = $this->makeController();
+        $moon       = $this->addListing('Moon', 'https://site.net/moon/');
+        $f          = 'fanatically/templates/display/';
+        $item       = $f . 'affiliate-item.php';
+        $site       = [$item => '<li class="mine">{affiliate_name}</li>'];
+        $plain      = '<div>{affiliates_list}</div>';
+        $withPhp    = '<div><?php echo "hi"; ?>{affiliates}</div>';
+
+        // The site-wide page never draws it; a folder's page with PHP in it does.
+        $this->upload($controller, $site + [$f . 'affiliates.php' => $plain, 'moon/templates/affiliates.php' => $withPhp]);
+        $this->matchFolders($controller, ['moon' => $moon]);
+        self::assertSame(['copy'], $this->groupsOf($controller, $item));
+        self::assertStringContainsString('Part of your affiliates page in moon/templates/affiliates.php, which can\'t come over: it has PHP in it.', $this->sectionOf($controller, 'Copy by hand'));
+        self::assertStringNotContainsString('Fanatically didn\'t use these', $this->previewPage($controller));
+
+        // The site-wide page comes over; the collective page can't.
+        $this->upload($controller, $site + [$f . 'affiliates.php' => '<div class="site">{affiliates}</div>', $f . 'collective-affiliates.php' => $withPhp]);
+        self::assertSame(['ready'], $this->groupsOf($controller, $f . 'affiliates.php'));
+        self::assertSame(['copy'], $this->groupsOf($controller, $item));
+        self::assertStringContainsString('Part of your affiliates page in ' . $f . 'collective-affiliates.php, which can\'t come over', $this->sectionOf($controller, 'Copy by hand'));
+
+        // Only a folder's page Luster couldn't read might draw it.
+        $this->upload($controller, $site + [$f . 'affiliates.php' => $plain, 'moon/templates/affiliates.php' => str_repeat('x', 600 * 1024)]);
+        self::assertSame(['copy'], $this->groupsOf($controller, $item));
+        self::assertStringContainsString('Your affiliates page in moon/templates/affiliates.php may use it, but Luster couldn\'t read that page.', $this->sectionOf($controller, 'Copy by hand'));
+
+        // No page draws it.
+        $this->upload($controller, $site + [$f . 'affiliates.php' => $plain, 'moon/templates/affiliates.php' => $plain]);
+        self::assertSame(['unused'], $this->groupsOf($controller, $item));
+        self::assertStringContainsString('No page it\'s part of ever drew it', $this->sectionOf($controller, 'Fanatically didn\'t use these'));
+    }
+
+    /**
+     * A site-wide affiliate-item.php Luster couldn't read is unused only when no
+     * page that would draw it does: a folder's page with no item of its own draws it
+     * from there, whatever the site-wide page shows.
+     *
+     * @runInSeparateProcess
+     */
+    public function testASiteWideItemLusterCouldntReadIsUnusedOnlyWhenNoPageDrawsIt(): void
+    {
+        $controller = $this->makeController();
+        $f          = 'fanatically/templates/display/';
+        $files      = [$f . 'affiliates.php' => '<div>{affiliates_list}</div>', $f . 'affiliate-item.php' => str_repeat('x', 600 * 1024)];
+
+        $this->upload($controller, $files + ['moon/templates/affiliates.php' => '<div class="moon">{affiliates}</div>']);
+        self::assertSame([false], array_column($this->meta()['rejected'], 'unused'));
+        $this->linesCoveringTheUpload($controller);
+        self::assertStringContainsString($f . 'affiliate-item.php', $this->sectionOf($controller, 'Files Luster couldn\'t read'));
+
+        $this->upload($controller, $files + ['moon/templates/affiliates.php' => '<div class="moon">{affiliates_list}</div>']);
+        self::assertSame([true], array_column($this->meta()['rejected'], 'unused'));
+        $this->linesCoveringTheUpload($controller);
+        $unused = $this->sectionOf($controller, 'Fanatically didn\'t use these');
+        self::assertStringContainsString($f . 'affiliate-item.php', $unused);
+        self::assertStringContainsString('Every affiliates page that would use it shows a plain list of links instead', $unused);
+    }
+
+    /**
+     * A file Luster couldn't read is what its path says, like one it could: a copy at
+     * the top of Fanatically's own templates folder, or a page Fanatically only reads
+     * site-wide in a fanlisting's folder, is listed as one Fanatically didn't use, and
+     * doesn't make its folder one to match. One at the top of the ZIP is still a
+     * folder Luster can't tell.
+     *
+     * @runInSeparateProcess
+     */
+    public function testAFileTooBigToReadWhereFanaticallyNeverLooksIsUnusedAndNoFolder(): void
+    {
+        $controller = $this->makeController();
+        $f          = 'fanatically/templates/display/';
+        $big        = str_repeat('x', 600 * 1024);
+        $this->upload($controller, [
+            $f . 'stats.php'                    => '<p>Site {title}</p>',
+            'fanatically/templates/stats.php'   => $big,
+            'fanatically/templates/members.php' => '<p>A copy</p>',
+            'moon/templates/owned-listings.php' => $big,
+            'templates/stats.php'               => $big,
+        ]);
+
+        $lines    = $this->linesCoveringTheUpload($controller);
+        $rejected = array_column($this->meta()['rejected'], 'path');
+        $groupOf  = static function (string $path) use ($lines, $rejected): array {
+            $at = array_search($path, $rejected, true);
+            return array_column(array_filter($lines, static fn(array $l): bool => $l['rejected'] === $at), 'group');
+        };
+        self::assertSame(['unused'], $groupOf('fanatically/templates/stats.php'));
+        self::assertSame(['unused'], $groupOf('moon/templates/owned-listings.php'));
+        self::assertSame(['unreadable'], $groupOf('templates/stats.php'));
+        self::assertSame(['unused'], $this->groupsOf($controller, 'fanatically/templates/members.php'));
+
+        $folders = new \ReflectionMethod($controller, 'tplRescueFolders');
+        $folders->setAccessible(true);
+        self::assertSame([[], 0], $folders->invoke($controller, $this->meta()['rows'], $this->meta()['rejected']), 'No folder to match');
+        self::assertSame(['ready'], $this->groupsOf($controller, $f . 'stats.php'), 'The Global Template waits for no folder');
+
+        $unused = $this->sectionOf($controller, 'Fanatically didn\'t use these');
+        self::assertSame(3, substr_count($unused, 'so this copy wasn\'t used'));
+        self::assertStringContainsString('Folder: fanatically', $unused);
+        self::assertStringNotContainsString('Listing folder:', $unused);
+        self::assertStringContainsString('Luster couldn\'t read it either: It\'s over 512 KB.', $unused);
+    }
+
+    /**
+     * Each line's group for a readable file of the upload as it is now, part by part
+     * ('group:part' for a part that isn't the file itself).
+     *
+     * @return list<string>
+     */
+    private function groupsOf(ImportController $controller, string $path): array
+    {
+        $groups = [];
+        foreach ($this->linesCoveringTheUpload($controller) as $line) {
+            if ($line['row'] !== null && $line['row'] === $this->rowOf($path)) {
+                $groups[] = $line['group'] . ($line['part'] === null || $line['part'] === '' ? '' : ':' . $line['part']);
+            }
+        }
+
+        return $groups;
+    }
+
+    /** One section of the preview page, from its heading to the next. */
+    private function sectionOf(ImportController $controller, string $heading): string
+    {
+        $page = html_entity_decode($this->previewPage($controller), ENT_QUOTES);
+        $from = strpos($page, '<h2 class="section-heading">' . $heading);
+        self::assertNotFalse($from, $heading);
+        $rest = substr($page, $from + 1);
+        $next = min(array_filter([strpos($rest, '<h2 class="section-heading">'), strpos($rest, '<details'), strlen($rest)], static fn($at): bool => $at !== false));
+
+        return substr($rest, 0, $next);
+    }
+
+    /**
+     * The preview's lines for the upload as it is now, checked to cover all of it:
+     * each part at each place it can go (and each part with none) in exactly one
+     * line, every file named by at least one.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function linesCoveringTheUpload(ImportController $controller): array
+    {
+        $meta = $this->meta();
+        $rows = [];
+        foreach ($meta['rows'] as $row) {
+            $rows[(int) $row['id']] = $row;
+        }
+        $call = static function (string $method, mixed ...$args) use ($controller): mixed {
+            $step = new \ReflectionMethod($controller, $method);
+            $step->setAccessible(true);
+            return $step->invoke($controller, ...$args);
+        };
+        [$folders]      = $call('tplRescueFolders', $meta['rows'], $meta['rejected']);
+        $folderListings = $call('tplRescueFolderListings', $meta, $folders) ?? [];
+        $destinations   = $call('tplRescueDestinations', $meta['rows'], $folderListings);
+        $lines          = TemplateRescueGroups::lines($rows, $meta['rejected'], $destinations);
+
+        $want = [];
+        $offered = [];
+        foreach ($destinations as $id => $dest) {
+            foreach ($dest['candidates'] as $rowId) {
+                $offered[$rowId][TemplateRescueGroups::partFor($rows[$rowId], $dest['key'])][] = $id;
+            }
+        }
+        foreach ($rows as $rowId => $row) {
+            foreach (TemplateRescueGroups::partsOf($row) as $part) {
+                foreach ($offered[$rowId][$part] ?? [''] as $dest) {
+                    $want[] = $rowId . '|' . $part . '|' . $dest;
+                }
+            }
+        }
+        $got = [];
+        foreach ($lines as $line) {
+            if ($line['row'] !== null && $line['part'] !== null) {
+                $got[] = $line['row'] . '|' . $line['part'] . '|' . ($line['dest'] ?? '');
+            }
+        }
+        sort($want);
+        sort($got);
+        self::assertSame($want, $got, 'Each part at each place it can go, and each part with none, is in exactly one line');
+
+        $named = [];
+        foreach ($lines as $line) {
+            foreach ($line['files'] as $file) {
+                $named[$file] = true;
+            }
+        }
+        foreach ($rows as $rowId => $row) {
+            self::assertArrayHasKey('e' . $rowId, $named, $row['source_path'] . ' is named by a line');
+        }
+        foreach ($meta['rejected'] as $i => $entry) {
+            self::assertArrayHasKey('r' . $i, $named, $entry['path'] . ' is named by a line');
+        }
+
+        return $lines;
     }
 
     /** @return array<string, array{string}> */

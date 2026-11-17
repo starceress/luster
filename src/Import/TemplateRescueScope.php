@@ -156,6 +156,12 @@ final class TemplateRescueScope
             if (($entry['level'] ?? null) !== ZipTemplateReader::LEVEL_LISTING || !is_string($entry['kind'] ?? null)) {
                 continue;
             }
+            // Like a row: one Fanatically never read there (a copy at the top of its
+            // own templates folder, say) isn't a fanlisting's file, and doesn't make
+            // its folder one. An older saved preview's files have no 'known'.
+            if (array_key_exists('known', $entry) && empty($entry['known'])) {
+                continue;
+            }
             $folder = (string) ($entry['folder'] ?? '');
             $path   = (string) ($entry['path'] ?? '');
             // A page with a thank-you message Luster can't read changes its folder's
@@ -163,7 +169,7 @@ final class TemplateRescueScope
             if ($success && isset(FanaticallyTemplateTranslator::SUCCESS_FILES[$entry['kind']])) {
                 $files[] = ['folder' => $folder, 'column' => self::SUCCESS, 'state' => 'refused', 'path' => $path];
             }
-            // An affiliate-item.php its page never drew can't change what it looked like.
+            // An affiliate-item.php no page ever drew can't change what one looked like.
             if (!empty($entry['unused'])) {
                 continue;
             }

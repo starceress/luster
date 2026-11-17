@@ -37,6 +37,7 @@ use Luster\Import\LegacyConfigReader;
 use Luster\Import\MemberConfirmationChanged;
 use Luster\Import\SqlDumpLoader;
 use Luster\Import\TemplateRescueConflict;
+use Luster\Import\TemplateRescueGroups;
 use Luster\Import\TemplateRescueScope;
 use Luster\Import\ZipTemplateReader;
 use Luster\Repositories\ActivityRepo;
@@ -2036,15 +2037,9 @@ final class ImportController extends AdminController
             }
         }
 
-        // Listing folders' templates with nowhere to go: the folder isn't matched. A
-        // file whose only part that can come over is its folder's Success Message too.
-        $unmatched = [];
-        foreach ($rows as $row) {
-            if ((!empty($row['importable']) || !empty($row['success']['importable'])) && ($row['level'] ?? '') === ZipTemplateReader::LEVEL_LISTING
-                && $this->tplRescueDestinationsOf($row, $folderListings ?? []) === []) {
-                $unmatched[] = (int) $row['id'];
-            }
-        }
+        // What happens to every file, part by part: the import form lists the ones
+        // that can come over somewhere, and the lists under it the rest.
+        $lines = TemplateRescueGroups::lines($rows, $payload['rejected'], $destinations);
 
         return $this->adminLayout('admin/import/fanatically-templates-preview.php', 'Import Fanatically Templates — Preview', 'import', [
             'rows'              => $rows,
@@ -2061,7 +2056,9 @@ final class ImportController extends AdminController
             'destinations'      => $destinations,
             'scope'             => self::tplRescueScopeFingerprint((string) $session->get('lstr_tpl_rescue_handle'), $payload),
             'same_rows'         => TemplateRescueScope::sameAsSiteWide($rows, self::TPL_RESCUE_LISTING_COLUMNS),
-            'unmatched'         => $unmatched,
+            'lines'             => $lines,
+            // A joined file's page, in words, for its "part of" line.
+            'page_names'        => ['' => 'affiliates page'] + array_map(static fn(array $spec): string => (string) $spec['what'], self::TPL_RESCUE_LIST_PAGES),
             'error'             => $error,
             'success'           => $success,
             'read_error'        => $readError,
@@ -3002,6 +2999,8 @@ final class ImportController extends AdminController
             $hold = (string) ($entry['note'] ?? 'Luster doesn\'t know this file.');
         } elseif (!$stock && $category === 'style') {
             $hold = 'Fanatically\'s stylesheet styles its own class names (fan-...), not Luster\'s (fl-...), so Luster doesn\'t apply it. Download it to copy any styles you want into your site\'s stylesheet.';
+        } elseif (!$stock && $kind === 'head.php') {
+            $hold = 'Fanatically put this inside each page\'s head: the page title, description and keywords. Luster\'s embeds go inside your page, not its head, and Luster never runs PHP from a template, so set these in your page itself.';
         } elseif (!$stock && $level === ZipTemplateReader::LEVEL_COLLECTIVE
             && !in_array($kind, array_merge(...array_values(self::TPL_RESCUE_COLLECTIVE_FILES)), true)
             && !self::tplRescueListFile($entry)) {
@@ -3019,6 +3018,8 @@ final class ImportController extends AdminController
             'reference'   => $entry['reference'] ?? null,
             'conflict'    => $entry['conflict'] ?? null,
             'stock'       => $stock,
+            // Fanatically never read this copy where it is (TemplateRescueGroups::UNUSED).
+            'unused'      => !empty($entry['unused']),
         ];
 
         // Fanatically's affiliates page is two files, which Luster joins into one.
@@ -3465,8 +3466,8 @@ final class ImportController extends AdminController
      *
      * @param iterable<int, array<string, mixed>> $entries  the saved files, by row number
      * @param list<array<string, mixed>>          $rejected the files that couldn't be read
-     * @return array<string, array<string, array{id: ?int, path: string, unreadable: bool, stock: bool, content: string}>>
-     *         level => part => half
+     * @return array<string, array<string, array{id: ?int, rejected: ?int, path: string, unreadable: bool, stock: bool, content: string}>>
+     *         level => part => half; 'rejected' is an unreadable half's place in $rejected
      */
     private static function tplRescueAffiliatesHalves(iterable $entries, array $rejected): array
     {
@@ -3476,6 +3477,7 @@ final class ImportController extends AdminController
             if ($where !== null) {
                 $halves[$where[0]][$where[1]] = [
                     'id'         => (int) $id,
+                    'rejected'   => null,
                     'path'       => (string) ($entry['path'] ?? ''),
                     'unreadable' => false,
                     'stock'      => ($entry['state'] ?? null) === FanaticallyStockTemplates::UNCHANGED,
@@ -3483,10 +3485,10 @@ final class ImportController extends AdminController
                 ];
             }
         }
-        foreach ($rejected as $entry) {
+        foreach ($rejected as $index => $entry) {
             $where = self::tplRescueAffiliatesHalf($entry);
             if ($where !== null && !isset($halves[$where[0]][$where[1]])) {
-                $halves[$where[0]][$where[1]] = ['id' => null, 'path' => (string) ($entry['path'] ?? ''), 'unreadable' => true, 'stock' => false, 'content' => ''];
+                $halves[$where[0]][$where[1]] = ['id' => null, 'rejected' => (int) $index, 'path' => (string) ($entry['path'] ?? ''), 'unreadable' => true, 'stock' => false, 'content' => ''];
             }
         }
 
@@ -3494,10 +3496,34 @@ final class ImportController extends AdminController
     }
 
     /**
+     * The affiliates pages that would draw a level's affiliate-item.php, as their
+     * halves: the level's own page, else (a folder, or the collective level) the
+     * site-wide one, where null is Luster's own page, which uses it. A site-wide item
+     * is also the item of every other level with a page of its own and no item: a
+     * fanlisting folder's page, or the collective page, draws it from there.
+     *
+     * @param array<string, array<string, array<string, mixed>>> $halves
+     * @return list<?array<string, mixed>>
+     */
+    private static function tplRescueItemPages(string $level, array $halves): array
+    {
+        $pages = [$halves[$level]['page'] ?? ($level !== 'site' ? ($halves['site']['page'] ?? null) : null)];
+        if ($level === 'site') {
+            foreach ($halves as $other => $its) {
+                if ($other !== 'site' && isset($its['page']) && !isset($its['item'])) {
+                    $pages[] = $its['page'];
+                }
+            }
+        }
+
+        return $pages;
+    }
+
+    /**
      * The files that couldn't be read, with an affiliate-item.php marked 'unused'
-     * where the affiliates page it belongs to shows a plain list of links, which never
-     * drew the item. Such a file can't change what that page looked like, so it
-     * mustn't decide a listing's pin (TemplateRescueScope::listingFiles()).
+     * where every affiliates page that would draw it (tplRescueItemPages()) shows a
+     * plain list of links instead. Such a file can't change what any page looked
+     * like, so it mustn't decide a listing's pin (TemplateRescueScope::listingFiles()).
      *
      * @param list<array<string, mixed>> $rejected
      * @param array<string, array<string, array<string, mixed>>> $halves
@@ -3510,12 +3536,15 @@ final class ImportController extends AdminController
             if ($where === null || $where[1] !== 'item') {
                 continue;
             }
-            $page = $halves[$where[0]]['page'] ?? ($where[0] !== 'site' ? ($halves['site']['page'] ?? null) : null);
-            // An unreadable page might use it, and Luster's or Fanatically's default page does.
-            if ($page !== null && !$page['unreadable'] && !$page['stock']
-                && !FanaticallyTemplateTranslator::affiliatesUsesItem($page['content'])) {
-                $rejected[$i]['unused'] = true;
+            foreach (self::tplRescueItemPages($where[0], $halves) as $page) {
+                // An unreadable page might use it, and Luster's or Fanatically's default page does.
+                if ($page === null || $page['unreadable'] || $page['stock']
+                    || FanaticallyTemplateTranslator::affiliatesUsesItem($page['content'])) {
+                    continue 2;
+                }
             }
+            $rejected[$i]['unused'] = true;
+            $rejected[$i]['note']   = 'Every affiliates page that would use it shows a plain list of links instead, so it doesn\'t change anything.';
         }
 
         return $rejected;
@@ -3566,16 +3595,30 @@ final class ImportController extends AdminController
         $base = $row + [
             'unmapped_tokens' => [], 'contains_php' => false, 'unsupported_structure' => false, 'manual_only_reason' => null,
             'comments_removed' => false, 'left_out' => [], 'taken_out' => [], 'notes' => [],
-            'components' => [], 'made_of' => null, 'joined_to' => null,
+            'components' => [], 'made_of' => null, 'joined_to' => null, 'joined_pages' => [],
         ];
 
-        // The level's affiliates.php carries its page; the item there is joined to it.
+        // The level's affiliates.php carries its page; the item there is joined to it,
+        // and to every other page that draws it (a site-wide item is also each folder's
+        // and the collective page's, where they have no item of their own). Each page
+        // is its row's own translation (''), or one Luster couldn't read, which might
+        // use it.
         if ($part === 'item' && isset($here['page']) && !$here['page']['unreadable']) {
+            $pages = [];
+            foreach (self::tplRescueItemPages($level, $halves) as $page) {
+                if ($page !== null) {
+                    $pages[] = $page['unreadable']
+                        ? ['row' => null, 'rejected' => (int) $page['rejected'], 'part' => '']
+                        : ['row' => (int) $page['id'], 'rejected' => null, 'part' => ''];
+                }
+            }
+
             return [
                 'translated_content'  => (string) ($entry['content'] ?? ''),
                 'target_template_key' => null,
                 'importable'          => false,
                 'joined_to'           => $here['page']['id'],
+                'joined_pages'        => $pages,
                 'made_of'             => 'Comes over as part of ' . $here['page']['path'] . ', the affiliates page it belongs to.',
             ] + $base;
         }
@@ -3727,7 +3770,7 @@ final class ImportController extends AdminController
         $base = $row + [
             'translated_content' => (string) ($entry['content'] ?? ''), 'target_template_key' => null, 'importable' => false,
             'unmapped_tokens' => [], 'contains_php' => false, 'unsupported_structure' => false, 'manual_only_reason' => null,
-            'comments_removed' => false, 'left_out' => [], 'taken_out' => [], 'notes' => [], 'made_of' => null, 'joined_to' => null,
+            'comments_removed' => false, 'left_out' => [], 'taken_out' => [], 'notes' => [], 'made_of' => null, 'joined_to' => null, 'joined_pages' => [],
         ];
 
         $outputs    = [];
@@ -3771,25 +3814,57 @@ final class ImportController extends AdminController
                 'made_of'             => $first['made_of'],
                 'notes'               => $notes,
                 'joined_to'           => $partOf !== [] ? $partOf[array_key_first($partOf)]['id'] : null,
+                'joined_pages'        => self::tplRescueJoinedPages($partOf),
                 'outputs'             => $outputs,
             ] + $base;
         }
         if ($partOf !== []) {
-            $carrier = $partOf[array_key_first($partOf)];
-            $pages   = array_map(static fn(string $key): string => 'your ' . self::TPL_RESCUE_LIST_PAGES[$key]['what'], array_keys($partOf));
+            // Each page with the file that carries it: an owned-listing-item.php both
+            // owned pages use can be carried by owned-listings.php for one and by
+            // owned-listings-past.php for the other.
+            $byCarrier = [];
+            foreach ($partOf as $key => $carrier) {
+                $byCarrier[(string) $carrier['path']][] = 'your ' . self::TPL_RESCUE_LIST_PAGES[$key]['what'];
+            }
+            $named = [];
+            foreach ($byCarrier as $path => $pages) {
+                $named[] = sprintf('%s (%s)', $path, implode(' and ', $pages));
+            }
 
             return [
-                'joined_to' => $carrier['id'],
-                'made_of'   => sprintf('Comes over as part of %s (%s).', $carrier['path'], implode(' and ', $pages)),
+                'joined_to'    => $partOf[array_key_first($partOf)]['id'],
+                'joined_pages' => self::tplRescueJoinedPages($partOf),
+                'made_of'      => 'Comes over as part of ' . implode(' and ', $named) . '.',
             ] + $base;
         }
 
         return [
+            // Replaced by its collective version for every page it's half of.
+            'unused'             => true,
             'manual_only_reason' => sprintf(
                 'Fanatically never showed this file: your %s is used instead. It\'s here only so nothing in your ZIP goes unmentioned.',
                 basename((string) $replacedBy),
             ),
         ] + $base;
+    }
+
+    /**
+     * The pages a file comes over inside, each with the row that carries it and which
+     * of that row's pages it is (TemplateRescueGroups follows each one's outcome).
+     *
+     * @param array<string, array<string, mixed>> $partOf page => the half that carries it
+     * @return list<array{row: int, rejected: null, part: string}>
+     */
+    private static function tplRescueJoinedPages(array $partOf): array
+    {
+        $pages = [];
+        foreach ($partOf as $key => $carrier) {
+            if (isset($carrier['id'])) {
+                $pages[] = ['row' => (int) $carrier['id'], 'rejected' => null, 'part' => (string) $key];
+            }
+        }
+
+        return $pages;
     }
 
     /**
