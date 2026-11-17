@@ -49,6 +49,7 @@ use Luster\Repositories\TemplateRevisionRepo;
 use Luster\Support\EmailTemplateChanges;
 use Luster\Support\MemberTableClaims;
 use Luster\Support\MemberTablesBusy;
+use Luster\Support\SuccessRenderer;
 use ZipArchive;
 
 /**
@@ -124,6 +125,9 @@ final class ImportController extends AdminController
      * The listing templates the template import can save: columns of a listing's
      * lstr_fanlisting_settings row, each with a Global Template of its own
      * (listing_default_<column>). Only names from this list are put in SQL.
+     *
+     * The Success Message comes from the thank-you messages in up to four files,
+     * carried by one row per place in its 'success' part (tplRescueSuccessPart()).
      */
     private const TPL_RESCUE_LISTING_COLUMNS = [
         'stats_template',
@@ -132,6 +136,7 @@ final class ImportController extends AdminController
         'reset_form_template',
         'affiliates_section_template',
         'codes_template',
+        TemplateRescueScope::SUCCESS,
     ];
 
     /**
@@ -190,6 +195,7 @@ final class ImportController extends AdminController
         'reset_form_template'         => 'Reset Form',
         'affiliates_section_template' => 'Affiliates',
         'codes_template'              => 'Codes',
+        'success_template'            => 'Success Message',
         'collective_stats_template'   => 'Stats',
         'collective_affiliates_section_template' => 'Affiliates',
         'collective_codes_template'   => 'Codes',
@@ -1822,50 +1828,72 @@ final class ImportController extends AdminController
         $handle      = bin2hex(random_bytes(16));
         $entriesPath = $this->tplRescueEntriesPath($handle);
         $translator  = new FanaticallyTemplateTranslator();
-        $rows        = [];
         $out         = fopen($entriesPath, 'xb');
         if ($out === false) {
             $session->set('lstr_flash_error', 'Luster couldn\'t save the preview. Check that storage/cache can be written to, then upload the ZIP again.');
             return Response::redirect($b . '/admin/import/fanatically/templates');
         }
-        try {
-            foreach ($reader->getEntries() as $id => $entry) {
-                $rows[] = $this->tplRescuePreviewRow($id, $entry, $translator, $shared);
-                $line   = json_encode($entry, self::TPL_RESCUE_JSON) . "\n";
-                // A short write (a full disk) is as bad as a failed one.
-                if (fwrite($out, $line) !== strlen($line)) {
-                    throw new \RuntimeException('Luster couldn\'t save the preview.');
-                }
-            }
-            if (!fclose($out)) {
+        // A short write (a full disk) is as bad as a failed one.
+        $write = static function ($file, string $text): void {
+            if (fwrite($file, $text) !== strlen($text)) {
                 throw new \RuntimeException('Luster couldn\'t save the preview.');
+            }
+        };
+        $meta = null;
+        try {
+            // The preview's rows go into their file one at a time, as each is made, so
+            // the whole preview is never in memory at once, and one too big to show
+            // (TPL_RESCUE_MAX_PREVIEW_BYTES) is refused as soon as it passes the
+            // budget, not after it's all been built. The reader's caps keep the rows
+            // well below it; this is the backstop.
+            $meta = fopen($this->tplRescueMetaPath($handle), 'xb');
+            if ($meta === false) {
+                throw new \RuntimeException('Luster couldn\'t save the preview.');
+            }
+            $text   = '{"admin_id":' . (int) $session->get('lstr_admin_id') . ',"created_at":' . time() . ',"rows":[';
+            $bytes  = strlen($text);
+            $tooBig = false;
+            $write($meta, $text);
+            $first = true;
+            foreach ($reader->getEntries() as $id => $entry) {
+                $text   = ($first ? '' : ',') . json_encode($this->tplRescuePreviewRow($id, $entry, $translator, $shared), self::TPL_RESCUE_JSON);
+                $bytes += strlen($text);
+                if ($bytes > self::TPL_RESCUE_MAX_PREVIEW_BYTES) {
+                    $tooBig = true;
+                    break;
+                }
+                $write($meta, $text);
+                $write($out, json_encode($entry, self::TPL_RESCUE_JSON) . "\n");
+                $first = false;
             }
             $installRoot = $reader->getInstallRoot();
             $shipped     = $reader->getShippedDefaultCount();
             unset($reader, $shared);
-
-            $meta = json_encode([
-                'admin_id'     => (int) $session->get('lstr_admin_id'),
-                'created_at'   => time(),
-                'install_root' => $installRoot,
-                'shipped'      => $shipped,
-                'rows'         => $rows,
-                'rejected'     => $rejected,
-            ], self::TPL_RESCUE_JSON);
-            unset($rows, $rejected);
-
-            // The rows are bounded by the reader's caps; this is the backstop.
-            if (strlen($meta) > self::TPL_RESCUE_MAX_PREVIEW_BYTES) {
+            if (!$tooBig) {
+                $text = '],"install_root":' . json_encode($installRoot, self::TPL_RESCUE_JSON) . ',"shipped":' . (int) $shipped
+                    . ',"rejected":' . json_encode($rejected, self::TPL_RESCUE_JSON) . '}';
+                $bytes += strlen($text);
+                $tooBig = $bytes > self::TPL_RESCUE_MAX_PREVIEW_BYTES;
+                if (!$tooBig) {
+                    $write($meta, $text);
+                }
+            }
+            unset($rejected);
+            $closed = fclose($meta) && fclose($out);
+            $meta   = null;
+            if ($tooBig) {
                 $this->removeTplRescueFiles($handle);
-                $session->set('lstr_flash_error', 'Luster can\'t use this ZIP. Its file names are too long altogether to preview. Zip your Fanatically templates folder and your fanlisting folders, not the whole site.');
+                $session->set('lstr_flash_error', 'Luster can\'t use this ZIP. There\'s too much in it to preview at once: its file names, and the words of its messages, are too long altogether. Zip your Fanatically templates folder and your fanlisting folders, not the whole site.');
                 return Response::redirect($b . '/admin/import/fanatically/templates');
             }
-            if (file_put_contents($this->tplRescueMetaPath($handle), $meta, LOCK_EX) !== strlen($meta)) {
+            if (!$closed) {
                 throw new \RuntimeException('Luster couldn\'t save the preview.');
             }
         } catch (\Throwable $e) {
-            if (is_resource($out)) {
-                fclose($out);
+            foreach ([$out, $meta] as $file) {
+                if (is_resource($file)) {
+                    fclose($file);
+                }
             }
             $this->removeTplRescueFiles($handle);
             $session->set('lstr_flash_error', 'Luster couldn\'t save the preview (' . $e->getMessage() . '). Check that storage/cache can be written to, then upload the ZIP again.');
@@ -1974,10 +2002,11 @@ final class ImportController extends AdminController
             }
         }
 
-        // Listing folders' templates with nowhere to go: the folder isn't matched.
+        // Listing folders' templates with nowhere to go: the folder isn't matched. A
+        // file whose only part that can come over is its folder's Success Message too.
         $unmatched = [];
         foreach ($rows as $row) {
-            if (!empty($row['importable']) && ($row['level'] ?? '') === ZipTemplateReader::LEVEL_LISTING
+            if ((!empty($row['importable']) || !empty($row['success']['importable'])) && ($row['level'] ?? '') === ZipTemplateReader::LEVEL_LISTING
                 && $this->tplRescueDestinationsOf($row, $folderListings ?? []) === []) {
                 $unmatched[] = (int) $row['id'];
             }
@@ -2102,6 +2131,7 @@ final class ImportController extends AdminController
                     $entry = $candidate;
                 }
                 if (self::tplRescueAffiliatesHalf($candidate) !== null || self::tplRescueListFile($candidate)
+                    || self::tplRescueSuccessPlace($candidate) !== null
                     || ($candidate['level'] ?? null) === ZipTemplateReader::LEVEL_COLLECTIVE) {
                     $others[$entryId] = $candidate;
                 }
@@ -2118,9 +2148,19 @@ final class ImportController extends AdminController
         $row = $this->tplRescueRow($entry, new FanaticallyTemplateTranslator(), self::tplRescueShared($others, $payload['rejected']));
         unset($others);
         // A list page's file can have two outputs (two pages): ?dest= says which, and
-        // must be one the file has. Any other file has no such choice.
+        // must be one the file has. A file carrying its place's Success Message has
+        // that as its second (?dest=success_template): as it would be saved, or, when
+        // it can't come over, the file as the owner wrote it, with its words in.
+        // Any other file has no such choice.
         $dest = (string) $request->query('dest', '');
-        if (isset($row['outputs'])) {
+        if ($dest === TemplateRescueScope::SUCCESS) {
+            if (!isset($row['success'], $t['success'])) {
+                $session->set('lstr_flash_error', 'Requested template file not found in the current session.');
+                return Response::redirect($b . '/admin/import/fanatically/templates/preview');
+            }
+            $part  = $row['success'];
+            $saved = $t['success'];
+        } elseif (isset($row['outputs'])) {
             if ($dest === '' && count((array) $row['outputs']) === 1) {
                 $dest = (string) array_key_first((array) $row['outputs']);
             }
@@ -2147,7 +2187,7 @@ final class ImportController extends AdminController
         $name = ($t['level'] ?? null) === ZipTemplateReader::LEVEL_LISTING
             ? basename((string) ($t['folder'] ?? '')) . '-' . basename($path)
             : basename($path);
-        if (isset($row['outputs']) && count((array) $row['outputs']) > 1) {
+        if ((isset($row['outputs']) && count((array) $row['outputs']) > 1) || $dest === TemplateRescueScope::SUCCESS) {
             $name = substr($name, 0, -4) . '-' . str_replace('_template', '', $dest) . '.php';
         }
         $safe = substr((string) preg_replace('/[^a-zA-Z0-9._-]/', '_', ltrim($name, '-')), -120);
@@ -2301,15 +2341,19 @@ final class ImportController extends AdminController
                     $changed[] = (string) $t['source_path'];
                     continue;
                 }
-                // Each one from its own output (a list page's row can have two), made of
-                // the same parts and coming out the same as the preview showed it.
+                // Each one from its own output (a list page's row can have two, and a
+                // form page's row its place's Success Message), made of the same parts
+                // and coming out the same as the preview showed it.
                 $same = true;
                 foreach ($chosen[$id] as $destId) {
                     $key = $destinations[$destId]['key'];
-                    [$out, $seen] = isset($current['outputs'][$key])
-                        ? [$current['outputs'][$key], $t['outputs'][$key] ?? null]
-                        : [$current, $t];
-                    if ($seen === null || ($out['components'] ?? []) !== ($seen['components'] ?? [])) {
+                    [$out, $seen] = match (true) {
+                        in_array($key, [TemplateRescueScope::SUCCESS, 'listing_default_' . TemplateRescueScope::SUCCESS], true)
+                                                          => [$current['success'] ?? null, $t['success'] ?? null],
+                        isset($current['outputs'][$key])  => [$current['outputs'][$key], $t['outputs'][$key] ?? null],
+                        default                           => [$current, $t],
+                    };
+                    if ($out === null || $seen === null || ($out['components'] ?? []) !== ($seen['components'] ?? [])) {
                         throw new \UnexpectedValueException('A file a page is made from is missing from the saved preview, or different.');
                     }
                     if (!hash_equals((string) ($seen['translated_sha256'] ?? ''), hash('sha256', (string) $out['translated_content']))) {
@@ -2336,12 +2380,14 @@ final class ImportController extends AdminController
 
             // A listing folder row that comes out the same as the site-wide one adds
             // nothing where the listing has no template of its own, when both import.
+            // Decided per template: a row's form page can match while its Success
+            // Message doesn't, or the other way round.
             $same      = TemplateRescueScope::sameAsSiteWide($payload['rows'], self::TPL_RESCUE_LISTING_COLUMNS);
             $sameDests = [];
             foreach ($chosen as $rowId => $destIds) {
                 foreach ($destIds as $destId) {
                     $dest = $destinations[$destId];
-                    if ($dest['type'] === 'listing' && isset($same[$rowId]) && in_array('site:listing_default_' . $dest['key'], $picked, true)) {
+                    if ($dest['type'] === 'listing' && isset($same[$rowId][$dest['key']]) && in_array('site:listing_default_' . $dest['key'], $picked, true)) {
                         $sameDests[$destId] = true;
                     }
                 }
@@ -2545,6 +2591,11 @@ final class ImportController extends AdminController
         foreach ((array) ($row['outputs'] ?? []) as $key => $output) {
             $row['outputs'][$key] = $shorten($output);
         }
+        // A place's Success Message the same way, with the words of each moment.
+        if (isset($row['success'])) {
+            $moments        = self::tplRescueSuccessMoments((string) ($row['success']['translated_content'] ?? ''));
+            $row['success'] = ['moments' => $moments] + $shorten((array) $row['success']);
+        }
 
         // A taken-out message keeps only its words, cut short, for the same reason.
         $taken = (array) $row['taken_out'];
@@ -2653,8 +2704,13 @@ final class ImportController extends AdminController
             return $this->tplRescueListRow($entry, $row, (array) ($shared['lists'] ?? []), $translator);
         }
 
+        // A page with a thank-you message is also part of its place's Success
+        // Message, whatever its own file can do: a Fanatically default join.php can
+        // carry a message made from the other files there (tplRescueSuccessFor()).
+        $success = $hold === null ? $this->tplRescueSuccessFor($entry, (array) ($shared['forms'] ?? []), $translator) : [];
+
         if ($hold !== null || $row['stock']) {
-            return $row + [
+            return $row + $success + [
                 'translated_content'    => $content,
                 'unmapped_tokens'       => [],
                 'contains_php'          => false,
@@ -2683,7 +2739,7 @@ final class ImportController extends AdminController
             $row['collective_words'] = self::tplRescueCollectiveWords($result->translatedContent);
         }
 
-        return $row + [
+        return $row + $success + [
             'translated_content'    => $result->translatedContent,
             'unmapped_tokens'       => $result->unmappedTokens,
             'contains_php'          => $result->containsPhp,
@@ -2709,15 +2765,22 @@ final class ImportController extends AdminController
      * And the list pages' files (TPL_RESCUE_LIST_PAGES), site-wide and collective,
      * readable or not, as 'lists': level => file name => half, like the halves.
      *
+     * And the pages with a thank-you message, site-wide and in each fanlisting
+     * folder, readable or not, as 'forms': place (tplRescueSuccessPlace()) => file
+     * name => file, for each place's Success Message. Each file has a 'ref': 'e' and
+     * its row number, or 'r' and its place in the list of files that couldn't be
+     * read, which is how a Success Message names the files it was made from.
+     *
      * @param iterable<int, array<string, mixed>> $entries  the saved files, by row number
      * @param list<array<string, mixed>>          $rejected the files that couldn't be read
-     * @return array{halves: array<string, array<string, array<string, mixed>>>, collective: array<string, true>, lists: array<string, array<string, array<string, mixed>>>}
+     * @return array{halves: array<string, array<string, array<string, mixed>>>, collective: array<string, true>, lists: array<string, array<string, array<string, mixed>>>, forms: array<string, array<string, array<string, mixed>>>}
      */
     private static function tplRescueShared(iterable $entries, array $rejected): array
     {
         $halfEntries = [];
         $collective  = [];
         $lists       = [];
+        $forms       = [];
         foreach ($entries as $id => $entry) {
             if (self::tplRescueAffiliatesHalf($entry) !== null) {
                 $halfEntries[$id] = $entry;
@@ -2735,8 +2798,20 @@ final class ImportController extends AdminController
                     'content'    => (string) ($entry['content'] ?? ''),
                 ];
             }
+            $place = self::tplRescueSuccessPlace($entry);
+            if ($place !== null) {
+                $forms[$place][(string) $entry['kind']] = [
+                    'id'         => (int) $id,
+                    'ref'        => 'e' . (int) $id,
+                    'path'       => (string) ($entry['path'] ?? ''),
+                    'level'      => (string) $entry['level'],
+                    'unreadable' => false,
+                    'stock'      => ($entry['state'] ?? null) === FanaticallyStockTemplates::UNCHANGED,
+                    'content'    => (string) ($entry['content'] ?? ''),
+                ];
+            }
         }
-        foreach ($rejected as $entry) {
+        foreach ($rejected as $index => $entry) {
             if (!(array_key_exists('known', $entry) && empty($entry['known']))
                 && ($entry['level'] ?? null) === ZipTemplateReader::LEVEL_COLLECTIVE && is_string($entry['kind'] ?? null)) {
                 $collective[$entry['kind']] = true;
@@ -2747,9 +2822,189 @@ final class ImportController extends AdminController
                     'unreadable' => true, 'stock' => false, 'content' => '',
                 ];
             }
+            $place = self::tplRescueSuccessPlace($entry);
+            if ($place !== null && !isset($forms[$place][(string) $entry['kind']])) {
+                $forms[$place][(string) $entry['kind']] = [
+                    'id' => null, 'ref' => 'r' . (int) $index, 'path' => (string) ($entry['path'] ?? ''), 'level' => (string) $entry['level'],
+                    'unreadable' => true, 'stock' => false, 'content' => '',
+                ];
+            }
         }
 
-        return ['halves' => self::tplRescueAffiliatesHalves($halfEntries, $rejected), 'collective' => $collective, 'lists' => $lists];
+        return ['halves' => self::tplRescueAffiliatesHalves($halfEntries, $rejected), 'collective' => $collective, 'lists' => $lists, 'forms' => $forms];
+    }
+
+    /**
+     * Where a file stands as one of the pages with a thank-you message
+     * (FanaticallyTemplateTranslator::SUCCESS_FILES): 'site', or 'listing:<folder>',
+     * the places a Success Message is made for. Null for any other file, and for
+     * these at the collective level, which Fanatically never read them from.
+     *
+     * @param array<string, mixed> $entry a saved file, or one that couldn't be read
+     */
+    private static function tplRescueSuccessPlace(array $entry): ?string
+    {
+        if (array_key_exists('known', $entry) && empty($entry['known'])) {
+            return null;
+        }
+        if (!is_string($entry['kind'] ?? null) || !isset(FanaticallyTemplateTranslator::SUCCESS_FILES[$entry['kind']])) {
+            return null;
+        }
+        $level = $entry['level'] ?? null;
+        if ($level === ZipTemplateReader::LEVEL_SITE) {
+            return 'site';
+        }
+        if ($level === ZipTemplateReader::LEVEL_LISTING && is_string($entry['folder'] ?? null)) {
+            return 'listing:' . $entry['folder'];
+        }
+
+        return null;
+    }
+
+    /**
+     * A page with a thank-you message, as part of its place's Success Message. One
+     * file per place carries the message: the first readable one in
+     * FanaticallyTemplateTranslator::SUCCESS_FILES's order (join.php, update.php,
+     * lostpass.php, delete.php), which gets it as its 'success' part. The others
+     * there name that file ('success_note'), since their words come over in it.
+     * Nothing for any other file.
+     *
+     * The part stands on its own: whether it can come over, where it goes and
+     * whether it's the same as the site-wide one never depend on the file's own
+     * translation (a join.php refused for a form of its own still brings its words).
+     *
+     * @param array<string, mixed> $entry
+     * @param array<string, array<string, array<string, mixed>>> $forms tplRescueShared()'s 'forms'
+     * @return array<string, mixed> ['success' => part], ['success_note' => words], or []
+     */
+    private function tplRescueSuccessFor(array $entry, array $forms, FanaticallyTemplateTranslator $translator): array
+    {
+        $place = self::tplRescueSuccessPlace($entry);
+        if ($place === null) {
+            return [];
+        }
+        $here = $forms[$place] ?? [];
+        // The row's own file is always one of its place's.
+        // (Never needed with every file read; with no reference, it can't match the
+        // preview's, so the import refuses rather than guess.)
+        $here[(string) $entry['kind']] ??= [
+            'id' => null, 'ref' => null, 'path' => (string) ($entry['path'] ?? ''), 'level' => (string) ($entry['level'] ?? ''), 'unreadable' => false,
+            'stock' => ($entry['state'] ?? null) === FanaticallyStockTemplates::UNCHANGED, 'content' => (string) ($entry['content'] ?? ''),
+        ];
+
+        $carrier = null;
+        foreach (array_keys(FanaticallyTemplateTranslator::SUCCESS_FILES) as $kind) {
+            if (isset($here[$kind]) && !$here[$kind]['unreadable']) {
+                $carrier = $here[$kind];
+                break;
+            }
+        }
+        if ($carrier === null) {
+            return [];
+        }
+        if ($carrier['path'] !== (string) ($entry['path'] ?? '')) {
+            return ['success_note' => sprintf('Its thank-you message is part of the Success Message that comes with %s.', self::tplRescueShortPath((string) $carrier['path']))];
+        }
+
+        return ['success' => $this->tplRescueSuccessPart($place, $here, $forms, $translator)];
+    }
+
+    /**
+     * A path as it's named inside a sentence of the preview (a reason, a note): long
+     * ones keep their start and their file name, the same as the page shows paths.
+     * A Success Message's words can name the same site-wide files in every folder's
+     * message, so they mustn't grow with the paths.
+     */
+    private static function tplRescueShortPath(string $path): string
+    {
+        return mb_strlen($path) <= 160 ? $path : mb_substr($path, 0, 78) . '...' . mb_substr($path, -78);
+    }
+
+    /**
+     * A place's Success Message, from the thank-you messages in the files
+     * Fanatically used there: for a fanlisting folder, each page from the folder
+     * when it has one, else the site-wide one, as Fanatically looked them up
+     * (FanaticallyTemplateTranslator::composeSuccess()). Shaped like a list page's
+     * output, with 'stock' when there are no words of the owner's to bring. Each
+     * file it was made from is in 'components', so the import can refuse if one is
+     * missing or different later, rather than fall back quietly.
+     *
+     * A component names its file by reference ('file': tplRescueShared()'s 'ref'),
+     * with its content's sha and whether it's Fanatically's default, not by path:
+     * every folder's message can be made from the same site-wide files, and their
+     * paths can be long, so the saved preview would otherwise repeat them for each
+     * folder. The preview page names them from the rows (its "made from" line).
+     *
+     * @param array<string, array<string, mixed>> $here  the place's own files, by name
+     * @param array<string, array<string, array<string, mixed>>> $forms every place's
+     * @return array<string, mixed>
+     */
+    private function tplRescueSuccessPart(string $place, array $here, array $forms, FanaticallyTemplateTranslator $translator): array
+    {
+        $site       = $place === 'site' ? [] : ($forms['site'] ?? []);
+        $files      = [];
+        $components = [];
+        foreach (FanaticallyTemplateTranslator::SUCCESS_FILES as $kind => $type) {
+            $file = $here[$kind] ?? $site[$kind] ?? null;
+            if ($file === null) {
+                continue;
+            }
+            $components[] = [
+                'part'    => $kind,
+                'file'    => $file['ref'],
+                'default' => (bool) $file['stock'],
+                'sha'     => $file['unreadable'] ? null : hash('sha256', (string) $file['content']),
+            ];
+            $files[] = [
+                'type'    => $type,
+                // Only for the words of a reason or a note, which every folder's
+                // message can repeat: shortened like the page shortens paths. The
+                // file's identity is the component's reference above.
+                'name'    => self::tplRescueShortPath((string) $file['path']),
+                'state'   => $file['unreadable'] ? 'unreadable' : ($file['stock'] ? 'default' : 'text'),
+                'content' => (string) $file['content'],
+            ];
+        }
+
+        $out = [
+            'translated_content' => '', 'importable' => false, 'stock' => false, 'manual_only_reason' => null,
+            'unmapped_tokens' => [], 'contains_php' => false, 'notes' => [], 'components' => $components,
+        ];
+        $result = $translator->composeSuccess($files);
+        if ($result === null) {
+            return ['stock' => true] + $out;
+        }
+
+        return [
+            'translated_content' => $result->translatedContent,
+            'importable'         => $result->importable,
+            'manual_only_reason' => $result->manualOnlyReason,
+            'unmapped_tokens'    => $result->unmappedTokens,
+            'contains_php'       => $result->containsPhp,
+            'notes'              => $result->notes,
+        ] + $out;
+    }
+
+    /**
+     * A Success Message's parts, each as its moment and its words, for the preview
+     * (composeSuccess() writes one {if_x} part per moment, and no piece of it can
+     * hold a condition of its own).
+     *
+     * @return list<array{label: string, words: string}>
+     */
+    private static function tplRescueSuccessMoments(string $message): array
+    {
+        preg_match_all('/^\{if_(\w+)\}\n(.*?)\n\{\/if_\1\}$/ms', $message, $parts, PREG_SET_ORDER);
+        $moments = [];
+        foreach ($parts as [, $condition, $html]) {
+            $action    = str_replace('_', '-', $condition);
+            $moments[] = [
+                'label' => SuccessRenderer::LISTING_ACTION_LABELS[$action] ?? $action,
+                'words' => self::tplRescueWords($html, self::TPL_RESCUE_TAKEN_CHARS),
+            ];
+        }
+
+        return $moments;
     }
 
     /**
@@ -3553,11 +3808,43 @@ final class ImportController extends AdminController
      * else (TemplateRescueScope), so each keeps looking the way it did. A collective
      * template needs none: no listing shows it.
      *
+     * A row carrying its place's Success Message ('success') also goes to that
+     * place's: the Global Template for the site's, the listing's own for a matched
+     * folder's. That's decided from the message alone, whatever the row's own file
+     * can do.
+     *
      * @param array<string, mixed> $row
      * @param array<string, int>   $folderListings
      * @return list<array{id: string, type: string, key: string, scope: int, also?: bool}>
      */
     private function tplRescueDestinationsOf(array $row, array $folderListings): array
+    {
+        $dests = $this->tplRescueOwnDestinationsOf($row, $folderListings);
+        if (empty($row['success']['importable'])) {
+            return $dests;
+        }
+        $level = (string) ($row['level'] ?? '');
+        if ($level === ZipTemplateReader::LEVEL_SITE) {
+            $setting = 'listing_default_' . TemplateRescueScope::SUCCESS;
+            $dests[] = ['id' => 'site:' . $setting, 'type' => 'site', 'key' => $setting, 'scope' => TemplateRevisionRepo::GLOBAL_DEFAULTS_ID];
+        } elseif ($level === ZipTemplateReader::LEVEL_LISTING) {
+            $listingId = $folderListings[(string) ($row['folder'] ?? '')] ?? 0;
+            if ($listingId > 0) {
+                $dests[] = ['id' => 'listing:' . $listingId . ':' . TemplateRescueScope::SUCCESS, 'type' => 'listing', 'key' => TemplateRescueScope::SUCCESS, 'scope' => $listingId];
+            }
+        }
+
+        return $dests;
+    }
+
+    /**
+     * Where a row's own translation goes (tplRescueDestinationsOf()).
+     *
+     * @param array<string, mixed> $row
+     * @param array<string, int>   $folderListings
+     * @return list<array{id: string, type: string, key: string, scope: int, also?: bool}>
+     */
+    private function tplRescueOwnDestinationsOf(array $row, array $folderListings): array
     {
         // A list page's row: each of its outputs that comes over is a collective
         // template of its own (tplRescueListRow()).
@@ -3771,9 +4058,18 @@ final class ImportController extends AdminController
                         }
                         $name     = $listingNames[$listingId] ?? 'Listing #' . $listingId;
                         $standard = $pin['kind'] === TemplateRescueScope::STOCK || !$replaces;
-                        $note     = $pin['kind'] === TemplateRescueScope::STOCK
-                            ? "Won't reach {$name}: its folder had Fanatically's standard {$what}, so {$name} gets Luster's standard {$what} as its own."
-                            : "Won't reach {$name}: its folder's {$what} can't come over, so {$name} keeps the {$what} it shows now. Copy its file by hand if you want it.";
+                        // Fanatically had no Success Message of its own: its words were in
+                        // up to four of the folder's pages.
+                        $note     = match (true) {
+                            $column === TemplateRescueScope::SUCCESS && $pin['kind'] === TemplateRescueScope::STOCK
+                                => "Won't reach {$name}: its folder's pages had only Fanatically's standard thank-you words, so {$name} gets Luster's standard {$what} as its own.",
+                            $column === TemplateRescueScope::SUCCESS
+                                => "Won't reach {$name}: its folder's thank-you messages can't come over, so {$name} keeps the {$what} it shows now. Copy them by hand if you want them.",
+                            $pin['kind'] === TemplateRescueScope::STOCK
+                                => "Won't reach {$name}: its folder had Fanatically's standard {$what}, so {$name} gets Luster's standard {$what} as its own.",
+                            default
+                                => "Won't reach {$name}: its folder's {$what} can't come over, so {$name} keeps the {$what} it shows now. Copy its file by hand if you want it.",
+                        };
                         if ($standard && !in_array($column, TemplateRescueScope::PIN_RENDERS_THE_SAME, true)) {
                             $note .= " {$name}'s {$what} will be Luster's standard one saved as its own template, which looks a little different from the built-in version (for example, a heading). Check it in the Templates tab Preview after importing; History can undo it.";
                         }

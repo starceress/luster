@@ -11,6 +11,7 @@ use Luster\Core\Database;
 use Luster\Core\Request;
 use Luster\Core\Response;
 use Luster\Core\Version;
+use Luster\Import\TemplateRescueScope;
 use Luster\Repositories\ListingRepo;
 use Luster\Repositories\ListingSettingsRepo;
 use Luster\Repositories\SiteSettingsRepo;
@@ -161,6 +162,116 @@ final class SuccessMessageEditorTest extends TestCase
 
         self::assertSame(self::OWN, $this->own(1));
         self::assertSame([], $this->history(1, self::KEY));
+    }
+
+    /**
+     * A template the listing holds on purpose survives saving the tab unchanged,
+     * even when it's Luster's default or the Global text, which a box the owner
+     * changed to would save as nothing. A Fanatically import pins a listing that way
+     * (TemplateRescueScope::standardText(), the exact text it saves) so it keeps
+     * looking the way it did once the site's message becomes the Global one.
+     *
+     * @return array<string, array{string, string, string}> key, what the listing holds, the Global text
+     */
+    public static function heldOnPurpose(): array
+    {
+        return [
+            'a Success Message pinned to Luster\'s default' => [self::KEY, TemplateRescueScope::standardText(self::KEY), self::GLOBAL],
+            'Stats pinned to Luster\'s standard one'      => ['stats_template', TemplateRescueScope::standardText('stats_template'), '<p>Global stats for {listing_title}</p>'],
+            'a Success Message that is the Global text'    => [self::KEY, self::GLOBAL, self::GLOBAL],
+        ];
+    }
+
+    #[DataProvider('heldOnPurpose')]
+    public function testSavingTheTabUnchangedKeepsATemplateTheListingHoldsOnPurpose(string $key, string $held, string $global): void
+    {
+        $this->pdo->prepare("INSERT INTO lstr_site_settings (setting_key, setting_value) VALUES (?, ?) ON CONFLICT (setting_key) DO UPDATE SET setting_value = excluded.setting_value")
+            ->execute(['listing_default_' . $key, $global]);
+        $this->pdo->prepare("UPDATE lstr_fanlisting_settings SET {$key} = ? WHERE fanlisting_id = 1")->execute([$held]);
+        $fansSaw = $this->fansSee(1);
+
+        // As the box holds it, and as a browser sends a textarea back (CRLF).
+        foreach ([$held, str_replace("\n", "\r\n", $held)] as $sent) {
+            $this->listings()->saveTemplates($this->post([$key => $sent]), ['id' => '1']);
+
+            $stmt = $this->pdo->prepare("SELECT {$key} FROM lstr_fanlisting_settings WHERE fanlisting_id = 1");
+            $stmt->execute();
+            self::assertSame($held, $stmt->fetchColumn(), 'kept exactly as it was saved');
+        }
+        self::assertSame([], $this->history(1, $key), 'nothing changed, so nothing to undo');
+        self::assertSame($fansSaw, $this->fansSee(1));
+    }
+
+    public function testAPinnedMessageStaysWithLustersOwnWordsAndItsPreviewSaysSo(): void
+    {
+        $this->setGlobal(self::GLOBAL);
+        $this->setOwn(1, TemplateRescueScope::standardText(self::KEY));
+        $builtIn = [];
+        foreach (SuccessRenderer::LISTING_ACTION_LABELS as $action => $label) {
+            $builtIn[$label] = SuccessRenderer::defaultTemplate($action);
+        }
+        self::assertSame($builtIn, $this->fansSee(1), 'Luster\'s own words, not the Global message');
+
+        $preview = self::moments($this->listings()->templatesPreview(
+            $this->post(['template_type' => 'success', 'template_html' => TemplateRescueScope::standardText(self::KEY)]),
+            ['id' => '1'],
+        )->getBody());
+        $this->listings()->saveTemplates($this->post([self::KEY => TemplateRescueScope::standardText(self::KEY)]), ['id' => '1']);
+
+        self::assertSame($builtIn, $this->fansSee(1), 'still, after saving the tab unchanged');
+        self::assertSame($this->fansSee(1), $preview, 'and the Preview said so before saving');
+    }
+
+    /**
+     * Reset to Default only changes the box's text, so it marks the box too
+     * (reset_template[<name>], admin.js): with the listing's own message already the
+     * Global text, the box would otherwise look unchanged and keep it, and the
+     * listing wouldn't follow a later change to the Global one.
+     */
+    public function testResetToDefaultGivesUpAMessageEvenWhenItsTextMatches(): void
+    {
+        $this->setGlobal(self::GLOBAL);
+        $this->setOwn(1, self::GLOBAL);
+
+        $this->listings()->saveTemplates($this->post([self::KEY => self::GLOBAL, 'reset_template' => [self::KEY => '1']]), ['id' => '1']);
+
+        self::assertNull($this->own(1));
+        $this->setGlobal('{if_joined_pending}<p>Newer global thanks</p>{/if_joined_pending}');
+        self::assertSame('<p>Newer global thanks</p>', $this->fansSee(1)['After joining'], 'it follows the Global one now');
+    }
+
+    public function testWordsWrittenAfterResetToDefaultAreStillSaved(): void
+    {
+        $this->setGlobal(self::GLOBAL);
+        $this->setOwn(1, self::GLOBAL);
+
+        $this->listings()->saveTemplates($this->post([self::KEY => self::OWN, 'reset_template' => [self::KEY => '1']]), ['id' => '1']);
+
+        self::assertSame(self::OWN, $this->own(1));
+    }
+
+    public function testResettingOneBoxLeavesAnotherUnchangedBoxAlone(): void
+    {
+        $this->setGlobal(self::GLOBAL);
+        $this->setOwn(1, self::GLOBAL);
+
+        $this->listings()->saveTemplates($this->post([self::KEY => self::GLOBAL, 'reset_template' => ['stats_template' => '1']]), ['id' => '1']);
+
+        self::assertSame(self::GLOBAL, $this->own(1), 'only the box that was reset gives its text up');
+    }
+
+    /** Clearing the box, or Reset to Default (which fills in the Global text), gives the pin up. */
+    public function testClearingOrResettingAPinnedMessageGivesItUp(): void
+    {
+        $this->setGlobal(self::GLOBAL);
+        foreach (['cleared' => '', 'reset to the Global text' => self::GLOBAL] as $how => $sent) {
+            $this->setOwn(1, TemplateRescueScope::standardText(self::KEY));
+
+            $this->listings()->saveTemplates($this->post([self::KEY => $sent]), ['id' => '1']);
+
+            self::assertNull($this->own(1), $how);
+            self::assertSame('<p>Global thanks</p>', $this->fansSee(1)['After joining'], $how);
+        }
     }
 
     public function testResetAllTemplatesClearsTheMessage(): void

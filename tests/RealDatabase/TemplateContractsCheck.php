@@ -876,15 +876,34 @@ final class TemplateContractsCheck
      * look the same, and the preview warns about the rest. So each listing template
      * is drawn here with nothing saved (twice, to be sure the page is steady), then
      * with the standard text saved, and the list must be exactly the ones that
-     * match. Everything is put back afterwards.
+     * match. The Success Message is drawn as all eight of its moments. Everything is
+     * put back afterwards.
      */
     private static function checkPinsRenderTheSame(Report $report, LusterSite $site, int $listing): void
     {
         $same   = [];
         $unsure = [];
-        foreach (['stats_template', 'join_form_template', 'update_form_template', 'reset_form_template', 'affiliates_section_template', 'codes_template'] as $key) {
-            $where  = self::PAGES[$key];
-            $draw   = static fn(): string => self::steady($site->browser->get('/embed-host.php?embed=' . $where['embed'] . '&listing=' . $listing . $where['query'])->body);
+        // The Success Message has no embed of its own: every one of its eight moments,
+        // drawn through ListingSuccessMessage as each listing form draws it.
+        $db      = $site->luster();
+        $message = new ListingSuccessMessage(new ListingSettingsRepo($db), new SiteSettingsRepo($db));
+        $row     = (new ListingRepo($db, $site->config()))->getById($listing);
+        $moments = static function () use ($message, $row): string {
+            $drawn = [];
+            foreach (\Luster\Support\SuccessRenderer::LISTING_ACTIONS as $action) {
+                $drawn[] = $action . ': ' . self::steady($message->render($row, $action, ['fan_name' => 'Ann']));
+            }
+            return implode("\n", $drawn);
+        };
+        foreach (['stats_template', 'join_form_template', 'update_form_template', 'reset_form_template', 'affiliates_section_template', 'codes_template', 'success_template'] as $key) {
+            if ($key === 'success_template' && $row === null) {
+                $unsure[] = $key;
+                continue;
+            }
+            $where  = self::PAGES[$key] ?? null;
+            $draw   = $where === null
+                ? $moments
+                : static fn(): string => self::steady($site->browser->get('/embed-host.php?embed=' . $where['embed'] . '&listing=' . $listing . $where['query'])->body);
             $own    = self::save($site, $key, 'listing', $listing, null);
             $global = self::save($site, 'listing_default_' . $key, 'collective', $listing, null);
             try {

@@ -12,6 +12,7 @@ declare(strict_types=1);
 namespace Luster\Import;
 
 use Luster\Repositories\ListingSettingsRepo;
+use Luster\Support\SuccessRenderer;
 
 /**
  * Fanatically showed a listing the template in its own folder when it had one, and
@@ -40,6 +41,13 @@ use Luster\Repositories\ListingSettingsRepo;
  * and so is an unreadable affiliate-item.php its page never drew (ImportController
  * works both out). The owned and wishlist items join their pages later (5B-4).
  *
+ * The Success Message (SUCCESS) is made the same way from up to four files (the
+ * thank-you messages in join.php, update.php, lostpass.php and delete.php), so it's
+ * decided per place, not per file: the row that carries a place's message has a
+ * 'success' part of its own, next to its own translation, with the state of the
+ * whole message. The other files there have none. A file that couldn't be read
+ * changes its folder's message, so it counts as one that can't come over.
+ *
  * Pure: reads nothing, writes nothing.
  */
 final class TemplateRescueScope
@@ -47,16 +55,21 @@ final class TemplateRescueScope
     public const STOCK   = 'stock';
     public const CURRENT = 'current';
 
+    /** The listing template made of several files' thank-you messages, kept in a row's 'success' part. */
+    public const SUCCESS = 'success_template';
+
     /**
      * The templates for which Luster's standard text, saved as a listing's own,
      * draws the same page as nothing saved. The others are drawn by the embed's own
      * code when nothing's saved, which looks a little different (Join gains a
      * heading, for one), so a pin to the standard text says so on the preview. The
      * real-database check draws each one both ways and fails when this list is
-     * wrong, so it can't drift when an embed changes.
+     * wrong, so it can't drift when an embed changes. (The Success Message's default
+     * gives each moment's built-in sentence, as nothing saved does.)
      */
     public const PIN_RENDERS_THE_SAME = [
         'stats_template',
+        'success_template',
     ];
 
     /** Luster's standard text for a listing template, which a STOCK pin saves. */
@@ -69,13 +82,15 @@ final class TemplateRescueScope
             'reset_form_template'         => ListingSettingsRepo::defaultResetFormTemplate(),
             'affiliates_section_template' => ListingSettingsRepo::defaultAffiliatesSectionTemplate(),
             'codes_template'              => ListingSettingsRepo::defaultCodesTemplate(),
+            self::SUCCESS                 => SuccessRenderer::defaultListingTemplate(),
             default                       => throw new \InvalidArgumentException('Not a listing template: ' . $column),
         };
     }
 
     /**
      * The site-wide row for each listing template that will import: the ones that
-     * can become Global Templates.
+     * can become Global Templates. For the Success Message, the row carrying the
+     * site's message, when that message can come over (its own sha).
      *
      * @param list<array<string, mixed>> $rows    the preview's rows
      * @param list<string>               $columns the listing templates
@@ -85,10 +100,15 @@ final class TemplateRescueScope
     {
         $siteWide = [];
         foreach ($rows as $row) {
+            if (($row['level'] ?? '') !== ZipTemplateReader::LEVEL_SITE) {
+                continue;
+            }
             $key = $row['target_template_key'] ?? null;
-            if (!empty($row['importable']) && ($row['level'] ?? '') === ZipTemplateReader::LEVEL_SITE
-                && is_string($key) && in_array($key, $columns, true)) {
+            if (!empty($row['importable']) && is_string($key) && in_array($key, $columns, true)) {
                 $siteWide[$key] ??= ['id' => (int) $row['id'], 'sha' => (string) ($row['translated_sha256'] ?? '')];
+            }
+            if (!empty($row['success']['importable']) && in_array(self::SUCCESS, $columns, true)) {
+                $siteWide[self::SUCCESS] ??= ['id' => (int) $row['id'], 'sha' => (string) ($row['success']['translated_sha256'] ?? '')];
             }
         }
 
@@ -108,11 +128,19 @@ final class TemplateRescueScope
      */
     public static function listingFiles(array $rows, array $rejected, array $columns): array
     {
-        $files = [];
+        $success = in_array(self::SUCCESS, $columns, true);
+        $files   = [];
         foreach ($rows as $row) {
             if (($row['level'] ?? '') !== ZipTemplateReader::LEVEL_LISTING || empty($row['known'])
                 || ($row['category'] ?? '') !== 'display') {
                 continue;
+            }
+            $folder = (string) ($row['folder'] ?? '');
+            $path   = (string) ($row['source_path'] ?? '');
+            // The folder's Success Message, from the row that carries it, whatever its
+            // own file can do.
+            if ($success && isset($row['success'])) {
+                $files[] = ['folder' => $folder, 'column' => self::SUCCESS, 'state' => self::stateOf((array) $row['success']), 'path' => $path];
             }
             // Half of an affiliates page whose other file carries it: that row decides.
             if (isset($row['joined_to'])) {
@@ -122,16 +150,18 @@ final class TemplateRescueScope
             if ($column === null || !in_array($column, $columns, true)) {
                 continue;
             }
-            $files[] = [
-                'folder' => (string) ($row['folder'] ?? ''),
-                'column' => $column,
-                'state'  => !empty($row['importable']) ? 'import' : (!empty($row['stock']) ? 'stock' : 'refused'),
-                'path'   => (string) ($row['source_path'] ?? ''),
-            ];
+            $files[] = ['folder' => $folder, 'column' => $column, 'state' => self::stateOf($row), 'path' => $path];
         }
         foreach ($rejected as $entry) {
             if (($entry['level'] ?? null) !== ZipTemplateReader::LEVEL_LISTING || !is_string($entry['kind'] ?? null)) {
                 continue;
+            }
+            $folder = (string) ($entry['folder'] ?? '');
+            $path   = (string) ($entry['path'] ?? '');
+            // A page with a thank-you message Luster can't read changes its folder's
+            // Success Message, whichever file carries the rest of it.
+            if ($success && isset(FanaticallyTemplateTranslator::SUCCESS_FILES[$entry['kind']])) {
+                $files[] = ['folder' => $folder, 'column' => self::SUCCESS, 'state' => 'refused', 'path' => $path];
             }
             // An affiliate-item.php its page never drew can't change what it looked like.
             if (!empty($entry['unused'])) {
@@ -141,10 +171,21 @@ final class TemplateRescueScope
             if ($column === null || !in_array($column, $columns, true)) {
                 continue;
             }
-            $files[] = ['folder' => (string) ($entry['folder'] ?? ''), 'column' => $column, 'state' => 'refused', 'path' => (string) ($entry['path'] ?? '')];
+            $files[] = ['folder' => $folder, 'column' => $column, 'state' => 'refused', 'path' => $path];
         }
 
         return $files;
+    }
+
+    /**
+     * What a row, or a row's Success Message part, can do: 'import', 'stock'
+     * (Fanatically's untouched default) or 'refused'.
+     *
+     * @param array<string, mixed> $part
+     */
+    private static function stateOf(array $part): string
+    {
+        return !empty($part['importable']) ? 'import' : (!empty($part['stock']) ? 'stock' : 'refused');
     }
 
     /**
@@ -223,20 +264,31 @@ final class TemplateRescueScope
      * template. Imported together with it, such a row adds nothing for a listing
      * with no template of its own, so it's skipped there.
      *
+     * Decided per template, since a row can carry two (a form page and its
+     * place's Success Message): a folder's join.php can match the site-wide form
+     * and still bring thank-you words of its own, or the other way round.
+     *
      * @param list<array<string, mixed>> $rows
      * @param list<string>               $columns
-     * @return array<int, true> row number => true
+     * @return array<int, array<string, true>> row number => template => true
      */
     public static function sameAsSiteWide(array $rows, array $columns): array
     {
         $siteWide = self::siteWide($rows, $columns);
         $same     = [];
         foreach ($rows as $row) {
+            if (($row['level'] ?? '') !== ZipTemplateReader::LEVEL_LISTING) {
+                continue;
+            }
+            $id  = (int) $row['id'];
             $key = $row['target_template_key'] ?? null;
-            if (!empty($row['importable']) && ($row['level'] ?? '') === ZipTemplateReader::LEVEL_LISTING
-                && is_string($key) && isset($siteWide[$key])
+            if (!empty($row['importable']) && is_string($key) && isset($siteWide[$key])
                 && hash_equals($siteWide[$key]['sha'], (string) ($row['translated_sha256'] ?? ''))) {
-                $same[(int) $row['id']] = true;
+                $same[$id][$key] = true;
+            }
+            if (!empty($row['success']['importable']) && isset($siteWide[self::SUCCESS])
+                && hash_equals($siteWide[self::SUCCESS]['sha'], (string) ($row['success']['translated_sha256'] ?? ''))) {
+                $same[$id][self::SUCCESS] = true;
             }
         }
 

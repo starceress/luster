@@ -1870,9 +1870,37 @@ final class ListingController extends AdminController
             'success_template'              => ListingSuccessMessage::GLOBAL_KEY,
         ];
         $globalDefaults = (new SiteSettingsRepo($db))->getGlobalTemplates();
+
+        // What the listing has saved now. A box sent back as it was keeps exactly
+        // that, so a template the listing holds on purpose is never dropped by
+        // saving the tab, even one that's Luster's default or the Global text: a
+        // Fanatically import's pin (TemplateRescueScope) holds the standard
+        // template, or the Global one it showed before, to keep the listing
+        // looking the way it did. Only a box the owner changed, or reset, goes
+        // through the rules below; clearing it, Reset to Default (which fills in
+        // the Global text, when there is one) and Reset All still give it up.
+        $settingsRepo            = new ListingSettingsRepo($db);
+        $existingTemplates       = $settingsRepo->getTemplates($id);
+        $existingCodesTemplate   = $settingsRepo->getCodesTemplate($id);
+        $existingSuccessTemplate = $settingsRepo->getSuccessTemplate($id);
+        $saved                   = array_merge($existingTemplates, [
+            'codes_template'   => $existingCodesTemplate,
+            'success_template' => $existingSuccessTemplate,
+        ]);
+
+        // Reset to Default marks its box (reset_template[<name>], admin.js), since it
+        // only changes the text: when the saved text is already what Reset fills in
+        // (the Global text), the box would look unchanged and keep it.
+        $resets = $request->post('reset_template', []);
+        $resets = is_array($resets) ? $resets : [];
+
         $normalize = static fn(string $v): string => trim(str_replace("\r\n", "\n", $v));
-        $nil = static function (string $raw, string $key = '') use ($builtIns, $globalMap, $globalDefaults, $normalize): ?string {
-            $n = $normalize($raw);
+        $nil = static function (string $raw, string $key = '') use ($builtIns, $globalMap, $globalDefaults, $normalize, $saved, $resets): ?string {
+            $n   = $normalize($raw);
+            $own = $saved[$key] ?? null;
+            if ($own !== null && $n !== '' && $n === $normalize($own) && ($resets[$key] ?? '') !== '1') {
+                return $own;
+            }
             if ($n === '') {
                 return null;
             }
@@ -1920,8 +1948,6 @@ final class ListingController extends AdminController
         $codesSubmitStylePost = trim((string) $request->post('codes_submit_style', ''));
         $codesSubmitStyle     = in_array($codesSubmitStylePost, ['link', 'button'], true) ? $codesSubmitStylePost : null;
 
-        $settingsRepo = new ListingSettingsRepo($db);
-
         // affiliate_apply_style/toggle_label and codes_submit_style/toggle_label
         // only render on this form when the feature is enabled (edit.php wraps
         // them in a server-side conditional) — that enabled flag is itself
@@ -1933,10 +1959,7 @@ final class ListingController extends AdminController
 
         // Preserve templates not editable via this form so they are not cleared on save.
         // adopt_form_template is managed by the Adoption addon.
-        $existingTemplates  = $settingsRepo->getTemplates($id);
         $adoptFormTemplate  = $existingTemplates['adopt_form_template'];
-        $existingCodesTemplate = $settingsRepo->getCodesTemplate($id);
-        $existingSuccessTemplate = $settingsRepo->getSuccessTemplate($id);
 
         // Record revisions for any templates about to change.
         $incoming = [
@@ -1953,10 +1976,7 @@ final class ListingController extends AdminController
             'codes_template'                => $codesTemplate,
             'success_template'              => $successTemplate,
         ];
-        $oldValues = array_merge($existingTemplates, [
-            'codes_template'   => $existingCodesTemplate,
-            'success_template' => $existingSuccessTemplate,
-        ]);
+        $oldValues = $saved;
         $adminId   = (int) $this->app->getSession()->get('lstr_admin_id');
         (new \Luster\Repositories\TemplateRevisionRepo($db))->recordChanged($id, $oldValues, $incoming, $adminId);
 
@@ -2090,7 +2110,11 @@ final class ListingController extends AdminController
                 'update_form'          => $this->ltplPreviewUpdateForm($tpl, $listing),
                 'reset_form'           => $this->ltplPreviewResetForm($tpl, $listing),
                 'success'              => $this->previewSuccessMoments(
-                    self::successAfterSave($tpl, (new SiteSettingsRepo($db))->getGlobalTemplates()[ListingSuccessMessage::GLOBAL_KEY] ?? null),
+                    self::successAfterSave(
+                        $tpl,
+                        (new SiteSettingsRepo($db))->getGlobalTemplates()[ListingSuccessMessage::GLOBAL_KEY] ?? null,
+                        (new ListingSettingsRepo($db))->getSuccessTemplate($id),
+                    ),
                     (string) $listing->title,
                     (string) $listing->url,
                 ),
@@ -2165,18 +2189,21 @@ final class ListingController extends AdminController
 
     /**
      * What fans get from a listing's Success Message box once it's saved as it is, by
-     * saveTemplates()'s rule: blank or Luster's default saves nothing of the listing's
-     * own, so fans get the Global message, else Luster's sentences (''). Anything else
-     * is shown as sent. (The Global text saves nothing too, but shows the same either way.)
+     * saveTemplates()'s rule: a box sent back as the listing has it saved keeps it
+     * (a Fanatically import's pin can be Luster's default, kept on purpose);
+     * otherwise blank or Luster's default saves nothing of the listing's own, so fans
+     * get the Global message, else Luster's sentences (''). Anything else is shown as
+     * sent. (The Global text saves nothing too, but shows the same either way.)
      *
      * The Global box needs none of this: there's no level above it, so a blank box and
      * Luster's default already draw as Luster's sentences.
      */
-    private static function successAfterSave(string $sent, ?string $global): string
+    private static function successAfterSave(string $sent, ?string $global, ?string $saved = null): string
     {
         $normalize = static fn(string $v): string => trim(str_replace("\r\n", "\n", $v));
         $n         = $normalize($sent);
-        $ownSaved  = $n !== '' && $n !== $normalize(SuccessRenderer::defaultListingTemplate());
+        $ownSaved  = $n !== '' && ($n !== $normalize(SuccessRenderer::defaultListingTemplate())
+            || ($saved !== null && $n === $normalize($saved)));
 
         return ListingTemplateResolver::resolve($ownSaved ? $sent : null, $global, '')['value'];
     }

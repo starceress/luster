@@ -23,13 +23,45 @@ use Luster\Import\ZipTemplateReader;
 $b    = rtrim(View::e($base_url), '/');
 $csrf = View::e($csrf_token);
 
+// A long path keeps its start and its file name.
+$shortPath = static function(string $path): string {
+    return mb_strlen($path) <= 160 ? $path : mb_substr($path, 0, 78) . '...' . mb_substr($path, -78);
+};
+
+// What a place's Success Message was made from, in words. Its components name
+// their files by reference (a row's number, or a place in the files Luster
+// couldn't read), so the saved preview doesn't repeat long site-wide paths for
+// every folder: the names come from the rows here.
+$successMadeOf = static function(array $carrier) use ($rows, $rejected, $shortPath): string {
+    $names = [];
+    foreach ((array) ($carrier['success']['components'] ?? []) as $c) {
+        $ref     = (string) ($c['file'] ?? '');
+        $isRef   = preg_match('/^[er]\d+$/', $ref) === 1;
+        $file    = !$isRef ? [] : (array) ($ref[0] === 'r' ? ($rejected[(int) substr($ref, 1)] ?? []) : ($rows[(int) substr($ref, 1)] ?? []));
+        $path    = $shortPath((string) ($file['source_path'] ?? $file['path'] ?? $ref));
+        $where   = ($carrier['level'] ?? '') !== ZipTemplateReader::LEVEL_SITE && ($file['level'] ?? '') === ZipTemplateReader::LEVEL_SITE ? ' (the site-wide one)' : '';
+        $names[] = match (true) {
+            $isRef && $ref[0] === 'r' => $path . $where . ', which Luster couldn\'t read',
+            !empty($c['default'])     => 'Fanatically\'s default ' . $path . $where,
+            default                   => 'your ' . $path . $where,
+        };
+    }
+    $last = array_pop($names);
+
+    return $last === null ? '' : 'Made from the thank-you messages in ' . ($names === [] ? $last : implode(', ', $names) . ' and ' . $last) . '.';
+};
+
 $stock       = array_filter($rows, fn($t) => !empty($t['stock']));
 // A file joined to a page another file carries comes over inside that page, so it's
 // only here to copy by hand when the page can't come over. A list page's file can
 // carry two pages (its 'outputs'): each that can't come over is listed on its own,
-// with its own reason and download.
+// with its own reason and download. So is a place's Success Message ('success')
+// that can't come over, apart from the file carrying it.
 $previewOnly = [];
 foreach ($rows as $t) {
+    if (isset($t['success']) && empty($t['success']['importable']) && empty($t['success']['stock'])) {
+        $previewOnly[] = ['dest' => 'success_template', 'success_note' => null, 'made_of' => $successMadeOf($t)] + $t['success'] + $t;
+    }
     if (isset($t['outputs'])) {
         foreach ((array) $t['outputs'] as $outKey => $out) {
             if (empty($out['importable']) && empty($out['stock'])) {
@@ -42,6 +74,8 @@ foreach ($rows as $t) {
         $previewOnly[] = $t;
     }
 }
+// A place's Success Message is saved under these two keys: a listing's own, and the Global Template.
+$successKeys = ['success_template', 'listing_default_success_template'];
 $canImport   = ($read_error ?? null) === null;
 // A Global Template still waiting for its folders (blocked) isn't offered either.
 $offered     = array_filter($destinations, fn($d) => $canImport && $d['fingerprint'] !== null && $d['blocked'] === null);
@@ -50,11 +84,6 @@ $listingNames = [];
 foreach ($listings as $lst) {
     $listingNames[$lst->id] = $lst->subject !== '' ? $lst->subject : $lst->title;
 }
-
-// A long path keeps its start and its file name.
-$shortPath = static function(string $path): string {
-    return mb_strlen($path) <= 160 ? $path : mb_substr($path, 0, 78) . '...' . mb_substr($path, -78);
-};
 
 // The unrecognised tokens kept for a row, and how many there were.
 $tokenSummary = static function(array $t): string {
@@ -241,6 +270,12 @@ $whereLabel = static function(array $t) use ($shortPath): string {
                     $out      = $t['outputs'][$d['key']];
                     $t        = ['notes' => array_merge((array) ($out['notes'] ?? []), (array) ($t['notes'] ?? []))] + $out + $t;
                     $destPart = '&amp;dest=' . View::e($d['key']);
+                } elseif (in_array($d['key'], $successKeys, true) && isset($t['success'])) {
+                    // A place's Success Message: its own words and notes, none of what the
+                    // file's form page took out or left out.
+                    $t        = ['taken_out' => [], 'taken_out_count' => 0, 'left_out' => [], 'comments_removed' => false, 'added' => [], 'success_note' => null, 'made_of' => $successMadeOf($t)]
+                        + (array) $t['success'] + $t;
+                    $destPart = '&amp;dest=success_template';
                 }
               ?>
               <div class="tpl-rescue-choice">
@@ -253,7 +288,7 @@ $whereLabel = static function(array $t) use ($shortPath): string {
                   <code class="mono-sm"><?= View::e($shortPath((string) $t['source_path'])) ?></code>
                 <?php endif; ?>
                 <div class="form-hint"><?= View::e($whereLabel($t)) ?></div>
-                <?php if (isset($same_rows[$rowId])): ?>
+                <?php if (isset($same_rows[$rowId][$d['key']])): ?>
                   <div class="form-hint">Comes out the same as the site-wide one. If you import both, this is only saved where the listing already has a template of its own.</div>
                 <?php endif; ?>
                 <?php if (!empty($t['comments_removed'])): ?>
@@ -263,11 +298,17 @@ $whereLabel = static function(array $t) use ($shortPath): string {
                   <div class="form-hint">Leaves out what Luster can't show: <?= View::e(implode(', ', (array) $t['left_out'])) ?>.</div>
                 <?php endif; ?>
                 <?php foreach ((array) ($t['taken_out'] ?? []) as $piece): ?>
-                  <div class="form-hint">Takes out <?= View::e((string) ($piece['label'] ?? '')) ?>, because Luster shows its own message there: &ldquo;<?= View::e((string) ($piece['words'] ?? '')) ?>&rdquo;</div>
+                  <div class="form-hint">Takes out <?= View::e((string) ($piece['label'] ?? '')) ?>, because Luster shows thank-you messages in its Success Message: &ldquo;<?= View::e((string) ($piece['words'] ?? '')) ?>&rdquo;</div>
                 <?php endforeach; ?>
                 <?php if ((int) ($t['taken_out_count'] ?? 0) > count((array) ($t['taken_out'] ?? []))): ?>
                   <div class="form-hint">&hellip;and <?= (int) $t['taken_out_count'] - count((array) ($t['taken_out'] ?? [])) ?> more like it.</div>
                 <?php endif; ?>
+                <?php if (!empty($t['success_note'])): ?>
+                  <div class="form-hint"><?= View::e((string) $t['success_note']) ?></div>
+                <?php endif; ?>
+                <?php foreach ((array) ($t['moments'] ?? []) as $moment): ?>
+                  <div class="form-hint"><?= View::e((string) ($moment['label'] ?? '')) ?>: &ldquo;<?= View::e((string) ($moment['words'] ?? '')) ?>&rdquo;</div>
+                <?php endforeach; ?>
                 <?php foreach ((array) ($t['notes'] ?? []) as $note): ?>
                   <div class="form-hint"><?= View::e((string) $note) ?></div>
                 <?php endforeach; ?>
@@ -383,8 +424,14 @@ $whereLabel = static function(array $t) use ($shortPath): string {
         <td>
           <code class="mono-sm"><?= View::e($shortPath((string) $t['source_path'])) ?></code>
           <div class="form-hint"><?= View::e($whereLabel($t)) ?></div>
+          <?php if (($t['dest'] ?? null) === 'success_template'): ?>
+            <div class="form-hint">Its place's Success Message (the thank-you messages after a form is sent).</div>
+          <?php endif; ?>
           <?php if (!empty($t['made_of'])): ?>
             <div class="form-hint"><?= View::e((string) $t['made_of']) ?></div>
+          <?php endif; ?>
+          <?php if (!empty($t['success_note'])): ?>
+            <div class="form-hint"><?= View::e((string) $t['success_note']) ?></div>
           <?php endif; ?>
         </td>
         <td>

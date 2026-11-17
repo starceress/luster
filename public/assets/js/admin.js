@@ -4701,6 +4701,19 @@ function adminWireFilterPanel(btnId, panelId, htmlClass) {
       ta.focus();
       if (btn.dataset.layoutPreset) {
         syncLayoutPresetActive(ta.id);
+      } else if (ta.form && ta.name) {
+        // Reset to Default only changes the text. When the listing's saved text is
+        // already what it fills in, the save would see an unchanged box and keep
+        // it, so the box is marked as reset too (reset_template[<name>]).
+        var mark = ta.form.querySelector('input[type="hidden"][data-reset-for="' + ta.name + '"]');
+        if (!mark) {
+          mark = document.createElement('input');
+          mark.type = 'hidden';
+          mark.name = 'reset_template[' + ta.name + ']';
+          mark.setAttribute('data-reset-for', ta.name);
+          ta.form.appendChild(mark);
+        }
+        mark.value = '1';
       }
     }
   });
