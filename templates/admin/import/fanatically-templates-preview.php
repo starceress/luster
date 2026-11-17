@@ -151,6 +151,8 @@ $whereLabel = static function(array $t) use ($shortPath): string {
 <h2 class="section-heading">Your fanlisting folders</h2>
 <form method="POST" action="<?= $b ?>/admin/import/fanatically/templates/folders">
   <input type="hidden" name="_csrf" value="<?= $csrf ?>">
+  <?php /* The upload and folder matches this page was drawn from: saving refuses it once they change. */ ?>
+  <input type="hidden" name="scope" value="<?= View::e($scope) ?>">
   <div class="card card--gradient">
     <div class="card-body">
       <p class="form-hint">A fanlisting folder's templates go to the Luster listing you pick for it. Luster suggests the listing whose address ends in the folder's name, so check each one. A folder set to "Don't import" brings nothing over, and Luster can't keep its listing's own look when you import a site-wide template.</p>

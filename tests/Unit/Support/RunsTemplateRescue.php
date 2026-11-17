@@ -153,13 +153,30 @@ trait RunsTemplateRescue
      */
     private function matchFolders(ImportController $controller, array $matches): Response
     {
-        $page = $this->previewPage($controller);
+        return $this->postFolders($controller, $this->folderForm($this->previewPage($controller), $matches));
+    }
+
+    /**
+     * The folder form as a preview page fills it: a menu choice for each of its
+     * folders, and what the page was drawn from (scope).
+     *
+     * @param array<string, int> $matches folder => listing id (0 = don't import)
+     * @return array{listing: array<string, string>, scope: string}
+     */
+    private function folderForm(string $page, array $matches): array
+    {
         preg_match_all('~<code class="mono-sm">([^<]*)</code></td>\s*<td>\s*<div class="select-wrap">\s*<select name="listing\[(\d+)\]"~', $page, $menus, PREG_SET_ORDER);
-        $post = ['listing' => []];
+        $post = ['listing' => [], 'scope' => $this->scopeOf($page)];
         foreach ($menus as [, $folder, $index]) {
             $post['listing'][$index] = (string) ($matches[html_entity_decode($folder, ENT_QUOTES)] ?? 0);
         }
 
+        return $post;
+    }
+
+    /** @param array<string, mixed> $post */
+    private function postFolders(ImportController $controller, array $post): Response
+    {
         return $controller->templateFolders(new Request([], $post, ['REQUEST_METHOD' => 'POST'], [], []), []);
     }
 
@@ -226,10 +243,15 @@ trait RunsTemplateRescue
         return $form;
     }
 
-    /** What a preview page's import form was drawn from (its upload and folder matches). */
+    /**
+     * What a preview page's forms were drawn from (its upload and folder matches).
+     * The folder form and the import form carry the same one.
+     */
     private function scopeOf(string $page): string
     {
-        self::assertSame(1, preg_match('~name="scope" value="([0-9a-f]{64})"~', $page, $m), 'The import form says what it was drawn from');
+        self::assertSame(1, preg_match('~name="scope" value="([0-9a-f]{64})"~', $page, $m), 'The page\'s forms say what they were drawn from');
+        preg_match_all('~name="scope" value="([0-9a-f]{64})"~', $page, $all);
+        self::assertCount(1, array_unique($all[1]), 'Both forms on a page were drawn from the same thing');
         return $m[1];
     }
 

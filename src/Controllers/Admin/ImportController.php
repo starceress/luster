@@ -2037,6 +2037,12 @@ final class ImportController extends AdminController
     /**
      * Step 2a — saves which Luster listing each fanlisting folder in the ZIP
      * belongs to. A folder set to "Don't import" (0) brings nothing over.
+     *
+     * The form says what it was drawn from (scope: tplRescueScopeFingerprint()), and
+     * nothing is saved when that isn't the session's upload and matches as they are
+     * now. Folders are posted by their place in the list, so a form left open from
+     * an older upload would otherwise save its choices onto the newer upload's
+     * folders, and one from another tab would undo matches saved since.
      */
     public function templateFolders(Request $request, array $params): Response
     {
@@ -2047,6 +2053,13 @@ final class ImportController extends AdminController
         if ($loadError !== null) {
             $session->set('lstr_flash_error', $loadError);
             return Response::redirect($b . '/admin/import/fanatically/templates');
+        }
+
+        // Checked before anything else is read from the form.
+        $scope = $request->post('scope');
+        if (!is_string($scope) || !hash_equals(self::tplRescueScopeFingerprint((string) $session->get('lstr_tpl_rescue_handle'), $payload), $scope)) {
+            $session->set('lstr_flash_error', 'Nothing was saved, because another ZIP was uploaded, or the folder matches were changed, after this page was shown. Check the folders again, then save.');
+            return Response::redirect($b . '/admin/import/fanatically/templates/preview');
         }
 
         $names = $this->tplRescueListingNames((new ListingRepo($this->app->getDatabase(), $this->app->getConfig()))->getAll());
@@ -3728,11 +3741,12 @@ final class ImportController extends AdminController
     }
 
     /**
-     * What the import form was drawn from: this upload, and the folder matches saved
-     * with it (or none yet). Which listing each folder's rows go to, and which
-     * listings a Global Template won't reach, both follow from the matches. So a
-     * form drawn before they changed in another tab would promise one thing and save
-     * another; the apply refuses it instead.
+     * What the import form and the folder form were drawn from: this upload, and the
+     * folder matches saved with it (or none yet). Which listing each folder's rows go
+     * to, and which listings a Global Template won't reach, both follow from the
+     * matches. So a form drawn before they changed in another tab, or for an upload
+     * since replaced, would promise one thing and save another; the apply and the
+     * folder form refuse it instead.
      *
      * @param array<string, mixed> $payload
      */

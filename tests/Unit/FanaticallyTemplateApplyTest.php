@@ -1741,7 +1741,7 @@ final class FanaticallyTemplateApplyTest extends TestCase
         self::assertStringContainsString('each folder has a box instead of a menu', $this->previewPage($controller));
 
         $name = static fn(int $i): string => str_pad('Listing ' . $i . ' ', 250, 'x');
-        $post = ['listing_name' => array_fill(0, 40, '')];
+        $post = ['listing_name' => array_fill(0, 40, ''), 'scope' => $this->scopeOf($this->previewPage($controller))];
         $post['listing_name'][0] = $name(1) . ' (#' . $ids[1] . ')';
         $post['listing_name'][1] = '  ' . strtoupper($name(2)) . ' ';
         $post['listing_name'][2] = 'Nobody at all';
@@ -1780,7 +1780,8 @@ final class FanaticallyTemplateApplyTest extends TestCase
         }
         self::assertSame([1, 24], [$named24, $last]);
         $this->upload($controller, ['zz/templates/stats.php' => '<p>{title}</p>']);
-        $folders = static fn(array $post): Request => new Request([], $post, ['REQUEST_METHOD' => 'POST'], [], []);
+        // Each post from the page as it is then, since every save changes what it's drawn from.
+        $folders = fn(array $post): Request => new Request([], $post + ['scope' => $this->scopeOf($this->previewPage($controller))], ['REQUEST_METHOD' => 'POST'], [], []);
         $saved   = fn(): ?array => $this->meta()['mapping'] ?? null;
 
         // A menu's 24 is listing #24.
@@ -1819,6 +1820,84 @@ final class FanaticallyTemplateApplyTest extends TestCase
         self::assertNull($saved());
         $controller->templateFolders($folders([]), []);
         self::assertNull($saved());
+    }
+
+    /**
+     * A folder form left open from an older upload can't change the newer one. The
+     * folders are posted by their place in the list, so before the form carried what
+     * it was drawn from, upload A's form (moon, matched to Moon) saved upload B's sun
+     * folder as Moon and said it worked. Now nothing is saved, whether B has matches
+     * of its own yet or not.
+     *
+     * @runInSeparateProcess
+     */
+    public function testAFolderFormFromAnOlderUploadCantChangeTheNewerOnesMatches(): void
+    {
+        $controller = $this->makeController();
+        $moon       = $this->addListing('Moon', 'https://site.net/moon/');
+        $sun        = $this->addListing('Sun', 'https://site.net/sun/');
+
+        $this->upload($controller, ['moon/templates/stats.php' => '<p>Moon: {title}</p>']);
+        $formA = $this->folderForm($this->previewPage($controller), ['moon' => $moon]);
+        self::assertSame(['0' => (string) $moon], $formA['listing']);
+
+        // Upload B in another tab, then send A's form.
+        $this->upload($controller, ['sun/templates/stats.php' => '<p>Sun: {title}</p>']);
+        $this->postFolders($controller, $formA);
+        self::assertStringContainsString('Nothing was saved, because another ZIP was uploaded', (string) ($_SESSION['lstr_flash_error'] ?? ''));
+        self::assertArrayNotHasKey('lstr_flash_success', $_SESSION);
+        self::assertArrayNotHasKey('mapping', $this->meta(), 'B\'s sun folder is still unmatched');
+
+        // B's own match saved: A's form still can't change it.
+        $this->matchFolders($controller, ['sun' => $sun]);
+        self::assertSame([$sun], $this->meta()['mapping']);
+        unset($_SESSION['lstr_flash_success']);
+        $this->postFolders($controller, $formA);
+        self::assertStringContainsString('Nothing was saved, because another ZIP was uploaded', (string) ($_SESSION['lstr_flash_error'] ?? ''));
+        self::assertArrayNotHasKey('lstr_flash_success', $_SESSION);
+        self::assertSame([$sun], $this->meta()['mapping'], 'B\'s match is exactly what it was');
+
+        // And B's Stats still goes to Sun.
+        self::assertStringContainsString('<strong>Sun: Stats</strong>', $this->previewPage($controller));
+    }
+
+    /**
+     * One upload open in two tabs: a folder form drawn before the matches were saved
+     * in the other tab can't undo them. A form with nothing to say what it was drawn
+     * from is refused too, and the page as it is now still saves.
+     *
+     * @runInSeparateProcess
+     */
+    public function testAFolderFormFromBeforeTheMatchesWereSavedCantSave(): void
+    {
+        $controller = $this->makeController();
+        $moon       = $this->addListing('Moon', 'https://site.net/moon/');
+        $sun        = $this->addListing('Sun', 'https://site.net/sun/');
+        $this->upload($controller, [
+            'moon/templates/stats.php' => '<p>Moon: {title}</p>',
+            'sun/templates/stats.php'  => '<p>Sun: {title}</p>',
+        ]);
+
+        $oldTab = $this->folderForm($this->previewPage($controller), []);
+        $this->matchFolders($controller, ['moon' => $moon, 'sun' => $sun]);
+        $matched = $this->meta()['mapping'];
+        sort($matched);
+        self::assertSame([$moon, $sun], $matched);
+        $saved = $this->meta()['mapping'];
+
+        foreach ([$oldTab, ['listing' => $oldTab['listing']], ['listing' => $oldTab['listing'], 'scope' => '']] as $post) {
+            unset($_SESSION['lstr_flash_success'], $_SESSION['lstr_flash_error']);
+            $this->postFolders($controller, $post);
+            self::assertStringContainsString('Nothing was saved', (string) ($_SESSION['lstr_flash_error'] ?? ''));
+            self::assertArrayNotHasKey('lstr_flash_success', $_SESSION);
+            self::assertSame($saved, $this->meta()['mapping'], 'The saved matches are left as they were');
+        }
+
+        // The page as it is now saves.
+        unset($_SESSION['lstr_flash_error']);
+        $this->matchFolders($controller, ['moon' => $moon]);
+        self::assertSame('Folder matches saved: 1 of 2 folders will be imported.', $_SESSION['lstr_flash_success'] ?? null);
+        self::assertArrayNotHasKey('lstr_flash_error', $_SESSION);
     }
 
     /**
@@ -2200,7 +2279,7 @@ final class FanaticallyTemplateApplyTest extends TestCase
         $this->upload($controller, $files);
 
         // Every folder on the page matched to a listing of its own.
-        $controller->templateFolders(new Request([], ['listing' => array_map('strval', array_slice($ids, 0, 200))], ['REQUEST_METHOD' => 'POST'], [], []), []);
+        $this->postFolders($controller, ['listing' => array_map('strval', array_slice($ids, 0, 200)), 'scope' => $this->scopeOf($this->previewPage($controller))]);
         self::assertSame('Folder matches saved: 200 of 200 folders will be imported.', $_SESSION['lstr_flash_success'] ?? null);
 
         $page = html_entity_decode($this->previewPage($controller), ENT_QUOTES);

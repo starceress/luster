@@ -837,11 +837,13 @@ final class ImportCheck
                 return;
             }
 
+            // The folder form says what it was drawn from, like the import form.
+            $drawnFrom = preg_match('~name="scope" value="([0-9a-f]{64})"~', $page->body, $m) === 1 ? $m[1] : '';
             $page = $site->browser->post('/public/admin/import/fanatically/templates/folders', ['listing' => [
                 $menuOf['fanlistings/rdbmoon']['index'] => (string) $moon,
                 $menuOf['fanlistings/rdbsun']['index']  => (string) $sun,
                 $menuOf['fanlistings/rdbstar']['index'] => '0',
-            ]]);
+            ], 'scope' => $drawnFrom]);
             $form = self::templateForm($page);
             $wanted = [
                 'email:-1:affiliate_applied', 'email:-1:kim_applied', 'email:0:affiliate_applied', 'email:0:approve', 'email:0:join',
