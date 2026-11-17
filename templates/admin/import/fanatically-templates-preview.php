@@ -9,10 +9,11 @@
  one when two of their files could go there. A Global Template's row also lists the
  listings it won't reach, which keep looking the way they did (TemplateRescueScope),
  and it can't be ticked until every folder with its own version has been matched.
- Everything ticked is saved together, or nothing is. The rest is listed below, from
- TemplateRescueGroups: templates from folders that aren't matched, files to copy by
- hand, files Fanatically never used where they are, Fanatically's untouched
- defaults, and files Luster couldn't read.
+ Everything ticked is saved together, or nothing is. The rest is listed below
+ (_fanatically-templates-lists.php, which the report after the import shows too):
+ templates from folders that aren't matched, files to copy by hand, files
+ Fanatically never used where they are, Fanatically's untouched defaults, and files
+ Luster couldn't read.
 
  Rows are picked and downloaded by their number, and very long paths are shortened
  on the page, so the page stays small however long the ZIP's names are. Each
@@ -20,74 +21,12 @@
 */
 use Luster\Core\View;
 use Luster\Import\FanaticallyStockTemplates;
-use Luster\Import\TemplateRescueGroups;
 use Luster\Import\ZipTemplateReader;
 
-$b    = rtrim(View::e($base_url), '/');
+require __DIR__ . '/_fanatically-templates-common.php';
+
 $csrf = View::e($csrf_token);
-// Every download names this upload, so it still gives this page's files after another ZIP is uploaded.
-$download = $b . '/admin/import/fanatically/templates/download?upload=' . View::e($upload ?? '');
 
-// A long path keeps its start and its file name.
-$shortPath = static function(string $path): string {
-    return mb_strlen($path) <= 160 ? $path : mb_substr($path, 0, 78) . '...' . mb_substr($path, -78);
-};
-
-// What a place's Success Message was made from, in words. Its components name
-// their files by reference (a row's number, or a place in the files Luster
-// couldn't read), so the saved preview doesn't repeat long site-wide paths for
-// every folder: the names come from the rows here.
-$successMadeOf = static function(array $carrier) use ($rows, $rejected, $shortPath): string {
-    $names = [];
-    foreach ((array) ($carrier['success']['components'] ?? []) as $c) {
-        $ref     = (string) ($c['file'] ?? '');
-        $isRef   = preg_match('/^[er]\d+$/', $ref) === 1;
-        $file    = !$isRef ? [] : (array) ($ref[0] === 'r' ? ($rejected[(int) substr($ref, 1)] ?? []) : ($rows[(int) substr($ref, 1)] ?? []));
-        $path    = $shortPath((string) ($file['source_path'] ?? $file['path'] ?? $ref));
-        $where   = ($carrier['level'] ?? '') !== ZipTemplateReader::LEVEL_SITE && ($file['level'] ?? '') === ZipTemplateReader::LEVEL_SITE ? ' (the site-wide one)' : '';
-        $names[] = match (true) {
-            $isRef && $ref[0] === 'r' => $path . $where . ', which Luster couldn\'t read',
-            !empty($c['default'])     => 'Fanatically\'s default ' . $path . $where,
-            default                   => 'your ' . $path . $where,
-        };
-    }
-    $last = array_pop($names);
-
-    return $last === null ? '' : 'Made from the thank-you messages in ' . ($names === [] ? $last : implode(', ', $names) . ' and ' . $last) . '.';
-};
-
-// What happens to each file, part by part (TemplateRescueGroups). The import form
-// lists the parts that can come over somewhere; the lists under it are the rest, by
-// group. A file joined into another file's page has a line of its own only where
-// that page can't come over ('via': which file's page), or when it was never used.
-$byGroup = [];
-foreach ($lines as $line) {
-    if ($line['dest'] === null) {
-        $byGroup[$line['group']][] = $line;
-    }
-}
-// A line's row as it's shown: its part's own fields over the file's. A list page's
-// file can carry two pages ('outputs'), and a form page's its place's Success Message.
-$lineRow = static function (array $line) use ($rows, $successMadeOf): array {
-    $t    = $rows[(int) $line['row']];
-    $part = $line['part'];
-    if ($part === 'success') {
-        return ['dest' => 'success_template', 'success_note' => null, 'made_of' => $successMadeOf($t)] + (array) $t['success'] + $t;
-    }
-    if ($part !== null && $part !== '') {
-        return ['dest' => (string) $part] + (array) $t['outputs'][$part] + $t;
-    }
-    return $t;
-};
-// Fanatically's own defaults, each file once (each of a file's pages can be one).
-// Only files you didn't change: a changed join.php can still have Fanatically's own
-// thank-you words as its Success Message, which says nothing here.
-$stock = [];
-foreach ($byGroup[TemplateRescueGroups::STOCK] ?? [] as $line) {
-    if (!empty($rows[(int) $line['row']]['stock'])) {
-        $stock[(int) $line['row']] = $rows[(int) $line['row']];
-    }
-}
 // A place's Success Message is saved under these two keys: a listing's own, and the Global Template.
 $successKeys = ['success_template', 'listing_default_success_template'];
 $canImport   = ($read_error ?? null) === null;
@@ -99,32 +38,6 @@ foreach ($listings as $lst) {
     $listingNames[$lst->id] = $lst->subject !== '' ? $lst->subject : $lst->title;
 }
 
-// The unrecognised tokens kept for a row, and how many there were.
-$tokenSummary = static function(array $t): string {
-    $count = (int) ($t['unmapped_count'] ?? count((array) ($t['unmapped_tokens'] ?? [])));
-    $kept  = (array) ($t['unmapped_tokens'] ?? []);
-    return implode(', ', $kept) . ($count > count($kept) ? ' and ' . ($count - count($kept)) . ' more' : '');
-};
-
-$referenceLabel = static function(?string $reference): string {
-    return match ($reference) {
-        FanaticallyStockTemplates::IN_ZIP_DEFAULT => 'the default in your ZIP',
-        FanaticallyStockTemplates::DEFAULTS_JSON  => 'your defaults.json',
-        FanaticallyStockTemplates::LUSTER_LIST    => 'Fanatically 1.2.3\'s default',
-        default                                   => 'Fanatically\'s default',
-    };
-};
-
-// Where a file sits, in the owner's words.
-// A file that isn't one of a fanlisting's templates (a copy in Fanatically's own
-// templates folder, say) is only said to be in its folder.
-$whereLabel = static function(array $t) use ($shortPath): string {
-    return match ($t['level'] ?? '') {
-        ZipTemplateReader::LEVEL_LISTING    => (!empty($t['known']) ? 'Listing folder: ' : 'Folder: ') . (($t['folder'] ?? '') === '' ? '(top of the ZIP)' : $shortPath((string) $t['folder'])),
-        ZipTemplateReader::LEVEL_COLLECTIVE => 'Collective version of ' . ($t['kind'] ?? ''),
-        default                             => 'Site-wide',
-    };
-};
 ?>
 
 <div class="page-topbar">
@@ -387,225 +300,6 @@ $whereLabel = static function(array $t) use ($shortPath): string {
   <?php endif; ?>
 </form>
 <?php endif; ?>
-
-<?php if (!empty($byGroup[TemplateRescueGroups::WAITING])): ?>
-<h2 class="section-heading">Not matched to a listing</h2>
-<div class="card card--gradient">
-  <div class="card-body">
-    <p class="form-hint">These come from fanlisting folders that aren't matched to a Luster listing, so they have nowhere to go yet. Match the folder above to import them.</p>
-  </div>
-  <div class="table-wrap">
-  <table class="data-table">
-    <thead>
-      <tr>
-        <th>Source file</th>
-        <th></th>
-      </tr>
-    </thead>
-    <tbody>
-    <?php foreach ($byGroup[TemplateRescueGroups::WAITING] as $line): ?>
-      <?php $t = $lineRow($line); ?>
-      <tr>
-        <td>
-          <code class="mono-sm"><?= View::e($shortPath((string) $t['source_path'])) ?></code>
-          <div class="form-hint"><?= View::e($whereLabel($t)) ?></div>
-          <?php if (($t['dest'] ?? null) === 'success_template'): ?>
-            <div class="form-hint">Its place's Success Message (the thank-you messages after a form is sent).</div>
-          <?php endif; ?>
-        </td>
-        <td>
-          <a href="<?= $download ?>&amp;id=<?= (int) $line['row'] ?><?= isset($t['dest']) ? '&amp;dest=' . View::e($t['dest']) : '' ?>" class="btn btn-xs btn-ghost">Download</a>
-        </td>
-      </tr>
-    <?php endforeach; ?>
-    </tbody>
-  </table>
-  </div>
-</div>
-<?php endif; ?>
-
-<?php if (!empty($byGroup[TemplateRescueGroups::COPY])): ?>
-<h2 class="section-heading">Copy by hand (download to adapt)</h2>
-<div class="card card--gradient">
-  <div class="card-body">
-    <p class="form-hint">Luster can't bring these over by itself. Download one to use as a starting point when you write your Luster template.</p>
-  </div>
-  <div class="table-wrap">
-  <table class="data-table">
-    <thead>
-      <tr>
-        <th>Source file</th>
-        <th>Reason</th>
-        <th></th>
-      </tr>
-    </thead>
-    <tbody>
-    <?php foreach ($byGroup[TemplateRescueGroups::COPY] as $line): ?>
-      <?php
-        $t        = $lineRow($line);
-        // A joined file's line: for one page that draws it and can't come over, either
-        // a row's part, or a page Luster couldn't read, which might draw it.
-        $via      = $line['via'];
-        $viaRow   = $via === null || $via['row'] === null ? null : $rows[(int) $via['row']];
-        $viaPart  = $viaRow === null ? [] : TemplateRescueGroups::part($viaRow, (string) $via['part']);
-        $viaPage  = $via === null ? '' : (string) ($page_names[(string) $via['part']] ?? 'page');
-      ?>
-      <tr>
-        <td>
-          <code class="mono-sm"><?= View::e($shortPath((string) $t['source_path'])) ?></code>
-          <div class="form-hint"><?= View::e($whereLabel($t)) ?></div>
-          <?php if ($viaRow !== null): ?>
-            <div class="form-hint">Part of your <?= View::e($viaPage) ?> in <?= View::e($shortPath((string) $viaRow['source_path'])) ?>, which can't come over<?= match (true) {
-                !empty($viaPart['manual_only_reason']) => ': ' . View::e((string) $viaPart['manual_only_reason']),
-                !empty($viaPart['contains_php'])       => ': it has PHP in it.',
-                default                                => '.',
-            } ?></div>
-          <?php elseif ($via !== null): ?>
-            <div class="form-hint">Your <?= View::e($viaPage) ?> in <?= View::e($shortPath((string) ($rejected[(int) $via['rejected']]['path'] ?? ''))) ?> may use it, but Luster couldn't read that page.</div>
-          <?php endif; ?>
-          <?php if (($t['dest'] ?? null) === 'success_template'): ?>
-            <div class="form-hint">Its place's Success Message (the thank-you messages after a form is sent).</div>
-          <?php endif; ?>
-          <?php if (!empty($t['made_of']) && $via === null): ?>
-            <div class="form-hint"><?= View::e((string) $t['made_of']) ?></div>
-          <?php endif; ?>
-          <?php if (!empty($t['success_note'])): ?>
-            <div class="form-hint"><?= View::e((string) $t['success_note']) ?></div>
-          <?php endif; ?>
-        </td>
-        <td>
-          <?php if ($via !== null): ?>
-            <span class="badge badge-inactive">Copy by hand</span>
-          <?php elseif (!empty($t['contains_php'])): ?>
-            <span class="badge badge-error">Contains PHP</span>
-          <?php elseif (!empty($t['manual_only_reason'])): ?>
-            <span class="badge badge-inactive">Copy by hand</span>
-            <p class="form-hint"><?= View::e($t['manual_only_reason']) ?></p>
-          <?php elseif (($t['target_template_key'] ?? null) === null): ?>
-            <span class="badge badge-inactive">No matching Luster template</span>
-          <?php elseif (!empty($t['unsupported_structure'])): ?>
-            <span class="badge badge-inactive">Unsupported structure</span>
-          <?php else: ?>
-            <span class="badge badge-inactive">Preview only</span>
-          <?php endif; ?>
-          <?php if ((int) ($t['unmapped_count'] ?? 0) > 0): ?>
-            &nbsp;<span class="badge badge-redirect" title="<?= View::e($tokenSummary($t)) ?>"><?= (int) $t['unmapped_count'] ?> unmapped tokens</span>
-          <?php endif; ?>
-        </td>
-        <td>
-          <a href="<?= $download ?>&amp;id=<?= (int) $line['row'] ?><?= isset($t['dest']) ? '&amp;dest=' . View::e($t['dest']) : '' ?>" class="btn btn-xs btn-ghost">Download</a>
-        </td>
-      </tr>
-    <?php endforeach; ?>
-    </tbody>
-  </table>
-  </div>
-</div>
-<?php endif; ?>
-
-<?php if (!empty($byGroup[TemplateRescueGroups::UNUSED])): ?>
-<h2 class="section-heading">Fanatically didn't use these</h2>
-<div class="card card--gradient">
-  <div class="card-body">
-    <p class="form-hint">Fanatically never showed these files where they are, so there's nothing to bring over or copy. They're listed so nothing in your ZIP goes unmentioned.</p>
-  </div>
-  <div class="table-wrap">
-  <table class="data-table">
-    <thead>
-      <tr>
-        <th>Source file</th>
-        <th>Why</th>
-        <th></th>
-      </tr>
-    </thead>
-    <tbody>
-    <?php foreach ($byGroup[TemplateRescueGroups::UNUSED] as $line): ?>
-      <?php if ($line['rejected'] !== null): ?>
-        <?php $entry = $rejected[(int) $line['rejected']]; ?>
-        <tr>
-          <td><code class="mono-sm"><?= View::e($shortPath((string) ($entry['path'] ?? ''))) ?></code></td>
-          <td>
-            <?= View::e((string) ($entry['note'] ?? 'Fanatically never used this file where it is.')) ?>
-            <div class="form-hint">Luster couldn't read it either: <?= View::e((string) ($entry['reason'] ?? '')) ?></div>
-          </td>
-          <td></td>
-        </tr>
-      <?php else: ?>
-        <?php $t = $rows[(int) $line['row']]; ?>
-        <tr>
-          <td>
-            <code class="mono-sm"><?= View::e($shortPath((string) $t['source_path'])) ?></code>
-            <div class="form-hint"><?= View::e($whereLabel($t)) ?></div>
-          </td>
-          <td><?= View::e((string) ($t['manual_only_reason'] ?? 'No page it\'s part of ever drew it, so it doesn\'t change anything.')) ?></td>
-          <td>
-            <a href="<?= $download ?>&amp;id=<?= (int) $line['row'] ?>" class="btn btn-xs btn-ghost">Download</a>
-          </td>
-        </tr>
-      <?php endif; ?>
-    <?php endforeach; ?>
-    </tbody>
-  </table>
-  </div>
-</div>
-<?php endif; ?>
-
-<?php if (!empty($stock)): ?>
-<details class="card chevron">
-  <summary class="chevron-head">Fanatically's own defaults (<?= count($stock) ?>)</summary>
-  <div class="chevron-body">
-    <p class="form-hint">You didn't change these from Fanatically's own text, so Luster keeps its own defaults for them instead.</p>
-    <div class="table-wrap">
-    <table class="data-table">
-      <thead>
-        <tr>
-          <th>Source file</th>
-          <th>Same as</th>
-        </tr>
-      </thead>
-      <tbody>
-      <?php foreach ($stock as $t): ?>
-        <tr>
-          <td>
-            <code class="mono-sm"><?= View::e($shortPath((string) $t['source_path'])) ?></code>
-            <div class="form-hint"><?= View::e($whereLabel($t)) ?></div>
-          </td>
-          <td><?= View::e($referenceLabel($t['reference'] ?? null)) ?></td>
-        </tr>
-      <?php endforeach; ?>
-      </tbody>
-    </table>
-    </div>
-  </div>
-</details>
-<?php endif; ?>
-
-<?php if (!empty($byGroup[TemplateRescueGroups::UNREADABLE])): ?>
-<h2 class="section-heading">Files Luster couldn't read</h2>
-<div class="card card--gradient">
-  <div class="card-body">
-    <p class="form-hint">These look like Fanatically templates, but Luster couldn't read them safely. Nothing from them is imported.</p>
-  </div>
-  <div class="table-wrap">
-  <table class="data-table">
-    <thead>
-      <tr>
-        <th>Path</th>
-        <th>Reason</th>
-      </tr>
-    </thead>
-    <tbody>
-    <?php foreach ($byGroup[TemplateRescueGroups::UNREADABLE] as $line): ?>
-      <?php $entry = $rejected[(int) $line['rejected']]; ?>
-      <tr>
-        <td><code class="mono-sm"><?= View::e($shortPath((string) ($entry['path'] ?? ''))) ?></code></td>
-        <td><?= View::e($entry['reason'] ?? '') ?> It's still in your ZIP.</td>
-      </tr>
-    <?php endforeach; ?>
-    </tbody>
-  </table>
-  </div>
-</div>
-<?php endif; ?>
+<?php require __DIR__ . '/_fanatically-templates-lists.php'; ?>
 
 <?php endif; ?>

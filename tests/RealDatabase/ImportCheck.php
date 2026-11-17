@@ -875,6 +875,11 @@ final class ImportCheck
             $pdo->exec("DELETE FROM lstr_site_settings WHERE setting_key = 'collective_stats_template'");
             $page = $site->browser->post('/public/admin/import/fanatically/templates/apply', self::templateForm($site->browser->get('/public/admin/import/fanatically/templates/preview')));
             $report->check('template rescue: the eight save together, with the pin', $page->contains('Imported 8 templates') && $page->contains('looking the way it did'), $page->excerpt());
+            $report->check(
+                'template rescue: the import ends on its report, which lists every file',
+                $page->contains('Here\'s what happened to every file in your ZIP') && $page->contains('<h2 class="section-heading">Imported</h2>') && !$page->contains('name="pick['),
+                $page->excerpt(),
+            );
             $email = static fn(int $scope, string $type): array => $site->rows('SELECT subject, body FROM lstr_email_templates WHERE fanlisting_id = ? AND type = ?', [$scope, $type]);
             $report->check(
                 'template rescue: an email Fanatically sent for both is saved as the global email and the collective one',

@@ -4,8 +4,8 @@
  Copyright (c) 2026 Star (https://dreamesque.net)
 
  Sorts a Fanatically template upload's files into what happens to each of them:
- the lines the preview lists under its import form (and, later, the report after
- the import). Both draw from here, so they can't disagree.
+ the lines the preview lists under its import form, and the report after the
+ import. Both draw from here, so they can't disagree.
 */
 
 declare(strict_types=1);
@@ -36,7 +36,16 @@ namespace Luster\Import;
  */
 final class TemplateRescueGroups
 {
-    /** Can come over, at this destination (the import form lists these). */
+    /** Came over, at this destination (the report only). */
+    public const IMPORTED = 'imported';
+
+    /**
+     * Picked, but not saved: it came out the same as the Global Template saved with
+     * it, and its listing had no template of its own (the report only).
+     */
+    public const SKIPPED = 'skipped';
+
+    /** Can come over, at this destination: the import form lists these, and the report the ones not picked. */
     public const READY = 'ready';
 
     /** Could come over, but its folder isn't matched, or its Global Template still waits for folders. */
@@ -62,11 +71,13 @@ final class TemplateRescueGroups
      * @param list<array<string, mixed>>       $rejected     the files that couldn't be read
      * @param array<string, array<string, mixed>> $destinations every destination, with its 'key',
      *        its 'candidates' (row numbers) and 'blocked' (null, or why a Global Template waits)
+     * @param ?array<string, mixed> $imported     the import's record, for the report: 'saved' and
+     *        'skipped', each destination id => its row ('row'). Null on the preview.
      * @return list<array{group: string, row: ?int, rejected: ?int, part: ?string, dest: ?string, via: ?array{row: ?int, rejected: ?int, part: string}, files: list<string>}>
      *         'part' is null for a joined file's own line, and 'via' says which page it's for: a
      *         row's part, or ('rejected') a page Luster couldn't read
      */
-    public static function lines(array $rows, array $rejected, array $destinations): array
+    public static function lines(array $rows, array $rejected, array $destinations, ?array $imported = null): array
     {
         $paths = self::refsByPath($rows, $rejected);
 
@@ -88,8 +99,7 @@ final class TemplateRescueGroups
                 $files = self::filesOf($row, $part, $paths);
                 $dests = $offered[$rowId][$part] ?? [];
                 foreach ($dests as $destId) {
-                    $group   = ($destinations[$destId]['blocked'] ?? null) !== null ? self::WAITING : self::READY;
-                    $lines[] = self::line($group, $rowId, null, $part, $destId, null, $files);
+                    $lines[] = self::line(self::outcome($rowId, $destId, $destinations, $imported), $rowId, null, $part, $destId, null, $files);
                 }
                 if ($dests === []) {
                     $lines[] = self::line(self::stateOf($row, $part), $rowId, null, $part, null, null, $files);
@@ -107,6 +117,27 @@ final class TemplateRescueGroups
         }
 
         return $lines;
+    }
+
+    /**
+     * What happened to a part at a destination it could go to. On the preview: ready,
+     * or waiting while its Global Template waits for its folders. On the report: the
+     * row the import saved there came over (or was skipped, as the same as the
+     * Global Template saved with it), and any other is ready, not imported.
+     *
+     * @param array<string, array<string, mixed>> $destinations
+     * @param ?array<string, mixed>               $imported
+     */
+    private static function outcome(int $rowId, string $destId, array $destinations, ?array $imported): string
+    {
+        $at = static fn(string $what): ?int => isset($imported[$what][$destId]['row']) ? (int) $imported[$what][$destId]['row'] : null;
+
+        return match (true) {
+            $imported !== null && $at('saved') === $rowId           => self::IMPORTED,
+            $imported !== null && $at('skipped') === $rowId         => self::SKIPPED,
+            ($destinations[$destId]['blocked'] ?? null) !== null    => self::WAITING,
+            default                                                 => self::READY,
+        };
     }
 
     /**

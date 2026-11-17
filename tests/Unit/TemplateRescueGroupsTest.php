@@ -171,6 +171,47 @@ final class TemplateRescueGroupsTest extends TestCase
         self::assertSame([['unused', 3, null, null]], self::brief($item(G::lines($rows($never, $never, $never), [], $dests))));
     }
 
+    /**
+     * With the import's record (the report), a part at a place came over when the
+     * import saved its row there, wasn't saved when the import skipped it, and is
+     * ready, not imported, otherwise (the other file at a place where one was
+     * picked, too). A Global Template still waiting for its folders stays waiting.
+     * Without the record (the preview), each is ready or waiting, as before.
+     */
+    public function testTheReportSaysWhatTheImportDidAtEachPlace(): void
+    {
+        $rows  = [
+            0 => self::row(0, 'templates/display/stats.php', ['importable' => true]),
+            1 => self::row(1, 'moon/templates/stats.php', ['importable' => true, 'level' => 'listing']),
+            2 => self::row(2, 'sun/templates/stats.php', ['importable' => true, 'level' => 'listing']),
+            3 => self::row(3, 'templates/display/codes.php', ['importable' => true]),
+        ];
+        $dests = [
+            'site:listing_default_stats_template' => self::dest('listing_default_stats_template', [0]),
+            'listing:5:stats_template'            => self::dest('stats_template', [1, 2]),
+            'listing:6:stats_template'            => self::dest('stats_template', [2]),
+            'site:listing_default_codes_template' => ['blocked' => 'Save the folder matches first.'] + self::dest('listing_default_codes_template', [3]),
+        ];
+        $imported = [
+            'saved'   => ['site:listing_default_stats_template' => ['row' => 0, 'label' => 'x'], 'listing:5:stats_template' => ['row' => 2, 'label' => 'x']],
+            'skipped' => ['listing:6:stats_template' => ['row' => 2, 'label' => 'x']],
+        ];
+        $brief = [
+            [0, 'site:listing_default_stats_template'], [1, 'listing:5:stats_template'], [2, 'listing:5:stats_template'],
+            [2, 'listing:6:stats_template'], [3, 'site:listing_default_codes_template'],
+        ];
+        $groups = static function (array $lines) use ($brief): array {
+            $at = [];
+            foreach ($lines as $l) {
+                $at[$l['row'] . '|' . $l['dest']] = $l['group'];
+            }
+            return array_map(static fn(array $b): string => $at[$b[0] . '|' . $b[1]] ?? 'none', $brief);
+        };
+
+        self::assertSame(['imported', 'ready', 'imported', 'skipped', 'waiting'], $groups(G::lines($rows, [], $dests, $imported)));
+        self::assertSame(['ready', 'ready', 'ready', 'ready', 'waiting'], $groups(G::lines($rows, [], $dests)));
+    }
+
     /** A file Luster couldn't read is unreadable, or unused when its page never drew it. */
     public function testAFileLusterCouldntReadIsListedOnce(): void
     {

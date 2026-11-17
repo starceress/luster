@@ -1951,6 +1951,10 @@ final class ImportController extends AdminController
             $session->set('lstr_flash_error', $loadError);
             return Response::redirect($b . '/admin/import/fanatically/templates');
         }
+        // One import per upload: after it, the preview is its report.
+        if (isset($payload['imported'])) {
+            return Response::redirect($this->tplRescueReportUrl((string) $session->get('lstr_tpl_rescue_handle')));
+        }
 
         // templateApply() and templateFolders() redirect back here with what
         // happened (nothing selected, something changed since the preview, a
@@ -2092,6 +2096,10 @@ final class ImportController extends AdminController
         if ($loadError !== null) {
             $session->set('lstr_flash_error', $loadError);
             return Response::redirect($b . '/admin/import/fanatically/templates');
+        }
+        if (isset($payload['imported'])) {
+            $session->set('lstr_flash_error', 'Nothing was saved, because these templates were already imported. Upload the ZIP again to import more.');
+            return Response::redirect($this->tplRescueReportUrl((string) $session->get('lstr_tpl_rescue_handle')));
         }
 
         // Checked before anything else is read from the form.
@@ -2296,6 +2304,12 @@ final class ImportController extends AdminController
             return Response::redirect($b . '/admin/import/fanatically/templates');
         }
         $handle = (string) $session->get('lstr_tpl_rescue_handle');
+        // One import per upload: a second one would be checked against a preview that
+        // no longer says what's in Luster, and its report would have to track both.
+        if (isset($payload['imported'])) {
+            $session->set('lstr_flash_error', 'Nothing was imported, because these templates were already imported. Upload the ZIP again to import more.');
+            return Response::redirect($this->tplRescueReportUrl($handle));
+        }
 
         $db           = $this->app->getDatabase();
         $listingRepo  = new ListingRepo($db, $this->app->getConfig());
@@ -2503,23 +2517,162 @@ final class ImportController extends AdminController
             return Response::redirect($preview);
         }
 
-        // Done with this upload. Its files are left for the sweep, since a download from
-        // its page may still be reading them.
-        $session->remove('lstr_tpl_rescue_handle');
+        // What happened, kept with the upload as its report: each destination saved,
+        // each one skipped as the same as the Global Template saved with it, and the
+        // pins kept. The upload's files stay (the report's downloads read them), and
+        // the report lasts an hour from now.
+        $skipped  = array_fill_keys($saved['skipped'], true);
+        $imported = ['at' => time(), 'admin_id' => (int) $session->get('lstr_admin_id'), 'saved' => [], 'skipped' => [], 'pinned' => $saved['pinned']];
+        foreach ($chosen as $rowId => $destIds) {
+            foreach ($destIds as $destId) {
+                $imported[isset($skipped[$destId]) ? 'skipped' : 'saved'][$destId] = [
+                    'row'   => (int) $rowId,
+                    'label' => $this->tplRescueDestinationLabel($destinations[$destId], $listingNames),
+                ];
+            }
+        }
+        $line = $this->tplRescueImportedLine($imported);
 
-        $session->set('lstr_flash_success', sprintf(
-            'Imported %d template%s: %s.',
-            count($labels),
-            count($labels) === 1 ? '' : 's',
-            $this->tplRescueNameList(array_values($labels)),
-        ) . ($saved['pinned'] === [] ? '' : sprintf(
-            ' Kept %s looking the way %s did, with a template of %s own.',
-            $this->tplRescueNameList($saved['pinned']),
-            count($saved['pinned']) === 1 ? 'it' : 'they',
-            count($saved['pinned']) === 1 ? 'its' : 'their',
-        )));
+        $payload['imported'] = $imported;
+        try {
+            $this->saveTplRescueMeta($handle, $payload);
+        } catch (\Throwable $e) {
+            // The templates are saved, whatever happens to the report. The session
+            // forgets the upload, and its files are left for the sweep.
+            error_log('[Luster] Template rescue: the report of an import couldn\'t be saved: ' . $e->getMessage());
+            $session->remove('lstr_tpl_rescue_handle');
+            $session->set('lstr_flash_success', $line . ' Luster couldn\'t save the report of this import (' . $e->getMessage() . '), so its list of what\'s left to copy by hand is gone. Upload the ZIP again to see it.');
+            return Response::redirect($b . '/admin/import/fanatically/templates');
+        }
 
-        return Response::redirect($b . '/admin/import/fanatically/templates');
+        $session->set('lstr_flash_success', $line);
+
+        return Response::redirect($this->tplRescueReportUrl($handle));
+    }
+
+    /**
+     * Step 4 -- what an import did, kept for an hour after it: every file of the
+     * upload, by what happened to it (TemplateRescueGroups, with the import's
+     * record). What came over, where; what could have but wasn't picked; what still
+     * waits for a folder; and the rest, as the preview listed it, with its downloads.
+     *
+     * The address names its upload (?upload=), which must be this admin's and
+     * imported. An upload that isn't imported yet is the session's preview.
+     */
+    public function templateReport(Request $request, array $params): Response
+    {
+        return $this->tplRescueHolding(fn(): Response => $this->tplRescueReportPage($request));
+    }
+
+    private function tplRescueReportPage(Request $request): Response
+    {
+        $b       = $this->app->getBaseUrl();
+        $session = $this->app->getSession();
+
+        $handle = $request->query('upload', '');
+        $handle = is_string($handle) ? $handle : '';
+        [$payload, $loadError, $gone] = $this->loadTplRescuePayloadFor($handle, (int) $session->get('lstr_admin_id'));
+        if ($loadError !== null) {
+            if ($gone && $session->get('lstr_tpl_rescue_handle') === $handle) {
+                $session->remove('lstr_tpl_rescue_handle');
+            }
+            $session->set('lstr_flash_error', $loadError);
+            return Response::redirect($b . '/admin/import/fanatically/templates');
+        }
+        if (!is_array($payload['imported'] ?? null)) {
+            if ($session->get('lstr_tpl_rescue_handle') === $handle) {
+                return Response::redirect($b . '/admin/import/fanatically/templates/preview');
+            }
+            $session->set('lstr_flash_error', 'Nothing has been imported from that upload, so it has no report.');
+            return Response::redirect($b . '/admin/import/fanatically/templates');
+        }
+
+        $error   = (string) ($session->get('lstr_flash_error') ?? '');
+        $success = (string) ($session->get('lstr_flash_success') ?? '');
+        $session->remove('lstr_flash_error');
+        $session->remove('lstr_flash_success');
+
+        $listingNames = $this->tplRescueListingNames((new ListingRepo($this->app->getDatabase(), $this->app->getConfig()))->getAll());
+        $rows         = $payload['rows'];
+        $destinations = $this->tplRescueReportDestinations($payload, $listingNames);
+        $imported     = $payload['imported'];
+
+        return $this->adminLayout('admin/import/fanatically-templates-report.php', 'Import Fanatically Templates — Report', 'import', [
+            'rows'         => $rows,
+            'rejected'     => $payload['rejected'],
+            'install_root' => $payload['install_root'] ?? null,
+            'destinations' => $destinations,
+            'imported'     => $imported,
+            'lines'        => TemplateRescueGroups::lines($rows, $payload['rejected'], $destinations, $imported),
+            'page_names'   => ['' => 'affiliates page'] + array_map(static fn(array $spec): string => (string) $spec['what'], self::TPL_RESCUE_LIST_PAGES),
+            'error'        => $error,
+            'success'      => $success,
+            'upload'       => $handle,
+        ]);
+    }
+
+    /**
+     * The places in Luster an imported upload's files could go, as the import saw
+     * them: the same folder matches give the same destinations, and the same Global
+     * Templates still waiting for their folders ('blocked'). Each with its 'label'.
+     *
+     * @param array<string, mixed> $payload
+     * @param array<int, string>   $listingNames
+     * @return array<string, array<string, mixed>>
+     */
+    private function tplRescueReportDestinations(array $payload, array $listingNames): array
+    {
+        $rows           = $payload['rows'];
+        [$folders]      = $this->tplRescueFolders($rows, $payload['rejected']);
+        $folderListings = $this->tplRescueFolderListings($payload, $folders);
+        $blocks         = $this->tplRescueGlobalBlocks(
+            TemplateRescueScope::foldersDeciding($rows, $payload['rejected'], self::TPL_RESCUE_LISTING_COLUMNS),
+            $folders,
+            $folderListings,
+        );
+        $destinations = $this->tplRescueDestinations($rows, $folderListings ?? []);
+        foreach ($destinations as $id => $dest) {
+            $column = $dest['type'] === 'site' && str_starts_with($dest['key'], 'listing_default_') ? substr($dest['key'], strlen('listing_default_')) : null;
+            $destinations[$id] += [
+                'label'   => $this->tplRescueDestinationLabel($dest, $listingNames),
+                'blocked' => $column !== null ? ($blocks[$column] ?? null) : null,
+            ];
+        }
+
+        return $destinations;
+    }
+
+    /** An upload's report, by its number. */
+    private function tplRescueReportUrl(string $handle): string
+    {
+        return $this->app->getBaseUrl() . '/admin/import/fanatically/templates/report?upload=' . rawurlencode($handle);
+    }
+
+    /**
+     * What an import did, in one line: what was saved, what wasn't because it came
+     * out the same as the Global Template saved with it, and the pins kept.
+     *
+     * @param array{saved: array<string, array{row: int, label: string}>, skipped: array<string, array{row: int, label: string}>, pinned: list<string>} $imported
+     */
+    private function tplRescueImportedLine(array $imported): string
+    {
+        $saved   = array_column($imported['saved'], 'label');
+        $skipped = array_column($imported['skipped'], 'label');
+        $pinned  = $imported['pinned'];
+
+        return sprintf('Imported %d template%s: %s.', count($saved), count($saved) === 1 ? '' : 's', $this->tplRescueNameList($saved))
+            . ($skipped === [] ? '' : sprintf(
+                count($skipped) === 1
+                    ? ' Not saved: %s, which came out the same as the Global Template you imported, for a listing with no template of its own.'
+                    : ' Not saved: %s, which came out the same as the Global Templates you imported, for listings with no template of their own.',
+                $this->tplRescueNameList($skipped),
+            ))
+            . ($pinned === [] ? '' : sprintf(
+                ' Kept %s looking the way %s did, with a template of %s own.',
+                $this->tplRescueNameList($pinned),
+                count($pinned) === 1 ? 'it' : 'they',
+                count($pinned) === 1 ? 'its' : 'their',
+            ));
     }
 
     // -------------------------------------------------------------------------
@@ -2552,7 +2705,8 @@ final class ImportController extends AdminController
 
     /**
      * Loads and validates one upload, named by its handle: the session's, or the one
-     * a link names (?upload=). It must be this admin's and under an hour old.
+     * a link names (?upload=). It must be this admin's and under an hour old: from
+     * its upload, or, once it's imported, from the import (its report).
      *
      * The upload's lock file is held shared for the rest of this step
      * (tplRescueLockShared()), so the sweep can't remove its files while they're
@@ -2601,7 +2755,15 @@ final class ImportController extends AdminController
         }
 
         // A preview saved by an older version has no rows: start again.
-        if (($payload['created_at'] ?? 0) < time() - 3600 || !is_array($payload['rows'] ?? null)) {
+        if (!is_array($payload['rows'] ?? null)) {
+            return [null, 'Template rescue session has expired (over 1 hour old). Please upload the ZIP again.', true];
+        }
+        // A report lasts an hour from its import, since that's when copying by hand starts.
+        if (isset($payload['imported']['at'])) {
+            if ((int) $payload['imported']['at'] < time() - 3600) {
+                return [null, 'The report of that import has expired: it\'s kept for an hour after the import. Upload the ZIP again to see its files.', true];
+            }
+        } elseif (($payload['created_at'] ?? 0) < time() - 3600) {
             return [null, 'Template rescue session has expired (over 1 hour old). Please upload the ZIP again.', true];
         }
 
@@ -4559,7 +4721,8 @@ final class ImportController extends AdminController
      * The preview shows no pin for a listing that had a template of its own: if it
      * still has one, nothing's needed; if it lost it since, that's a change. A
      * listing row in $sameDests (the same as the Global Template being saved) is
-     * skipped where the listing has no template of its own.
+     * skipped where the listing has no template of its own; 'skipped' lists those
+     * destinations, and only those (one whose listing has a template is written).
      *
      * @param array<string, array{id: string, type: string, key: string, scope: int, candidates: list<int>}> $destinations
      * @param array<string, string> $contents     destination id => new text
@@ -4567,7 +4730,8 @@ final class ImportController extends AdminController
      * @param array<int, string>    $listingNames
      * @param array<string, array<int, array{kind: string, paths: list<string>}>> $pins column => listing id => pin
      * @param array<string, true>   $sameDests    listing destination ids
-     * @return array{refused: list<string>, pinned: list<string>} what changed since the preview (or was deleted), and the pins saved
+     * @return array{refused: list<string>, pinned: list<string>, skipped: list<string>} what changed since the preview (or
+     *         was deleted), the pins saved, and the destination ids skipped as the same as the Global Template
      */
     private function tplRescueSave(
         \Luster\Core\Database $db,
@@ -4592,6 +4756,7 @@ final class ImportController extends AdminController
         $emails      = new EmailTemplateChanges($db);
         $refused     = [];
         $pinned      = [];
+        $skipped     = [];
         $byListing   = [];
         $oldSettings = [];
         foreach ($contents as $id => $content) {
@@ -4600,7 +4765,7 @@ final class ImportController extends AdminController
             $expected = (string) $expect[$id];
 
             if ($dest['type'] === 'listing') {
-                $byListing[$dest['scope']][$dest['key']] = [$content, $expected, $label, isset($sameDests[$id]) ? 'same' : 'write'];
+                $byListing[$dest['scope']][$dest['key']] = [$content, $expected, $label, isset($sameDests[$id]) ? 'same' : 'write', $id];
                 continue;
             }
 
@@ -4662,6 +4827,7 @@ final class ImportController extends AdminController
                     is_string($seen) && preg_match('/^[0-9a-f]{64}$/', $seen) === 1 ? $seen : null,
                     $this->tplRescueDestinationLabel(['type' => 'listing', 'key' => $column, 'scope' => $listingId], $listingNames),
                     'pin',
+                    'listing:' . $listingId . ':' . $column,
                 ];
             }
         }
@@ -4683,7 +4849,8 @@ final class ImportController extends AdminController
             $new      = [];
             $mismatch = [];
             $pinsHere = [];
-            foreach ($columns as $column => [$content, $expected, $label, $mode]) {
+            $skipHere = [];
+            foreach ($columns as $column => [$content, $expected, $label, $mode, $destId]) {
                 $current = $saved[$column] ?? null;
                 $hasOwn  = $current !== null && trim($current) !== '';
                 if ($expected === null) {
@@ -4699,7 +4866,8 @@ final class ImportController extends AdminController
                     continue;
                 }
                 if ($mode === 'same' && !$hasOwn) {
-                    continue; // it already shows the Global Template being saved
+                    $skipHere[] = $destId; // it already shows the Global Template being saved
+                    continue;
                 }
                 $old[$column] = $current;
                 $new[$column] = $content;
@@ -4711,6 +4879,7 @@ final class ImportController extends AdminController
                 array_push($refused, ...$mismatch);
                 continue;
             }
+            array_push($skipped, ...$skipHere);
             if ($new === []) {
                 continue;
             }
@@ -4741,7 +4910,7 @@ final class ImportController extends AdminController
             array_push($pinned, ...$pinsHere);
         }
 
-        return ['refused' => $refused, 'pinned' => $pinned];
+        return ['refused' => $refused, 'pinned' => $pinned, 'skipped' => $skipped];
     }
 
     /**

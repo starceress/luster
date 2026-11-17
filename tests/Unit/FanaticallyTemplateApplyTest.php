@@ -11,7 +11,6 @@ use Luster\Core\Request;
 use Luster\Core\Response;
 use Luster\Import\FanaticallyTemplateTranslator;
 use Luster\Import\TemplateContracts;
-use Luster\Import\TemplateRescueGroups;
 use Luster\Import\TemplateRescueScope;
 use Luster\Import\ZipTemplateReader;
 use Luster\Repositories\EmailTemplateRepo;
@@ -1571,11 +1570,10 @@ final class FanaticallyTemplateApplyTest extends TestCase
         $response = $this->submit($controller, [$this->rowOf('templates/display/collective-stats.php')]);
 
         self::assertSame('Imported 1 template: Collective: Stats.', $_SESSION['lstr_flash_success'] ?? null);
-        self::assertStringEndsWith('/admin/import/fanatically/templates', (string) $response->getRedirectUrl());
+        self::assertStringEndsWith('/admin/import/fanatically/templates/report?upload=' . $_SESSION['lstr_tpl_rescue_handle'], (string) $response->getRedirectUrl(), 'Then its report');
         self::assertSame('<p>{owned_active}</p>', $this->setting('collective_stats_template'));
         self::assertSame([], $this->pdo->statementsMatching('/lstr_email_templates/'), 'The join email wasn\'t picked, so nothing touched an email');
-        self::assertArrayNotHasKey('lstr_tpl_rescue_handle', $_SESSION, 'A finished import\'s preview is forgotten');
-        self::assertCount(3, glob($this->base . '/storage/cache/tpl_rescue_*') ?: [], 'Its files are left for the sweep');
+        self::assertCount(3, glob($this->base . '/storage/cache/tpl_rescue_*') ?: [], 'Its files stay: the report reads them');
 
         // History keeps what was there (nothing), under the collective's id, so the
         // collective Templates page's History can bring it back.
@@ -2009,7 +2007,7 @@ final class FanaticallyTemplateApplyTest extends TestCase
         );
         $db->commit();
 
-        self::assertSame(['refused' => [], 'pinned' => []], $saved);
+        self::assertSame(['refused' => [], 'pinned' => [], 'skipped' => []], $saved);
         self::assertCount(1, $this->pdo->statementsMatching('/INSERT INTO lstr_fanlisting_settings/'));
         self::assertSame('<p>stats</p>', $this->listingTemplate($moon));
         self::assertSame('{each_code}{/each_code}', $this->listingTemplate($moon, 'codes_template'));
@@ -2101,8 +2099,10 @@ final class FanaticallyTemplateApplyTest extends TestCase
 
         $this->submit($controller, [$this->rowOf('fanatically/templates/display/stats.php'), $this->rowOf('sun/templates/stats.php')]);
 
+        // Sun's comes out the same as the Global Template, and Sun had no template of
+        // its own, so it wasn't saved: it's said as such, never counted as imported.
         self::assertSame(
-            'Imported 2 templates: Global Templates: Stats, Sun: Stats. Kept Moon: Stats, Star: Stats looking the way they did, with a template of their own.',
+            'Imported 1 template: Global Templates: Stats. Not saved: Sun: Stats, which came out the same as the Global Template you imported, for a listing with no template of its own. Kept Moon: Stats, Star: Stats looking the way they did, with a template of their own.',
             $_SESSION['lstr_flash_success'] ?? null,
         );
         self::assertSame('<p>Site: {listing_title}</p>', $this->setting('listing_default_stats_template'));
@@ -3136,100 +3136,6 @@ final class FanaticallyTemplateApplyTest extends TestCase
         self::assertStringContainsString('Folder: fanatically', $unused);
         self::assertStringNotContainsString('Listing folder:', $unused);
         self::assertStringContainsString('Luster couldn\'t read it either: It\'s over 512 KB.', $unused);
-    }
-
-    /**
-     * Each line's group for a readable file of the upload as it is now, part by part
-     * ('group:part' for a part that isn't the file itself).
-     *
-     * @return list<string>
-     */
-    private function groupsOf(ImportController $controller, string $path): array
-    {
-        $groups = [];
-        foreach ($this->linesCoveringTheUpload($controller) as $line) {
-            if ($line['row'] !== null && $line['row'] === $this->rowOf($path)) {
-                $groups[] = $line['group'] . ($line['part'] === null || $line['part'] === '' ? '' : ':' . $line['part']);
-            }
-        }
-
-        return $groups;
-    }
-
-    /** One section of the preview page, from its heading to the next. */
-    private function sectionOf(ImportController $controller, string $heading): string
-    {
-        $page = html_entity_decode($this->previewPage($controller), ENT_QUOTES);
-        $from = strpos($page, '<h2 class="section-heading">' . $heading);
-        self::assertNotFalse($from, $heading);
-        $rest = substr($page, $from + 1);
-        $next = min(array_filter([strpos($rest, '<h2 class="section-heading">'), strpos($rest, '<details'), strlen($rest)], static fn($at): bool => $at !== false));
-
-        return substr($rest, 0, $next);
-    }
-
-    /**
-     * The preview's lines for the upload as it is now, checked to cover all of it:
-     * each part at each place it can go (and each part with none) in exactly one
-     * line, every file named by at least one.
-     *
-     * @return list<array<string, mixed>>
-     */
-    private function linesCoveringTheUpload(ImportController $controller): array
-    {
-        $meta = $this->meta();
-        $rows = [];
-        foreach ($meta['rows'] as $row) {
-            $rows[(int) $row['id']] = $row;
-        }
-        $call = static function (string $method, mixed ...$args) use ($controller): mixed {
-            $step = new \ReflectionMethod($controller, $method);
-            $step->setAccessible(true);
-            return $step->invoke($controller, ...$args);
-        };
-        [$folders]      = $call('tplRescueFolders', $meta['rows'], $meta['rejected']);
-        $folderListings = $call('tplRescueFolderListings', $meta, $folders) ?? [];
-        $destinations   = $call('tplRescueDestinations', $meta['rows'], $folderListings);
-        $lines          = TemplateRescueGroups::lines($rows, $meta['rejected'], $destinations);
-
-        $want = [];
-        $offered = [];
-        foreach ($destinations as $id => $dest) {
-            foreach ($dest['candidates'] as $rowId) {
-                $offered[$rowId][TemplateRescueGroups::partFor($rows[$rowId], $dest['key'])][] = $id;
-            }
-        }
-        foreach ($rows as $rowId => $row) {
-            foreach (TemplateRescueGroups::partsOf($row) as $part) {
-                foreach ($offered[$rowId][$part] ?? [''] as $dest) {
-                    $want[] = $rowId . '|' . $part . '|' . $dest;
-                }
-            }
-        }
-        $got = [];
-        foreach ($lines as $line) {
-            if ($line['row'] !== null && $line['part'] !== null) {
-                $got[] = $line['row'] . '|' . $line['part'] . '|' . ($line['dest'] ?? '');
-            }
-        }
-        sort($want);
-        sort($got);
-        self::assertSame($want, $got, 'Each part at each place it can go, and each part with none, is in exactly one line');
-
-        $named = [];
-        foreach ($lines as $line) {
-            foreach ($line['files'] as $file) {
-                $named[$file] = true;
-            }
-        }
-        foreach ($rows as $rowId => $row) {
-            self::assertArrayHasKey('e' . $rowId, $named, $row['source_path'] . ' is named by a line');
-        }
-        foreach ($meta['rejected'] as $i => $entry) {
-            self::assertArrayHasKey('r' . $i, $named, $entry['path'] . ' is named by a line');
-        }
-
-        return $lines;
     }
 
     /** @return array<string, array{string}> */

@@ -9,6 +9,7 @@ use Luster\Core\Application;
 use Luster\Core\Database;
 use Luster\Core\Request;
 use Luster\Core\Response;
+use Luster\Import\TemplateRescueGroups;
 
 /**
  * Drives the Fanatically template import in-process: the app with the tables the
@@ -323,5 +324,224 @@ trait RunsTemplateRescue
         self::assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM lstr_email_template_revisions')->fetchColumn());
         self::assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM lstr_template_revisions')->fetchColumn());
         self::assertArrayNotHasKey('lstr_flash_success', $_SESSION);
+    }
+
+    /**
+     * The apply form with every place the page offers ticked, each for the first
+     * file offered there. Empty when the page offers nothing.
+     *
+     * @return array{pick: array<string, string>, expect: array<string, string>, scope: string}
+     */
+    private function formForEverything(ImportController $controller): array
+    {
+        $page = $this->previewPage($controller);
+        preg_match_all('~name="pick\[([^\]"]+)\]" value="(\d+)"~', $page, $picks, PREG_SET_ORDER);
+        preg_match_all('~name="expect\[([^\]"]+)\]" value="([0-9a-f]{64})"~', $page, $expects, PREG_SET_ORDER);
+
+        $form = ['pick' => [], 'expect' => [], 'scope' => $picks === [] ? '' : $this->scopeOf($page)];
+        foreach ($picks as [, $dest, $row]) {
+            $form['pick'][$dest] ??= $row;
+        }
+        foreach ($expects as [, $dest, $fingerprint]) {
+            $form['expect'][$dest] = $fingerprint;
+        }
+
+        return $form;
+    }
+
+    /** The report of an upload (the session's, unless another is named). */
+    private function reportPage(ImportController $controller, ?string $handle = null): Response
+    {
+        $handle ??= (string) ($_SESSION['lstr_tpl_rescue_handle'] ?? '');
+
+        return $controller->templateReport(new Request(['upload' => $handle], [], ['REQUEST_METHOD' => 'GET'], [], []), []);
+    }
+
+    /**
+     * What's saved now at a place in Luster (null: nothing).
+     *
+     * @param array<string, mixed> $dest a destination: its type, key and scope
+     */
+    private function savedAt(array $dest): ?string
+    {
+        [$sql, $params] = match ($dest['type']) {
+            'site'  => ['SELECT setting_value FROM lstr_site_settings WHERE setting_key = :k', ['k' => $dest['key']]],
+            'email' => ['SELECT body FROM lstr_email_templates WHERE fanlisting_id = :s AND type = :k', ['s' => $dest['scope'], 'k' => $dest['key']]],
+            default => ['SELECT ' . $dest['key'] . ' FROM lstr_fanlisting_settings WHERE fanlisting_id = :s', ['s' => $dest['scope']]],
+        };
+        $stmt = $this->pdo->prepare($sql);
+        $stmt->execute($params);
+        $value = $stmt->fetchColumn();
+
+        return $value === false || $value === null ? null : (string) $value;
+    }
+
+    /**
+     * The upload's places in Luster, as its report draws them, each with what's saved
+     * there now (null: nothing).
+     *
+     * @return array<string, ?string>
+     */
+    private function savedEverywhere(ImportController $controller): array
+    {
+        $saved = [];
+        foreach ($this->reportDestinations($controller) as $id => $dest) {
+            $saved[$id] = $this->savedAt($dest);
+        }
+
+        return $saved;
+    }
+
+    /** @return array<string, array<string, mixed>> */
+    private function reportDestinations(ImportController $controller): array
+    {
+        $step = new \ReflectionMethod($controller, 'tplRescueReportDestinations');
+        $step->setAccessible(true);
+
+        return $step->invoke($controller, $this->meta(), []);
+    }
+
+    /**
+     * The report of the upload just imported, checked against the database: each
+     * place it says came over holds that part's text, exactly as the preview showed
+     * it; those are the places the import saved; and every other place holds what it
+     * did before ($before, from savedEverywhere()).
+     *
+     * @param array<string, ?string> $before
+     * @return list<array<string, mixed>> the report's lines
+     */
+    private function assertTheReportIsWhatsSaved(ImportController $controller, array $before): array
+    {
+        $lines = $this->linesCoveringTheUpload($controller, true);
+        $meta  = $this->meta();
+        $rows  = [];
+        foreach ($meta['rows'] as $row) {
+            $rows[(int) $row['id']] = $row;
+        }
+        $dests = $this->reportDestinations($controller);
+        $came  = [];
+        foreach ($lines as $line) {
+            if ($line['group'] !== TemplateRescueGroups::IMPORTED) {
+                continue;
+            }
+            $part = TemplateRescueGroups::part($rows[(int) $line['row']], (string) $line['part']);
+            self::assertSame((string) $part['translated_sha256'], hash('sha256', (string) $this->savedAt($dests[$line['dest']])), $line['dest'] . ' holds what came over');
+            self::assertArrayNotHasKey($line['dest'], $came, 'One line came over at ' . $line['dest']);
+            $came[$line['dest']] = true;
+        }
+        $said = array_keys($meta['imported']['saved']);
+        $got  = array_keys($came);
+        sort($said);
+        sort($got);
+        self::assertSame($said, $got, 'The places the report says came over are the ones the import saved');
+        foreach ($dests as $id => $dest) {
+            if (!isset($came[$id])) {
+                self::assertSame($before[$id] ?? null, $this->savedAt($dest), $id . ' holds what it did before');
+            }
+        }
+
+        return $lines;
+    }
+
+    /**
+     * Each line's group for a readable file of the upload as it is now, part by part
+     * ('group:part' for a part that isn't the file itself), on the preview or, with
+     * $report, on the report after the import.
+     *
+     * @return list<string>
+     */
+    private function groupsOf(ImportController $controller, string $path, bool $report = false): array
+    {
+        $groups = [];
+        foreach ($this->linesCoveringTheUpload($controller, $report) as $line) {
+            if ($line['row'] !== null && $line['row'] === $this->rowOf($path)) {
+                $groups[] = $line['group'] . ($line['part'] === null || $line['part'] === '' ? '' : ':' . $line['part']);
+            }
+        }
+
+        return $groups;
+    }
+
+    /** One section of the preview page (or of the page given), from its heading to the next. */
+    private function sectionOf(ImportController $controller, string $heading, ?string $page = null): string
+    {
+        $page = html_entity_decode($page ?? $this->previewPage($controller), ENT_QUOTES);
+        $from = strpos($page, '<h2 class="section-heading">' . $heading);
+        self::assertNotFalse($from, $heading);
+        $rest = substr($page, $from + 1);
+        $next = min(array_filter([strpos($rest, '<h2 class="section-heading">'), strpos($rest, '<details'), strlen($rest)], static fn($at): bool => $at !== false));
+
+        return substr($rest, 0, $next);
+    }
+
+    /**
+     * The preview's lines for the upload as it is now (or, with $report, its report's,
+     * drawn with the import's record), checked to cover all of it: each part at each
+     * place it can go (and each part with none) in exactly one line, every file named
+     * by at least one.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function linesCoveringTheUpload(ImportController $controller, bool $report = false): array
+    {
+        $meta = $this->meta();
+        $rows = [];
+        foreach ($meta['rows'] as $row) {
+            $rows[(int) $row['id']] = $row;
+        }
+        $call = static function (string $method, mixed ...$args) use ($controller): mixed {
+            $step = new \ReflectionMethod($controller, $method);
+            $step->setAccessible(true);
+            return $step->invoke($controller, ...$args);
+        };
+        if ($report) {
+            self::assertIsArray($meta['imported'] ?? null, 'The upload was imported');
+            $destinations = $call('tplRescueReportDestinations', $meta, []);
+            $lines        = TemplateRescueGroups::lines($rows, $meta['rejected'], $destinations, $meta['imported']);
+        } else {
+            [$folders]      = $call('tplRescueFolders', $meta['rows'], $meta['rejected']);
+            $folderListings = $call('tplRescueFolderListings', $meta, $folders) ?? [];
+            $destinations   = $call('tplRescueDestinations', $meta['rows'], $folderListings);
+            $lines          = TemplateRescueGroups::lines($rows, $meta['rejected'], $destinations);
+        }
+
+        $want = [];
+        $offered = [];
+        foreach ($destinations as $id => $dest) {
+            foreach ($dest['candidates'] as $rowId) {
+                $offered[$rowId][TemplateRescueGroups::partFor($rows[$rowId], $dest['key'])][] = $id;
+            }
+        }
+        foreach ($rows as $rowId => $row) {
+            foreach (TemplateRescueGroups::partsOf($row) as $part) {
+                foreach ($offered[$rowId][$part] ?? [''] as $dest) {
+                    $want[] = $rowId . '|' . $part . '|' . $dest;
+                }
+            }
+        }
+        $got = [];
+        foreach ($lines as $line) {
+            if ($line['row'] !== null && $line['part'] !== null) {
+                $got[] = $line['row'] . '|' . $line['part'] . '|' . ($line['dest'] ?? '');
+            }
+        }
+        sort($want);
+        sort($got);
+        self::assertSame($want, $got, 'Each part at each place it can go, and each part with none, is in exactly one line');
+
+        $named = [];
+        foreach ($lines as $line) {
+            foreach ($line['files'] as $file) {
+                $named[$file] = true;
+            }
+        }
+        foreach ($rows as $rowId => $row) {
+            self::assertArrayHasKey('e' . $rowId, $named, $row['source_path'] . ' is named by a line');
+        }
+        foreach ($meta['rejected'] as $i => $entry) {
+            self::assertArrayHasKey('r' . $i, $named, $entry['path'] . ' is named by a line');
+        }
+
+        return $lines;
     }
 }
