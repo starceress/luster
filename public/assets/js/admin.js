@@ -1462,7 +1462,10 @@ function lstrTodayIso() {
     '{fan_password}':    'darkknight123',
     '{reset_url}':       'https://batmanfan.com/reset/1/confirm?token=abc123',
     '{listing_title}':   pd.dataset.listingName || 'The Dark Knight',
-    '{listing_subject}': pd.dataset.listingSubject || 'Batman',
+    // The subject as saved, blank included: an email leaves {listing_subject} empty
+    // for a listing with no subject, so the Preview does too. The page already gives
+    // 'Batman' when there's no listing; this fallback is only for a missing attribute.
+    '{listing_subject}': pd.dataset.listingSubject !== undefined ? pd.dataset.listingSubject : 'Batman',
     // The listing's subject, or its title when the subject is empty or only spaces, as
     // the emails do. Reads the subject as saved: the page already gives 'Batman' when
     // there's no listing, and a fallback here would cover up a listing's blank subject.
