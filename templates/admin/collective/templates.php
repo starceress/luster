@@ -1203,13 +1203,13 @@ $srcBadge = static function (string $key) use ($ct): string {
 </form>
 
 <script type="application/json" id="luster-coltpl-defaults">
-<?= json_encode($d, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?>
+<?= json_encode($d, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG) ?>
 </script>
 
 <script type="application/json" id="luster-coltpl-meta"><?= json_encode([
     'previewUrl' => $b . '/admin/collective/templates/preview',
     'csrf'       => $csrf_token ?? '',
-], JSON_UNESCAPED_SLASHES) ?></script>
+], JSON_UNESCAPED_SLASHES | JSON_HEX_TAG) ?></script>
 
 <div id="tpl-hist-modal" class="modal-backdrop is-hidden" role="dialog" aria-modal="true" aria-label="Revision history">
   <div class="modal modal--wide">

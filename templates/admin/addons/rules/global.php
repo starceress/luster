@@ -150,13 +150,13 @@ $defaultGateLabel = $currentGateType === 'button'
   </div><!-- /.composer-grid -->
 
 <script type="application/json" id="luster-coltpl-defaults">
-<?= json_encode(['global-rules-body' => $defaultBody], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?>
+<?= json_encode(['global-rules-body' => $defaultBody], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG) ?>
 </script>
 
 <script type="application/json" id="luster-coltpl-meta"><?= json_encode([
     'previewUrl' => $b . '/admin/rules/global/preview',
     'csrf'       => $csrf_token ?? '',
-], JSON_UNESCAPED_SLASHES) ?></script>
+], JSON_UNESCAPED_SLASHES | JSON_HEX_TAG) ?></script>
 
 <div id="coltpl-prev-modal" class="modal-backdrop is-hidden" style="display:none" role="dialog" aria-modal="true" aria-label="Template preview">
   <div class="modal modal--preview" style="max-width:680px;height:68vh">

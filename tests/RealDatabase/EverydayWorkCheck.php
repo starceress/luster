@@ -155,6 +155,41 @@ final class EverydayWorkCheck
         $saved = $site->value('SELECT success_template FROM lstr_fanlisting_settings WHERE fanlisting_id = :id', ['id' => $id]);
         $report->check("the listing's Templates tab saves its own Success Message", $saved === self::OWN_SUCCESS, $page->excerpt());
         $report->check("the Templates tab shows the listing's Success Message after saving", $page->contains(htmlspecialchars(self::OWN_SUCCESS, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')), $page->excerpt());
+
+        self::closingScriptTagInAGlobalTemplate($report, $site, $id);
+    }
+
+    /**
+     * A listing's Templates tab hands Reset to Default its texts in a JSON block,
+     * the saved Global Templates among them. One holding </script> mustn't end that
+     * block early (JsonScriptBlocksTest): its text comes back whole, and none of it
+     * lands on the page as markup. Stats, which nothing here draws; put back after.
+     */
+    private static function closingScriptTagInAGlobalTemplate(Report $report, LusterSite $site, int $id): void
+    {
+        $key    = 'listing_default_stats_template';
+        $text   = '<p>{listing_title}</p></script><img src="x" alt="realdb-escaped"><!-- <script>alert(1)</script>';
+        $pdo    = $site->pdo();
+        $before = $site->value('SELECT setting_value FROM lstr_site_settings WHERE setting_key = :key', ['key' => $key]);
+        $put    = static function (mixed $value) use ($pdo, $key): void {
+            $pdo->prepare('DELETE FROM lstr_site_settings WHERE setting_key = :key')->execute(['key' => $key]);
+            if (is_string($value)) {
+                $pdo->prepare('INSERT INTO lstr_site_settings (setting_key, setting_value) VALUES (:key, :value)')->execute(['key' => $key, 'value' => $value]);
+            }
+        };
+        $put($text);
+        try {
+            $page = $site->browser->get('/public/admin/listings/' . $id . '/edit');
+        } finally {
+            $put($before);
+        }
+
+        preg_match('#<script type="application/json" id="luster-coltpl-defaults">(.*?)</script>#s', $page->body, $block);
+        $defaults = json_decode($block[1] ?? '', true);
+        $report->check("a Global Template holding </script> comes back whole for the Templates tab's Reset to Default", is_array($defaults) && ($defaults['stats_template'] ?? null) === $text, $page->excerpt());
+        // Out of a broken block, the tag lands with JSON's \" quotes; inside the textarea
+        // it's escaped (&lt;img), and inside a whole block it's <img.
+        $report->check("none of that template lands on the listing's page as markup", preg_match('#<img src=\\\\?"x\\\\?" alt=#', $page->body) !== 1, $page->excerpt());
     }
 
     /**

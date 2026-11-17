@@ -1459,13 +1459,13 @@ $_tplCsrf = View::e($csrf_token ?? '');
     'contact_form_template'         => $_gFallback(ListingSettingsRepo::defaultContactFormTemplate(),         'listing_default_contact_form_template'),
     'success_template'              => $_gFallback(SuccessRenderer::defaultListingTemplate(),                 'listing_default_success_template'),
     'rules-body'                    => RulesBodyRenderer::defaultBody(),
-], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?>
+], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG) ?>
 </script>
 
 <script type="application/json" id="luster-coltpl-meta"><?= json_encode([
     'previewUrl' => $b . '/admin/listings/' . (int) $listing->id . '/templates/preview',
     'csrf'       => $csrf_token ?? '',
-], JSON_UNESCAPED_SLASHES) ?></script>
+], JSON_UNESCAPED_SLASHES | JSON_HEX_TAG) ?></script>
 
 <div id="coltpl-prev-modal" class="modal-backdrop is-hidden" style="display:none" role="dialog" aria-modal="true" aria-label="Template preview">
   <div class="modal modal--preview" style="max-width:680px;height:68vh">
