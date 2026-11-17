@@ -95,6 +95,13 @@ final class ImportController extends AdminController
      */
     private const TPL_RESCUE_MAX_PREVIEW_BYTES = 16 * 1024 * 1024;
 
+    /**
+     * How old every file of an upload must be before the sweep removes it. A preview
+     * lasts an hour from its upload, and saving the folder matches rewrites its
+     * .json, so nothing can still open an upload whose files are all older than this.
+     */
+    private const TPL_RESCUE_SWEEP_AGE = 2 * 3600;
+
     /** Unrecognised tokens kept per file for the preview, and how long each may be. */
     private const TPL_RESCUE_TOKENS_KEPT = 5;
     private const TPL_RESCUE_TOKEN_CHARS = 64;
@@ -1765,6 +1772,14 @@ final class ImportController extends AdminController
     // Fanatically template rescue (Plan A)
     // -------------------------------------------------------------------------
 
+    /**
+     * The uploads' lock files this request holds shared (tplRescueLockShared()),
+     * released when its step is done (tplRescueHolding()).
+     *
+     * @var list<resource>
+     */
+    private array $tplRescueLocks = [];
+
     /** Step 1 — upload form (GET) and ZIP processing (POST). */
     public function templateImport(Request $request, array $params): Response
     {
@@ -1803,6 +1818,10 @@ final class ImportController extends AdminController
             return Response::redirect($b . '/admin/import/fanatically/templates');
         }
 
+        // Uploads nobody can use any more go first, apart from the one this session
+        // still names (its preview page refuses it on its own once it's too old).
+        $this->tplRescueSweep((string) ($session->get('lstr_tpl_rescue_handle') ?? ''));
+
         $reader = new ZipTemplateReader();
         $ok     = $reader->read($file['tmp_name']);
         if (!$ok) {
@@ -1825,11 +1844,19 @@ final class ImportController extends AdminController
         // at a time: the preview page never reads them, and the apply and the
         // download read them a line at a time. The preview's rows keep a fingerprint
         // of each translation instead of its text, and a few token warnings each.
+        //
+        // The upload's lock file comes first, held exclusively while the two files are
+        // written: no other request can read a half-written upload, and if writing
+        // fails, this request removes what it wrote under that same lock.
         $handle      = bin2hex(random_bytes(16));
         $entriesPath = $this->tplRescueEntriesPath($handle);
         $translator  = new FanaticallyTemplateTranslator();
-        $out         = fopen($entriesPath, 'xb');
+        $lock        = $this->tplRescueCreateLock($handle);
+        $out         = $lock === null ? false : fopen($entriesPath, 'xb');
         if ($out === false) {
+            if ($lock !== null) {
+                $this->tplRescueRemoveUpload($lock, $handle);
+            }
             $session->set('lstr_flash_error', 'Luster couldn\'t save the preview. Check that storage/cache can be written to, then upload the ZIP again.');
             return Response::redirect($b . '/admin/import/fanatically/templates');
         }
@@ -1882,7 +1909,7 @@ final class ImportController extends AdminController
             $closed = fclose($meta) && fclose($out);
             $meta   = null;
             if ($tooBig) {
-                $this->removeTplRescueFiles($handle);
+                $this->tplRescueRemoveUpload($lock, $handle);
                 $session->set('lstr_flash_error', 'Luster can\'t use this ZIP. There\'s too much in it to preview at once: its file names, and the words of its messages, are too long altogether. Zip your Fanatically templates folder and your fanlisting folders, not the whole site.');
                 return Response::redirect($b . '/admin/import/fanatically/templates');
             }
@@ -1895,11 +1922,13 @@ final class ImportController extends AdminController
                     fclose($file);
                 }
             }
-            $this->removeTplRescueFiles($handle);
+            $this->tplRescueRemoveUpload($lock, $handle);
             $session->set('lstr_flash_error', 'Luster couldn\'t save the preview (' . $e->getMessage() . '). Check that storage/cache can be written to, then upload the ZIP again.');
             return Response::redirect($b . '/admin/import/fanatically/templates');
         }
 
+        // Written: other requests may read it now.
+        self::tplRescueUnlock($lock);
         $session->set('lstr_tpl_rescue_handle', $handle);
 
         return Response::redirect($b . '/admin/import/fanatically/templates/preview');
@@ -1907,6 +1936,11 @@ final class ImportController extends AdminController
 
     /** Step 2 — preview table. */
     public function templatePreview(Request $request, array $params): Response
+    {
+        return $this->tplRescueHolding(fn(): Response => $this->tplRescuePreviewPage());
+    }
+
+    private function tplRescuePreviewPage(): Response
     {
         $b       = $this->app->getBaseUrl();
         $session = $this->app->getSession();
@@ -2031,6 +2065,9 @@ final class ImportController extends AdminController
             'error'             => $error,
             'success'           => $success,
             'read_error'        => $readError,
+            // Every download link names this upload, so a page left open while another
+            // ZIP is uploaded still downloads its own files.
+            'upload'            => (string) $session->get('lstr_tpl_rescue_handle'),
         ]);
     }
 
@@ -2045,6 +2082,11 @@ final class ImportController extends AdminController
      * folders, and one from another tab would undo matches saved since.
      */
     public function templateFolders(Request $request, array $params): Response
+    {
+        return $this->tplRescueHolding(fn(): Response => $this->tplRescueSaveFolders($request));
+    }
+
+    private function tplRescueSaveFolders(Request $request): Response
     {
         $b       = $this->app->getBaseUrl();
         $session = $this->app->getSession();
@@ -2115,14 +2157,28 @@ final class ImportController extends AdminController
      * when it translates, as it is otherwise. Any row can be downloaded, since one
      * that would import can still have nowhere to go yet (an unmatched folder, or a
      * site-wide template Luster can't save as a Global Template yet).
+     *
+     * The link names its upload (?upload=), and that upload is the one read, never
+     * the session's: a page left open while another ZIP was uploaded still downloads
+     * its own files.
      */
     public function templateDownload(Request $request, array $params): Response
+    {
+        return $this->tplRescueHolding(fn(): Response => $this->tplRescueSendDownload($request));
+    }
+
+    private function tplRescueSendDownload(Request $request): Response
     {
         $session = $this->app->getSession();
         $b       = $this->app->getBaseUrl();
 
-        [$payload, $loadError] = $this->loadTplRescuePayload($session);
+        $handle = $request->query('upload', '');
+        $handle = is_string($handle) ? $handle : '';
+        [$payload, $loadError, $gone] = $this->loadTplRescuePayloadFor($handle, (int) $session->get('lstr_admin_id'));
         if ($loadError !== null) {
+            if ($gone && $session->get('lstr_tpl_rescue_handle') === $handle) {
+                $session->remove('lstr_tpl_rescue_handle');
+            }
             $session->set('lstr_flash_error', $loadError);
             return Response::redirect($b . '/admin/import/fanatically/templates');
         }
@@ -2139,7 +2195,7 @@ final class ImportController extends AdminController
         $entry  = null;
         $others = [];
         try {
-            foreach ($this->tplRescueEntries((string) $session->get('lstr_tpl_rescue_handle')) as $entryId => $candidate) {
+            foreach ($this->tplRescueEntries($handle) as $entryId => $candidate) {
                 if ($entryId === $id) {
                     $entry = $candidate;
                 }
@@ -2227,6 +2283,11 @@ final class ImportController extends AdminController
      * listing was deleted. See tplRescueSave().
      */
     public function templateApply(Request $request, array $params): Response
+    {
+        return $this->tplRescueHolding(fn(): Response => $this->tplRescueApply($request));
+    }
+
+    private function tplRescueApply(Request $request): Response
     {
         $b       = $this->app->getBaseUrl();
         $session = $this->app->getSession();
@@ -2433,8 +2494,8 @@ final class ImportController extends AdminController
                 return Response::redirect($preview);
             }
             if ($e instanceof \UnexpectedValueException || $e instanceof \JsonException) {
-                // An incomplete or damaged preview can't be used again.
-                $this->removeTplRescueFiles($handle);
+                // An incomplete or damaged preview can't be used again. Its files are
+                // left for the sweep: another request may still be reading them.
                 $session->remove('lstr_tpl_rescue_handle');
                 $session->set('lstr_flash_error', 'Nothing was imported, because the saved preview is incomplete or damaged. Upload the ZIP again.');
                 return Response::redirect($b . '/admin/import/fanatically/templates');
@@ -2445,8 +2506,8 @@ final class ImportController extends AdminController
             return Response::redirect($preview);
         }
 
-        // Clean up the saved preview on success.
-        $this->removeTplRescueFiles($handle);
+        // Done with this upload. Its files are left for the sweep, since a download from
+        // its page may still be reading them.
         $session->remove('lstr_tpl_rescue_handle');
 
         $session->set('lstr_flash_success', sprintf(
@@ -2469,8 +2530,9 @@ final class ImportController extends AdminController
     // -------------------------------------------------------------------------
 
     /**
-     * Loads and validates the template rescue preview (its rows, not the file texts)
-     * from the session-bound cache file.
+     * Loads and validates the session's template rescue upload (its rows, not the
+     * file texts): loadTplRescuePayloadFor() with the session's handle. One that's
+     * expired or gone is forgotten by the session; its files are left for the sweep.
      *
      * Returns [payload_array, null] on success, or [null, error_string] on failure.
      *
@@ -2479,42 +2541,74 @@ final class ImportController extends AdminController
     private function loadTplRescuePayload(\Luster\Core\Session $session): array
     {
         $handle = $session->get('lstr_tpl_rescue_handle');
-        if (!is_string($handle) || !preg_match('/^[0-9a-f]{32}$/', $handle)) {
+        if (!is_string($handle)) {
             return [null, 'No template rescue session found. Please upload a ZIP file to start.'];
         }
 
+        [$payload, $error, $gone] = $this->loadTplRescuePayloadFor($handle, (int) $session->get('lstr_admin_id'));
+        if ($gone) {
+            $session->remove('lstr_tpl_rescue_handle');
+        }
+
+        return [$payload, $error];
+    }
+
+    /**
+     * Loads and validates one upload, named by its handle: the session's, or the one
+     * a link names (?upload=). It must be this admin's and under an hour old.
+     *
+     * The upload's lock file is held shared for the rest of this step
+     * (tplRescueLockShared()), so the sweep can't remove its files while they're
+     * read or rewritten. Nothing here removes anything, not even an expired upload:
+     * another request may still be reading one that's just run out, and only the
+     * sweep, holding the lock exclusively, removes files.
+     *
+     * Returns [payload, null, false] on success, or [null, error, gone], where gone
+     * says the upload can't be used any more (expired, or its files are gone).
+     *
+     * @return array{0: array<string,mixed>|null, 1: string|null, 2: bool}
+     */
+    private function loadTplRescuePayloadFor(string $handle, int $adminId): array
+    {
+        if (preg_match('/^[0-9a-f]{32}$/', $handle) !== 1) {
+            return [null, 'No template rescue session found. Please upload a ZIP file to start.', false];
+        }
+
+        $lock = $this->tplRescueLockShared($handle);
+        if ($lock === null) {
+            return [null, 'Template rescue session has expired. Please upload the ZIP again.', true];
+        }
+        $this->tplRescueLocks[] = $lock;
+
+        // Checked with the lock held: the sweep only removes files while it holds it
+        // exclusively, so files there now stay until this step is done.
         $cachePath = $this->tplRescueMetaPath($handle);
         if (!is_file($cachePath) || !is_file($this->tplRescueEntriesPath($handle))) {
-            $this->removeTplRescueFiles($handle);
-            $session->remove('lstr_tpl_rescue_handle');
-            return [null, 'Template rescue session has expired. Please upload the ZIP again.'];
+            return [null, 'Template rescue session has expired. Please upload the ZIP again.', true];
         }
 
         $raw = file_get_contents($cachePath);
         if ($raw === false) {
-            return [null, 'Could not read template rescue session file.'];
+            return [null, 'Could not read template rescue session file.', false];
         }
 
         try {
             $payload = json_decode($raw, true, 512, JSON_THROW_ON_ERROR);
         } catch (\JsonException) {
-            return [null, 'Template rescue session file is corrupt. Please upload the ZIP again.'];
+            return [null, 'Template rescue session file is corrupt. Please upload the ZIP again.', false];
         }
         unset($raw);
 
-        $adminId = (int) $session->get('lstr_admin_id');
         if (!is_array($payload) || ($payload['admin_id'] ?? -1) !== $adminId) {
-            return [null, 'Template rescue session does not belong to the current admin account.'];
+            return [null, 'Template rescue session does not belong to the current admin account.', false];
         }
 
         // A preview saved by an older version has no rows: start again.
         if (($payload['created_at'] ?? 0) < time() - 3600 || !is_array($payload['rows'] ?? null)) {
-            $this->removeTplRescueFiles($handle);
-            $session->remove('lstr_tpl_rescue_handle');
-            return [null, 'Template rescue session has expired (over 1 hour old). Please upload the ZIP again.'];
+            return [null, 'Template rescue session has expired (over 1 hour old). Please upload the ZIP again.', true];
         }
 
-        return [$payload, null];
+        return [$payload, null, false];
     }
 
     /** The saved preview: rows, rejected files, where the install is. */
@@ -2552,19 +2646,240 @@ final class ImportController extends AdminController
         }
     }
 
-    /**
-     * Removes a template rescue session's files. They're only a cache, so a file that
-     * can't be removed is noted in the error log and never stops the page.
-     */
-    private function removeTplRescueFiles(string $handle): void
+    // -------------------------------------------------------------------------
+    // Template rescue uploads: locks and clean-up
+    //
+    // Each upload has a lock file next to its two files. A request using an upload
+    // holds it shared while it works; the sweep removes an upload only while holding
+    // it exclusively, taken without waiting, so it never removes files a request is
+    // reading. Nothing else removes them, apart from an upload cleaning up after its
+    // own failed write, which holds its lock exclusively from the start.
+    // -------------------------------------------------------------------------
+
+    /** The lock file an upload's two files share. */
+    private function tplRescueLockPath(string $handle): string
     {
-        if (preg_match('/^[0-9a-f]{32}$/', $handle) !== 1) {
-            return;
+        return LUSTER_BASE . '/storage/cache/tpl_rescue_' . $handle . '.lock';
+    }
+
+    /**
+     * A new upload's lock file, made and held exclusively, or null when it can't be
+     * made. The upload holds it while it writes its files.
+     *
+     * @return resource|null
+     */
+    private function tplRescueCreateLock(string $handle): mixed
+    {
+        $lock = fopen($this->tplRescueLockPath($handle), 'xb');
+        if ($lock === false) {
+            return null;
         }
-        foreach ([$this->tplRescueMetaPath($handle), $this->tplRescueEntriesPath($handle)] as $path) {
+        if (!flock($lock, LOCK_EX)) {
+            fclose($lock);
+            return null;
+        }
+
+        return $lock;
+    }
+
+    /**
+     * An upload's lock file, held shared, or null when it's gone (the sweep removed
+     * the upload, or it was made before uploads had one). The lock file is never
+     * made here.
+     *
+     * @return resource|null
+     */
+    private function tplRescueLockShared(string $handle): mixed
+    {
+        $path = $this->tplRescueLockPath($handle);
+        $lock = is_file($path) ? fopen($path, 'rb') : false;
+        if ($lock === false) {
+            return null;
+        }
+        if (!flock($lock, LOCK_SH)) {
+            fclose($lock);
+            return null;
+        }
+
+        return $lock;
+    }
+
+    /** @param resource $lock */
+    private static function tplRescueUnlock(mixed $lock): void
+    {
+        flock($lock, LOCK_UN);
+        fclose($lock);
+    }
+
+    /**
+     * Runs one template rescue step, then lets go of every upload lock it took
+     * (loadTplRescuePayloadFor()), whatever happened.
+     *
+     * @param callable(): Response $step
+     */
+    private function tplRescueHolding(callable $step): Response
+    {
+        try {
+            return $step();
+        } finally {
+            foreach ($this->tplRescueLocks as $lock) {
+                self::tplRescueUnlock($lock);
+            }
+            $this->tplRescueLocks = [];
+        }
+    }
+
+    /**
+     * Removes the uploads nobody can use any more: each one whose files were all last
+     * written over TPL_RESCUE_SWEEP_AGE ago, both at a first look and again once its
+     * lock file is held exclusively (taken without waiting). An upload a request is
+     * still using is left for the next sweep, and so is $keep, the one this session
+     * still names.
+     *
+     * Only files named exactly like an upload's are looked at. One that can't be
+     * removed is noted in the error log and never stops the upload.
+     */
+    private function tplRescueSweep(string $keep): void
+    {
+        $this->tplRescueRemoveOld($this->tplRescueOldUploads($keep));
+    }
+
+    /**
+     * The sweep's first look, without any lock: the uploads whose files were all last
+     * written over TPL_RESCUE_SWEEP_AGE ago, apart from $keep. Only a quick filter.
+     * A request can still write one of them before the sweep holds its lock, so
+     * tplRescueRemoveOld() looks again then.
+     *
+     * @return list<string> their handles
+     */
+    private function tplRescueOldUploads(string $keep): array
+    {
+        $dir   = LUSTER_BASE . '/storage/cache';
+        $names = is_dir($dir) ? scandir($dir) : false;
+        if ($names === false) {
+            return [];
+        }
+
+        $uploads = [];
+        foreach ($names as $name) {
+            if (preg_match('/^tpl_rescue_([0-9a-f]{32})\.(?:json|entries|lock|json\.tmp)$/', $name, $m) === 1) {
+                $uploads[$m[1]][] = $dir . '/' . $name;
+            }
+        }
+
+        $cutoff = time() - self::TPL_RESCUE_SWEEP_AGE;
+        $old    = [];
+        foreach ($uploads as $handle => $paths) {
+            if ($handle === $keep) {
+                continue;
+            }
+            // Every file, the lock file too: it's never written, so it's as old as
+            // the upload. A file changed or gone since the folder was read waits.
+            foreach ($paths as $path) {
+                $written = is_file($path) ? filemtime($path) : false;
+                if ($written === false || $written > $cutoff) {
+                    continue 2;
+                }
+            }
+            $old[] = (string) $handle;
+        }
+
+        return $old;
+    }
+
+    /**
+     * Removes the uploads tplRescueOldUploads() found, each only if its lock can be
+     * held exclusively without waiting and, looked at again with it held, its files
+     * are still all old. A request that wrote the upload between the first look and
+     * the lock (saving its folder matches, say) has let go of it by then, so the
+     * lock alone would say nothing about that.
+     *
+     * @param list<string> $handles
+     */
+    private function tplRescueRemoveOld(array $handles): void
+    {
+        $cutoff = time() - self::TPL_RESCUE_SWEEP_AGE;
+        foreach ($handles as $handle) {
+            $lock = $this->tplRescueLockForRemoval($handle);
+            if ($lock === null) {
+                continue;
+            }
+            if (!$this->tplRescueStillOld($handle, $cutoff)) {
+                self::tplRescueUnlock($lock);
+                continue;
+            }
+            $this->tplRescueRemoveUpload($lock, $handle);
+        }
+    }
+
+    /**
+     * Whether an upload's files, as they are now, were all last written before
+     * $cutoff. The lock file isn't one of them here: nothing writes it, and the sweep
+     * may have only just made it, for an upload from before lock files.
+     */
+    private function tplRescueStillOld(string $handle, int $cutoff): bool
+    {
+        // PHP keeps what it last read about a file; the first look's ages are stale.
+        clearstatcache();
+        $meta = $this->tplRescueMetaPath($handle);
+        foreach ([$meta, $this->tplRescueEntriesPath($handle), $meta . '.tmp'] as $path) {
+            if (!is_file($path)) {
+                continue;
+            }
+            $written = filemtime($path);
+            if ($written === false || $written > $cutoff) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * An old upload's lock file, held exclusively, or null while a request holds it
+     * (it's never waited for). An upload made before uploads had lock files gets one
+     * here, so its removal holds the lock like any other.
+     *
+     * @return resource|null
+     */
+    private function tplRescueLockForRemoval(string $handle): mixed
+    {
+        $path = $this->tplRescueLockPath($handle);
+        $lock = fopen($path, is_file($path) ? 'rb' : 'xb');
+        if ($lock === false) {
+            return null;
+        }
+        if (!flock($lock, LOCK_EX | LOCK_NB)) {
+            fclose($lock);
+            return null;
+        }
+
+        return $lock;
+    }
+
+    /**
+     * Removes one upload: its preview, its texts and a half-written preview, then its
+     * lock file. The only thing that removes an upload's files (saveTplRescueMeta()
+     * only ever removes its own unfinished copy), and only ever called with $lock,
+     * the upload's lock file, held exclusively: by the sweep, which takes
+     * it without waiting, or by an upload whose write failed, which has held it from
+     * the start. So no request is reading them. Lets go of $lock before removing the
+     * lock file, which Windows can't remove while it's open.
+     *
+     * @param resource $lock
+     */
+    private function tplRescueRemoveUpload(mixed $lock, string $handle): void
+    {
+        $meta = $this->tplRescueMetaPath($handle);
+        foreach ([$meta, $this->tplRescueEntriesPath($handle), $meta . '.tmp'] as $path) {
             if (is_file($path) && !unlink($path)) {
                 error_log('[Luster] Template rescue: could not remove ' . basename($path));
             }
+        }
+        self::tplRescueUnlock($lock);
+        $lockPath = $this->tplRescueLockPath($handle);
+        if (is_file($lockPath) && !unlink($lockPath)) {
+            error_log('[Luster] Template rescue: could not remove ' . basename($lockPath));
         }
     }
 

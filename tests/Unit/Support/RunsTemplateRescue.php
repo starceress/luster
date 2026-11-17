@@ -117,6 +117,17 @@ trait RunsTemplateRescue
         return $controller->templateImport(new Request([], [], ['REQUEST_METHOD' => 'POST'], ['template_zip' => $file], []), []);
     }
 
+    /**
+     * A download as the preview's links send it: naming the session's upload
+     * (?upload=), unless the query names one itself.
+     *
+     * @param array<string, string> $query
+     */
+    private function downloadRequest(array $query): Request
+    {
+        return new Request($query + ['upload' => (string) ($_SESSION['lstr_tpl_rescue_handle'] ?? '')], [], ['REQUEST_METHOD' => 'GET'], [], []);
+    }
+
     private function previewPage(ImportController $controller): string
     {
         return $controller->templatePreview(new Request([], [], ['REQUEST_METHOD' => 'GET'], [], []), [])->getBody();

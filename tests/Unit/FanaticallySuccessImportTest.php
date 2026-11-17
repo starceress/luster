@@ -323,7 +323,7 @@ final class FanaticallySuccessImportTest extends TestCase
         $copy = (string) strstr($page, 'Copy by hand');
         self::assertStringContainsString('Its place\'s Success Message (the thank-you messages after a form is sent).', $copy);
         self::assertStringContainsString('Your message for after joining in moon/templates/join.php uses {subject}, which Luster\'s Success Message doesn\'t fill.', $copy);
-        self::assertStringContainsString('download?id=' . $this->rowOf('moon/templates/join.php') . '&dest=success_template', $copy);
+        self::assertStringContainsString('download?upload=' . $_SESSION['lstr_tpl_rescue_handle'] . '&id=' . $this->rowOf('moon/templates/join.php') . '&dest=success_template', $copy);
 
         self::assertSame($file, $this->download($controller, $this->rowOf('moon/templates/join.php'), 'success_template'), 'The file as the owner wrote it, words and all');
     }
@@ -338,7 +338,7 @@ final class FanaticallySuccessImportTest extends TestCase
 
         $page = $this->previewPage($controller);
         self::assertStringContainsString('Not matched to a listing', $page);
-        self::assertStringContainsString('download?id=' . $this->rowOf('moon/templates/delete.php') . '"', (string) strstr($page, 'Not matched to a listing'));
+        self::assertStringContainsString('download?upload=' . $_SESSION['lstr_tpl_rescue_handle'] . '&amp;id=' . $this->rowOf('moon/templates/delete.php') . '"', (string) strstr($page, 'Not matched to a listing'));
     }
 
     // -----------------------------------------------------------------------
@@ -600,7 +600,7 @@ final class FanaticallySuccessImportTest extends TestCase
     {
         $query = ['id' => (string) $row] + ($dest === '' ? [] : ['dest' => $dest]);
         ob_start();
-        $controller->templateDownload(new Request($query, [], ['REQUEST_METHOD' => 'GET'], [], []), []);
+        $controller->templateDownload($this->downloadRequest($query), []);
         $text = (string) ob_get_clean();
         self::assertArrayNotHasKey('lstr_flash_error', $_SESSION, (string) ($_SESSION['lstr_flash_error'] ?? ''));
 

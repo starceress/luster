@@ -99,6 +99,8 @@ final class FanaticallyTemplateApplyTest extends TestCase
         $cache = $this->base . '/storage/cache/tpl_rescue_' . self::HANDLE;
         file_put_contents($cache . '.json', json_encode($payload, JSON_THROW_ON_ERROR));
         file_put_contents($cache . '.entries', json_encode($entry, JSON_THROW_ON_ERROR) . "\n");
+        // Every upload has its lock file (ImportController::tplRescueLockShared()).
+        touch($cache . '.lock');
 
         $_SESSION = ['lstr_admin_id' => 1, 'lstr_tpl_rescue_handle' => self::HANDLE];
     }
@@ -243,12 +245,12 @@ final class FanaticallyTemplateApplyTest extends TestCase
 
         self::assertStringEndsWith('/admin/import/fanatically/templates/preview', (string) $response->getRedirectUrl());
         $page = $this->previewPage($controller);
-        self::assertStringContainsString('download?id=0', $page);
+        self::assertStringContainsString('download?upload=' . $_SESSION['lstr_tpl_rescue_handle'] . '&amp;id=0', $page, 'The link names its upload');
         self::assertStringContainsString('stylesheet styles its own class names', $page);
 
         // The download is the stylesheet itself.
         ob_start();
-        $controller->templateDownload(new Request(['id' => '0'], [], ['REQUEST_METHOD' => 'GET'], [], []), []);
+        $controller->templateDownload($this->downloadRequest(['id' => '0']), []);
         self::assertSame('.fan-stats { color: pink; }', ob_get_clean());
     }
 
@@ -273,7 +275,7 @@ final class FanaticallyTemplateApplyTest extends TestCase
 
         $download = function (string $path) use ($controller): string {
             ob_start();
-            $controller->templateDownload(new Request(['id' => (string) $this->rowOf($path)], [], ['REQUEST_METHOD' => 'GET'], [], []), []);
+            $controller->templateDownload($this->downloadRequest(['id' => (string) $this->rowOf($path)]), []);
             return (string) ob_get_clean();
         };
         self::assertSame("\n<p>{stat_approved}</p>", $download('templates/display/stats.php'));
@@ -313,7 +315,7 @@ final class FanaticallyTemplateApplyTest extends TestCase
         self::assertStringNotContainsString(trim($long), json_encode($this->meta(), JSON_THROW_ON_ERROR));
 
         ob_start();
-        $controller->templateDownload(new Request(['id' => (string) $this->rowOf('templates/display/join.php')], [], ['REQUEST_METHOD' => 'GET'], [], []), []);
+        $controller->templateDownload($this->downloadRequest(['id' => (string) $this->rowOf('templates/display/join.php')]), []);
         $download = (string) ob_get_clean();
         self::assertSame('<div>' . FanaticallyTemplateTranslator::formBlock('join_form_template') . '</div>', $download);
     }
@@ -1091,7 +1093,7 @@ final class FanaticallyTemplateApplyTest extends TestCase
         $get  = function (array $query) use ($controller): array {
             unset($_SESSION['lstr_flash_error']);
             ob_start();
-            $response = $controller->templateDownload(new Request($query, [], ['REQUEST_METHOD' => 'GET'], [], []), []);
+            $response = $controller->templateDownload($this->downloadRequest($query), []);
             return [(string) ob_get_clean(), $response->getRedirectUrl(), $_SESSION['lstr_flash_error'] ?? null];
         };
 
@@ -1531,7 +1533,9 @@ final class FanaticallyTemplateApplyTest extends TestCase
         self::assertFalse($this->email(0, 'join'));
         self::assertStringContainsString('saved preview is incomplete or damaged', (string) ($_SESSION['lstr_flash_error'] ?? ''));
         self::assertStringEndsWith('/admin/import/fanatically/templates', (string) $response->getRedirectUrl());
-        self::assertArrayNotHasKey('lstr_tpl_rescue_handle', $_SESSION, 'A damaged preview is thrown away');
+        self::assertArrayNotHasKey('lstr_tpl_rescue_handle', $_SESSION, 'A damaged preview is forgotten');
+        // Its files are left for the sweep: another request may still be reading them.
+        self::assertCount(3, glob($this->base . '/storage/cache/tpl_rescue_*') ?: []);
     }
 
     /** @runInSeparateProcess */
@@ -1569,7 +1573,8 @@ final class FanaticallyTemplateApplyTest extends TestCase
         self::assertStringEndsWith('/admin/import/fanatically/templates', (string) $response->getRedirectUrl());
         self::assertSame('<p>{owned_active}</p>', $this->setting('collective_stats_template'));
         self::assertSame([], $this->pdo->statementsMatching('/lstr_email_templates/'), 'The join email wasn\'t picked, so nothing touched an email');
-        self::assertArrayNotHasKey('lstr_tpl_rescue_handle', $_SESSION, 'A finished import\'s preview is cleaned up');
+        self::assertArrayNotHasKey('lstr_tpl_rescue_handle', $_SESSION, 'A finished import\'s preview is forgotten');
+        self::assertCount(3, glob($this->base . '/storage/cache/tpl_rescue_*') ?: [], 'Its files are left for the sweep');
 
         // History keeps what was there (nothing), under the collective's id, so the
         // collective Templates page's History can bring it back.

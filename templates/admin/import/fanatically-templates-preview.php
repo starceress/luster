@@ -14,7 +14,8 @@
  couldn't read.
 
  Rows are picked and downloaded by their number, and very long paths are shortened
- on the page, so the page stays small however long the ZIP's names are.
+ on the page, so the page stays small however long the ZIP's names are. Each
+ download link also names this upload (upload=), never relying on the session's.
 */
 use Luster\Core\View;
 use Luster\Import\FanaticallyStockTemplates;
@@ -22,6 +23,8 @@ use Luster\Import\ZipTemplateReader;
 
 $b    = rtrim(View::e($base_url), '/');
 $csrf = View::e($csrf_token);
+// Every download names this upload, so it still gives this page's files after another ZIP is uploaded.
+$download = $b . '/admin/import/fanatically/templates/download?upload=' . View::e($upload ?? '');
 
 // A long path keeps its start and its file name.
 $shortPath = static function(string $path): string {
@@ -337,7 +340,7 @@ $whereLabel = static function(array $t) use ($shortPath): string {
                   <span class="badge badge-redirect" title="Unmapped tokens: <?= View::e($tokenSummary($t)) ?>"><?= (int) $t['unmapped_count'] ?> unmapped</span>
                 <?php endif; ?>
                 <?php if (!$offer): ?>
-                  <a href="<?= $b ?>/admin/import/fanatically/templates/download?id=<?= (int) $rowId ?><?= $destPart ?>" class="btn btn-xs btn-ghost">Download</a>
+                  <a href="<?= $download ?>&amp;id=<?= (int) $rowId ?><?= $destPart ?>" class="btn btn-xs btn-ghost">Download</a>
                 <?php endif; ?>
               </div>
             <?php endforeach; ?>
@@ -395,7 +398,7 @@ $whereLabel = static function(array $t) use ($shortPath): string {
           <div class="form-hint"><?= View::e($whereLabel($t)) ?></div>
         </td>
         <td>
-          <a href="<?= $b ?>/admin/import/fanatically/templates/download?id=<?= (int) $rowId ?>" class="btn btn-xs btn-ghost">Download</a>
+          <a href="<?= $download ?>&amp;id=<?= (int) $rowId ?>" class="btn btn-xs btn-ghost">Download</a>
         </td>
       </tr>
     <?php endforeach; ?>
@@ -454,7 +457,7 @@ $whereLabel = static function(array $t) use ($shortPath): string {
           <?php endif; ?>
         </td>
         <td>
-          <a href="<?= $b ?>/admin/import/fanatically/templates/download?id=<?= (int) $t['id'] ?><?= isset($t['dest']) ? '&amp;dest=' . View::e($t['dest']) : '' ?>" class="btn btn-xs btn-ghost">Download</a>
+          <a href="<?= $download ?>&amp;id=<?= (int) $t['id'] ?><?= isset($t['dest']) ? '&amp;dest=' . View::e($t['dest']) : '' ?>" class="btn btn-xs btn-ghost">Download</a>
         </td>
       </tr>
     <?php endforeach; ?>
