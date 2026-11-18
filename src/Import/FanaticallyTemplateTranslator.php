@@ -2621,6 +2621,36 @@ final class FanaticallyTemplateTranslator
     }
 
     /**
+     * The Fanatically tokens Luster knows in a file of this kind: its token map's, an
+     * item file's own map's, and a form page's thank-you words' too. A link that's
+     * only one of these points wherever Luster fills it (TemplateAddresses). A token
+     * that isn't here is never assumed to be one of Luster's addresses.
+     *
+     * @param string $category 'display' or 'email' (ZipTemplateReader)
+     * @param string $kind     the file's name, a collective version by its base name
+     * @return list<string>
+     */
+    public static function knownTokens(string $category, string $kind): array
+    {
+        $type = self::PATH_TO_TYPE['templates/' . ($category === 'email' ? 'email/' : 'display/') . $kind] ?? null;
+        if ($type === null) {
+            return [];
+        }
+        $maps = [
+            self::TOKEN_MAPS[$type] ?? [],
+            self::SUCCESS_TOKEN_MAPS[$type] ?? [],
+            match ($type) {
+                'owned_listing_item' => self::OWNED_ITEM_MAP,
+                'wishlist_item'      => self::WISHLIST_ITEM_MAP,
+                'affiliate_item'     => self::AFFILIATE_ITEM_MAP,
+                default              => [],
+            },
+        ];
+
+        return array_values(array_unique(array_map('strval', array_merge(...array_map('array_keys', $maps)))));
+    }
+
+    /**
      * Every token map with the destination it's for, so a test can check each value is
      * one that destination fills.
      *

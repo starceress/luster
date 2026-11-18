@@ -9,9 +9,17 @@
  files Luster couldn't read. Drawn from _fanatically-templates-common.php's
  $byGroup, so each line is in one list only. The report sets $afterImport, since
  it has no folder matches to change: there, a folder is matched by uploading again.
+
+ Last, the addresses in the owner's templates (TemplateAddresses), file by file, with
+ what's risky about each, as found at upload: one into the Fanatically folder breaks
+ when that install is taken down, and a relative one only works while its page
+ stays where it is.
 */
 use Luster\Core\View;
 use Luster\Import\TemplateRescueGroups;
+
+// The files with addresses in them, in the ZIP's order.
+$withAddresses = array_filter($rows, static fn(array $t): bool => (int) ($t['address_count'] ?? 0) > 0);
 ?>
 
 <?php if (!empty($byGroup[TemplateRescueGroups::WAITING])): ?>
@@ -236,4 +244,50 @@ use Luster\Import\TemplateRescueGroups;
   </table>
   </div>
 </div>
+<?php endif; ?>
+
+<?php if ($withAddresses !== []): ?>
+<details class="card chevron">
+  <summary class="chevron-head">Addresses in your templates (<?= count($withAddresses) ?> file<?= count($withAddresses) === 1 ? '' : 's' ?>)</summary>
+  <div class="chevron-body">
+    <p class="form-hint">These are the links, pictures and forms you wrote into your templates. When you take down your old Fanatically install, keep the files these point at, or change the addresses.</p>
+    <p class="form-hint"><span class="badge badge-pending">in your Fanatically folder</span> points into the old install, so it stops working when you take that down. <span class="badge badge-inactive">relative</span> has no site in it, so it only works while the page showing it stays where it is.</p>
+    <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Source file</th>
+          <th>Addresses</th>
+        </tr>
+      </thead>
+      <tbody>
+      <?php foreach ($withAddresses as $t): ?>
+        <tr>
+          <td>
+            <code class="mono-sm"><?= View::e($shortPath((string) $t['source_path'])) ?></code>
+            <div class="form-hint"><?= View::e($whereLabel($t)) ?></div>
+          </td>
+          <td>
+            <?php foreach ((array) ($t['addresses'] ?? []) as $address): ?>
+              <?php /* Its marks were worked out from all of it, before it was cut short. */ ?>
+              <div>
+                <code class="mono-sm"><?= View::e((string) ($address['address'] ?? '')) ?></code>
+                <?php if (!empty($address['folder'])): ?><span class="badge badge-pending">in your Fanatically folder</span><?php endif; ?>
+                <?php if (!empty($address['relative'])): ?><span class="badge badge-inactive">relative</span><?php endif; ?>
+              </div>
+            <?php endforeach; ?>
+            <?php $more = (int) $t['address_count'] - count((array) ($t['addresses'] ?? [])); ?>
+            <?php if ($more > 0 && !empty($t['addresses_cut'])): ?>
+              <div class="form-hint"><?= count((array) ($t['addresses'] ?? [])) > 0 ? '&hellip;and ' . $more . ' more' : $more . ' address' . ($more === 1 ? '' : 'es') ?>, not listed here because your ZIP has so many. They're in the file itself.</div>
+            <?php elseif ($more > 0): ?>
+              <div class="form-hint">&hellip;and <?= $more ?> more.</div>
+            <?php endif; ?>
+          </td>
+        </tr>
+      <?php endforeach; ?>
+      </tbody>
+    </table>
+    </div>
+  </div>
+</details>
 <?php endif; ?>

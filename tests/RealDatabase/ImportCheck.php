@@ -799,6 +799,8 @@ final class ImportCheck
             $zip->addFromString('fanatically/templates/display/stats.php', '<p>RDB site {title}</p>');
             $zip->addFromString('fanlistings/rdbsun/templates/stats.php', '<p>RDB stock {title}</p>');
             $zip->addFromString('fanatically/templates/display/collective-stats.php', '<p>{owned_count}</p>');
+            // Can't come over (Luster has no members page template), but its address is listed.
+            $zip->addFromString('fanatically/templates/display/members.php', '<p><img src="/fanatically/images/rdb-banner.png">{name}</p>');
             $zip->addFromString('fanatically/templates/email/join.txt', 'Dear {name},');
             // Offered for the global email and the collective one; for the collective's
             // only; and an approval that gets Luster's set-password sentence.
@@ -814,6 +816,11 @@ final class ImportCheck
             if (!$report->check('template rescue: the ZIP is previewed', $page->contains('fanlistings/rdbmoon/templates/stats.php'), $page->excerpt())) {
                 return;
             }
+            $report->check(
+                'template rescue: an address into the Fanatically folder is listed, with its mark',
+                preg_match('~<code class="mono-sm">/fanatically/images/rdb-banner\.png</code>\s*<span class="badge badge-pending">in your Fanatically folder</span>~', $page->body) === 1,
+                $page->excerpt(),
+            );
             // Each folder's menu, by folder. Star's file can't come over, but it still
             // gets a menu: a Global Stats would reach Star otherwise.
             preg_match_all('~<code class="mono-sm">([^<]*)</code></td>\s*<td>\s*<div class="select-wrap">\s*<select name="listing\[(\d+)\]"[^>]*>(.*?)</select>~s', $page->body, $menus, PREG_SET_ORDER);

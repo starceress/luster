@@ -37,6 +37,7 @@ use Luster\Import\LegacyConfigReader;
 use Luster\Import\MemberConfirmationChanged;
 use Luster\Import\SqlDumpLoader;
 use Luster\Import\TemplateRescueConflict;
+use Luster\Import\TemplateAddresses;
 use Luster\Import\TemplateRescueGroups;
 use Luster\Import\TemplateRescueScope;
 use Luster\Import\ZipTemplateReader;
@@ -114,6 +115,14 @@ final class ImportController extends AdminController
      */
     private const TPL_RESCUE_TAKEN_KEPT  = 3;
     private const TPL_RESCUE_TAKEN_CHARS = 300;
+
+    /**
+     * The addresses kept for the preview, in bytes, across the whole upload. Each
+     * file keeps a few (TemplateAddresses::KEPT), but thousands of files could add up
+     * to more than the preview's own budget (TPL_RESCUE_MAX_PREVIEW_BYTES), so once
+     * this much is kept, later files only keep how many they have.
+     */
+    private const TPL_RESCUE_ADDRESS_BYTES = 1024 * 1024;
 
     /** No escaped slashes or Unicode, which would grow the saved preview for nothing. */
     private const TPL_RESCUE_JSON = JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE;
@@ -1882,9 +1891,11 @@ final class ImportController extends AdminController
             $bytes  = strlen($text);
             $tooBig = false;
             $write($meta, $text);
-            $first = true;
+            $first     = true;
+            $addresses = self::TPL_RESCUE_ADDRESS_BYTES;
+            $root      = $reader->getInstallRoot();
             foreach ($reader->getEntries() as $id => $entry) {
-                $text   = ($first ? '' : ',') . json_encode($this->tplRescuePreviewRow($id, $entry, $translator, $shared), self::TPL_RESCUE_JSON);
+                $text   = ($first ? '' : ',') . json_encode($this->tplRescuePreviewRow($id, $entry, $translator, $shared, $addresses, $root), self::TPL_RESCUE_JSON);
                 $bytes += strlen($text);
                 if ($bytes > self::TPL_RESCUE_MAX_PREVIEW_BYTES) {
                     $tooBig = true;
@@ -3046,13 +3057,17 @@ final class ImportController extends AdminController
      * One file's row as the preview keeps it: tplRescueRow() without the text (a
      * fingerprint instead), and with only the first few unrecognised tokens, each
      * cut short, plus how many there were. A file can have hundreds, and keeping
-     * every one for every file could outgrow what Luster can hold.
+     * every one for every file could outgrow what Luster can hold. The same for the
+     * addresses in it ('addresses', each with its marks from the whole address, as
+     * the install root makes them; 'address_count'), which also share one budget
+     * across the upload ($addressBytes, what's left of TPL_RESCUE_ADDRESS_BYTES): a
+     * file past it keeps only its count ('addresses_cut').
      *
      * @param array<string, mixed> $entry
      * @param array<string, mixed> $shared what the ZIP's other files say (tplRescueShared())
      * @return array<string, mixed>
      */
-    private function tplRescuePreviewRow(int $id, array $entry, FanaticallyTemplateTranslator $translator, array $shared = []): array
+    private function tplRescuePreviewRow(int $id, array $entry, FanaticallyTemplateTranslator $translator, array $shared, int &$addressBytes, ?string $installRoot): array
     {
         $row = $this->tplRescueRow($entry, $translator, $shared);
 
@@ -3094,6 +3109,32 @@ final class ImportController extends AdminController
             ];
         }
         $row['taken_out_count'] = count($taken);
+
+        // The addresses the owner wrote into it, which may point into the old install
+        // (TemplateAddresses): only in their own text, and only where Fanatically
+        // used the file. Kept short like the rest (KEPT of them, CHARS each).
+        if (($entry['state'] ?? null) !== FanaticallyStockTemplates::UNCHANGED && empty($row['unused'])) {
+            $category = (string) ($entry['category'] ?? '');
+            [$addresses, $count] = TemplateAddresses::find(
+                (string) ($entry['content'] ?? ''),
+                $category,
+                FanaticallyTemplateTranslator::knownTokens($category, (string) ($entry['kind'] ?? '')),
+                $installRoot,
+            );
+            if ($count > 0) {
+                $kept = [];
+                foreach ($addresses as $address) {
+                    if (strlen($address['address']) > $addressBytes) {
+                        $row['addresses_cut'] = true;
+                        break;
+                    }
+                    $addressBytes -= strlen($address['address']);
+                    $kept[]        = $address;
+                }
+                $row['addresses']     = $kept;
+                $row['address_count'] = $count;
+            }
+        }
 
         return $row;
     }
