@@ -223,6 +223,15 @@ $_lusterCommonData = [
 // 5. Render — three paths: country filter, country summary, default list
 // ---------------------------------------------------------------------------
 
+// The country view only lists members who gave a country. When none did (a
+// listing that doesn't ask for one, or members added without it), it would have
+// nothing to show and say "No members yet", so everyone is listed by name below
+// instead, with Country still the chosen sort.
+$_lusterCountries = [];
+if ($_lusterCountry === '' && $_lusterSort === 'country') {
+    $_lusterCountries = $_lusterMemberRepo->getCountrySummary($_lusterListing->dbprefix);
+}
+
 if ($_lusterCountry !== '') {
     // Path A: filtered by a specific country
     $_lusterResult     = $_lusterMemberRepo->paginateByCountry(
@@ -256,9 +265,8 @@ if ($_lusterCountry !== '') {
         'stats_line'      => $_lusterStatsLine,
         'pagination'      => $_lusterPagination,
     ]));
-} elseif ($_lusterSort === 'country' || ($_lusterSort !== 'name' && $_lusterSort !== 'added')) {
+} elseif ($_lusterCountries !== []) {
     // Path B: country summary
-    $_lusterCountries      = $_lusterMemberRepo->getCountrySummary($_lusterListing->dbprefix);
     $_lusterCountrySummary = [];
     foreach ($_lusterCountries as $_lusterRow) {
         $_lusterCountrySummary[] = [
@@ -268,7 +276,7 @@ if ($_lusterCountry !== '') {
         ];
     }
     $_lusterTotal     = count($_lusterCountries);
-    $_lusterStatsLine = $_lusterTotal === 0 ? 'No countries' : 'Showing 1–' . $_lusterTotal . ' of ' . $_lusterTotal . ' ' . ($_lusterTotal === 1 ? 'country' : 'countries');
+    $_lusterStatsLine = 'Showing 1–' . $_lusterTotal . ' of ' . $_lusterTotal . ' ' . ($_lusterTotal === 1 ? 'country' : 'countries');
 
     $_lusterMembersHtml = null;
     if ($_lusterMemberTemplate !== null) {
@@ -281,7 +289,7 @@ if ($_lusterCountry !== '') {
         }
         $_lusterCountryBody = '<ul class="fl-member-list">' . "\n" . $_lusterCountryRows . '</ul>';
         // A one-row template (no {each_member}) gives '' here, and members.php then
-        // shows its own country view, with sort links and the empty message.
+        // shows its own country view, with the sort links.
         $_lusterMembersHtml = MembersTemplateRenderer::renderWithBody(
             $_lusterMemberTemplate, $_lusterCountryBody,
             $_lusterJoinUrl, $_lusterTotal,
@@ -299,7 +307,8 @@ if ($_lusterCountry !== '') {
         'pagination'      => '',
     ]));
 } else {
-    // Path C: alphabetical by name
+    // Path C: the whole list, by name or date joined. Also the country view when no
+    // member has a country, which paginate() orders by name.
     $_lusterResult     = $_lusterMemberRepo->paginate(
         $_lusterListing->dbprefix, $_lusterPage, $_lusterPerPage, true, $_lusterSort,
     );

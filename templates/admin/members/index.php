@@ -72,7 +72,7 @@ $tabDefs = [
       Filter<?php if ($filters_active ?? false): ?><span class="filter-dot" aria-hidden="true"></span><?php endif; ?>
     </button>
   </div>
-  <div class="actions-row">
+  <div class="actions-row actions-row--wrap">
     <?php if ($lid > 0): ?>
       <a href="<?= $b ?>/admin/import-members" class="btn btn-quaternary btn-sm">&#8595; Import Members</a>
       <?php if (($member_storage_problem ?? '') === ''): ?>

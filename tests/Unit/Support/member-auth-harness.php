@@ -763,12 +763,14 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
                     // "vars" are the host page's $luster_* values going in, as an earlier embed
                     // on the same page would leave them; the result has them coming out.
                     // "follow" lands where the last step redirected; "collective_link" opens the
-                    // emailed link.
+                    // emailed link; "url" opens that address, as a link on the page would.
                     $url = null;
                     if (!empty($step['follow'])) {
                         $url = $redirect ?? throw new RuntimeException('No redirect to follow.');
                     } elseif (!empty($step['collective_link'])) {
                         $url = 'https://fans.test/update.php?_luster_cu_token=' . urlencode($tokens['collective']);
+                    } elseif (!empty($step['url'])) {
+                        $url = (string) $step['url'];
                     }
                     $embeds[] = drawEmbed($app, $root, (string) $step['embed'], $listing, $step['vars'] ?? [], $url);
                     break;

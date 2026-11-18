@@ -139,9 +139,10 @@ final class MembersTemplateRenderer
      * A template with no {each_member} block is all one member row (Enthusiast's
      * templates import like this), so there's no page around the rows to put the
      * country list in. That gives '', and templates/default/members.php shows its own
-     * country view for an empty string: the sort links, the stats line, the list, and
-     * the empty message when there are no countries. Otherwise the row template was
-     * printed as text with its tokens showing.
+     * country view for an empty string: the sort links, the stats line and the list.
+     * Otherwise the row template was printed as text with its tokens showing. (With
+     * no countries at all, public/embed/members.php lists the members by name instead
+     * and never comes here.)
      */
     public static function renderWithBody(
         string $template,

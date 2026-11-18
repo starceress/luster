@@ -2171,7 +2171,7 @@ div:has(> .mem-table) { overflow-x: visible !important; }
 .subject-title-stack { display: flex; flex-direction: column; gap: 0.1rem; }
 .mem-table td.actions-col { align-items: center; }
 .mem-table td.actions-col::before { content: "Actions"; }
-.mem-table td.actions-col .actions-row { flex-wrap: nowrap; gap: 6px; }
+.mem-table td.actions-col .actions-row { flex-wrap: wrap; gap: 6px; }
 .mem-table td.actions-col .actions-row form { display: contents; }
 .filter-row--compact { flex-wrap: wrap; }
 .filter-row--compact > .select-wrap { order: 1; flex: 1 1 auto; }

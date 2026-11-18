@@ -699,15 +699,21 @@ $tplMembersVal   = (ListingSettingsRepo::isLegacyMembersTemplate($templates['mem
     : ($templates['members_template'] ?? '');
 $tplAffVal       = ListingTemplateResolver::resolve($templates['affiliates_section_template'] ?? null, $global_templates['listing_default_affiliates_section_template'] ?? null, ListingSettingsRepo::defaultAffiliatesSectionTemplate())['value'];
 $tplStatsVal     = ListingTemplateResolver::resolve($templates['stats_template'] ?? null, $global_templates['listing_default_stats_template'] ?? null, ListingSettingsRepo::defaultStatsTemplate())['value'];
-$tplUpdatesVal      =($templates['newsfeed_template']            ?? '') ?: $_gFallback(ListingSettingsRepo::defaultNewsfeedTemplate(),              'listing_default_newsfeed_template');
-$tplCodesFormVal    = ($templates['codes_submit_form_template']    ?? '') ?: $_gFallback(ListingSettingsRepo::defaultCodesSubmitFormTemplate(),    'listing_default_codes_submit_form_template');
-$tplAffApplyFormVal = ($templates['affiliate_apply_form_template'] ?? '') ?: $_gFallback(ListingSettingsRepo::defaultAffiliateApplyFormTemplate(), 'listing_default_affiliate_apply_form_template');
-$tplJoinFormVal     = ($templates['join_form_template']              ?? '') ?: $_gFallback(ListingSettingsRepo::defaultJoinFormTemplate(),          'listing_default_join_form_template');
-$tplCodesVal        = ($templates['codes_template']                  ?? '') ?: $_gFallback(ListingSettingsRepo::defaultCodesTemplate(),           'listing_default_codes_template');
-$tplUpdateFormVal   = ($templates['update_form_template']             ?? '') ?: $_gFallback(ListingSettingsRepo::defaultUpdateFormTemplate(), 'listing_default_update_form_template');
-$tplResetFormVal    = ($templates['reset_form_template']              ?? '') ?: $_gFallback(ListingSettingsRepo::defaultResetFormTemplate(),  'listing_default_reset_form_template');
-$tplContactFormVal  = ($templates['contact_form_template']           ?? '') ?: $_gFallback(ListingSettingsRepo::defaultContactFormTemplate(), 'listing_default_contact_form_template');
-$tplSuccessVal      = ($templates['success_template']                ?? '') ?: $_gFallback(SuccessRenderer::defaultListingTemplate(), 'listing_default_success_template');
+// The listing's own template, then the Global one, then the built-in: the same order the
+// public pages and the source badges use (ListingTemplateResolver). A saved template of
+// just "0" is the listing's own, so it shows here and the next save keeps it.
+$_tplValue = static function (string $key, string $builtIn, string $globalKey) use ($templates, $global_templates): string {
+    return ListingTemplateResolver::resolve($templates[$key] ?? null, ($global_templates ?? [])[$globalKey] ?? null, $builtIn)['value'];
+};
+$tplUpdatesVal      = $_tplValue('newsfeed_template',             ListingSettingsRepo::defaultNewsfeedTemplate(),           'listing_default_newsfeed_template');
+$tplCodesFormVal    = $_tplValue('codes_submit_form_template',    ListingSettingsRepo::defaultCodesSubmitFormTemplate(),    'listing_default_codes_submit_form_template');
+$tplAffApplyFormVal = $_tplValue('affiliate_apply_form_template', ListingSettingsRepo::defaultAffiliateApplyFormTemplate(), 'listing_default_affiliate_apply_form_template');
+$tplJoinFormVal     = $_tplValue('join_form_template',            ListingSettingsRepo::defaultJoinFormTemplate(),           'listing_default_join_form_template');
+$tplCodesVal        = $_tplValue('codes_template',                ListingSettingsRepo::defaultCodesTemplate(),              'listing_default_codes_template');
+$tplUpdateFormVal   = $_tplValue('update_form_template',          ListingSettingsRepo::defaultUpdateFormTemplate(),         'listing_default_update_form_template');
+$tplResetFormVal    = $_tplValue('reset_form_template',           ListingSettingsRepo::defaultResetFormTemplate(),          'listing_default_reset_form_template');
+$tplContactFormVal  = $_tplValue('contact_form_template',         ListingSettingsRepo::defaultContactFormTemplate(),        'listing_default_contact_form_template');
+$tplSuccessVal      = $_tplValue('success_template',              SuccessRenderer::defaultListingTemplate(),                'listing_default_success_template');
 
 $activeGroup = (string) ($_GET['group'] ?? 'all');
 $_validGroups = ['all', 'members', 'join-form', 'update-form', 'reset-form', 'success', 'statistics', 'codes', 'codes-form', 'affiliates', 'affiliate-form', 'newsfeed', 'contact-form'];

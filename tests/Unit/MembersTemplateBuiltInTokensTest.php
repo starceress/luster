@@ -188,42 +188,32 @@ final class MembersTemplateBuiltInTokensTest extends TestCase
 
     /**
      * The whole country page, put together the way public/embed/members.php does it:
-     * the renderer's answer goes into the real members.php fragment.
+     * the renderer's answer goes into the real members.php fragment. The embed only
+     * builds it when there's at least one country (MembersCountryViewTest covers none).
      *
-     * @return array<string, array{0: list<array{country: string, fan_count: int}>, 1: bool}>
+     * @return array<string, array{0: bool}>
      */
     public static function countryPages(): array
     {
-        $two = [['country' => 'Norway', 'fan_count' => 2], ['country' => 'Peru <&>', 'fan_count' => 1]];
-
         return [
-            'countries, sort links on'     => [$two, true],
-            'countries, sort links off'    => [$two, false],
-            'no countries, sort links on'  => [[], true],
-            'no countries, sort links off' => [[], false],
+            'sort links on'  => [true],
+            'sort links off' => [false],
         ];
     }
 
-    /**
-     * @dataProvider countryPages
-     * @param list<array{country: string, fan_count: int}> $countries
-     */
-    public function testAPerRowTemplateGetsLustersWholeCountryPage(array $countries, bool $showSearch): void
+    /** @dataProvider countryPages */
+    public function testAPerRowTemplateGetsLustersWholeCountryPage(bool $showSearch): void
     {
-        $html = $this->countryPage('{fan_name} {fan_email} - {fan_url}', $countries, $showSearch);
+        $two  = [['country' => 'Norway', 'fan_count' => 2], ['country' => 'Peru <&>', 'fan_count' => 1]];
+        $html = $this->countryPage('{fan_name} {fan_email} - {fan_url}', $two, $showSearch);
 
         self::assertStringNotContainsString('{fan_', $html);
         self::assertSame($showSearch, str_contains($html, 'class="fl-member-sort"'), 'the sort links follow the setting');
         self::assertSame($showSearch, str_contains($html, 'href="/fans?sort=name"'), 'Name sort reaches members with no country');
-        if ($countries === []) {
-            self::assertStringContainsString('No countries', $html);
-            self::assertStringContainsString('<p class="fl-empty">No members yet.', $html);
-        } else {
-            self::assertStringContainsString('Showing 1–2 of 2 countries', $html);
-            self::assertStringContainsString('href="/fans?sort=country&amp;country=Norway">Norway</a>', $html);
-            self::assertStringContainsString('>Peru &lt;&amp;&gt;</a>', $html);
-            self::assertStringNotContainsString('fl-empty', $html);
-        }
+        self::assertStringContainsString('Showing 1–2 of 2 countries', $html);
+        self::assertStringContainsString('href="/fans?sort=country&amp;country=Norway">Norway</a>', $html);
+        self::assertStringContainsString('>Peru &lt;&amp;&gt;</a>', $html);
+        self::assertStringNotContainsString('fl-empty', $html);
     }
 
     public function testATemplateWithALoopKeepsItsOwnCountryPage(): void
@@ -282,7 +272,7 @@ final class MembersTemplateBuiltInTokensTest extends TestCase
                 . '</a> <span class="fl-member-country">(' . $row['fan_count'] . ')</span></li>' . "\n";
         }
         $total     = count($countries);
-        $statsLine = $total === 0 ? 'No countries' : 'Showing 1–' . $total . ' of ' . $total . ' ' . ($total === 1 ? 'country' : 'countries');
+        $statsLine = 'Showing 1–' . $total . ' of ' . $total . ' ' . ($total === 1 ? 'country' : 'countries');
 
         $members_html    = MembersTemplateRenderer::renderWithBody(
             $template, '<ul class="fl-member-list">' . "\n" . $rows . '</ul>', 'https://example.test/join', $total,
