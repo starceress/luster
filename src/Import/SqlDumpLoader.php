@@ -11,6 +11,8 @@
  collisions, and cleanup() drops them all after the import.
  While it loads, the connection is as loose as mysqldump's own
  header makes it, so an old dump's 0000-00-00 dates aren't refused.
+ Rows it can't load are counted (refusedRows()), so the import
+ pages can say so instead of losing them without a word.
 */
 
 declare(strict_types=1);
@@ -34,6 +36,9 @@ final class SqlDumpLoader
 
     private const ALLOWED_MIME = ['text/plain', 'text/x-sql', 'application/sql', 'application/x-sql'];
 
+    /** Rows the last load() couldn't put in. See refusedRows(). */
+    private int $refusedRows = 0;
+
     // -----------------------------------------------------------------------
     // Public API
     // -----------------------------------------------------------------------
@@ -46,6 +51,7 @@ final class SqlDumpLoader
      */
     public function load(string $filePath, \PDO $pdo, string $tempPrefix): array
     {
+        $this->refusedRows = 0;
         $this->validateFile($filePath);
 
         $content = file_get_contents($filePath);
@@ -66,6 +72,19 @@ final class SqlDumpLoader
     }
 
     /**
+     * How many rows from the last load() aren't in the loaded tables. The database
+     * refuses a whole INSERT over one bad row (a repeated key, a table the file never
+     * made, a statement cut short), and that's every row in it. An INSERT that isn't
+     * plain values is skipped for safety, and an INSERT IGNORE can drop rows
+     * quietly. All of them are counted here. mysqldump writes none of those, so a
+     * whole file straight from it gives 0.
+     */
+    public function refusedRows(): int
+    {
+        return $this->refusedRows;
+    }
+
+    /**
      * @param string[] $statements
      * @return string[] Original names of the tables it made.
      * @throws \RuntimeException on an unsafe or failed CREATE TABLE.
@@ -73,6 +92,9 @@ final class SqlDumpLoader
     private function runStatements(array $statements, \PDO $pdo, string $tempPrefix): array
     {
         $createdTables = [];
+        // How many rows each table this load made holds so far, so a refused INSERT
+        // can be checked for rows that went in anyway (see below).
+        $held = [];
 
         foreach ($statements as $stmt) {
             $stmt = trim($stmt);
@@ -94,6 +116,8 @@ final class SqlDumpLoader
                 try {
                     $pdo->exec($prefixedSql);
                     $createdTables[] = $origName;
+                    // ??=: a repeated CREATE TABLE IF NOT EXISTS keeps its rows.
+                    $held[$origName] ??= 0;
                 } catch (\PDOException $e) {
                     throw new \RuntimeException("Failed to create table `{$origName}`: " . $e->getMessage());
                 }
@@ -102,36 +126,69 @@ final class SqlDumpLoader
 
             if (preg_match('/^INSERT\s+(?:IGNORE\s+)?INTO\s+[`"]?([a-zA-Z0-9_]+)[`"]?/i', $stmt, $m)) {
                 $origName = $m[1];
+                // Every way out below without the rows going in adds them here.
+                $rows = self::rowsIn($stmt);
 
                 // Only allow INSERT ... VALUES (...) with literal-only tuples.
                 // Reject INSERT ... SELECT and any function calls inside VALUES.
                 if (!preg_match('/\bVALUES\s*\(/i', $stmt)) {
+                    $this->refusedRows += $rows;
                     continue;
                 }
 
                 // Strip quoted strings from the VALUES block before safety checks,
                 // so legitimate text like 'Star Trek (2009)' or 'KIM (Keep In Mind)'
                 // does not trigger false positives. Only unquoted SQL structure is checked.
-                $valuesBlock = (string) preg_replace('/^.*?\bVALUES\s*/i', '', $stmt);
+                // /s: an INSERT with a line break before VALUES has its values checked
+                // too. Without it nothing was cut, and "VALUES (" read as a function call,
+                // so the whole INSERT was skipped.
+                $valuesBlock = (string) preg_replace('/^.*?\bVALUES\s*/is', '', $stmt);
                 $stripped    = self::stripQuotedStrings($valuesBlock);
 
                 // Reject subqueries and expressions: SELECT, variables (@), subquery parens
                 if (preg_match('/\b(SELECT|CONCAT|IF|CASE|LOAD_FILE|BENCHMARK|SLEEP)\b/i', $stripped)) {
+                    $this->refusedRows += $rows;
                     continue;
                 }
                 // Reject @variables (user-defined or system)
                 if (preg_match('/@\w/', $stripped)) {
+                    $this->refusedRows += $rows;
                     continue;
                 }
                 // Reject any function call pattern: word( in unquoted context
                 if (preg_match('/[a-zA-Z_]\w*\s*\(/', $stripped)) {
+                    $this->refusedRows += $rows;
                     continue;
                 }
 
                 $prefixedSql = $this->rewriteTableName($stmt, $origName, $tempPrefix . $origName);
                 try {
-                    $pdo->exec($prefixedSql);
+                    $added = $pdo->exec($prefixedSql);
                 } catch (\PDOException) {
+                    $added = false;
+                }
+                if ($added === false) {
+                    // Refused. A MyISAM table, which old dumps usually make, keeps the
+                    // rows before the bad one, so what went in is counted, not guessed.
+                    // A table this load didn't make isn't there, so nothing went in.
+                    $landed = 0;
+                    if (isset($held[$origName])) {
+                        $now = self::countRows($pdo, $tempPrefix . $origName);
+                        if ($now !== null) {
+                            $landed          = max(0, $now - $held[$origName]);
+                            $held[$origName] = $now;
+                        }
+                    }
+                    $this->refusedRows += max(0, $rows - $landed);
+                } else {
+                    if (isset($held[$origName])) {
+                        $held[$origName] += $added;
+                    }
+                    if (preg_match('/^INSERT\s+IGNORE\b/i', $stmt)) {
+                        // INSERT IGNORE skips a bad row instead of refusing, and only
+                        // counts the rows it put in.
+                        $this->refusedRows += max(0, $rows - $added);
+                    }
                 }
             }
             // All other statement types are silently discarded.
@@ -386,6 +443,50 @@ final class SqlDumpLoader
         }
 
         return $statements;
+    }
+
+    /**
+     * How many rows one of this load's tables holds, or null when it can't be read.
+     * $table is the dump's name (letters, digits and underscores only, from the
+     * INSERT pattern) after the temp prefix.
+     */
+    private static function countRows(\PDO $pdo, string $table): ?int
+    {
+        try {
+            $stmt = $pdo->query('SELECT COUNT(*) FROM `' . $table . '`');
+            return $stmt === false ? null : (int) $stmt->fetchColumn();
+        } catch (\PDOException) {
+            return null;
+        }
+    }
+
+    /**
+     * How many rows an INSERT holds: one per bracketed group after VALUES, with text
+     * in quotes left out first so a bracket in someone's name doesn't count. An
+     * INSERT without VALUES counts as one.
+     */
+    private static function rowsIn(string $stmt): int
+    {
+        if (!preg_match('/\bVALUES\s*\(/i', $stmt)) {
+            return 1;
+        }
+
+        $values = self::stripQuotedStrings((string) preg_replace('/^.*?\bVALUES\s*/is', '', $stmt));
+        $rows   = 0;
+        $depth  = 0;
+        $len    = strlen($values);
+        for ($i = 0; $i < $len; $i++) {
+            if ($values[$i] === '(') {
+                if ($depth === 0) {
+                    $rows++;
+                }
+                $depth++;
+            } elseif ($values[$i] === ')' && $depth > 0) {
+                $depth--;
+            }
+        }
+
+        return max(1, $rows);
     }
 
     /**

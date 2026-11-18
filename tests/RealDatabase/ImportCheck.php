@@ -42,6 +42,7 @@ final class ImportCheck
         self::enthusiast($report, $server, $site);
         self::listingAdmin($report, $server, $site);
         self::sqlDumps($report, $site);
+        self::importMembers($report, $site);
         self::fanatically($report, $server, $site);
         self::fanaticallyBridge($report, $site);
         self::fanaticallyTemplates($report, $server, $site);
@@ -141,6 +142,7 @@ final class ImportCheck
             try {
                 $loader->load($file, $pdo, $prefix);
                 $report->check("SQL dump with {$label}: it loads", true);
+                $report->check("SQL dump with {$label}: no row is counted as refused", $loader->refusedRows() === 0, 'counted ' . $loader->refusedRows());
                 foreach ($expected as $table => $rows) {
                     $found = (int) $pdo->query("SELECT COUNT(*) FROM `{$prefix}{$table}`")->fetchColumn();
                     $report->check("SQL dump with {$label}: every row of {$table} arrives", $found === $rows, "found {$found} of {$rows}");
@@ -171,6 +173,88 @@ final class ImportCheck
 
         $after = (string) $pdo->query('SELECT @@SESSION.sql_mode')->fetchColumn();
         $report->check('SQL dump refused partway: the connection is as strict afterwards as before', $after === $before, "was '{$before}', now '{$after}'");
+
+        // Rows the database turns down are counted, not lost without a word. A repeated
+        // key stops a MyISAM INSERT there, keeping the row before it (2 lost), and an
+        // InnoDB one keeps none (3 lost); INSERT IGNORE drops just the repeat (1); a
+        // table the file never made refuses its INSERT (2). The bracket and "),(" in a
+        // quoted name don't count as rows.
+        $file = (string) tempnam(sys_get_temp_dir(), 'luster-dump-');
+        file_put_contents(
+            $file,
+            "CREATE TABLE `Refusals` (\n  `email` varchar(64) NOT NULL,\n  `name` varchar(128) NOT NULL default '',\n  PRIMARY KEY (`email`)\n) ENGINE=MyISAM;\n"
+            . "INSERT INTO `Refusals` VALUES ('a@example.com','Ann (A),(B)');\n"
+            . "INSERT INTO `Refusals` VALUES ('b@example.com','Bo'),('a@example.com','Again'),('c@example.com','Cy');\n"
+            . "INSERT IGNORE INTO `Refusals` VALUES ('d@example.com','Di'),('a@example.com','Again');\n"
+            . "CREATE TABLE `RefusalsInno` (\n  `email` varchar(64) NOT NULL,\n  PRIMARY KEY (`email`)\n) ENGINE=InnoDB;\n"
+            . "INSERT INTO `RefusalsInno` VALUES ('x@example.com'),('y@example.com'),('x@example.com');\n"
+            . "INSERT INTO `NeverMade` VALUES (1),(2);\n"
+        );
+        try {
+            $loader->load($file, $pdo, $prefix);
+            $kept = array_column($site->rows("SELECT email FROM `{$prefix}Refusals` ORDER BY email"), 'email');
+            $report->check('SQL dump with refused rows: the rest arrive', $kept === ['a@example.com', 'b@example.com', 'd@example.com'], implode(', ', $kept));
+            $inno = (int) $site->value("SELECT COUNT(*) FROM `{$prefix}RefusalsInno`");
+            $report->check('SQL dump with refused rows: a refused InnoDB INSERT keeps none', $inno === 0, "found {$inno}");
+            $report->check('SQL dump with refused rows: each refused row is counted', $loader->refusedRows() === 8, 'counted ' . $loader->refusedRows());
+        } catch (\Throwable $e) {
+            $report->fail('SQL dump with refused rows: it loads', get_class($e) . ': ' . $e->getMessage());
+        } finally {
+            $loader->cleanup(['Refusals', 'RefusalsInno'], $prefix, $pdo);
+            unlink($file);
+        }
+    }
+
+    /**
+     * Import Members, through the real pages: an old dump's 0000-00-00 and impossible
+     * dates come in as no date, as the import wizard makes them (INSERT IGNORE used to
+     * store 0000-00-00 on a strict server), and the preview says when rows in the file
+     * couldn't be loaded.
+     */
+    private static function importMembers(Report $report, LusterSite $site): void
+    {
+        $listing = $site->rows("SELECT listingid, dbtable FROM owned WHERE subject = 'Imported Moons'")[0] ?? null;
+        if (!$report->check('Import Members: the Enthusiast listing is there to import into', $listing !== null)) {
+            return;
+        }
+        $table = (string) $listing['dbtable'];
+
+        $file = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'luster-members-' . uniqid('', true) . '.sql';
+        file_put_contents(
+            $file,
+            "CREATE TABLE `OldFans` (\n  `email` varchar(64) NOT NULL default '',\n  `name` varchar(128) NOT NULL default '',\n"
+            . "  `country` varchar(128) NOT NULL default '',\n  `pending` tinyint(1) NOT NULL default 0,\n  `added` date default NULL,\n"
+            . "  PRIMARY KEY (`email`)\n) ENGINE=MyISAM DEFAULT CHARSET=latin1;\n"
+            . "INSERT INTO `OldFans` VALUES ('im-zero@example.com','Zero Date','Norway',0,'0000-00-00'),"
+            . "('im-day@example.com','Day Zero','Norway',0,'2009-05-00'),('im-real@example.com','Real Date','Norway',0,'2010-02-03');\n"
+            // The repeat comes first, so even on MyISAM nothing of this INSERT goes in.
+            . "INSERT INTO `OldFans` VALUES ('im-real@example.com','Again','Peru',0,'2011-01-01'),('im-lost@example.com','Lost','Peru',0,'2011-01-01');\n"
+        );
+
+        try {
+            $site->browser->get('/public/admin/import-members');
+            $page = $site->browser->upload('/public/admin/import-members/upload', 'sql_file', $file, ['listing_id' => (string) $listing['listingid']]);
+            $report->check(
+                'Import Members: the preview says 2 rows in the file couldn\'t be loaded',
+                $page->contains("<strong>2 rows</strong> in your .sql file couldn't be loaded"),
+                $page->excerpt(),
+            );
+
+            $page = $site->browser->post('/public/admin/import-members/run');
+            $report->check('Import Members: it runs', $page->status === 200 && !$page->contains('Session expired'), $page->excerpt());
+
+            $added = [];
+            foreach ($site->rows("SELECT email, added FROM `{$table}` WHERE email LIKE 'im-%' ORDER BY email") as $row) {
+                $added[(string) $row['email']] = $row['added'];
+            }
+            $report->check(
+                'Import Members: 0000-00-00 and 2009-05-00 come in as no date, a real date as itself',
+                $added === ['im-day@example.com' => null, 'im-real@example.com' => '2010-02-03', 'im-zero@example.com' => null],
+                json_encode($added) ?: '',
+            );
+        } finally {
+            unlink($file);
+        }
     }
 
     private static function listingAdmin(Report $report, DatabaseServer $server, LusterSite $site): void

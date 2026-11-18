@@ -12,6 +12,7 @@ $b      = rtrim(View::e($base_url), '/');
 $total   = (int) ($counts['total']    ?? 0);
 $approved = (int) ($counts['approved'] ?? 0);
 $pending  = (int) ($counts['pending']  ?? 0);
+$refused  = (int) ($counts['refused']  ?? 0);
 
 $formatLabels = ['enthusiast' => 'Enthusiast', 'listing_admin' => 'Listing Admin'];
 $formatLabel  = $formatLabels[$format] ?? 'Unknown';
@@ -29,6 +30,16 @@ $formatLabel  = $formatLabels[$format] ?? 'Unknown';
       <div class="panel-header-sub">Check what Luster found before it adds members.</div>
     </div>
   </div>
+
+  <?php if ($refused > 0): ?>
+  <div class="card-body"><div class="callout callout-warn">
+    <?= View::icon('alert') ?>
+    <span><?= $refused === 1
+        ? "<strong>1 row</strong> in your .sql file couldn't be loaded, so it won't be imported."
+        : '<strong>' . number_format($refused) . " rows</strong> in your .sql file couldn't be loaded, so they won't be imported." ?>
+      If you need them, export the database again and upload the new file.</span>
+  </div></div>
+  <?php endif; ?>
 
   <div class="card-body">
     <div class="section-label">Summary</div>

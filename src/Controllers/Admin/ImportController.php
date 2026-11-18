@@ -795,6 +795,7 @@ final class ImportController extends AdminController
                 ? (array) ($session->get(self::SESSION_LA_INSTALLS) ?? [])
                 : [],
             'scope_error'      => $scopeError,
+            'dump_refused'     => $hasDump ? (int) (((array) $session->get(self::SESSION_DUMP_TABLES))['_refused'] ?? 0) : 0,
         ], '', [
             $this->crumb('Import Data', $this->adminUrl('/admin/import')),
             $this->crumb($this->sourceName($source), $this->adminUrl("/admin/import/{$source}/connect")),
@@ -1302,6 +1303,9 @@ final class ImportController extends AdminController
 
         $session->set(self::SESSION_DUMP_PREFIX, $tempPrefix);
         $tables['_schema'] = $schemaVariant;
+        // Rows the file had that couldn't be loaded, for the Options step to mention.
+        // Kept with the tables, so it goes when they do.
+        $tables['_refused'] = $loader->refusedRows();
         $session->set(self::SESSION_DUMP_TABLES, $tables);
         $session->remove(self::SESSION_CREDS);
 
@@ -1647,8 +1651,8 @@ final class ImportController extends AdminController
         $session = $this->app->getSession();
         $prefix  = $session->get(self::SESSION_DUMP_PREFIX);
         $tables  = (array) ($session->get(self::SESSION_DUMP_TABLES) ?? []);
-        // Remove internal metadata key before passing to cleanup
-        unset($tables['_schema']);
+        // Remove internal metadata keys before passing to cleanup
+        unset($tables['_schema'], $tables['_refused']);
 
         if (is_string($prefix) && $prefix !== '' && !empty($tables)) {
             (new SqlDumpLoader())->cleanup($tables, $prefix, $this->app->getDatabase()->pdo());

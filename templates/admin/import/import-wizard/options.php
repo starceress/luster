@@ -68,6 +68,17 @@ $imagesOn     = !empty($old['import_images']) || empty($old);
       </div>
     </div>
 
+    <?php $dumpRefused = (int) ($dump_refused ?? 0); ?>
+    <?php if ($dumpRefused > 0): ?>
+    <div class="card-body"><div class="callout callout-warn">
+      <?= View::icon('alert') ?>
+      <span><?= $dumpRefused === 1
+          ? "<strong>1 row</strong> in your .sql file couldn't be loaded, so it won't be imported."
+          : '<strong>' . number_format($dumpRefused) . " rows</strong> in your .sql file couldn't be loaded, so they won't be imported." ?>
+        If you need them, export the database again and upload the new file.</span>
+    </div></div>
+    <?php endif; ?>
+
     <!-- ── Source-specific settings ──────────────────────────── -->
     <?php if ($source === 'fanupdate'): ?>
     <div class="card-body">

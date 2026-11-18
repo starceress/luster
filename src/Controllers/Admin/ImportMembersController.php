@@ -18,6 +18,7 @@ namespace Luster\Controllers\Admin;
 use Luster\Core\Application;
 use Luster\Core\Request;
 use Luster\Core\Response;
+use Luster\Import\ImportDate;
 use Luster\Import\SqlDumpLoader;
 use Luster\Repositories\ActivityRepo;
 use Luster\Repositories\ListingRepo;
@@ -177,7 +178,9 @@ final class ImportMembersController
         $session->set(self::SESS_TEMP_PREFIX, $tempPrefix);
         $session->set(self::SESS_FORMAT,      $format);
         $session->set(self::SESS_MAPPING,     array_merge($mapping, ['table' => $memberTable]));
-        $session->set(self::SESS_COUNTS,      ['total' => $total, 'pending' => $pending, 'approved' => $total - $pending]);
+        // 'refused': rows anywhere in the file the loader couldn't put in, which the
+        // preview mentions so they aren't lost without a word.
+        $session->set(self::SESS_COUNTS,      ['total' => $total, 'pending' => $pending, 'approved' => $total - $pending, 'refused' => $loader->refusedRows()]);
         $session->set(self::SESS_SAMPLES,     $samples);
 
         return Response::redirect($baseUrl . '/admin/import-members/preview');
@@ -310,7 +313,10 @@ final class ImportMembersController
                         'password'  => isset($mapping['password'])   ? (string) ($row[$mapping['password']]        ?? '') : '',
                         'showemail' => isset($mapping['showemail'])  ? (int) ($row[$mapping['showemail']]           ?? 0)  : 0,
                         'showurl'   => isset($mapping['showurl'])    ? (int) ($row[$mapping['showurl']]             ?? 0)  : 0,
-                        'added'     => isset($mapping['added'])      ? (string) ($row[$mapping['added']]            ?? date('Y-m-d H:i:s')) : date('Y-m-d H:i:s'),
+                        // Old servers stored 0000-00-00 for "no date". INSERT IGNORE would
+                        // keep it as that on a strict server, so it's no date, as the
+                        // import wizard makes it. A file with no date column gets today.
+                        'added'     => isset($mapping['added'])      ? ImportDate::normalize($row[$mapping['added']] ?? null) : date('Y-m-d H:i:s'),
                     ]);
                     if ($insertStmt->rowCount() > 0) {
                         $imported++;
