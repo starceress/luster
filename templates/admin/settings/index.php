@@ -829,7 +829,39 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
       <?php
         // FormQuestionsController::editorData() for the collective (0).
         $fq = $form_questions ?? ['ready' => false, 'rows' => [], 'saved' => 0, 'own' => false, 'error' => null];
+
+        // The four parts of this panel, one tab each. Their forms send you back to
+        // /admin/settings?tab=<id>#panel-blacklist, and admin.js (section 13) opens
+        // the tab named in ?tab=, so you land on the tab you saved from.
+        $spamTabs = [
+          'spam-questions'   => ['label' => 'Spam Questions',          'count' => 0,                                'badge' => ''],
+          'spam-words'       => ['label' => 'Blocked Words and Links', 'count' => 0,                                'badge' => ''],
+          'spam-emails'      => ['label' => 'Blocked Emails',          'count' => count($blacklist_entries ?? []), 'badge' => 'badge-info'],
+          'spam-rate-limits' => ['label' => 'Rate Limits',             'count' => count($rate_limit_blocks ?? []), 'badge' => 'badge-pending'],
+        ];
       ?>
+      <div class="tabs-wrap">
+        <div class="tabs">
+          <?php foreach ($spamTabs as $tabId => $tab): ?>
+            <button type="button" class="tabs-btn<?= $tabId === 'spam-questions' ? ' active' : '' ?>" data-tab="<?= View::e($tabId) ?>">
+              <?= View::e($tab['label']) ?>
+              <?php if ($tab['count'] > 0): ?><span class="badge <?= $tab['badge'] ?> badge-inline-sm"><?= (int) $tab['count'] ?></span><?php endif; ?>
+            </button>
+          <?php endforeach; ?>
+        </div>
+      </div>
+      <div class="tabs-select-wrap">
+        <span class="overview-section-title">Section</span>
+        <div class="select-wrap flex-fill">
+          <select class="tabs-select" aria-label="Spam Filtering section">
+            <?php foreach ($spamTabs as $tabId => $tab): ?>
+              <option value="<?= View::e($tabId) ?>"><?= View::e($tab['label']) ?><?= $tab['count'] > 0 ? ' (' . (int) $tab['count'] . ')' : '' ?></option>
+            <?php endforeach; ?>
+          </select>
+        </div>
+      </div>
+
+      <div id="tab-spam-questions" class="tabs-panel active">
       <div class="card card--gradient" id="spam-questions">
         <div class="panel-header">
           <div class="panel-header-icon">
@@ -883,11 +915,13 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
           </form>
         <?php endif; ?>
       </div>
+      </div>
 
       <?php
         // BlacklistController::rulesData().
         $sr = $spam_rules ?? ['words' => '', 'limit' => '2', 'error' => null];
       ?>
+      <div id="tab-spam-words" class="tabs-panel">
       <div class="card card--gradient" id="spam-rules">
         <div class="panel-header">
           <div class="panel-header-icon">
@@ -932,14 +966,16 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
           </div>
         </form>
       </div>
+      </div>
 
+      <div id="tab-spam-emails" class="tabs-panel">
       <div class="card card--gradient">
         <div class="panel-header">
           <div class="panel-header-icon">
             <?= View::icon('blacklist') ?>
           </div>
           <div class="panel-header-meta">
-            <div class="panel-header-title">Spam Filtering</div>
+            <div class="panel-header-title">Blocked Emails</div>
             <div class="panel-header-sub">Block specific email addresses or whole email domains from public forms.</div>
           </div>
         </div>
@@ -1014,7 +1050,9 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
           </div>
         </div>
       <?php endif; ?>
+      </div>
 
+      <div id="tab-spam-rate-limits" class="tabs-panel">
       <div class="card card--gradient">
         <div class="panel-header">
           <div class="panel-header-icon">
@@ -1080,6 +1118,7 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
           </div>
         </div>
       <?php endif; ?>
+      </div>
     </div>
 
 

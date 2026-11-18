@@ -73,7 +73,7 @@ final class BlockedWordsSettingsTest extends TestCase
 
     public function testSavingTidiesTheListAndKeepsTheLimit(): void
     {
-        self::assertSame('https://luster.test/admin/settings#panel-blacklist', $this->save("  seo \r\n\r\nSEO\nCheap Pills\n", '3'));
+        self::assertSame('https://luster.test/admin/settings?tab=spam-words#panel-blacklist', $this->save("  seo \r\n\r\nSEO\nCheap Pills\n", '3'));
 
         self::assertSame("seo\nCheap Pills", $this->stored(FormTextRules::BLOCKED_WORDS_KEY), 'Trimmed, blank lines and repeats gone');
         self::assertSame('3', $this->stored(FormTextRules::LINK_LIMIT_KEY));

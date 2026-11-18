@@ -1111,6 +1111,12 @@ code { display: inline; background: color-mix(in srgb, var(--accent3) 10%, trans
 
 .mini-nav-panel.active { display: block; }
 
+/* Tabs inside a Settings panel (Spam Filtering): the open tab spaces its cards the
+   same way the panel does, and the panel's own gap replaces the tab bar's margin */
+.mini-nav-panel > .tabs-panel.active { display: flex; flex-direction: column; gap: 1.25rem; }
+
+.mini-nav-panel > .tabs-wrap, .mini-nav-panel > .tabs-select-wrap { margin-bottom: 0; }
+
 body:not(:has(:target)) #panel-general, #panel-general:target, #panel-admin:target, #panel-devices:target, #panel-accounts:target, #panel-appearance:target, #panel-smtp:target, #panel-embed:target, #panel-blacklist:target, #panel-system:target, #panel-notifications:target { display: flex; }
 
 body:has(#panel-admin:target) #panel-general, body:has(#panel-accounts:target) #panel-general, body:has(#panel-appearance:target) #panel-general, body:has(#panel-smtp:target) #panel-general, body:has(#panel-embed:target) #panel-general, body:has(#panel-blacklist:target) #panel-general, body:has(#panel-system:target) #panel-general, body:has(#panel-notifications:target) #panel-general { display: none; }

@@ -35,6 +35,12 @@ final class BlacklistController
     /** A refused Blocked Words and Links save: what was typed, and the problem. */
     public const RULES_OLD_KEY = 'lstr_spam_rules_old';
 
+    /** The Blocked Emails tab of Settings > Spam Filtering, where the list and its form live. */
+    private const EMAILS_TAB = '/admin/settings?tab=spam-emails#panel-blacklist';
+
+    /** The Blocked Words and Links tab of Settings > Spam Filtering. */
+    private const WORDS_TAB = '/admin/settings?tab=spam-words#panel-blacklist';
+
     public function __construct(private readonly Application $app) {}
 
     // -----------------------------------------------------------------------
@@ -44,12 +50,12 @@ final class BlacklistController
     /**
      * Redirects to the blacklist panel on the Settings page.
      *
-     * There is no dedicated blacklist index — the list is rendered as a card
-     * inside the Settings page at #panel-blacklist.
+     * There is no dedicated blacklist index — the list is rendered on the
+     * Blocked Emails tab of the Settings page's Spam Filtering panel.
      */
     public function index(Request $request, array $params): Response
     {
-        return Response::redirect($this->app->getBaseUrl() . '/admin/settings#panel-blacklist');
+        return Response::redirect($this->app->getBaseUrl() . self::EMAILS_TAB);
     }
 
     // -----------------------------------------------------------------------
@@ -72,13 +78,13 @@ final class BlacklistController
 
         if ($pattern === '') {
             $session->set('lstr_flash_error', 'Pattern is required.');
-            return Response::redirect($baseUrl . '/admin/settings#panel-blacklist');
+            return Response::redirect($baseUrl . self::EMAILS_TAB);
         }
 
         // Basic format check: must be an email address or start with '@'
         if (!str_starts_with($pattern, '@') && !filter_var($pattern, FILTER_VALIDATE_EMAIL)) {
             $session->set('lstr_flash_error', 'Pattern must be a full email address (e.g. spam@example.com) or a domain starting with @ (e.g. @spam.com).');
-            return Response::redirect($baseUrl . '/admin/settings#panel-blacklist');
+            return Response::redirect($baseUrl . self::EMAILS_TAB);
         }
 
         $repo = new BlacklistRepo($this->app->getDatabase());
@@ -88,7 +94,7 @@ final class BlacklistController
         } catch (\PDOException $e) {
             // Duplicate entry
             $session->set('lstr_flash_error', 'That pattern is already on the blacklist.');
-            return Response::redirect($baseUrl . '/admin/settings#panel-blacklist');
+            return Response::redirect($baseUrl . self::EMAILS_TAB);
         }
 
         $adminId = (int) $this->app->getSession()->get('lstr_admin_id');
@@ -100,7 +106,7 @@ final class BlacklistController
         );
 
         $session->set('lstr_flash_success', "Pattern \"{$pattern}\" added to blacklist.");
-        return Response::redirect($baseUrl . '/admin/settings#panel-blacklist');
+        return Response::redirect($baseUrl . self::EMAILS_TAB);
     }
 
     // -----------------------------------------------------------------------
@@ -132,7 +138,7 @@ final class BlacklistController
 
         if ($entry === null) {
             $session->set('lstr_flash_error', 'Blacklist entry not found.');
-            return Response::redirect($baseUrl . '/admin/settings#panel-blacklist');
+            return Response::redirect($baseUrl . self::EMAILS_TAB);
         }
 
         $repo->delete($id);
@@ -146,7 +152,7 @@ final class BlacklistController
         );
 
         $session->set('lstr_flash_success', "Pattern removed from blacklist.");
-        return Response::redirect($baseUrl . '/admin/settings#panel-blacklist');
+        return Response::redirect($baseUrl . self::EMAILS_TAB);
     }
 
     // -----------------------------------------------------------------------
@@ -164,7 +170,7 @@ final class BlacklistController
      */
     public function saveRules(Request $request, array $params): Response
     {
-        $back       = $this->app->getBaseUrl() . '/admin/settings#panel-blacklist';
+        $back       = $this->app->getBaseUrl() . self::WORDS_TAB;
         $session    = $this->app->getSession();
         $wordsTyped = is_string($request->post('spam_blocked_words')) ? (string) $request->post('spam_blocked_words') : '';
         $limitTyped = is_string($request->post('spam_link_limit')) ? trim((string) $request->post('spam_link_limit')) : '';

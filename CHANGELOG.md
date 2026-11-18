@@ -269,6 +269,10 @@ release page.
     Luster is sure nothing uses it. Otherwise it stays and the results say so.
 
 **Changed:**
+- **Spam Filtering is in tabs now.** **Settings → Spam Filtering** had grown long, so its four
+  parts each have their own tab: Spam Questions, Blocked Words and Links, Blocked Emails and
+  Rate Limits. The Blocked Emails and Rate Limits tabs show how many are on the list. When you
+  save something, you come back to the tab you were on.
 - **The skin picker shows you both modes of every skin.** In **Settings → Appearance**, each
   skin's card has a little picture of the admin in its light mode and its dark mode, side by
   side, with the mode names underneath. You don't have to hover to see them anymore, so it

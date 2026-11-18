@@ -28,6 +28,9 @@ use Luster\Repositories\ActivityRepo;
  */
 final class RateLimitsController
 {
+    /** The Rate Limits tab of Settings > Spam Filtering, where the blocks are listed. */
+    private const RATE_LIMITS_TAB = '/admin/settings?tab=spam-rate-limits#panel-blacklist';
+
     public function __construct(private readonly Application $app) {}
 
     // -----------------------------------------------------------------------
@@ -39,7 +42,7 @@ final class RateLimitsController
      */
     public function index(Request $request, array $params): Response
     {
-        return Response::redirect($this->app->getBaseUrl() . '/admin/settings#panel-blacklist');
+        return Response::redirect($this->app->getBaseUrl() . self::RATE_LIMITS_TAB);
     }
 
     // -----------------------------------------------------------------------
@@ -68,7 +71,7 @@ final class RateLimitsController
 
         if ($target === null) {
             $session->set('lstr_flash_error', 'That rate limit block was not found (it may have already expired).');
-            return Response::redirect($baseUrl . '/admin/settings#panel-blacklist');
+            return Response::redirect($baseUrl . self::RATE_LIMITS_TAB);
         }
 
         $rateLimit->clearById($id);
@@ -82,7 +85,7 @@ final class RateLimitsController
         );
 
         $session->set('lstr_flash_success', 'Rate limit block cleared.');
-        return Response::redirect($baseUrl . '/admin/settings#panel-blacklist');
+        return Response::redirect($baseUrl . self::RATE_LIMITS_TAB);
     }
 
     // -----------------------------------------------------------------------
@@ -111,6 +114,6 @@ final class RateLimitsController
         );
 
         $session->set('lstr_flash_success', 'Rate limits cleared for your IP address.');
-        return Response::redirect($baseUrl . '/admin/settings#panel-blacklist');
+        return Response::redirect($baseUrl . self::RATE_LIMITS_TAB);
     }
 }

@@ -111,7 +111,7 @@ final class FormQuestionsEditorTest extends TestCase
             'q_answers'  => ['Star', '', 'Luna, a cat'],
         ]), []);
 
-        self::assertSame('https://luster.test/admin/settings#panel-blacklist', $response->getRedirectUrl());
+        self::assertSame('https://luster.test/admin/settings?tab=spam-questions#panel-blacklist', $response->getRedirectUrl());
         self::assertSame([
             ['question' => 'Who runs this site?', 'answers' => ['Star']],
             ['question' => 'What is our mascot?', 'answers' => ['Luna', 'a cat']],
@@ -132,7 +132,7 @@ final class FormQuestionsEditorTest extends TestCase
         $typed    = ['q_question' => ['New one?', 'Second?', ''], 'q_answers' => ['new', '', '']];
         $response = $this->controller()->saveCollective(self::post($typed), []);
 
-        self::assertSame('https://luster.test/admin/settings#panel-blacklist', $response->getRedirectUrl());
+        self::assertSame('https://luster.test/admin/settings?tab=spam-questions#panel-blacklist', $response->getRedirectUrl());
         self::assertSame([['question' => 'Kept?', 'answers' => ['yes']]], $this->repo()->forScope(0), 'The saved list is untouched');
         self::assertSame([], $this->logged());
 
@@ -165,7 +165,7 @@ final class FormQuestionsEditorTest extends TestCase
 
         $response = $this->controller()->resetCollective(self::post([]), []);
 
-        self::assertSame('https://luster.test/admin/settings#panel-blacklist', $response->getRedirectUrl());
+        self::assertSame('https://luster.test/admin/settings?tab=spam-questions#panel-blacklist', $response->getRedirectUrl());
         self::assertSame([], $this->repo()->forScope(0));
         self::assertSame([['question' => 'Listing?', 'answers' => ['yes']]], $this->repo()->forScope(self::LISTING));
         self::assertTrue($this->repo()->ownQuestionsOn(self::LISTING));

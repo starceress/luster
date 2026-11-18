@@ -30,6 +30,9 @@ final class FormQuestionsController
     /** A refused save: its scope, what was typed, the switch, and the problem. */
     public const OLD_KEY = 'lstr_questions_old';
 
+    /** The Spam Questions tab of Settings > Spam Filtering, where the collective's questions are edited. */
+    private const QUESTIONS_TAB = '/admin/settings?tab=spam-questions#panel-blacklist';
+
     /** Shown when Migration 116 hasn't run, so there's nowhere to save to yet. */
     public const NOT_READY = 'Spam questions need one more step after updating: go to Settings, System & Updates, and click Run migrations.';
 
@@ -42,7 +45,7 @@ final class FormQuestionsController
     /** Saves the collective's list. Saving it empty means the built-ins again. */
     public function saveCollective(Request $request, array $params): Response
     {
-        $back = $this->app->getBaseUrl() . '/admin/settings#panel-blacklist';
+        $back = $this->app->getBaseUrl() . self::QUESTIONS_TAB;
         $repo = new FormQuestionRepo($this->app->getDatabase());
         if (!$repo->ready()) {
             return $this->refuse(self::NOT_READY, $back);
@@ -70,7 +73,7 @@ final class FormQuestionsController
     /** Deletes the collective's list, so forms ask the built-in questions again. */
     public function resetCollective(Request $request, array $params): Response
     {
-        $back = $this->app->getBaseUrl() . '/admin/settings#panel-blacklist';
+        $back = $this->app->getBaseUrl() . self::QUESTIONS_TAB;
         $repo = new FormQuestionRepo($this->app->getDatabase());
         if (!$repo->ready()) {
             return $this->refuse(self::NOT_READY, $back);
