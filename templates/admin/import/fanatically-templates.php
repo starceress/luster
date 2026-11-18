@@ -27,17 +27,18 @@ $csrf = View::e($csrf_token);
     <div class="field-row">
       <label class="field-label">About this tool</label>
       <div>
-        <p class="form-hint">Upload a ZIP of your Fanatically folder (or just its templates folder), with your fanlisting folders if they have their own templates. Luster finds the templates wherever they are in the ZIP and tells your changes from Fanatically's own defaults.</p>
-        <p class="form-hint">Each template goes where Fanatically used it: a fanlisting folder's to the Luster listing you match the folder to, site-wide page templates to your Global Templates, collective templates to your collective, and emails to your global emails. A listing whose folder had something else (Fanatically's own default, or a file Luster can't bring over) keeps looking the way it did. Everything you tick is saved together, and History (or the Emails page, for emails) can undo it. Anything Luster can't bring over is there to download.</p>
-        <p class="form-hint">Supported files: <code>templates/display/*.php</code>, <code>templates/email/*.txt</code>, and each fanlisting folder's own <code>templates/*.php</code>.</p>
+        <p class="form-hint">Upload a ZIP of your Fanatically folder (or just its templates folder), with your fanlisting folders if they have their own templates. Luster finds the templates wherever they are in the ZIP and tells your changes from Fanatically's own defaults. Nothing in the ZIP is ever run, PHP included. Every file Luster finds gets a line, and anything it can't bring over is there to download.</p>
+        <p class="form-hint">Each template goes where Fanatically used it: a fanlisting folder's to the Luster listing you match the folder to, site-wide page templates to your Global Templates, collective templates to your collective, and emails to your global emails. A listing whose folder had something else (Fanatically's own default, or a file Luster can't bring over) keeps looking the way it did. Everything you tick is saved together, and History (or the Emails page, for emails) can undo it.</p>
+        <p class="form-hint">After the import, a report shows what happened to every file, with its downloads, for an hour. One import per upload: to import more, upload the ZIP again.</p>
+        <p class="form-hint">Supported files: <code>templates/display/*.php</code> (the <code>collective-</code> versions too), <code>templates/email/*.txt</code>, <code>templates/style.css</code>, and each fanlisting folder's own <code>templates/*.php</code>.</p>
       </div>
     </div>
     <div class="field-row">
-      <label class="field-label">What gets translated</label>
+      <label class="field-label">What comes over</label>
       <div>
         <ul class="form-hint">
-          <li><strong>Stats, collective stats and emails</strong> — translated, and importable when every token in them has an exact Luster match.</li>
-          <li><strong>Owned and joined listings, members, join form, update form, affiliates, codes</strong> — preview only (structural differences; download and adapt manually).</li>
+          <li><strong>Comes over:</strong> Stats and collective Stats; the Join, Update and Lost Password forms; your thank-you messages, as each listing's Success Message; the affiliates and codes pages, with their collective versions; the owned, past, joined and wishlist pages; and the emails Luster has.</li>
+          <li><strong>Stays to copy by hand:</strong> <code>members.php</code>, the KIM pages, <code>adopt.php</code>, <code>rules.php</code>, <code>delete.php</code>'s page (its thank-you words still come over), <code>lostpassword.txt</code> and the emails Luster has no match for, <code>style.css</code> and <code>head.php</code>.</li>
         </ul>
       </div>
     </div>

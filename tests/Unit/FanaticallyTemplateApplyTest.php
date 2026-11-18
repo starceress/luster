@@ -248,10 +248,12 @@ final class FanaticallyTemplateApplyTest extends TestCase
         self::assertStringContainsString('download?upload=' . $_SESSION['lstr_tpl_rescue_handle'] . '&amp;id=0', $page, 'The link names its upload');
         self::assertStringContainsString('stylesheet styles its own class names', $page);
 
-        // The download is the stylesheet itself.
+        // The download is the stylesheet itself, and nothing follows it, not even a
+        // header that would replace its text/plain.
         ob_start();
-        $controller->templateDownload($this->downloadRequest(['id' => '0']), []);
+        $response = $controller->templateDownload($this->downloadRequest(['id' => '0']), []);
         self::assertSame('.fan-stats { color: pink; }', ob_get_clean());
+        self::assertTrue($response->isAlreadySent());
     }
 
     /**

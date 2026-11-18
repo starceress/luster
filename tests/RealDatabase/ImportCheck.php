@@ -887,6 +887,29 @@ final class ImportCheck
                 $page->contains('Here\'s what happened to every file in your ZIP') && $page->contains('<h2 class="section-heading">Imported</h2>') && !$page->contains('name="pick['),
                 $page->excerpt(),
             );
+            $upload = preg_match('~upload=([0-9a-f]{32})~', $page->url, $u) === 1 ? $u[1] : '';
+            $bundle = $site->browser->get('/public/admin/import/fanatically/templates/bundle?upload=' . $upload);
+            // Small enough to sit in PHP's output buffer whole, where a header sent
+            // after it would still replace the ZIP's own.
+            $report->check(
+                'template rescue: "Download everything" is a ZIP of what\'s left to copy, with report.txt, and leaves nothing behind',
+                $upload !== '' && $bundle->status === 200 && $bundle->contentType === 'application/zip'
+                    && str_starts_with($bundle->body, 'PK') && str_contains($bundle->body, 'report.txt')
+                    && str_contains($bundle->body, 'fanatically/templates/display/members.php')
+                    && (glob($site->root . '/storage/cache/tpl_rescue_*.zip') ?: []) === [],
+                'HTTP ' . $bundle->status . ', ' . $bundle->contentType . ': ' . substr($bundle->body, 0, 200),
+            );
+            // One file's own Download, from its row on the report, as the owner wrote it.
+            $membersLink = preg_match('~<code class="mono-sm">fanatically/templates/display/members\.php</code>(?:(?!</tr>).)*?href="[^"]*(/admin/import/fanatically/templates/download\?upload=[0-9a-f]{32}&amp;id=\d+)"~s', $page->body, $l) === 1
+                ? html_entity_decode($l[1], ENT_QUOTES)
+                : '';
+            $members = $membersLink === '' ? null : $site->browser->get('/public' . $membersLink);
+            $report->check(
+                'template rescue: a file\'s own Download is the file as written, sent as text',
+                $members !== null && $members->status === 200 && $members->contentType === 'text/plain; charset=utf-8'
+                    && $members->body === '<p><img src="/fanatically/images/rdb-banner.png">{name}</p>',
+                $members === null ? 'No Download link on members.php\'s row. ' . $page->excerpt() : 'HTTP ' . $members->status . ', ' . $members->contentType . ': ' . substr($members->body, 0, 200),
+            );
             $email = static fn(int $scope, string $type): array => $site->rows('SELECT subject, body FROM lstr_email_templates WHERE fanlisting_id = ? AND type = ?', [$scope, $type]);
             $report->check(
                 'template rescue: an email Fanatically sent for both is saved as the global email and the collective one',

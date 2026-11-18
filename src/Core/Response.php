@@ -35,6 +35,7 @@ final class Response
     private string  $body        = '';
     private ?string $redirectUrl = null;
     private ?string $streamPath  = null;
+    private bool    $alreadySent = false;
 
     // -----------------------------------------------------------------------
     // Static factories
@@ -132,6 +133,21 @@ final class Response
         return $r->withStreamPath($path);
     }
 
+    /**
+     * For an action that has already sent its own headers and body itself, like a
+     * download streamed while the action still holds a lock: send() then does
+     * nothing at all. Any header send() set would replace the action's own while
+     * the output is still buffered (a small ZIP would arrive as text/html), and once
+     * the headers are out, setting one only logs a warning.
+     */
+    public static function alreadySent(): static
+    {
+        $r              = new static();
+        $r->alreadySent = true;
+
+        return $r;
+    }
+
     /** Creates a 500 Internal Server Error HTML response. */
     public static function serverError(string $message = 'An unexpected error occurred.'): static
     {
@@ -196,6 +212,10 @@ final class Response
      */
     public function send(): void
     {
+        if ($this->alreadySent) {
+            return;
+        }
+
         http_response_code($this->status);
 
         foreach ($this->headers as $name => $value) {
@@ -238,6 +258,12 @@ final class Response
     public function getRedirectUrl(): ?string
     {
         return $this->redirectUrl;
+    }
+
+    /** Returns true when the action sent everything itself (alreadySent()). */
+    public function isAlreadySent(): bool
+    {
+        return $this->alreadySent;
     }
 
     /** Returns the response body string. */

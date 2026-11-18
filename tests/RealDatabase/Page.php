@@ -11,6 +11,8 @@ final class Page
         public readonly int $status,
         public readonly string $url,
         public readonly string $body,
+        /** Its Content-Type header, as sent ('' when there was none). */
+        public readonly string $contentType = '',
     ) {}
 
     public function contains(string $text): bool

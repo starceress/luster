@@ -719,6 +719,8 @@ return [
             ImportController::class, 'templateApply');
         $router->get('/admin/import/fanatically/templates/report',
             ImportController::class, 'templateReport');
+        $router->get('/admin/import/fanatically/templates/bundle',
+            ImportController::class, 'templateBundle');
 
         // --- Embed codes + compat test
         $router->get('/admin/embed-codes',

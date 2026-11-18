@@ -39,6 +39,7 @@ use Luster\Import\SqlDumpLoader;
 use Luster\Import\TemplateRescueConflict;
 use Luster\Import\TemplateAddresses;
 use Luster\Import\TemplateRescueGroups;
+use Luster\Import\TemplateRescueReportText;
 use Luster\Import\TemplateRescueScope;
 use Luster\Import\ZipTemplateReader;
 use Luster\Repositories\ActivityRepo;
@@ -123,6 +124,13 @@ final class ImportController extends AdminController
      * this much is kept, later files only keep how many they have.
      */
     private const TPL_RESCUE_ADDRESS_BYTES = 1024 * 1024;
+
+    /**
+     * report.txt in the "Download everything" ZIP at most, checked as it's written
+     * (TemplateRescueReportText). A backstop like the preview's own budget, which
+     * keeps a real report well under it.
+     */
+    private const TPL_RESCUE_REPORT_TEXT_BYTES = 16 * 1024 * 1024;
 
     /** No escaped slashes or Unicode, which would grow the saved preview for nothing. */
     private const TPL_RESCUE_JSON = JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE;
@@ -2228,6 +2236,12 @@ final class ImportController extends AdminController
             $session->set('lstr_flash_error', 'Requested template file not found in the current session.');
             return Response::redirect($b . '/admin/import/fanatically/templates/preview');
         }
+        // A saved line without its text is damaged: never an empty file, or the
+        // translation of one, in its place.
+        if (!is_string($entry['content'] ?? null)) {
+            $session->set('lstr_flash_error', 'Luster couldn\'t read the saved preview. Upload the ZIP again.');
+            return Response::redirect($b . '/admin/import/fanatically/templates/preview');
+        }
         // A file that imports downloads as it would be saved. One that can't comes as
         // the owner wrote it, comments and all, to copy over by hand.
         $row = $this->tplRescueRow($entry, new FanaticallyTemplateTranslator(), self::tplRescueShared($others, $payload['rejected']));
@@ -2282,7 +2296,8 @@ final class ImportController extends AdminController
         header('X-Content-Type-Options: nosniff');
         header('Cache-Control: no-store');
         echo $text;
-        return Response::html('');
+        // The file is sent: nothing more may follow, not even a header.
+        return Response::alreadySent();
     }
 
     /**
@@ -2577,25 +2592,11 @@ final class ImportController extends AdminController
 
     private function tplRescueReportPage(Request $request): Response
     {
-        $b       = $this->app->getBaseUrl();
         $session = $this->app->getSession();
 
-        $handle = $request->query('upload', '');
-        $handle = is_string($handle) ? $handle : '';
-        [$payload, $loadError, $gone] = $this->loadTplRescuePayloadFor($handle, (int) $session->get('lstr_admin_id'));
-        if ($loadError !== null) {
-            if ($gone && $session->get('lstr_tpl_rescue_handle') === $handle) {
-                $session->remove('lstr_tpl_rescue_handle');
-            }
-            $session->set('lstr_flash_error', $loadError);
-            return Response::redirect($b . '/admin/import/fanatically/templates');
-        }
-        if (!is_array($payload['imported'] ?? null)) {
-            if ($session->get('lstr_tpl_rescue_handle') === $handle) {
-                return Response::redirect($b . '/admin/import/fanatically/templates/preview');
-            }
-            $session->set('lstr_flash_error', 'Nothing has been imported from that upload, so it has no report.');
-            return Response::redirect($b . '/admin/import/fanatically/templates');
+        [$payload, $elsewhere, $handle] = $this->tplRescueImportedUpload($request);
+        if ($payload === null) {
+            return $elsewhere;
         }
 
         $error   = (string) ($session->get('lstr_flash_error') ?? '');
@@ -2615,11 +2616,192 @@ final class ImportController extends AdminController
             'destinations' => $destinations,
             'imported'     => $imported,
             'lines'        => TemplateRescueGroups::lines($rows, $payload['rejected'], $destinations, $imported),
-            'page_names'   => ['' => 'affiliates page'] + array_map(static fn(array $spec): string => (string) $spec['what'], self::TPL_RESCUE_LIST_PAGES),
+            'page_names'   => self::tplRescuePageNames(),
             'error'        => $error,
             'success'      => $success,
             'upload'       => $handle,
         ]);
+    }
+
+    /**
+     * The imported upload a link names (?upload=), for its report and its download:
+     * this admin's, not expired, and imported. Otherwise, where to go instead: an
+     * upload that's gone or isn't this admin's goes back to the upload page, and one
+     * not imported yet is the session's preview.
+     *
+     * @return array{0: ?array<string, mixed>, 1: ?Response, 2: string} the upload, or where to go; its handle
+     */
+    private function tplRescueImportedUpload(Request $request): array
+    {
+        $b       = $this->app->getBaseUrl();
+        $session = $this->app->getSession();
+
+        $handle = $request->query('upload', '');
+        $handle = is_string($handle) ? $handle : '';
+        [$payload, $loadError, $gone] = $this->loadTplRescuePayloadFor($handle, (int) $session->get('lstr_admin_id'));
+        if ($loadError !== null) {
+            if ($gone && $session->get('lstr_tpl_rescue_handle') === $handle) {
+                $session->remove('lstr_tpl_rescue_handle');
+            }
+            $session->set('lstr_flash_error', $loadError);
+            return [null, Response::redirect($b . '/admin/import/fanatically/templates'), $handle];
+        }
+        if (!is_array($payload['imported'] ?? null)) {
+            if ($session->get('lstr_tpl_rescue_handle') === $handle) {
+                return [null, Response::redirect($b . '/admin/import/fanatically/templates/preview'), $handle];
+            }
+            $session->set('lstr_flash_error', 'Nothing has been imported from that upload, so it has no report.');
+            return [null, Response::redirect($b . '/admin/import/fanatically/templates'), $handle];
+        }
+
+        return [$payload, null, $handle];
+    }
+
+    /**
+     * The report's "Download everything to copy by hand": a ZIP of each file left to
+     * copy by hand, once, at its path in the owner's ZIP, exactly as they wrote it,
+     * with report.txt (tplRescueBuildBundle()). The link names its upload (?upload=),
+     * like every download.
+     *
+     * Built in storage/cache while this request holds the upload's lock (so the
+     * sweep leaves it), sent, and removed in a finally, sent or not.
+     */
+    public function templateBundle(Request $request, array $params): Response
+    {
+        return $this->tplRescueHolding(fn(): Response => $this->tplRescueSendBundle($request));
+    }
+
+    private function tplRescueSendBundle(Request $request): Response
+    {
+        [$payload, $elsewhere, $handle] = $this->tplRescueImportedUpload($request);
+        if ($payload === null) {
+            return $elsewhere;
+        }
+
+        $listingNames = $this->tplRescueListingNames((new ListingRepo($this->app->getDatabase(), $this->app->getConfig()))->getAll());
+        $destinations = $this->tplRescueReportDestinations($payload, $listingNames);
+        $lines        = TemplateRescueGroups::lines($payload['rows'], $payload['rejected'], $destinations, $payload['imported']);
+        $path         = $this->tplRescueBundlePath($handle);
+        try {
+            try {
+                $this->tplRescueBuildBundle($path, $handle, $payload, $lines, TemplateRescueReportText::write(
+                    $payload['rows'],
+                    $payload['rejected'],
+                    $lines,
+                    $destinations,
+                    $payload['imported'],
+                    self::tplRescuePageNames(),
+                    self::TPL_RESCUE_REPORT_TEXT_BYTES,
+                ));
+            } catch (\Throwable $e) {
+                $this->app->getSession()->set('lstr_flash_error', 'Luster couldn\'t put the download together (' . $e->getMessage() . '). Each file still has its own Download on this page.');
+                return Response::redirect($this->tplRescueReportUrl($handle));
+            }
+
+            header('Content-Type: application/zip');
+            header('Content-Disposition: attachment; filename="fanatically-templates-to-copy.zip"');
+            header('Content-Length: ' . (string) filesize($path));
+            header('X-Content-Type-Options: nosniff');
+            header('Cache-Control: no-store');
+            readfile($path);
+        } finally {
+            $this->tplRescueRemoveBundle($path);
+        }
+
+        // The ZIP is sent: nothing more may follow, not even a header.
+        return Response::alreadySent();
+    }
+
+    /**
+     * Writes the "Download everything" ZIP to $path: each of the upload's files on a
+     * line left to copy by hand (ready but not picked, waiting, copy by hand, never
+     * used) once, at its path in the owner's ZIP, exactly as they wrote it, and
+     * report.txt. Never a translation: one file can have two, which couldn't share
+     * its path, and one shared message could come out once per folder. Files Luster
+     * couldn't read were never read, so they aren't in it; report.txt names them.
+     *
+     * Each path was checked as safe when the ZIP was read (no "..", no leading "/",
+     * no backslash, no hidden parts) and is unique, so unzipping this can't write
+     * outside its folder or put one file over another. The texts are read a line at
+     * a time; ZipArchive keeps what's added until close(), so it holds at most the
+     * originals (the reader's 10 MB) and report.txt.
+     *
+     * Every file it should hold must be in the saved texts, whole. One that's missing,
+     * or missing its text, stops it: never a ZIP without that file, or with an empty
+     * one in its place.
+     *
+     * @param array<string, mixed>       $payload
+     * @param list<array<string, mixed>> $lines
+     */
+    private function tplRescueBuildBundle(string $path, string $handle, array $payload, array $lines, string $report): void
+    {
+        $wanted = [];
+        foreach ($lines as $line) {
+            if (!in_array($line['group'], [TemplateRescueGroups::READY, TemplateRescueGroups::WAITING, TemplateRescueGroups::COPY, TemplateRescueGroups::UNUSED], true)) {
+                continue;
+            }
+            foreach ($line['files'] as $ref) {
+                if (str_starts_with($ref, 'e')) {
+                    $wanted[(int) substr($ref, 1)] = true;
+                }
+            }
+        }
+
+        $zip = new \ZipArchive();
+        if ($zip->open($path, \ZipArchive::CREATE | \ZipArchive::EXCL) !== true) {
+            throw new \RuntimeException('it couldn\'t be started in storage/cache');
+        }
+        foreach ($this->tplRescueEntries($handle) as $id => $entry) {
+            if (!isset($wanted[$id])) {
+                continue;
+            }
+            if (($entry['path'] ?? null) !== ($payload['rows'][$id]['source_path'] ?? false)) {
+                throw new \UnexpectedValueException('a saved file doesn\'t match the report');
+            }
+            // A saved line without its text is damaged: never an empty file in its place.
+            if (!is_string($entry['content'] ?? null)) {
+                throw new \UnexpectedValueException('a saved file is missing its text');
+            }
+            $zip->addFromString((string) $entry['path'], $entry['content']);
+            unset($wanted[$id]);
+        }
+        // Each one must have turned up. Saved texts that stop early would otherwise
+        // make a ZIP without them, while its report.txt still lists them.
+        if ($wanted !== []) {
+            throw new \UnexpectedValueException('a saved file is missing');
+        }
+        $zip->addFromString('report.txt', $report);
+        if (!$zip->close()) {
+            throw new \RuntimeException('it couldn\'t be written to storage/cache');
+        }
+    }
+
+    /**
+     * A new bundle's file, named after its upload, so the upload's lock covers it and
+     * the sweep removes one a request left behind with the rest of the upload.
+     */
+    private function tplRescueBundlePath(string $handle): string
+    {
+        return LUSTER_BASE . '/storage/cache/tpl_rescue_' . $handle . '.' . bin2hex(random_bytes(8)) . '.zip';
+    }
+
+    /** Removes a bundle once it's sent, or failed: only ever a bundle's own file. */
+    private function tplRescueRemoveBundle(string $path): void
+    {
+        if (preg_match('/^tpl_rescue_[0-9a-f]{32}\.[0-9a-f]{16}\.zip$/', basename($path)) === 1 && is_file($path) && !unlink($path)) {
+            error_log('[Luster] Template rescue: could not remove ' . basename($path));
+        }
+    }
+
+    /**
+     * A joined file's page, in words, by the part of the row carrying it: the
+     * affiliates page (''), or a list page's.
+     *
+     * @return array<string, string>
+     */
+    private static function tplRescuePageNames(): array
+    {
+        return ['' => 'affiliates page'] + array_map(static fn(array $spec): string => (string) $spec['what'], self::TPL_RESCUE_LIST_PAGES);
     }
 
     /**
@@ -2932,7 +3114,7 @@ final class ImportController extends AdminController
 
         $uploads = [];
         foreach ($names as $name) {
-            if (preg_match('/^tpl_rescue_([0-9a-f]{32})\.(?:json|entries|lock|json\.tmp)$/', $name, $m) === 1) {
+            if (preg_match('/^tpl_rescue_([0-9a-f]{32})\.(?:json|entries|lock|json\.tmp|[0-9a-f]{16}\.zip)$/', $name, $m) === 1) {
                 $uploads[$m[1]][] = $dir . '/' . $name;
             }
         }
@@ -2992,7 +3174,7 @@ final class ImportController extends AdminController
         // PHP keeps what it last read about a file; the first look's ages are stale.
         clearstatcache();
         $meta = $this->tplRescueMetaPath($handle);
-        foreach ([$meta, $this->tplRescueEntriesPath($handle), $meta . '.tmp'] as $path) {
+        foreach ([$meta, $this->tplRescueEntriesPath($handle), $meta . '.tmp', ...$this->tplRescueBundles($handle)] as $path) {
             if (!is_file($path)) {
                 continue;
             }
@@ -3003,6 +3185,24 @@ final class ImportController extends AdminController
         }
 
         return true;
+    }
+
+    /**
+     * The bundles an upload's requests left in storage/cache (one that died before its
+     * finally): files named exactly like a bundle of this upload's.
+     *
+     * @return list<string>
+     */
+    private function tplRescueBundles(string $handle): array
+    {
+        $bundles = [];
+        foreach (glob(LUSTER_BASE . '/storage/cache/tpl_rescue_' . $handle . '.*.zip') ?: [] as $path) {
+            if (preg_match('/^tpl_rescue_' . $handle . '\.[0-9a-f]{16}\.zip$/', basename($path)) === 1) {
+                $bundles[] = $path;
+            }
+        }
+
+        return $bundles;
     }
 
     /**
@@ -3041,7 +3241,7 @@ final class ImportController extends AdminController
     private function tplRescueRemoveUpload(mixed $lock, string $handle): void
     {
         $meta = $this->tplRescueMetaPath($handle);
-        foreach ([$meta, $this->tplRescueEntriesPath($handle), $meta . '.tmp'] as $path) {
+        foreach ([$meta, $this->tplRescueEntriesPath($handle), $meta . '.tmp', ...$this->tplRescueBundles($handle)] as $path) {
             if (is_file($path) && !unlink($path)) {
                 error_log('[Luster] Template rescue: could not remove ' . basename($path));
             }

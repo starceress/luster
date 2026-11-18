@@ -246,16 +246,19 @@ final class TemplateRescueUploadsTest extends TestCase
     /**
      * Only tplRescueRemoveUpload() removes an upload's files, and only the sweep
      * and an upload cleaning up after its own failed write call it. Everything else
-     * in the template rescue steps refuses an upload it can't use and leaves it.
+     * in the template rescue steps refuses an upload it can't use and leaves it,
+     * apart from a "Download everything" ZIP, which the request that built it
+     * removes once it's sent.
      */
     public function testOnlyTheRemovalUnderTheExclusiveLockRemovesAnUploadsFiles(): void
     {
         $source = (string) file_get_contents(dirname(__DIR__, 2) . '/src/Controllers/Admin/ImportController.php');
         $tokens = token_get_all($source);
 
-        $unlinks  = [];
-        $removers = [];
-        $function = '';
+        $unlinks        = [];
+        $removers       = [];
+        $bundleRemovers = [];
+        $function       = '';
         $count    = count($tokens);
         for ($i = 0; $i < $count; $i++) {
             $token = $tokens[$i];
@@ -280,6 +283,9 @@ final class TemplateRescueUploadsTest extends TestCase
             if ($token[1] === 'tplRescueRemoveUpload' && is_array($previous) && $previous[0] === T_OBJECT_OPERATOR) {
                 $removers[] = $function;
             }
+            if ($token[1] === 'tplRescueRemoveBundle' && is_array($previous) && $previous[0] === T_OBJECT_OPERATOR) {
+                $bundleRemovers[] = $function;
+            }
         }
 
         $templateRescue = array_values(array_filter(
@@ -287,10 +293,13 @@ final class TemplateRescueUploadsTest extends TestCase
             static fn(string $f): bool => stripos($f, 'tplrescue') !== false || str_starts_with($f, 'template'),
         ));
         self::assertNotSame([], $templateRescue, 'The scan finds the removal');
-        self::assertSame([], array_values(array_diff($templateRescue, ['tplRescueRemoveUpload', 'saveTplRescueMeta'])), 'Nothing else in the template rescue removes a file');
+        self::assertSame([], array_values(array_diff($templateRescue, ['tplRescueRemoveUpload', 'saveTplRescueMeta', 'tplRescueRemoveBundle'])), 'Nothing else in the template rescue removes a file');
         $callers = array_values(array_unique($removers));
         sort($callers);
         self::assertSame(['templateImport', 'tplRescueRemoveOld'], $callers, 'Only the sweep and a failed upload remove one');
+        // A "Download everything" ZIP is removed by the request that built it, in its
+        // finally, and by nothing else (the sweep removes one a request left behind).
+        self::assertSame(['tplRescueSendBundle'], array_values(array_unique($bundleRemovers)), 'Only the bundle\'s own send removes its file');
     }
 
     // -----------------------------------------------------------------------

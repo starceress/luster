@@ -84,6 +84,7 @@ final class Browser
             (int) curl_getinfo($this->curl, CURLINFO_RESPONSE_CODE),
             (string) curl_getinfo($this->curl, CURLINFO_EFFECTIVE_URL),
             $body,
+            (string) curl_getinfo($this->curl, CURLINFO_CONTENT_TYPE),
         );
 
         $token = $page->hiddenValue('_csrf');

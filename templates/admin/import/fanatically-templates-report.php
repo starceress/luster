@@ -58,6 +58,8 @@ $pinned = (array) ($imported['pinned'] ?? []);
 <div class="card card--gradient">
   <div class="card-body">
     <p class="form-hint">Here's what happened to every file in your ZIP. This report and its downloads are kept for an hour after the import, so download what you still need to copy by hand before then. To import more from this ZIP, upload it again.</p>
+    <p class="form-hint">One download has it all: every file below that's left to copy by hand, each at its path in your ZIP exactly as you wrote it, and a <code>report.txt</code> of this page to keep.</p>
+    <a href="<?= $b ?>/admin/import/fanatically/templates/bundle?upload=<?= View::e($upload) ?>" class="btn btn-secondary">Download everything to copy by hand</a>
   </div>
 </div>
 
