@@ -170,7 +170,7 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
 <?php $devices = $remembered_devices ?? []; $devCsrf = View::e($csrf_token ?? ''); ?>
 <!-- ──── PANEL: REMEMBERED DEVICES ───────────────────────────────────── -->
     <div id="panel-devices" class="mini-nav-panel">
-      <div class="card card--gradient card--gradient--plain">
+      <div class="card card--gradient">
         <div class="panel-header">
           <div class="panel-header-icon"><?= View::icon('devices') ?></div>
           <div class="panel-header-meta">
@@ -225,7 +225,7 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
 
 <!-- ──── PANEL: ADMIN ACCOUNTS ──────────────────────────────────────── -->
     <div id="panel-accounts" class="mini-nav-panel">
-      <div class="card card--gradient card--gradient--plain">
+      <div class="card card--gradient">
         <div class="panel-header">
           <div class="panel-header-icon">
             <?= View::icon('admins') ?>
