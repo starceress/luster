@@ -752,7 +752,7 @@
 /* The To Do count is filled with the danger color, which is lighter now; keep it on the deep Sith red */
 [data-skin="the-force"][data-theme="dark"] #todo-total-badge { background: #c42020; border-color: #c42020; }
 /* The warning button and alert edge came from the grey brand color; lava orange like the warning text */
-[data-skin="the-force"][data-theme="dark"] .btn-warning { border-color: rgb(224 92 0 / 0.4); }
+[data-skin="the-force"][data-theme="dark"] .btn-warning { border-color: rgb(224 92 0 / 0.4); color: #ec6610; } /* a touch brighter than --warn: 4.8:1 over a hovered table row */
 [data-skin="the-force"][data-theme="dark"] .btn-warning:hover { background: rgb(224 92 0 / 0.2); color: #ff7a1a; } /* brighter text keeps 5.3:1 over a hovered table row */
 [data-skin="the-force"][data-theme="dark"] .alert-warning { border-color: rgb(224 92 0 / 0.4); }
 [data-skin="the-force"][data-theme="dark"] .stat-extra a { color: var(--text); }
