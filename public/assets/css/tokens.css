@@ -159,6 +159,7 @@
   --btn-secondary-bg: #277676;
   --btn-tertiary-color: var(--text);
   --filter-input-bg: var(--bg-elevated);
+  --upcoming: #4f46e5; /* Upcoming badges and pills; the base #6366f1 was 3.7:1. Bundled skins set their own */
 }
 
 /* ------------------------------------------------------------------------ 
@@ -201,6 +202,7 @@
   --btn-secondary-bg: #de2572;
   --btn-tertiary-color: var(--bg);
   --filter-input-bg: #322e4d;
+  --upcoming: #a5b4fc; /* Upcoming badges and pills; the base #6366f1 was 3.4:1. Bundled skins set their own */
 }
 
 .sidebar {

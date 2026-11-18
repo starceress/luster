@@ -346,6 +346,50 @@ release page.
   still reads them, just in case.
 - **Links in the small hint text under a setting are the same size as the hint.** They
   were showing up bigger than the words around them.
+- **Some of the bundled skins look more like their fandoms, and they're easier to read.**
+  - **Victory Road, Pokemon Center:** it's Poke Ball red and white now. Everyday buttons
+    and links are Pokemon-logo blue, yellow is for highlights, and green is only for
+    success. Every card has a red top, a charcoal band and a white body, and the page
+    you're on gets a white pill in the sidebar.
+  - **Victory Road, Elite Four:** the main button is blue instead of green, so it stops
+    looking like an approve button. The second button is red.
+  - **Victory Road, both modes:** the stat cards and the welcome stripe use the four
+    original game colors, Red, Green, Blue and Yellow.
+  - **Prism Power, Moon Princess:** a few small gold touches, on the line under the top
+    bar, the marker next to the page you're on, and the stars by section labels.
+  - **Floating Lights, Flower Gleam:** the sidebar labels and the page marker are gold, the
+    logo starts with gold instead of green, the stat cards start with gold, and form
+    headers are purple with a gold icon.
+  - **Floating Lights, Lantern Glow:** the little counts in the sidebar glow like lanterns,
+    in the skin's soft peach instead of plain orange.
+  - **Velvet Geode and Moon Princess:** "Upcoming" badges are a deeper indigo you can actually
+    read, the gold "Info 3" badges have darker text, and Velvet Geode's page numbers are easier
+    to read in dark mode. Moon Princess's TFL and TAFL badges are Sailor blue and pink.
+  - **Every badge looks different now in Sailor Scout, Victory Road, The Force and Floating
+    Lights.** Some badges were the same color as each other (TAFL and Info 2 in Sailor Scout,
+    TFL and Info in Pokemon Center), so each one in a mode has its own color now. TFL, TAFL
+    and Redirect use colors from outside the skin where they had to, and "Upcoming" and
+    Mustafar's "Info 3" badges are readable at last.
+  - **Warnings:** Pokemon Center's To Do count is yellow so it stands out on the red header.
+    Flower Gleam's warnings are a clear orange, with a solid warning button, and the warning
+    box's title is Pascal green. The warning button's edge matches the warning color in Elite
+    Four, Mustafar and Lantern Glow, instead of a stray green or grey.
+  - **The Force, Tatooine:** it's the desert now, sand, ivory and ochre instead of grey,
+    with a twin-suns sunset glowing at the bottom of the sidebar. The Jedi show up as
+    lightsabers: the page you're on, the welcome bar and the main button glow blue, and
+    the logo and stat cards mix the suns' gold with Jedi blue and Luke's green.
+  - **The Force, Mustafar:** Vader on the lava planet. Black armor and red lightsabers,
+    with lava-orange labels and buttons, crimson-and-lava card and table headers, and a
+    lava glow at the bottom of the sidebar. The little counts in the sidebar glow red,
+    like the lights on Vader's chest.
+  - **Readability fixes:** the sidebar search box is readable in Moon Princess, Pokemon
+    Center, Flower Gleam and Tatooine, and Elite Four's and Mustafar's sidebar and
+    section labels are easy to see now. Lantern Glow's lilac buttons have dark text,
+    because white was too faint. On Pokemon Center's tables, the column you sorted by
+    stays readable, and the page number you're on is blue instead of hard-to-read green.
+    Tatooine's Sign Out button, card headers and second button are easier to read, and
+    so are Mustafar's links. The small hint text under settings matches Victory Road and
+    The Force now, instead of borrowing the default skin's lilac.
 
 
 ### [1.0.0-5] — 2026-11-06

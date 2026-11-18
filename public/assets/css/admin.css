@@ -427,7 +427,7 @@ a.badge.badge--active { outline: 2px solid currentColor; outline-offset: 2px; }
 [data-theme="light"] .badge-info2 { background: rgb(from var(--accent) r g b / .09); color: var(--accent); border-color: rgb(from var(--accent) r g b / .22); }
 
 .badge-info3 { background: rgb(from var(--brand-tertiary) r g b / .12); color: var(--brand-tertiary); border-color: rgb(from var(--brand-tertiary) r g b / .25); }
-[data-theme="light"] .badge-info3 { background: rgb(from var(--brand-tertiary) r g b / .22); color: #b47000; border-color: rgb(from var(--brand-tertiary) r g b / .55); }
+[data-theme="light"] .badge-info3 { background: rgb(from var(--brand-tertiary) r g b / .22); color: #866407; border-color: rgb(from var(--brand-tertiary) r g b / .55); }
 
 .badge-tfl { background: rgb(from var(--highlight) r g b / 0.12); color: var(--highlight); border-color: rgb(from var(--highlight) r g b / 0.2); }
 
@@ -599,6 +599,9 @@ dialog.modal::backdrop { background: rgba(0,0,0,.5); backdrop-filter: blur(2px);
 .pg-link:hover { border-color: var(--accent); color: var(--accent); }
 
 .pg-link.active { background: var(--accent2); color: var(--btn-secondary-color); border-color: var(--accent2); }
+
+/* Velvet Geode dark: white on its pink page number was 3.4:1, so the number is dark */
+:root:not([data-skin])[data-theme="dark"] .pg-link.active { color: #1a0a12; }
 
 .pg-link.disabled { opacity: 0.35; pointer-events: none; }
 
