@@ -45,10 +45,16 @@
     U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
-/* ------------------------------------------------------------------------ 
+/* ------------------------------------------------------------------------
   BASE TOKENS
+
+  .skin-pv is the little skin preview in Settings > Appearance. Each one has
+  its own data-skin and data-theme, and listing it next to :root makes it
+  start from these same defaults, so its colors match that skin and mode
+  instead of borrowing the page's.
 ------------------------------------------------------------------------ */
-:root {
+:root,
+.skin-pv {
   --brand-primary: #ff7eb3;
   --brand-secondary: #78e8d8;
   --brand-tertiary: #ffd166;

@@ -4,8 +4,9 @@
  Copyright (c) 2026 Star (https://dreamesque.net)
 
  Canonical registry of the bundled admin panel skins. Each entry defines
- the skin's slug, display name, description, and preview colours used by
- the Settings appearance panel. Adding a new bundled skin requires one PHP
+ the skin's slug, display name, mode names and description for the Settings
+ appearance panel, which draws its light and dark previews from the skin's
+ own colors in skins.css. Adding a new bundled skin requires one PHP
  entry here and one CSS block in skins.css. Community drop-in skins are
  detected at runtime and do not appear in this registry.
 */
@@ -33,7 +34,7 @@ final class SkinCatalog
      * Every bundled skin, in display order.
      * The first entry (slug = '') is the default Velvet Geode theme.
      *
-     * @return list<array{slug:string,name:string,light:string,dark:string,desc:string,colors:list<string>}>
+     * @return list<array{slug:string,name:string,light:string,dark:string,desc:string}>
      */
     public static function all(): array
     {
@@ -44,7 +45,6 @@ final class SkinCatalog
                 'light'  => 'Opal Shard',
                 'dark'   => 'Iolite Cavern',
                 'desc'   => 'Where fandoms can shine.',
-                'colors' => ['#ff7eb3', '#78e8d8', '#ffd166'],
             ],
             [
                 'slug'   => 'prism-power',
@@ -52,7 +52,6 @@ final class SkinCatalog
                 'light'  => 'Moon Princess',
                 'dark'   => 'Sailor Scout',
                 'desc'   => 'Fighting evil by moonlight, winning love by daylight.',
-                'colors' => ['#ee5e9e', '#4a6dd6', '#f7d440'],
             ],
             [
                 'slug'   => 'victory-road',
@@ -60,7 +59,6 @@ final class SkinCatalog
                 'light'  => 'Pokemon Center',
                 'dark'   => 'Elite Four',
                 'desc'   => 'I wanna be the very best, like no one ever was.',
-                'colors' => ['#e3350d', '#4dad5b', '#316cd9'],
             ],
             [
                 'slug'   => 'the-force',
@@ -68,7 +66,6 @@ final class SkinCatalog
                 'light'  => 'Tatooine',
                 'dark'   => 'Mustafar',
                 'desc'   => 'A long time ago in a galaxy far, far away...',
-                'colors' => ['#ff2a2a', '#990000', '#444444'],
             ],
             [
                 'slug'   => 'floating-lights',
@@ -76,7 +73,6 @@ final class SkinCatalog
                 'light'  => 'Flower Gleam',
                 'dark'   => 'Lantern Glow',
                 'desc'   => 'At last I see the light, and it\'s like the fog has lifted.',
-                'colors' => ['#ffbc80', '#d884cb', '#ff77a8'],
             ],
         ];
     }

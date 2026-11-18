@@ -269,6 +269,12 @@ release page.
     Luster is sure nothing uses it. Otherwise it stays and the results say so.
 
 **Changed:**
+- **The skin picker shows you both modes of every skin.** In **Settings → Appearance**, each
+  skin's card has a little picture of the admin in its light mode and its dark mode, side by
+  side, with the mode names underneath. You don't have to hover to see them anymore, so it
+  works on phones and tablets too, and the pictures use each skin's real colors, so they
+  always match. Click a card to switch, same as before. A community skin gets its pictures
+  once it's the active one.
 - **Bulk Email from a listing's page starts with that listing's name as the subject.** Press Bulk
   Email on a listing's Edit page and the subject is already filled in with its title (or its
   subject, if it has no title), ready for you to add to. If you pick a different listing before

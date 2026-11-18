@@ -337,27 +337,29 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
           <?php
             $activeSkin   = $site_settings['selected_skin'] ?? '';
             $bundledSkins = SkinCatalog::all();
+            // Each card previews both modes, in this order, with these icons
+            $skinModes    = ['light' => ['icon' => 'sun', 'label' => 'Light'], 'dark' => ['icon' => 'moon', 'label' => 'Dark']];
           ?>
-          <div class="auto-grid auto-grid--md">
+          <div class="skin-grid">
             <?php foreach ($bundledSkins as $skin):
                 $slug = $skin['slug'];
             ?>
               <form method="POST" action="<?= $b ?>/admin/settings/skin" class="action-form-inline">
                 <input type="hidden" name="_csrf" value="<?= View::e($csrf_token ?? '') ?>">
                 <input type="hidden" name="skin" value="<?= View::e($slug) ?>">
-                <button type="submit" class="surface skin-card<?= $activeSkin === $slug ? ' skin-card--active' : '' ?>"
-                        data-skin-preview="<?= View::e($slug) ?>">
-                  <span class="skin-swatch">
-                    <?php foreach ($skin['colors'] as $c): ?>
-                      <span class="skin-swatch-dot" style="background:<?= View::e($c) ?>"></span>
+                <button type="submit" class="surface skin-card<?= $activeSkin === $slug ? ' skin-card--active' : '' ?>">
+                  <span class="skin-card-previews">
+                    <?php foreach ($skinModes as $previewMode => $mode):
+                        $previewSlug = $slug;
+                    ?>
+                      <span class="skin-card-preview">
+                        <?php include LUSTER_BASE . '/templates/admin/settings/_skin-preview.php'; ?>
+                        <span class="skin-card-mode"><?= View::icon($mode['icon']) ?><span><span class="sr-only"><?= View::e($mode['label']) ?>: </span><?= View::e($skin[$previewMode]) ?></span></span>
+                      </span>
                     <?php endforeach; ?>
                   </span>
                   <span class="skin-card-name"><?= View::e($skin['name']) ?></span>
                   <span class="skin-card-desc"><?= View::e($skin['desc']) ?></span>
-                  <span class="skin-card-modes">
-                    <span>Light: <?= View::e($skin['light']) ?></span>
-                    <span>Dark: <?= View::e($skin['dark']) ?></span>
-                  </span>
                   <?php if ($activeSkin === $slug): ?>
                     <span class="badge badge-current">Active</span>
                   <?php endif; ?>
@@ -370,9 +372,24 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
                 <input type="hidden" name="_csrf" value="<?= View::e($csrf_token ?? '') ?>">
                 <input type="hidden" name="skin" value="<?= View::e($slug) ?>">
                 <button type="submit" class="surface skin-card<?= $activeSkin === $slug ? ' skin-card--active' : '' ?>">
-                  <span class="skin-swatch skin-swatch--community">
-                    <span class="composer-label"><?= View::e(strtoupper(substr($slug, 0, 2))) ?></span>
-                  </span>
+                  <?php if ($activeSkin === $slug): ?>
+                    <?php // A community skin's CSS is only loaded while it's active, so only then can it be previewed ?>
+                    <span class="skin-card-previews">
+                      <?php foreach ($skinModes as $previewMode => $mode):
+                          $previewSlug = $slug;
+                      ?>
+                        <span class="skin-card-preview">
+                          <?php include LUSTER_BASE . '/templates/admin/settings/_skin-preview.php'; ?>
+                          <span class="skin-card-mode"><?= View::icon($mode['icon']) ?><span><?= View::e($mode['label']) ?></span></span>
+                        </span>
+                      <?php endforeach; ?>
+                    </span>
+                  <?php else: ?>
+                    <span class="skin-card-nopreview">
+                      <span class="skin-card-nopreview-mark"><?= View::e(strtoupper(substr($slug, 0, 2))) ?></span>
+                      <span>Preview shows once it's active</span>
+                    </span>
+                  <?php endif; ?>
                   <span class="skin-card-name"><?= View::e(ucwords(str_replace('-', ' ', $slug))) ?></span>
                   <span class="skin-card-desc">Community skin</span>
                   <?php if ($activeSkin === $slug): ?>
