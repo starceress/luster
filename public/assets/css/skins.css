@@ -491,7 +491,7 @@
   --welcome-blush: radial-gradient(circle at top right, rgb(227 53 13 / 0.2) 0%, rgb(49 108 217 / 0.1) 50%, transparent 70%);
   --brand-gradient: linear-gradient(135deg, #f0f4fa 0%, #e3350d 55%, #4dad5b 100%);
   --btn-primary-bg: #2a75bb;
-  --btn-primary-hover-bg: color-mix(in srgb, #2a75bb 82%, #fff);
+  --btn-primary-hover-bg: color-mix(in srgb, #2a75bb 85%, #000); /* darker, not lighter: white text stays at 6.2:1 */
   --btn-secondary-bg: #cc2e0c;
   --btn-tertiary-bg: #2c3a4e;
   --btn-tertiary-color: #8faac6;
@@ -753,7 +753,7 @@
 [data-skin="the-force"][data-theme="dark"] #todo-total-badge { background: #c42020; border-color: #c42020; }
 /* The warning button and alert edge came from the grey brand color; lava orange like the warning text */
 [data-skin="the-force"][data-theme="dark"] .btn-warning { border-color: rgb(224 92 0 / 0.4); }
-[data-skin="the-force"][data-theme="dark"] .btn-warning:hover { background: rgb(224 92 0 / 0.2); }
+[data-skin="the-force"][data-theme="dark"] .btn-warning:hover { background: rgb(224 92 0 / 0.2); color: #ff7a1a; } /* brighter text keeps 5.3:1 over a hovered table row */
 [data-skin="the-force"][data-theme="dark"] .alert-warning { border-color: rgb(224 92 0 / 0.4); }
 [data-skin="the-force"][data-theme="dark"] .stat-extra a { color: var(--text); }
 [data-skin="the-force"][data-theme="dark"] .stat-extra a:hover { color: #ffffff; }
