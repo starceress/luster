@@ -284,6 +284,7 @@ final class PagesCheck
         $import  = 'needs an import in progress';
         $members = 'needs a member-list file uploaded first';
         $rescue  = 'needs a Fanatically template file uploaded first';
+        $rescued = 'needs a Fanatically template import done first (opened for real in the import checks)';
 
         return [
             '/admin/import/{source}/options'           => ['/admin/import/enthusiast/connect', $import],
@@ -292,6 +293,8 @@ final class PagesCheck
             '/admin/import/{source}/report'            => ['/admin/import', $import],
             '/admin/import/fanatically/templates/preview'  => ['/admin/import/fanatically/templates', $rescue],
             '/admin/import/fanatically/templates/download' => ['/admin/import/fanatically/templates', $rescue],
+            '/admin/import/fanatically/templates/report'   => ['/admin/import/fanatically/templates', $rescued],
+            '/admin/import/fanatically/templates/bundle'   => ['/admin/import/fanatically/templates', $rescued],
             '/admin/import-members/preview'            => ['/admin/import-members', $members],
             '/admin/import-members/result'             => ['/admin/import-members', $members],
             '/admin/update/htaccess-new'               => ['/admin/update', 'only exists while an update is waiting'],
