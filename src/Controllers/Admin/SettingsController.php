@@ -2681,6 +2681,9 @@ final class SettingsController extends AdminController
         $siteSettings->set('stale_days',   (string) max(1, min(365, (int) $request->post('stale_days',   '45'))));
         $siteSettings->set('overdue_days', (string) max(1, min(365, (int) $request->post('overdue_days', '55'))));
 
+        // A switch turned on or off moves when the next check is due.
+        $this->app->scheduledChecks()->writeNextDue();
+
         (new ActivityRepo($db))->log(
             (int) $session->get('lstr_admin_id'),
             'settings.save',

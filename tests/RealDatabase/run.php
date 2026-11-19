@@ -35,6 +35,7 @@ use Luster\Tests\RealDatabase\ImportCheck;
 use Luster\Tests\RealDatabase\LusterSite;
 use Luster\Tests\RealDatabase\PagesCheck;
 use Luster\Tests\RealDatabase\Report;
+use Luster\Tests\RealDatabase\ScheduledChecksCheck;
 use Luster\Tests\RealDatabase\TemplateContractsCheck;
 use Luster\Tests\RealDatabase\UpgradeCheck;
 
@@ -66,6 +67,7 @@ try {
     DatesCheck::run($report, $main, $ids);
     $ids = CapitalsCheck::run($report, $server, $main, $ids);
     PagesCheck::run($report, $main, $ids);
+    ScheduledChecksCheck::run($report, $server, $main);
     TemplateContractsCheck::run($report, $main, $ids);
     ImportCheck::run($report, $server, $newSite('imports'));
 

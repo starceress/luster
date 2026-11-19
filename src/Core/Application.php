@@ -25,6 +25,7 @@ use Luster\Repositories\MemberRepo;
 use Luster\Repositories\SiteSettingsRepo;
 use Luster\Support\FormFieldBuilder;
 use Luster\Support\MemberAddressLock;
+use Luster\Support\ScheduledChecks;
 use Throwable;
 
 /**
@@ -423,249 +424,44 @@ final class Application
     // -----------------------------------------------------------------------
 
     /**
-     * Sends the overdue listing notification email if enabled and the 24-hour
-     * throttle has elapsed. Fires silently — any exception is swallowed so
-     * a mail failure never breaks admin page loads.
+     * Runs whichever of the owner's own emails are due: the overdue reminder, the
+     * weekly pending digest and the update notice (Support\ScheduledChecks, which
+     * claims each one before sending, so two requests at once never both send it).
      *
-     * Two timestamps. overdue_notify_last_sent is the 24-hour timer: despite its
-     * name it records the last check, and it's saved before sending, so a check
-     * that finds nothing overdue or fails to send still waits a day. That keeps a
-     * broken mail server from slowing every admin page. overdue_notify_last_emailed
-     * is only saved once an email has gone out, and it's what Settings shows as
-     * "Last notification sent".
-     */
-    private function runOverdueCheck(): void
-    {
-        try {
-            $siteRepo = new SiteSettingsRepo($this->database);
-
-            if ($siteRepo->get('overdue_notify_enabled', '1') !== '1') {
-                return;
-            }
-
-            $lastSent = (int) ($siteRepo->get('overdue_notify_last_sent', '0') ?? '0');
-            if ((time() - $lastSent) < 86400) {
-                return;
-            }
-
-            $days         = max(1, (int) ($siteRepo->get('overdue_days', '55') ?? '55'));
-            $listingRepo  = new ListingRepo($this->database, $this->config);
-            $stale        = $listingRepo->getStaleListings($days);
-
-            // Update the timestamp first — even if stale is empty we reset the 24h window.
-            $siteRepo->set('overdue_notify_last_sent', (string) time());
-
-            if (empty($stale)) {
-                return;
-            }
-
-            $ownerEmail = (string) ($this->config->get('owner_email', '') ?? '');
-            if ($ownerEmail === '') {
-                return;
-            }
-
-            $siteName = (string) ($this->config->get('site_name', 'your collective') ?? '');
-            $adminUrl = rtrim((string) ($this->config->get('app_url', '') ?? ''), '/') . '/admin';
-
-            $lines = array_map(
-                static fn($l) => '- ' . $l->title . ' (' . $l->url . ')',
-                $stale,
-            );
-
-            $tplPath = LUSTER_BASE . '/templates/email/admin-overdue-listings.txt';
-            if (is_file($tplPath)) {
-                $body = str_replace(
-                    ['{listings}', '{collective_name}', '{admin_url}', '{days}'],
-                    [implode("\n", $lines), $siteName, $adminUrl, (string) $days],
-                    (string) file_get_contents($tplPath),
-                );
-            } else {
-                $body = "The following fanlistings on {$siteName} haven't been updated in {$days}+ days:\n\n"
-                      . implode("\n", $lines)
-                      . "\n\nLog in to mark them updated: {$adminUrl}";
-            }
-
-            $mailer = new Mailer($this->config);
-            $mailer->send($ownerEmail, '', '[' . $siteName . '] Overdue fanlistings', $body);
-
-            $siteRepo->set('overdue_notify_last_emailed', (string) time());
-
-            $adminId = (int) $this->session->get('lstr_admin_id', 0);
-            (new ActivityRepo($this->database))->log(
-                $adminId > 0 ? $adminId : null,
-                'overdue_notification',
-                'Overdue notification sent for ' . count($stale) . ' listing(s)',
-            );
-        } catch (\Throwable $e) {
-            try {
-                (new ErrorLogRepo($this->database))->log(
-                    'Overdue notification failed: ' . $e->getMessage(),
-                    'error',
-                    'Application::runOverdueCheck',
-                );
-            } catch (\Throwable) {
-                // DB unavailable too — truly silent fallback
-            }
-        }
-    }
-
-    /**
-     * Runs all three periodic notification checks (overdue listings, pending
-     * items digest, update availability). Safe to call without an active admin
-     * session — activity log entries use null for the admin ID in that case.
-     * Designed to be called from both runAdmin() and the CLI cron entry point.
+     * $trigger says what started it: ScheduledChecks::ADMIN for an admin page,
+     * ScheduledChecks::TASK for public/cron.php. Only a run outside admin pages asks
+     * GitHub itself, once a day; an admin page keeps UpdateChecker's own cached check.
+     * Safe without a signed-in admin: the Activity Log then has no admin.
      *
-     * @param bool $forceUpdateCheck When true, forces a live GitHub fetch for
-     *   the update check even on a never-checked install. Pass true from the
-     *   cron path only — admin page loads keep this false to avoid an outbound
-     *   request on every page.
+     * @return array{ran: array<string, string>, left: list<string>} what ScheduledChecks::run() did
      */
-    public function runScheduledNotifications(bool $forceUpdateCheck = false): void
+    public function runScheduledNotifications(string $trigger = ScheduledChecks::ADMIN): array
     {
         // Admin pages run these checks before boot() sets the time zone, and cron
         // never boots at all, so without this the overdue cutoff and the emails'
         // Date header used the server's zone instead of the one in Settings.
         $this->applyTimezone();
 
-        $this->runOverdueCheck();
-        $this->runPendingDigestCheck();
-        $this->runUpdateNotificationCheck($forceUpdateCheck);
+        $adminId = (int) $this->session->get('lstr_admin_id', 0);
+
+        return $this->scheduledChecks()->run($trigger, null, $adminId > 0 ? $adminId : null);
     }
 
-    /**
-     * Sends the weekly pending-items digest email if enabled and the 7-day
-     * throttle has elapsed. Fires silently — any exception is swallowed so
-     * a mail failure never breaks admin page loads.
-     */
-    private function runPendingDigestCheck(): void
+    /** The runner for the owner's own emails, wired to this install. */
+    public function scheduledChecks(): ScheduledChecks
     {
-        try {
-            $siteRepo = new SiteSettingsRepo($this->database);
-
-            if ($siteRepo->get('pending_digest_enabled', '1') !== '1') {
-                return;
-            }
-
-            $lastSent = (int) ($siteRepo->get('pending_digest_last_sent', '0') ?? '0');
-            if ((time() - $lastSent) < 604800) {
-                return;
-            }
-
-            $digest = new PendingItemsDigest(
+        return new ScheduledChecks(
+            $this->database,
+            $this->config,
+            new ListingRepo($this->database, $this->config),
+            new PendingItemsDigest(
                 $this->database,
                 $this->config,
                 $this->isAddonInstalled('Kim'),
                 $this->isAddonInstalled('Adoption'),
-            );
-            $data = $digest->gather();
-
-            if ($data['grand_total'] === 0) {
-                return;
-            }
-
-            // Only advance the 7-day window when there are items to report —
-            // an empty queue leaves the clock untouched so the next cron tick
-            // can check again immediately rather than waiting a full week.
-            $siteRepo->set('pending_digest_last_sent', (string) time());
-
-            $ownerEmail = (string) ($this->config->get('owner_email', '') ?? '');
-            if ($ownerEmail === '') {
-                return;
-            }
-
-            $siteName = (string) ($this->config->get('site_name', 'your collective') ?? '');
-            $adminUrl = rtrim((string) ($this->config->get('app_url', '') ?? ''), '/') . '/admin';
-
-            $body = $digest->renderEmailBody($data, $siteName, $adminUrl);
-
-            $mailer = new Mailer($this->config);
-            $mailer->send($ownerEmail, '', '[' . $siteName . '] Pending items digest', $body);
-
-            $adminId = (int) $this->session->get('lstr_admin_id', 0);
-            (new ActivityRepo($this->database))->log(
-                $adminId > 0 ? $adminId : null,
-                'pending_digest_notification',
-                'Pending items digest sent (' . $data['grand_total'] . ' item(s))',
-                (string) ($_SERVER['REMOTE_ADDR'] ?? ''),
-            );
-        } catch (\Throwable $e) {
-            try {
-                (new ErrorLogRepo($this->database))->log(
-                    'Pending items digest failed: ' . $e->getMessage(),
-                    'error',
-                    'Application::runPendingDigestCheck',
-                );
-            } catch (\Throwable) {
-                // DB unavailable too — truly silent fallback
-            }
-        }
-    }
-
-    /**
-     * Sends a one-per-version email when a newer Luster release is detected.
-     * Gated by update_email_notify setting and whether this version was already
-     * notified. A failed send waits 24 hours before trying again, so a broken mail
-     * server can't slow down every admin page. Fires silently — exceptions are
-     * swallowed and logged.
-     */
-    private function runUpdateNotificationCheck(bool $force = false): void
-    {
-        try {
-            $siteRepo = new SiteSettingsRepo($this->database);
-            $checker  = new UpdateChecker($siteRepo);
-            $status   = $checker->getStatus();
-
-            // When called from the cron path with $force=true, do a live GitHub
-            // fetch on a never-checked install so the cron can discover updates
-            // without requiring a prior admin page load first.
-            if ($force && $status->neverChecked) {
-                $status = $checker->getStatus(force: true);
-            }
-
-            if (!$checker->shouldSendNotification($status)) {
-                return;
-            }
-
-            $ownerEmail = (string) ($this->config->get('owner_email', '') ?? '');
-            if ($ownerEmail === '') {
-                $checker->markNotified((string) $status->latest);
-                return;
-            }
-
-            $siteName = (string) ($this->config->get('site_name', 'Luster') ?? '');
-            $adminUrl = rtrim((string) ($this->config->get('app_url', '') ?? ''), '/') . '/admin';
-
-            $body = "A new version of Luster is available.\n\n"
-                . "Installed: " . $status->installed . "\n"
-                . "Available: " . $status->latest . "\n\n"
-                . ($status->releaseUrl !== null ? "Release: " . $status->releaseUrl . "\n\n" : '')
-                . "Log in to update: " . $adminUrl;
-
-            $subject = '[' . $siteName . '] Luster ' . $status->latest . ' is available';
-
-            $checker->sendNotification(
-                (string) $status->latest,
-                fn() => (new Mailer($this->config))->send($ownerEmail, '', $subject, $body),
-            );
-
-            $adminId = (int) $this->session->get('lstr_admin_id', 0);
-            (new ActivityRepo($this->database))->log(
-                $adminId > 0 ? $adminId : null,
-                'update_notification',
-                'Update notification sent for Luster ' . $status->latest,
-                (string) ($_SERVER['REMOTE_ADDR'] ?? ''),
-            );
-        } catch (\Throwable $e) {
-            try {
-                (new ErrorLogRepo($this->database))->log(
-                    'Update notification failed: ' . $e->getMessage(),
-                    'error',
-                    'Application::runUpdateNotificationCheck',
-                );
-            } catch (\Throwable) {
-                // DB unavailable too — truly silent fallback
-            }
-        }
+            ),
+            new UpdateChecker(new SiteSettingsRepo($this->database)),
+        );
     }
 
     /**

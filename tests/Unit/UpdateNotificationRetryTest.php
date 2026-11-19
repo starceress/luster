@@ -6,8 +6,11 @@ namespace Luster\Tests\Unit;
 
 use Luster\Core\Application;
 use Luster\Core\Database;
+use Luster\Core\PendingItemsDigest;
 use Luster\Core\UpdateChecker;
+use Luster\Repositories\ListingRepo;
 use Luster\Repositories\SiteSettingsRepo;
+use Luster\Support\ScheduledChecks;
 use PDO;
 use PDOStatement;
 use PHPUnit\Framework\TestCase;
@@ -87,14 +90,14 @@ final class UpdateNotificationRetryTest extends TestCase
         $this->app->runScheduledNotifications();
 
         self::assertSame(1, $this->failedTries());
-        self::assertNotNull($this->setting('update_notify_last_attempt'));
+        self::assertStringStartsWith('99.0.0 ', (string) $this->setting('update_notify_claim'));
         self::assertNull($this->setting('update_notified_version'));
     }
 
     public function testFailedEmailIsTriedAgainAfterADay(): void
     {
         $this->app->runScheduledNotifications();
-        $this->setSetting('update_notify_last_attempt', (string) (time() - 86401));
+        $this->setSetting('update_notify_claim', '99.0.0 ' . (time() - 86401));
 
         $this->app->runScheduledNotifications();
 
@@ -104,7 +107,7 @@ final class UpdateNotificationRetryTest extends TestCase
 
     public function testRecentFailedTryFromBeforeThisPageLoadIsRespected(): void
     {
-        $this->setSetting('update_notify_last_attempt', (string) (time() - 3600));
+        $this->setSetting('update_notify_claim', '99.0.0 ' . (time() - 3600));
 
         $this->app->runScheduledNotifications();
 
@@ -112,8 +115,9 @@ final class UpdateNotificationRetryTest extends TestCase
     }
 
     /**
-     * The email goes out, then saving which version it was about fails. The saved try
-     * is all that's left to stop the next page load from sending it again.
+     * The email goes out, then saving which version it was about fails. The claim
+     * taken before sending is all that's left to stop the next page load from
+     * sending it again.
      */
     public function testFailedVersionSaveKeepsTheWaitSoTheEmailIsNotSentAgain(): void
     {
@@ -122,33 +126,34 @@ final class UpdateNotificationRetryTest extends TestCase
              WHEN NEW.setting_key = 'update_notified_version'
              BEGIN SELECT RAISE(ABORT, 'write denied'); END"
         );
-        $checker = new UpdateChecker(new SiteSettingsRepo($this->app->getDatabase()), fn() => false);
-        $status  = $checker->getStatus();
-        $sends   = 0;
+        $db     = $this->app->getDatabase();
+        $config = $this->app->getConfig();
+        $sends  = 0;
+        $checks = new ScheduledChecks(
+            $db,
+            $config,
+            new ListingRepo($db, $config),
+            new PendingItemsDigest($db, $config, false, false),
+            new UpdateChecker(new SiteSettingsRepo($db), fn() => false),
+            send: static function () use (&$sends): void {
+                $sends++;
+            },
+        );
 
         for ($pageLoad = 0; $pageLoad < 3; $pageLoad++) {
-            if (!$checker->shouldSendNotification($status)) {
-                continue;
-            }
-
-            try {
-                $checker->sendNotification((string) $status->latest, static function () use (&$sends): void {
-                    $sends++;
-                });
-            } catch (\PDOException) {
-                // Application::runUpdateNotificationCheck() logs this.
-            }
+            $checks->run(ScheduledChecks::ADMIN);
         }
 
         self::assertSame(1, $sends);
-        self::assertNotNull($this->setting('update_notify_last_attempt'));
+        self::assertSame(1, $this->failedTries(), 'the failed save is logged');
+        self::assertStringStartsWith('99.0.0 ', (string) $this->setting('update_notify_claim'));
         self::assertNull($this->setting('update_notified_version'));
     }
 
     private function failedTries(): int
     {
         return (int) $this->pdo
-            ->query("SELECT COUNT(*) FROM lstr_error_log WHERE source = 'Application::runUpdateNotificationCheck'")
+            ->query("SELECT COUNT(*) FROM lstr_error_log WHERE source = 'ScheduledChecks::update_email'")
             ->fetchColumn();
     }
 

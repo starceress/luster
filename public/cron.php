@@ -8,9 +8,9 @@ declare(strict_types=1);
 
  CLI cron entry point for scheduled admin notifications.
 
- Runs the same three periodic checks that fire on admin page loads, but
- independently of any admin session — so they run even when no admin has
- logged in recently.
+ Runs the same checks that run on admin page loads (Support\ScheduledChecks),
+ independently of any admin session, so they run even when no admin has
+ signed in recently.
 
  Usage:
    php /path/to/luster/public/cron.php
@@ -18,19 +18,21 @@ declare(strict_types=1);
  Suggested cron schedule (cPanel / plain crontab):
    0 8 * * * php /path/to/luster/public/cron.php >> /path/to/luster/storage/logs/cron.log 2>&1
 
- Three checks are run each time this script is invoked:
-   1. Overdue listings — emails if any listing hasn't been updated in N days.
-      Throttled to at most once every 24 hours (overdue_notify_last_sent).
-   2. Pending items digest — emails a summary of all pending members, affiliate
-      requests, code submissions, etc. Throttled to at most once every 7 days
-      (pending_digest_last_sent), and only sent when the queue is non-empty.
-   3. Luster update availability — emails once per new release version when a
-      newer Luster version is detected on GitHub (update_notified_version). A
-      failed send waits 24 hours before trying again (update_notify_last_attempt).
+ Each run sends whichever of these are due. Each is claimed before it's sent, so
+ a run that overlaps an admin page never sends the same email twice:
+   1. Overdue listings: emails when a listing hasn't been updated in N days.
+      Checked at most once a day (overdue_notify_last_sent).
+   2. Pending items digest: a summary of pending members, affiliate requests,
+      code submissions, etc. At most once a week (pending_digest_last_sent), and
+      only when something's waiting; an empty queue is looked at again every
+      6 hours (pending_digest_last_checked).
+   3. Luster updates: asks GitHub once a day (update_live_fetch_last_attempt),
+      and emails once per new version (update_notified_version). An email that
+      didn't go is tried again a day later (update_notify_claim).
 
- All three checks respect their admin-panel on/off toggles
- (overdue_notify_enabled, pending_digest_enabled, update_email_notify) and
- require owner_email to be set in config/app.php.
+ All three respect their admin-panel on/off switches (overdue_notify_enabled,
+ pending_digest_enabled, update_email_notify), and need a Contact Email
+ (owner_email) to send anything.
 
  This script must be run via PHP CLI. Web requests are refused with a 403.
 */
@@ -43,4 +45,4 @@ if (PHP_SAPI !== 'cli') {
 /** @var \Luster\Core\Application $app */
 $app = require dirname(__DIR__) . '/bootstrap.php';
 
-$app->runScheduledNotifications(forceUpdateCheck: true);
+$app->runScheduledNotifications(\Luster\Support\ScheduledChecks::TASK);

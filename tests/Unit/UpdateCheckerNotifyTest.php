@@ -141,92 +141,26 @@ final class UpdateCheckerNotifyTest extends TestCase
     }
 
     // -----------------------------------------------------------------------
-    // shouldSendNotification — waiting after a failed try
+    // markNotified — only the version
     // -----------------------------------------------------------------------
 
-    public function testNotificationWaitsAfterARecentFailedTry(): void
+    /**
+     * When the email is due, and who sends it, is ScheduledChecks' claim now
+     * (ScheduledChecksTest). Marking a version told touches nothing else.
+     */
+    public function testMarkNotifiedOnlySavesTheVersion(): void
     {
         $store = new InMemorySettings();
-        $store->set('update_notify_last_attempt', (string) (time() - 3600));
+        $store->set('update_notify_claim', '2.0.0 1800000000');
         $checker = $this->makeChecker($store);
 
-        self::assertFalse($checker->shouldSendNotification($this->statusWith(true, '2.0.0')));
-    }
-
-    public function testWaitAfterAFailedTryAlsoCoversANewerVersion(): void
-    {
-        $store = new InMemorySettings();
-        $store->set('update_notified_version', '2.0.0');
-        $store->set('update_notify_last_attempt', (string) (time() - 3600));
-        $checker = $this->makeChecker($store);
-
-        self::assertFalse($checker->shouldSendNotification($this->statusWith(true, '3.0.0')));
-    }
-
-    public function testNotificationTriesAgainOnceADayHasPassed(): void
-    {
-        $store = new InMemorySettings();
-        $store->set('update_notify_last_attempt', (string) (time() - 86401));
-        $checker = $this->makeChecker($store);
-
-        self::assertTrue($checker->shouldSendNotification($this->statusWith(true, '2.0.0')));
-    }
-
-    // -----------------------------------------------------------------------
-    // sendNotification — what gets saved, and when
-    // -----------------------------------------------------------------------
-
-    public function testTheTryIsSavedBeforeTheEmailIsSent(): void
-    {
-        $store   = new InMemorySettings();
-        $checker = $this->makeChecker($store);
-        $savedWhenSending  = null;
-        $markedWhenSending = null;
-
-        $checker->sendNotification('2.0.0', function () use ($store, &$savedWhenSending, &$markedWhenSending): void {
-            $savedWhenSending  = $store->get('update_notify_last_attempt');
-            $markedWhenSending = $store->get('update_notified_version');
-        });
-
-        self::assertNotNull($savedWhenSending, 'a killed request must still leave the try behind');
-        self::assertNull($markedWhenSending, 'the version only counts as notified after sending');
-    }
-
-    public function testAFailedSendKeepsTheTryAndDoesNotCountAsNotified(): void
-    {
-        $store   = new InMemorySettings();
-        $checker = $this->makeChecker($store);
-        $status  = $this->statusWith(true, '2.0.0');
-
-        try {
-            $checker->sendNotification('2.0.0', static function (): void {
-                throw new \RuntimeException('Email send failed');
-            });
-            self::fail('the send failure should reach the caller, so it gets logged');
-        } catch (\RuntimeException $e) {
-            self::assertSame('Email send failed', $e->getMessage());
-        }
-
-        self::assertNull($store->get('update_notified_version'));
-        self::assertNotNull($store->get('update_notify_last_attempt'));
-        self::assertFalse($checker->shouldSendNotification($status), 'should wait before trying again');
-    }
-
-    public function testASuccessfulSendDoesNotDelayTheNextVersion(): void
-    {
-        $store   = new InMemorySettings();
-        $checker = $this->makeChecker($store);
-
-        $checker->sendNotification('2.0.0', static function (): void {
-        });
+        $checker->markNotified('2.0.0');
 
         self::assertSame('2.0.0', $store->get('update_notified_version'));
-        self::assertNull($store->get('update_notify_last_attempt'));
-        self::assertFalse($checker->shouldSendNotification($this->statusWith(true, '2.0.0')));
-        self::assertTrue($checker->shouldSendNotification($this->statusWith(true, '3.0.0')));
+        self::assertSame('2.0.0 1800000000', $store->get('update_notify_claim'), 'the claim is never cleared');
     }
 
-    public function testNothingIsSentWhenTheTryCannotBeSaved(): void
+    public function testMarkNotifiedThrowsWhenTheVersionCannotBeSaved(): void
     {
         $store = new class () extends SiteSettingsRepo {
             public function __construct()
@@ -239,18 +173,60 @@ final class UpdateCheckerNotifyTest extends TestCase
                 throw new \PDOException('INSERT command denied');
             }
         };
-        $checker = new UpdateChecker($store, fn() => false);
-        $sent    = false;
 
-        try {
-            $checker->sendNotification('2.0.0', static function () use (&$sent): void {
-                $sent = true;
-            });
-            self::fail('the failed save should reach the caller, so it gets logged');
-        } catch (\PDOException $e) {
-            self::assertSame('INSERT command denied', $e->getMessage());
-        }
+        $this->expectException(\PDOException::class);
+        (new UpdateChecker($store, fn() => false))->markNotified('2.0.0');
+    }
 
-        self::assertFalse($sent);
+    // -----------------------------------------------------------------------
+    // getCachedStatus — never asks GitHub
+    // -----------------------------------------------------------------------
+
+    public function testCachedStatusNeverAsksGitHubHoweverOldItIs(): void
+    {
+        $store = new InMemorySettings();
+        $store->set('update_latest_version', '99.0.0');
+        $store->set('update_release_url', 'https://example.com/release');
+        $store->set('update_checked_at', (string) (time() - 30 * 86400));
+        $asked   = 0;
+        $checker = new UpdateChecker($store, function () use (&$asked): string {
+            $asked++;
+            return '';
+        });
+
+        $status = $checker->getCachedStatus();
+
+        self::assertSame(0, $asked);
+        self::assertTrue($status->updateAvailable);
+        self::assertSame('99.0.0', $status->latest);
+        self::assertSame('https://example.com/release', $status->releaseUrl);
+    }
+
+    public function testCachedStatusOnANeverCheckedInstallSaysSo(): void
+    {
+        $asked   = 0;
+        $checker = new UpdateChecker(new InMemorySettings(), function () use (&$asked): string {
+            $asked++;
+            return '';
+        });
+
+        $status = $checker->getCachedStatus();
+
+        self::assertSame(0, $asked);
+        self::assertTrue($status->neverChecked);
+        self::assertFalse($status->updateAvailable);
+    }
+
+    public function testCachedStatusAfterAFailedCheckOffersNoUpdate(): void
+    {
+        $store = new InMemorySettings();
+        $store->set('update_latest_version', '99.0.0');
+        $store->set('update_checked_at', (string) time());
+        $store->set('update_check_failed', '1');
+
+        $status = $this->makeChecker($store)->getCachedStatus();
+
+        self::assertTrue($status->checkFailed);
+        self::assertFalse($status->updateAvailable, 'as getStatus() says it');
     }
 }

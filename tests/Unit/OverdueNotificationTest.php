@@ -138,7 +138,7 @@ final class OverdueNotificationTest extends TestCase
     private function failures(): array
     {
         return $this->pdo
-            ->query("SELECT message FROM lstr_error_log WHERE source = 'Application::runOverdueCheck' ORDER BY id")
+            ->query("SELECT message FROM lstr_error_log WHERE source = 'ScheduledChecks::overdue' ORDER BY id")
             ->fetchAll(PDO::FETCH_COLUMN);
     }
 

@@ -29,16 +29,19 @@ use Luster\Repositories\SiteSettingsRepo;
  *   update_checked_at      — unix timestamp of last check attempt (string)
  *   update_check_failed    — "1" if the last attempt failed, "0" otherwise
  *
- * The update email keeps two more:
- *   update_notified_version    — the version the owner has been emailed about
- *   update_notify_last_attempt — unix timestamp of a try that hasn't succeeded yet
+ * The update email keeps one more:
+ *   update_notified_version — the version the owner has been emailed about
+ *
+ * When the email is due, and who sends it, is Support\ScheduledChecks' job: it claims
+ * update_notify_claim ("<version> <time>") before sending, and asks GitHub itself
+ * once a day outside admin pages (update_live_fetch_last_attempt).
+ * update_notify_last_attempt is no longer used.
  */
 final class UpdateChecker
 {
     private const CACHE_TTL    = 3600; // 1 hour
     private const GITHUB_API   = 'https://api.github.com/repos/' . Version::GITHUB_REPO . '/releases/latest';
     private const FETCH_TIMEOUT = 10;
-    private const NOTIFY_RETRY_SECONDS = 86400; // 24 hours
 
     /** @var callable(string): string|false */
     private $httpFetcher;
@@ -128,12 +131,41 @@ final class UpdateChecker
     }
 
     /**
-     * Returns true when an update notification email should be sent.
-     *
-     * Gated by: email notifications enabled, update available, not already
-     * notified for this specific version, and no failed try in the last 24 hours.
-     * That wait covers every version, because a mail server that's down for one
-     * version is down for the next one too.
+     * The saved status, never asking GitHub, however old it is. For the scheduled
+     * checks outside admin pages, which ask GitHub on their own timer.
+     */
+    public function getCachedStatus(): UpdateStatus
+    {
+        $cachedAt = $this->repo->get('update_checked_at');
+        if ($cachedAt === null) {
+            return new UpdateStatus(
+                installed:       Version::CURRENT,
+                latest:          null,
+                releaseUrl:      null,
+                releaseTitle:    null,
+                checkedAt:       null,
+                updateAvailable: false,
+                checkFailed:     false,
+                neverChecked:    true,
+                error:           null,
+            );
+        }
+
+        return $this->buildStatus(
+            Version::CURRENT,
+            $this->repo->get('update_latest_version'),
+            $this->repo->get('update_release_url'),
+            $this->repo->get('update_release_title'),
+            (int) $cachedAt,
+            $this->repo->get('update_check_failed', '0') === '1',
+            null,
+        );
+    }
+
+    /**
+     * Whether the owner wants an email about $status: the email is switched on, a
+     * newer version is available, and the owner hasn't been told about this one yet.
+     * When it goes out, and only once, is up to Support\ScheduledChecks' claim.
      */
     public function shouldSendNotification(UpdateStatus $status): bool
     {
@@ -144,47 +176,19 @@ final class UpdateChecker
             return false;
         }
         $notifiedVersion = $this->repo->get('update_notified_version');
-        if ($notifiedVersion !== null && $notifiedVersion === $status->latest) {
-            return false;
-        }
-        $lastAttempt = (int) $this->repo->get('update_notify_last_attempt', '0');
-        if ((time() - $lastAttempt) < self::NOTIFY_RETRY_SECONDS) {
-            return false;
-        }
-        return true;
+
+        return $notifiedVersion === null || $notifiedVersion !== $status->latest;
     }
 
     /**
-     * Sends the update email through $send, which must throw if the email fails.
-     *
-     * The try is saved before $send runs, not after. These checks run while someone
-     * waits for a page, and a server can kill a request stuck on a mail server. When
-     * that happens nothing after $send runs, not even a catch block, so saving it
-     * afterwards would let the very next page load try again. If the try can't be
-     * saved, this throws and sends nothing, for the same reason.
-     *
-     * @param callable(): void $send
-     */
-    public function sendNotification(string $version, callable $send): void
-    {
-        $this->repo->setStrict('update_notify_last_attempt', (string) time());
-        $send();
-        $this->markNotified($version);
-    }
-
-    /**
-     * Records that the admin has been notified about $version so that
-     * shouldSendNotification() returns false for the same version. Also clears any
-     * failed try, so the 24-hour wait can't hold up the email for a newer version.
-     *
-     * The version is saved with setStrict(), and the try is only cleared once that
-     * works. If a failed save went unnoticed and the try was cleared anyway, nothing
-     * would remember the email, and the next page load would send it again.
+     * Records that the owner has been emailed about $version, so
+     * shouldSendNotification() says no to it from now on. Saved strictly: a failed
+     * save is thrown to be logged, never taken as done. The claim that came before
+     * the email still holds that version, so it isn't sent again within the day.
      */
     public function markNotified(string $version): void
     {
         $this->repo->setStrict('update_notified_version', $version);
-        $this->repo->set('update_notify_last_attempt', null);
     }
 
     /**

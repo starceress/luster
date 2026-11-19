@@ -109,6 +109,11 @@ release page.
   the overdue cutoff could be a day off.
 - **The overdue email points to the right place.** Its last line said Settings > General >
   Notifications. It's Settings > Notifications.
+- **Your reminder emails can't arrive twice.** If two admin pages opened at the same moment, or
+  your scheduled task ran while you had one open, the same overdue reminder, pending digest or
+  update email could go out twice. Luster now claims each one before sending it, so only one
+  goes. With nothing waiting, the digest looks again every 6 hours instead of on every admin
+  page, and the scheduled task asks GitHub about updates once a day.
 - **A listing with no member table can't crash your admin panel anymore.** If a listing's
   member table was missing, the Dashboard, Members and Emails pages all crashed, for every
   listing and not just that one, and fans got an error page when they tried to join. Now
