@@ -51,6 +51,10 @@ release page.
   Messages on Contact, Affiliate Application and Adoption forms can also have at most 2 links.
   Change the number, set it to 0 for none, or leave it blank for no limit. Every web address
   counts once, even one tucked inside a link, so spammers can't sneak extras past it.
+- **The bits Luster borrows now come with their licenses.** The admin panel fonts' license is in
+  `public/assets/fonts/OFL.txt`, and the new `THIRD-PARTY-NOTICES.md` lists everything in Luster
+  that someone else made (PHPMailer, the fonts and two installer icons), plus where each license
+  lives.
 
 **Fixed:**
 - **Your Statistics and Affiliates templates stay put now.** If your Statistics template

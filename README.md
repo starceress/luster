@@ -181,10 +181,12 @@ Full credits are available on [luster.nu](https://luster.nu/credits/).
 ## ✦ License
 Luster is open-source software released under the
 [GNU General Public License v3.0](LICENSE). In plain terms: you're free to
-use it, change it, and share it. You cannot take Luster — with or without
-modifications — and sell or distribute it as a closed-source, proprietary
-product. You cannot repackage or rebrand Luster as your own script and
-profit from it while denying others access to the source.
+use it, change it, and share it. Changes to your own install are yours to
+keep, and you don't have to share them. If you pass Luster on to anyone else,
+changed or not, it has to come with its source code under the same license,
+so nobody can turn it into a closed-source script. A few bundled parts made
+by other people keep their own licenses; see
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 [![Tests][tests-badge]][tests-workflow]
 [![License: GPL v3][license-badge]][license]

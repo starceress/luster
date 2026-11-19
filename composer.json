@@ -3,7 +3,7 @@
     "description": "Management script for fanlistings, cliques, and collectives",
     "version": "1.0.0",
     "type": "project",
-    "license": "GPL-3.0-or-later",
+    "license": "GPL-3.0-only",
     "homepage": "https://github.com/starceress/luster",
     "authors": [
         {
