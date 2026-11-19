@@ -720,11 +720,11 @@ final class ScheduledChecks
 
     /**
      * The saved next-due text's time and count, or [null, 0] when there's none or it
-     * can't be read (then any save is a change).
+     * can't be read (then any save is a change). VisitorChecks reads the time too.
      *
      * @return array{0: ?int, 1: int}
      */
-    private static function readNextDue(?string $saved): array
+    public static function readNextDue(?string $saved): array
     {
         if ($saved === null || preg_match('/^(\d+) (\d+)$/', $saved, $m) !== 1) {
             return [null, 0];

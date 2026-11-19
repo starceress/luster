@@ -429,22 +429,27 @@ final class Application
      * claims each one before sending, so two requests at once never both send it).
      *
      * $trigger says what started it: ScheduledChecks::ADMIN for an admin page,
-     * ScheduledChecks::TASK for public/cron.php. Only a run outside admin pages asks
-     * GitHub itself, once a day; an admin page keeps UpdateChecker's own cached check.
-     * Safe without a signed-in admin: the Activity Log then has no admin.
+     * ScheduledChecks::TASK for public/cron.php, ScheduledChecks::VISITOR for
+     * public/cron/visit.php. Only a run outside admin pages asks GitHub itself, once a
+     * day; an admin page keeps UpdateChecker's own cached check.
+     *
+     * $budgetSeconds: no job starts once this long has passed (ScheduledChecks::run());
+     * null = no budget. Only an admin page looks at the session, for the Activity
+     * Log's admin: nobody is signed in anywhere else, and a visitor's request never
+     * touches a session at all.
      *
      * @return array{ran: array<string, string>, left: list<string>} what ScheduledChecks::run() did
      */
-    public function runScheduledNotifications(string $trigger = ScheduledChecks::ADMIN): array
+    public function runScheduledNotifications(string $trigger = ScheduledChecks::ADMIN, ?float $budgetSeconds = null): array
     {
         // Admin pages run these checks before boot() sets the time zone, and cron
         // never boots at all, so without this the overdue cutoff and the emails'
         // Date header used the server's zone instead of the one in Settings.
         $this->applyTimezone();
 
-        $adminId = (int) $this->session->get('lstr_admin_id', 0);
+        $adminId = $trigger === ScheduledChecks::ADMIN ? (int) $this->session->get('lstr_admin_id', 0) : 0;
 
-        return $this->scheduledChecks()->run($trigger, null, $adminId > 0 ? $adminId : null);
+        return $this->scheduledChecks()->run($trigger, $budgetSeconds, $adminId > 0 ? $adminId : null);
     }
 
     /** The runner for the owner's own emails, wired to this install. */

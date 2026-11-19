@@ -786,7 +786,7 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
 
           <?php
             // Only set once an email actually goes out, unlike overdue_notify_last_sent,
-            // the 24-hour timer (see Application::runOverdueCheck()).
+            // the 24-hour timer (see ScheduledChecks::sendOverdue()).
             $lastSentTs = (int) ($site_settings['overdue_notify_last_emailed'] ?? '0');
             if ($lastSentTs > 0) {
                 $nfDatePart = date($admin_date_format ?? 'j M Y', $lastSentTs);
@@ -806,6 +806,23 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
                   <?= View::icon('email') ?> Send Overdue Email Now
                 </button>
                 <p class="form-hint">Only sends if at least one listing is overdue. This isn't a test email: to check that your email works, use Send Test Email under <a href="#panel-smtp" class="link">SMTP &amp; Email</a>.</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="card-body">
+            <div class="section-label">Checking for Emails to Send</div>
+
+            <div class="field-row">
+              <label class="field-label" for="notif-visitor-checks">Visitors</label>
+              <div>
+                <label class="toggle-wrap">
+                  <input type="hidden" name="scheduled_visitor_trigger" value="0">
+                  <input type="checkbox" id="notif-visitor-checks" name="scheduled_visitor_trigger" value="1"
+                         <?= ($site_settings['scheduled_visitor_trigger'] ?? '1') === '1' ? 'checked' : '' ?>>
+                  <span class="toggle-label">Let visits to my site check for these emails.</span>
+                </label>
+                <p class="form-hint">When one of these emails is due, the next visit to a page with your Luster lists or forms quietly starts the check, after that page has finished loading. Turn this off and Luster only checks when you're signed in here, or when your scheduled task runs.</p>
               </div>
             </div>
           </div>

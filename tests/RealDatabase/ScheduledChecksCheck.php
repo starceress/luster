@@ -10,6 +10,7 @@ use Luster\Core\UpdateChecker;
 use Luster\Repositories\ListingRepo;
 use Luster\Repositories\SiteSettingsRepo;
 use Luster\Support\ScheduledChecks;
+use Luster\Support\VisitorChecks;
 
 /**
  * The reminder emails' runner (Support\ScheduledChecks) on a real server.
@@ -21,6 +22,9 @@ use Luster\Support\ScheduledChecks;
  *
  * The same for when the next check is due: a switch saved between one request's read
  * and its save of that time keeps its check due, even when it works out the same time.
+ *
+ * A visitor's request (public/cron/visit.php) over HTTP: the image, a due check run
+ * as a visitor, nothing when nothing's due, nothing when switched off in Settings.
  *
  * And the scheduled task (public/cron.php) runs a due check and records that it ran.
  *
@@ -40,6 +44,9 @@ final class ScheduledChecksCheck
         'scheduled_checks_last_run',
         'scheduled_checks_last_trigger',
         'scheduled_checks_next_due',
+        VisitorChecks::SWITCH,
+        'stale_days',   // the Notifications form saves these too
+        'overdue_days',
     ];
 
     public static function run(Report $report, DatabaseServer $server, LusterSite $site): void
@@ -58,6 +65,7 @@ final class ScheduledChecksCheck
                 self::race($report, $server, $site, $label, $start);
             }
             self::nextDueRace($report, $server, $site);
+            self::visits($report, $site);
         } finally {
             foreach ($saved as $key => $value) {
                 $value === false ? self::remove($site, $key) : self::set($site, $key, $value);
@@ -207,6 +215,106 @@ final class ScheduledChecksCheck
                 && $last !== null && $last[0] === $due && $last[1] > $second[1],
             json_encode(['a' => $aResult, 'first' => $first, 'second' => $second, 'last' => $last]),
         );
+    }
+
+    /**
+     * public/cron/visit.php over HTTP, asked for the way a visitor's browser asks.
+     *
+     * With the overdue check due, and no next-due time or switch saved (as on an
+     * install updated from before these checks), it answers with a 1x1 image that
+     * isn't kept and sets no cookie, and runs the check as a visitor. Asked again
+     * straight away, nothing is due, and nothing changes. Switched off through the
+     * real Settings > Notifications form, it runs nothing even with a check due.
+     */
+    private static function visits(Report $report, LusterSite $site): void
+    {
+        self::set($site, 'overdue_notify_enabled', '1');
+        self::set($site, 'pending_digest_enabled', '0');
+        self::set($site, 'update_email_notify', '0');
+        foreach (['overdue_notify_last_sent', 'scheduled_checks_next_due', 'scheduled_checks_last_run', 'scheduled_checks_last_trigger', VisitorChecks::SWITCH] as $key) {
+            self::remove($site, $key);
+        }
+
+        $before = time();
+        $first  = self::askAsAVisitor($site);
+        $after  = self::read($site, self::TOUCHED);
+        $due    = self::nextDue($site);
+        $report->check(
+            'a visitor\'s request (cron/visit.php) answers with an image that isn\'t kept, and runs a due check as a visitor',
+            $first['status'] === 200
+                && $first['type'] === 'image/gif'
+                && str_contains($first['cache'], 'no-store')
+                && !$first['cookie']
+                && str_starts_with($first['body'], 'GIF89a')
+                && $after['scheduled_checks_last_trigger'] === 'visitor'
+                && is_string($after['overdue_notify_last_sent']) && (int) $after['overdue_notify_last_sent'] >= $before
+                && $due !== null && $due[0] > $before,
+            json_encode(['response' => ['body' => bin2hex(substr($first['body'], 0, 6))] + $first, 'after' => $after, 'next_due' => $due], JSON_INVALID_UTF8_SUBSTITUTE),
+        );
+
+        $second = self::askAsAVisitor($site);
+        $again  = self::read($site, self::TOUCHED);
+        $report->check(
+            'asked again straight away, with nothing due, it answers and changes nothing',
+            $second['status'] === 200 && str_starts_with($second['body'], 'GIF89a') && $again === $after,
+            json_encode(['before' => $after, 'after' => $again]),
+        );
+
+        // The Settings page first, as the owner would open it: its form's token.
+        $site->browser->get('/public/admin/settings');
+        $page = $site->browser->post('/public/admin/settings/notifications', [
+            'update_email_notify'    => '0',
+            'pending_digest_enabled' => '0',
+            'overdue_notify_enabled' => '1',
+            'stale_days'             => '45',
+            'overdue_days'           => '55',
+            VisitorChecks::SWITCH    => '0',
+        ]);
+        // Due again, and never worked out: only the switch can stop it now.
+        self::remove($site, 'overdue_notify_last_sent');
+        self::remove($site, 'scheduled_checks_next_due');
+        $off     = self::askAsAVisitor($site);
+        $stopped = self::read($site, self::TOUCHED);
+        $report->check(
+            'switched off in Settings > Notifications, a visitor\'s request runs nothing',
+            $stopped[VisitorChecks::SWITCH] === '0'
+                && $off['status'] === 200
+                && $stopped['overdue_notify_last_sent'] === false
+                && $stopped['scheduled_checks_next_due'] === false,
+            json_encode(['saved' => $page->status, 'settings' => $stopped]),
+        );
+    }
+
+    /**
+     * One GET of public/cron/visit.php, with no cookies, like an image a visitor's
+     * page asks for.
+     *
+     * @return array{status: int, type: string, cache: string, cookie: bool, body: string}
+     */
+    private static function askAsAVisitor(LusterSite $site): array
+    {
+        $headers = [];
+        $curl    = curl_init($site->url . '/public/cron/visit.php');
+        curl_setopt_array($curl, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT        => 60,
+            CURLOPT_HEADERFUNCTION => static function ($curl, string $line) use (&$headers): int {
+                $parts = explode(':', $line, 2);
+                if (count($parts) === 2) {
+                    $headers[strtolower(trim($parts[0]))] = trim($parts[1]);
+                }
+                return strlen($line);
+            },
+        ]);
+        $body = curl_exec($curl);
+
+        return [
+            'status' => (int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE),
+            'type'   => $headers['content-type'] ?? '',
+            'cache'  => $headers['cache-control'] ?? '',
+            'cookie' => isset($headers['set-cookie']),
+            'body'   => is_string($body) ? $body : '',
+        ];
     }
 
     /**

@@ -60,6 +60,7 @@ use Luster\Repositories\TemplateRevisionRepo;
 use Luster\Support\JoinedListingRowRenderer;
 use Luster\Support\ListingRowRenderer;
 use Luster\Support\MemberStatsService;
+use Luster\Support\VisitorChecks;
 use RuntimeException;
 
 /**
@@ -1824,6 +1825,7 @@ final class SettingsController extends AdminController
             'stale_days',
             'update_email_notify',
             'pending_digest_enabled',
+            'scheduled_visitor_trigger',
             'admin_default_theme',
         ]);
 
@@ -2666,7 +2668,8 @@ final class SettingsController extends AdminController
     /**
      * Saves the notification and stale-listing settings: update email flag,
      * pending digest toggle, overdue notification toggle, stale threshold
-     * (days), and overdue threshold (days).
+     * (days), overdue threshold (days), and whether visitors start the checks
+     * (VisitorChecks::SWITCH).
      */
     public function saveNotifications(Request $request, array $params): Response
     {
@@ -2680,6 +2683,7 @@ final class SettingsController extends AdminController
         $siteSettings->set('overdue_notify_enabled', $request->post('overdue_notify_enabled') === '1' ? '1' : '0');
         $siteSettings->set('stale_days',   (string) max(1, min(365, (int) $request->post('stale_days',   '45'))));
         $siteSettings->set('overdue_days', (string) max(1, min(365, (int) $request->post('overdue_days', '55'))));
+        $siteSettings->set(VisitorChecks::SWITCH, $request->post(VisitorChecks::SWITCH) === '1' ? '1' : '0');
 
         // A switch turned on or off moves when the next check is due.
         $this->app->scheduledChecks()->writeNextDue();

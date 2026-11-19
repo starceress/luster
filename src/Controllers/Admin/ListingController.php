@@ -4481,7 +4481,7 @@ final class ListingController extends AdminController
      * using the configured overdue_days threshold. No email is sent when no
      * listings are overdue: this is not a test email.
      *
-     * Two timestamps, see Application::runOverdueCheck(): overdue_notify_last_sent
+     * Two timestamps, see ScheduledChecks::sendOverdue(): overdue_notify_last_sent
      * is the automatic check's 24-hour timer and is reset on every press, so a
      * reminder sent here isn't repeated by the automatic check within the day.
      * overdue_notify_last_emailed is what the Settings page shows, and is only
