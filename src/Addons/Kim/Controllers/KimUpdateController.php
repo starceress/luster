@@ -37,12 +37,26 @@ use Luster\Support\SuccessRenderer;
  *
  * POST /kim/update/sign-in      — authenticate; store session; redirect to dashboard
  * POST /kim/update/save         — apply bulk changes / removals to selected entries
+ *
+ * Never while the KIM add-on is switched off: public/embed/kim-update.php calls
+ * these methods itself, not through the routes, so both check (see switchedOff()).
  */
 final class KimUpdateController
 {
     private const CHANGED_MESSAGE = 'Something about these entries changed, so nothing was saved. Please check them and try again.';
+    private const SWITCHED_OFF    = 'The KIM list is not taking changes.';
 
     public function __construct(private readonly Application $app) {}
+
+    /**
+     * True while Disable on the Add-ons page has KIM switched off. The routes are gone
+     * then, but the update snippet calls this controller directly, so each submit
+     * checks too: nobody is signed in, and nothing is saved, emailed or counted.
+     */
+    private function switchedOff(): bool
+    {
+        return !$this->app->isAddonInstalled('Kim');
+    }
 
     // -----------------------------------------------------------------------
     // POST /kim/update/sign-in
@@ -55,6 +69,10 @@ final class KimUpdateController
      */
     public function submitSignIn(Request $request, array $params): Response
     {
+        if ($this->switchedOff()) {
+            return Response::notFound(self::SWITCHED_OFF);
+        }
+
         $baseUrl       = $this->app->getBaseUrl();
         $session       = $this->app->getSession();
         $rateLimit     = $this->app->getRateLimit();
@@ -135,6 +153,10 @@ final class KimUpdateController
      */
     public function submitSave(Request $request, array $params): Response
     {
+        if ($this->switchedOff()) {
+            return Response::notFound(self::SWITCHED_OFF);
+        }
+
         $baseUrl       = $this->app->getBaseUrl();
         $session       = $this->app->getSession();
         $authedEmail   = KimSignIn::email($session);

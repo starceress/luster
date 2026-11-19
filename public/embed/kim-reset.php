@@ -6,8 +6,12 @@
  Embeddable KIM (Keep In Mind) List password reset form. Handles both steps
  of the reset flow inline: the initial email-entry form and the new-password
  confirmation form (triggered automatically when a ?token= query parameter is
- present). Requires the KIM add-on to be installed. The form self-posts to the
- host page and redirects back after each step with flash messages.
+ present). The form self-posts to the host page and redirects back after each
+ step with flash messages.
+
+ While the KIM add-on is switched off (Disable on the Add-ons page), this
+ prints nothing, sends no reset links and changes no passwords. A link sent
+ earlier still works once KIM is back on, until it runs out as usual.
 */
 
 declare(strict_types=1);
@@ -37,6 +41,18 @@ defined('LUSTER_BASE') || define('LUSTER_BASE', $_lusterRoot);
 
 /** @var \Luster\Core\Application $_lusterApp */
 $_lusterApp = require $_lusterRoot . '/bootstrap.php';
+
+// Switched off: nothing on the page, a reset link opened now isn't even looked
+// up, and a form sent from a tab opened earlier is never handed to the
+// controller, so no link goes out and no password changes. Before the session
+// starts, so a switched-off form doesn't start one either.
+if (!$_lusterApp->isAddonInstalled('Kim')) {
+    if ($luster_return ?? false) {
+        return '';
+    }
+    return;
+}
+
 $_lusterSessionError = View::startEmbedSession($_lusterApp->getSession());
 if ($_lusterSessionError !== null) {
     if ($luster_return ?? false) {
@@ -97,20 +113,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 // ---------------------------------------------------------------------------
-// 2. Check KIM addon is installed
-// ---------------------------------------------------------------------------
-
-if (!$_lusterApp->isAddonInstalled('Kim')) {
-    $_lusterHtml = '<p class="fl-errors">Luster embed error: KIM List add-on is not installed.</p>';
-    if ($luster_return ?? false) {
-        return $_lusterHtml;
-    }
-    echo $_lusterHtml;
-    return;
-}
-
-// ---------------------------------------------------------------------------
-// 3. Consume flash data
+// 2. Consume flash data
 // ---------------------------------------------------------------------------
 
 $_lusterSession  = $_lusterApp->getSession();
@@ -146,7 +149,7 @@ $_lusterLinkReset  = $luster_kim_reset_url  ?? KimPageLink::to($_lusterKimUrls['
 $_lusterLinkList   = $luster_kim_list_url   ?? KimPageLink::to($_lusterKimUrls['kim_url_list'] ?? null, $_lusterKimSiteUrl);
 
 // ---------------------------------------------------------------------------
-// 5. Render fragment (no layout wrapper)
+// 3. Render fragment (no layout wrapper)
 // ---------------------------------------------------------------------------
 
 $_lusterBaseUrl  = $_lusterApp->getBaseUrl();

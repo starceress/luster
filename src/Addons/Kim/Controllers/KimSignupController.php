@@ -35,10 +35,25 @@ use Luster\Support\SuccessRenderer;
  * Public KIM sign-up form.
  *
  * POST /kim  — validates, inserts, sends confirmation, redirects to host page
+ *
+ * Never while the KIM add-on is switched off: public/embed/kim-signup.php calls
+ * submit() itself, not through the route, so both check (see switchedOff()).
  */
 final class KimSignupController
 {
+    private const SWITCHED_OFF = 'The KIM list is not taking sign-ups.';
+
     public function __construct(private readonly Application $app) {}
+
+    /**
+     * True while Disable on the Add-ons page has KIM switched off. The route is gone
+     * then, but the sign-up snippet calls this controller directly, so submit()
+     * checks too: nothing is saved, emailed or counted.
+     */
+    private function switchedOff(): bool
+    {
+        return !$this->app->isAddonInstalled('Kim');
+    }
 
     // -----------------------------------------------------------------------
     // POST /kim
@@ -54,6 +69,10 @@ final class KimSignupController
      */
     public function submit(Request $request, array $params): Response
     {
+        if ($this->switchedOff()) {
+            return Response::notFound(self::SWITCHED_OFF);
+        }
+
         $baseUrl       = $this->app->getBaseUrl();
         $session       = $this->app->getSession();
         $rateLimit     = $this->app->getRateLimit();

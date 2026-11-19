@@ -6,8 +6,11 @@
  Embeddable KIM (Keep In Mind) List display. Has two modes: overview mode
  shows all fanlistings that have KIM sign-ups, with links to drill into each
  one; subject mode shows the approved KIM members for a single fanlisting.
- Requires the KIM add-on to be installed. Supports configurable URLs for the
- sign-up form and list base, and pagination in subject mode.
+ Supports configurable URLs for the sign-up form and list base, and
+ pagination in subject mode.
+
+ While the KIM add-on is switched off (Disable on the Add-ons page), this
+ prints nothing. The saved sign-ups stay put.
 */
 
 declare(strict_types=1);
@@ -39,6 +42,16 @@ defined('LUSTER_BASE') || define('LUSTER_BASE', $_lusterRoot);
 
 /** @var \Luster\Core\Application $_lusterApp */
 $_lusterApp = require $_lusterRoot . '/bootstrap.php';
+
+// Switched off: nothing on the page. Before the session starts, so a
+// switched-off list doesn't start one either.
+if (!$_lusterApp->isAddonInstalled('Kim')) {
+    if ($luster_return ?? false) {
+        return '';
+    }
+    return;
+}
+
 $luster_attribution = \Luster\Core\View::attribution();
 $_lusterSessionError = View::startEmbedSession($_lusterApp->getSession());
 if ($_lusterSessionError !== null) {
@@ -50,20 +63,7 @@ if ($_lusterSessionError !== null) {
 }
 
 // ---------------------------------------------------------------------------
-// 2. Check KIM addon is installed
-// ---------------------------------------------------------------------------
-
-if (!$_lusterApp->isAddonInstalled('Kim')) {
-    $_lusterHtml = '<p class="fl-errors">Luster embed error: KIM List add-on is not installed.</p>';
-    if ($luster_return ?? false) {
-        return $_lusterHtml;
-    }
-    echo $_lusterHtml;
-    return;
-}
-
-// ---------------------------------------------------------------------------
-// 3. Resolve mode + override variables
+// 2. Resolve mode + override variables
 // ---------------------------------------------------------------------------
 
 $_lusterSubjectId       = (int) ($luster_kim_subject_id ?? 0);
@@ -75,7 +75,7 @@ $_lusterListBaseOverride = isset($luster_kim_list_base) && (string) $luster_kim_
     : null;
 
 // ---------------------------------------------------------------------------
-// 4. Resolve KIM page URLs (signup link; fallback to site-settings values)
+// 3. Resolve KIM page URLs (signup link; fallback to site-settings values)
 // ---------------------------------------------------------------------------
 
 $_lusterSiteSettings = new SiteSettingsRepo($_lusterApp->getDatabase());
@@ -91,7 +91,7 @@ $_lusterLinkSignup = $luster_kim_signup_url ?? KimPageLink::to($_lusterKimUrls['
 $_lusterListBase   = $_lusterListBaseOverride ?? KimPageLink::to($_lusterKimUrls['kim_url_list'] ?? null, $_lusterKimSiteUrl, 'kim-list.php');
 
 // ---------------------------------------------------------------------------
-// 5. Render the appropriate fragment
+// 4. Render the appropriate fragment
 // ---------------------------------------------------------------------------
 
 $_lusterKimRepo = new KimMemberRepo($_lusterApp->getDatabase());

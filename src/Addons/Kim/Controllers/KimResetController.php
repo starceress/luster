@@ -31,12 +31,26 @@ use Luster\Support\SuccessRenderer;
  *
  * POST /kim/reset          — sends reset email, redirects to host page (no enumeration)
  * POST /kim/reset/confirm  — applies new password, consumes token, redirects to host page
+ *
+ * Never while the KIM add-on is switched off: public/embed/kim-reset.php calls
+ * these methods itself, not through the routes, so both check (see switchedOff()).
  */
 final class KimResetController
 {
     private const TOKEN_TTL_SECONDS = 3600; // 1 hour
+    private const SWITCHED_OFF      = 'The KIM list is not taking password resets.';
 
     public function __construct(private readonly Application $app) {}
+
+    /**
+     * True while Disable on the Add-ons page has KIM switched off. The routes are gone
+     * then, but the reset snippet calls this controller directly, so each submit
+     * checks too: no link goes out, no password changes and no link is used up.
+     */
+    private function switchedOff(): bool
+    {
+        return !$this->app->isAddonInstalled('Kim');
+    }
 
     // -----------------------------------------------------------------------
     // POST /kim/reset
@@ -50,6 +64,10 @@ final class KimResetController
      */
     public function submit(Request $request, array $params): Response
     {
+        if ($this->switchedOff()) {
+            return Response::notFound(self::SWITCHED_OFF);
+        }
+
         $baseUrl       = $this->app->getBaseUrl();
         $session       = $this->app->getSession();
         $rateLimit     = $this->app->getRateLimit();
@@ -185,6 +203,10 @@ final class KimResetController
      */
     public function submitConfirm(Request $request, array $params): Response
     {
+        if ($this->switchedOff()) {
+            return Response::notFound(self::SWITCHED_OFF);
+        }
+
         $baseUrl       = $this->app->getBaseUrl();
         $session       = $this->app->getSession();
         $rateLimit     = $this->app->getRateLimit();

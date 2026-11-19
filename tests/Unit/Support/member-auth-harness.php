@@ -391,9 +391,10 @@ function drawEmbed(Application $app, string $root, string $embed, int $listing, 
 /**
  * What a browser sends back from the first form in $html, untouched: every named
  * input's value (a checkbox or radio only when checked), each textarea's text and
- * each select's chosen option.
+ * each select's chosen option (its first, when none is marked). Read the way PHP
+ * reads a real post, so a name like entry_ids[] comes back as a list.
  *
- * @return array<string, string>
+ * @return array<string, mixed>
  */
 function formFieldsFrom(string $html): array
 {
@@ -408,7 +409,7 @@ function formFieldsFrom(string $html): array
         throw new RuntimeException('There is no form to send.');
     }
 
-    $fields = [];
+    $sent = [];
     foreach ($form->getElementsByTagName('input') as $input) {
         $type = strtolower($input->getAttribute('type'));
         if ($input->getAttribute('name') === '' || in_array($type, ['submit', 'button', 'reset', 'image', 'file'], true)) {
@@ -417,20 +418,24 @@ function formFieldsFrom(string $html): array
         if (in_array($type, ['checkbox', 'radio'], true) && !$input->hasAttribute('checked')) {
             continue;
         }
-        $fields[$input->getAttribute('name')] = $input->getAttribute('value');
+        $sent[] = [$input->getAttribute('name'), $input->getAttribute('value')];
     }
     foreach ($form->getElementsByTagName('textarea') as $textarea) {
-        $fields[$textarea->getAttribute('name')] = $textarea->textContent;
+        $sent[] = [$textarea->getAttribute('name'), $textarea->textContent];
     }
     foreach ($form->getElementsByTagName('select') as $select) {
-        $chosen = '';
+        $chosen = null;
         foreach ($select->getElementsByTagName('option') as $option) {
+            $chosen ??= $option->getAttribute('value');
             if ($option->hasAttribute('selected')) {
                 $chosen = $option->getAttribute('value');
             }
         }
-        $fields[$select->getAttribute('name')] = $chosen;
+        $sent[] = [$select->getAttribute('name'), $chosen ?? ''];
     }
+
+    $fields = [];
+    parse_str(implode('&', array_map(static fn(array $pair): string => rawurlencode($pair[0]) . '=' . rawurlencode($pair[1]), $sent)), $fields);
 
     return $fields;
 }
@@ -933,13 +938,17 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
                     // "vars" are the host page's $luster_* values going in, as an earlier embed
                     // on the same page would leave them; the result has them coming out.
                     // "follow" lands where the last step redirected; "collective_link" opens the
-                    // emailed link; "url" opens that address, as a link on the page would.
-                    // "echo" lets it print, as a page without $luster_return does.
+                    // emailed link; "kim_reset_link" opens the KIM reset link the last
+                    // "kim_reset_token" or "use_mailed_link" step left; "url" opens that
+                    // address, as a link on the page would. "echo" lets it print, as a page
+                    // without $luster_return does.
                     $url = null;
                     if (!empty($step['follow'])) {
                         $url = $redirect ?? throw new RuntimeException('No redirect to follow.');
                     } elseif (!empty($step['collective_link'])) {
                         $url = 'https://fans.test/update.php?_luster_cu_token=' . urlencode($tokens['collective']);
+                    } elseif (!empty($step['kim_reset_link'])) {
+                        $url = 'https://fans.test/kim-reset.php?token=' . urlencode($tokens['kim_reset']);
                     } elseif (!empty($step['url'])) {
                         $url = (string) $step['url'];
                     }
@@ -974,7 +983,8 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
                         $stepFlashes[] = $flashes;
                         return $finish(true);
                     };
-                    $embeds[]   = drawEmbed($app, $root, (string) $step['embed'], $listing, $step['vars'] ?? [], null, false, array_merge($fields, array_map('strval', $body)));
+                    $typed      = array_map(static fn($value) => is_array($value) ? $value : (string) $value, $body);
+                    $embeds[]   = drawEmbed($app, $root, (string) $step['embed'], $listing, $step['vars'] ?? [], null, false, array_merge($fields, $typed));
                     $exitReport = null;
                     break;
 

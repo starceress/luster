@@ -6,8 +6,11 @@
  Embeddable KIM (Keep In Mind) List update/management form. Uses a two-step
  flow: visitors first sign in with their email and password, then see a
  dashboard of all their KIM entries across every fanlisting where they can
- update details or remove entries. Requires the KIM add-on to be installed.
- Sign-out is handled via a ?kim_signout=1 query parameter on the host page.
+ update details or remove entries. Sign-out is handled via a ?kim_signout=1
+ query parameter on the host page.
+
+ While the KIM add-on is switched off (Disable on the Add-ons page), this
+ prints nothing and takes no sign-ins or changes. The saved entries stay put.
 */
 
 declare(strict_types=1);
@@ -42,6 +45,17 @@ defined('LUSTER_BASE') || define('LUSTER_BASE', $_lusterRoot);
 
 /** @var \Luster\Core\Application $_lusterApp */
 $_lusterApp = require $_lusterRoot . '/bootstrap.php';
+
+// Switched off: nothing on the page, and a form sent from a tab opened earlier
+// is never handed to the controller, so nothing is saved or emailed. Before the
+// session starts, so a switched-off form doesn't start one either.
+if (!$_lusterApp->isAddonInstalled('Kim')) {
+    if ($luster_return ?? false) {
+        return '';
+    }
+    return;
+}
+
 $luster_attribution = \Luster\Core\View::attribution();
 $_lusterSessionError = View::startEmbedSession($_lusterApp->getSession());
 if ($_lusterSessionError !== null) {
@@ -121,20 +135,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 // ---------------------------------------------------------------------------
-// 2. Check KIM addon is installed
-// ---------------------------------------------------------------------------
-
-if (!$_lusterApp->isAddonInstalled('Kim')) {
-    $_lusterHtml = '<p class="fl-errors">Luster embed error: KIM List add-on is not installed.</p>';
-    if ($luster_return ?? false) {
-        return $_lusterHtml;
-    }
-    echo $_lusterHtml;
-    return;
-}
-
-// ---------------------------------------------------------------------------
-// 3. Consume flash data
+// 2. Consume flash data
 // ---------------------------------------------------------------------------
 
 $_lusterSession = $_lusterApp->getSession();
@@ -144,7 +145,7 @@ $_lusterSession->remove('lstr_flash_success_html:' . $_lusterFlashMarker);
 $_lusterSession->remove('lstr_flash_error:' . $_lusterFlashMarker);
 
 // ---------------------------------------------------------------------------
-// 4. Load common settings
+// 3. Load common settings
 // ---------------------------------------------------------------------------
 
 $_lusterSiteSettings = new SiteSettingsRepo($_lusterApp->getDatabase());
@@ -162,7 +163,7 @@ $_lusterBaseUrl = $_lusterApp->getBaseUrl();
 $_lusterAuthedEmail = KimSignIn::email($_lusterSession);
 
 // ---------------------------------------------------------------------------
-// 5a. Dashboard — authenticated user
+// 4a. Dashboard — authenticated user
 // ---------------------------------------------------------------------------
 
 if ($_lusterAuthedEmail !== '') {
@@ -228,7 +229,7 @@ if ($_lusterAuthedEmail !== '') {
 }
 
 // ---------------------------------------------------------------------------
-// 5b. Sign-in form — not yet authenticated
+// 4b. Sign-in form — not yet authenticated
 // ---------------------------------------------------------------------------
 
 $_lusterF = $_lusterApp->getFormFieldBuilder()->build([
