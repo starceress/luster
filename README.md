@@ -185,12 +185,61 @@ use it, change it, and share it. Changes to your own install are yours to
 keep, and you don't have to share them. If you pass Luster on to anyone else,
 changed or not, it has to come with its source code under the same license,
 so nobody can turn it into a closed-source script. A few bundled parts made
-by other people keep their own licenses; see
-[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+by other people keep their own licenses; see **Third-Party Licenses** below.
 
 [![Tests][tests-badge]][tests-workflow]
 [![License: GPL v3][license-badge]][license]
 [![PHP][php-badge]][composer]
+
+
+
+## ✦ Third-Party Licenses
+Luster includes a few things made by other people. Each keeps its own license:
+
+- **[PHPMailer](https://github.com/PHPMailer/PHPMailer)** sends Luster's emails.
+  LGPL v2.1, in `vendor/phpmailer/phpmailer/LICENSE`.
+- **DM Sans, DM Mono and Playfair Display** are the admin panel's fonts.
+  SIL Open Font License 1.1, in `public/assets/fonts/OFL.txt`.
+- **The admin panel's icons** come from these sets. Their licenses are copied below.
+  - [Lucide](https://lucide.dev/): Copyright (c) 2026 Lucide Icons and Contributors (ISC License)
+  - [Feather](https://feathericons.com/): Copyright (c) 2013-2023 Cole Bemis (MIT License)
+  - [Heroicons](https://heroicons.com/): Copyright (c) Tailwind Labs, Inc. (MIT License)
+  - [Tabler Icons](https://tabler.io/icons): Copyright (c) 2020-2026 Paweł Kuna (MIT License)
+  - [Phosphor](https://phosphoricons.com/): Copyright (c) 2023 Phosphor Icons (MIT License)
+
+**ISC License** (Lucide)
+
+> Permission to use, copy, modify, and/or distribute this software for any
+> purpose with or without fee is hereby granted, provided that the above
+> copyright notice and this permission notice appear in all copies.
+>
+> THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+> WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+> MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+> ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+> WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+> ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+> OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+**MIT License** (Feather, Heroicons, Tabler Icons, Phosphor)
+
+> Permission is hereby granted, free of charge, to any person obtaining a copy
+> of this software and associated documentation files (the "Software"), to deal
+> in the Software without restriction, including without limitation the rights
+> to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+> copies of the Software, and to permit persons to whom the Software is
+> furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all
+> copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+> IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+> FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+> AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+> LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+> OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+> SOFTWARE.
 
 [releases]: https://github.com/starceress/luster/releases
 [tests-badge]: https://github.com/starceress/luster/actions/workflows/tests.yml/badge.svg
