@@ -13,6 +13,8 @@ use Luster\Import\ImportOptions;
 use Luster\Models\AdditionalField;
 use Luster\Repositories\JoinedListingRepo;
 use Luster\Support\FormFieldBuilder;
+use Luster\Tests\Unit\Support\RunsLockedImports;
+use Luster\Tests\Unit\Support\SqliteNamedLocks;
 use PDO;
 use PHPUnit\Framework\TestCase;
 
@@ -33,6 +35,9 @@ use PHPUnit\Framework\TestCase;
  */
 final class FanaticallyImportSourceTest extends TestCase
 {
+    // Members are saved under the locks the import page gives (runLocked()).
+    use RunsLockedImports;
+
     // -----------------------------------------------------------------------
     // Helpers
     // -----------------------------------------------------------------------
@@ -42,6 +47,7 @@ final class FanaticallyImportSourceTest extends TestCase
         $pdo = new PDO('sqlite::memory:');
         $pdo->setAttribute(PDO::ATTR_ERRMODE,            PDO::ERRMODE_EXCEPTION);
         $pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
+        SqliteNamedLocks::on($pdo);
         return $pdo;
     }
 
@@ -220,6 +226,8 @@ final class FanaticallyImportSourceTest extends TestCase
                 setting_value TEXT NOT NULL DEFAULT \'\'
             )'
         );
+        // What a new member's address clean-up empties.
+        self::addAddressTables($pdo);
         $pdo->exec(
             'CREATE TABLE IF NOT EXISTS lstr_codes (
                 id            INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -548,7 +556,7 @@ final class FanaticallyImportSourceTest extends TestCase
         );
 
         $opts = $this->makeOptions(['import_listings' => '1', 'import_members' => '1']);
-        $this->adapter()->run($src, $tgt, $opts);
+        $this->runLocked($this->adapter(), $src, $tgt, $opts);
 
         $dbtable = (string) $tgt->query('SELECT dbtable FROM owned LIMIT 1')->fetchColumn();
         $pending = $tgt->query("SELECT email, pending FROM `{$dbtable}` ORDER BY email")->fetchAll(PDO::FETCH_KEY_PAIR);
@@ -1512,7 +1520,7 @@ final class FanaticallyImportSourceTest extends TestCase
         )->execute(['lid' => $listingId]);
 
         $opts = $this->makeOptions(['import_listings' => '1', 'import_members' => '1']);
-        $this->adapter()->run($src, $tgt, $opts);
+        $this->runLocked($this->adapter(), $src, $tgt, $opts);
 
         $ownedRow = $tgt->query('SELECT listingid, dbtable FROM owned LIMIT 1')->fetch();
         self::assertNotFalse($ownedRow, 'Blank-URL listing must still produce an owned row');
@@ -1615,7 +1623,7 @@ final class FanaticallyImportSourceTest extends TestCase
             'import_members'  => '1',
             'conflict_strategy' => 'overwrite',
         ]);
-        $this->adapter()->run($src, $tgt, $opts);
+        $this->runLocked($this->adapter(), $src, $tgt, $opts);
 
         // Member must land in my_existing_table, not a freshly generated table
         $row = $tgt->query("SELECT email FROM my_existing_table")->fetch();
@@ -1693,7 +1701,7 @@ final class FanaticallyImportSourceTest extends TestCase
 
         // Run twice: the second run takes the same update path again.
         foreach ([1, 2] as $run) {
-            $result = $this->adapter()->run($src, $tgt, $opts);
+            $result = $this->runLocked($this->adapter(), $src, $tgt, $opts);
             foreach ($result->rows as $row) {
                 if ($row['type'] === 'Members') {
                     self::assertSame([], $row['errors'], "Member overwrite run {$run} should have no errors");
@@ -1960,7 +1968,7 @@ final class FanaticallyImportSourceTest extends TestCase
         );
 
         $opts = $this->makeOptions(['import_listings' => '1', 'import_members' => '1']);
-        $this->adapter()->run($src, $tgt, $opts);
+        $this->runLocked($this->adapter(), $src, $tgt, $opts);
 
         $row = $tgt->query('SELECT additional FROM owned LIMIT 1')->fetch();
         self::assertNotNull($row, 'owned row should exist');
@@ -2015,7 +2023,7 @@ final class FanaticallyImportSourceTest extends TestCase
         );
 
         $opts = $this->makeOptions(['import_listings' => '1', 'import_members' => '1']);
-        $this->adapter()->run($src, $tgt, $opts);
+        $this->runLocked($this->adapter(), $src, $tgt, $opts);
 
         $row = $tgt->query('SELECT additional FROM owned LIMIT 1')->fetch();
         self::assertNotNull($row, 'owned row should exist');
@@ -2330,6 +2338,8 @@ final class FanaticallyImportSourceTest extends TestCase
                 setting_value TEXT NOT NULL DEFAULT \'\'
             )'
         );
+        // What a new member's address clean-up empties.
+        self::addAddressTables($pdo);
         $pdo->exec(
             'CREATE TABLE IF NOT EXISTS lstr_codes (
                 id            INTEGER PRIMARY KEY AUTOINCREMENT,

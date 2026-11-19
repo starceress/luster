@@ -44,6 +44,24 @@ trait RunsLockedImports
     }
 
     /**
+     * The three tables a new member's address clean-up empties (MemberAddressHandover),
+     * in the installer's shape with Migration 110's review_state, for a test target
+     * that hasn't made them. Ones already there are left as they are.
+     */
+    private static function addAddressTables(PDO $target): void
+    {
+        $target->exec('CREATE TABLE IF NOT EXISTS lstr_pending_updates (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, fanlisting_id INTEGER NOT NULL, member_email TEXT NOT NULL COLLATE NOCASE,
+            changes TEXT NOT NULL, submitted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, review_state TEXT NULL)');
+        $target->exec('CREATE TABLE IF NOT EXISTS lstr_fan_password_resets (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, fanlisting_id INTEGER NOT NULL, email TEXT NOT NULL,
+            token_hash TEXT NOT NULL, expires_at TEXT NOT NULL, created_at TEXT NULL)');
+        $target->exec('CREATE TABLE IF NOT EXISTS lstr_collective_update_tokens (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, token_hash TEXT NOT NULL, email TEXT NOT NULL,
+            expires_at TEXT NOT NULL, used_at TEXT NULL, created_at TEXT NULL)');
+    }
+
+    /**
      * The run lock the import page holds, and the ImportLocks it hands the importer, on
      * $target's connection.
      *

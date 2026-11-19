@@ -147,6 +147,8 @@ trait FanaticallyImportFixture
             id INTEGER PRIMARY KEY AUTOINCREMENT, fanlisting_id INTEGER NOT NULL, member_email TEXT NOT NULL COLLATE NOCASE,
             changes TEXT NOT NULL, submitted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, review_state TEXT NULL,
             import_ref TEXT NULL UNIQUE)');
+        // The other two tables a new member's address clean-up empties.
+        self::addAddressTables($pdo);
         // Real collective-capable shape: nullable fanlisting_id, submitter_* credit.
         // name and import_source_file ignore case when compared, like production's
         // utf8mb4_unicode_ci (for ASCII letters; MySQL also folds accents).

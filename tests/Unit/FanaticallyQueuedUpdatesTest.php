@@ -268,10 +268,14 @@ final class FanaticallyQueuedUpdatesTest extends TestCase
      */
     public function testARequestMadeInLusterIsntReplacedOrStackedOn(array $options): void
     {
-        $src = $this->source();
+        // The member is in Luster already and asks for a change there. (A request at an
+        // address with no member is someone else's leftover: the members step clears
+        // it before adding them, as Join does.)
+        $src = $this->source('fan@example.com', null);
         $tgt = $this->makeOwnedTarget();
-        $this->runImport($src, $tgt, $this->options(['import_listings' => '1']));
+        $this->runImport($src, $tgt, $this->options(self::SKIP));
         $this->repo($tgt)->insert(1, 'fan@example.com', ['name' => 'From Luster']);
+        $this->ask($src, ['name' => 'New Name']);
         $before = $this->requests($tgt);
 
         $row = $this->queue($src, $tgt, $options);
@@ -367,7 +371,9 @@ final class FanaticallyQueuedUpdatesTest extends TestCase
         self::assertStringContainsString("couldn't lock members' addresses", implode(' ', $this->resultRow($result, 'Pending Member Updates')['errors']));
         self::assertSame([], $this->requests($tgt));
         self::assertSame([], $this->history($tgt));
-        self::assertSame(1, $this->resultRow($result, 'Members')['imported'], 'The rest of the import still runs');
+        // The members step needs the same locks, so it adds nobody either.
+        self::assertStringContainsString("couldn't lock members' addresses", implode(' ', $this->resultRow($result, 'Members')['errors']));
+        self::assertSame(1, $this->resultRow($result, 'Owned Listings')['imported'], 'The rest of the import still runs');
 
         // Nothing to queue, nothing to refuse.
         $quiet = (new FanaticallyImportSource())->run($this->source('other@example.com', null), $this->makeOwnedTarget(), $this->options(self::SKIP));
@@ -379,13 +385,33 @@ final class FanaticallyQueuedUpdatesTest extends TestCase
         return (new MemberAddressLock($this->database($tgt), 'fixture'))->nameFor(1, $email);
     }
 
+    /**
+     * Runs $then at the start of the $nth GET_LOCK for this lock name. The members
+     * step asks for each member's address before the queue step does, so the queue
+     * step's attempt for a member with one row is the second.
+     */
+    private function onAttempt(TracingPdo $tgt, string $lockName, int $nth, \Closure $then): void
+    {
+        $seen = 0;
+        $tgt->beforeGetLock = static function (string $name) use ($lockName, $nth, $then, &$seen): void {
+            if ($name === $lockName && ++$seen === $nth) {
+                $then();
+            }
+        };
+    }
+
     public function testABusyAddressQueuesNothingForThatMemberAndTheNextOneGoesThrough(): void
     {
         $src = $this->source('busy@example.com');
         $this->addSourceMember($src, 1, 'free@example.com', true, null, json_encode(['name' => 'Free']));
         $tgt = $this->makeTracingPdo();
         $this->makeOwnedTarget($tgt);
-        $tgt->lockAnswers[$this->lockName($tgt, 'busy@example.com')] = 0;
+        // The members step takes this address first and adds them; only the queue
+        // step's attempt, the second, finds it busy.
+        $busy = $this->lockName($tgt, 'busy@example.com');
+        $this->onAttempt($tgt, $busy, 2, static function () use ($tgt, $busy): void {
+            $tgt->lockAnswers[$busy] = 0;
+        });
 
         $result = $this->runImport($src, $tgt, $this->options(self::SKIP));
         $row    = $this->resultRow($result, 'Pending Member Updates');
@@ -398,7 +424,8 @@ final class FanaticallyQueuedUpdatesTest extends TestCase
         self::assertFalse(self::stopped($result));
 
         // Once it's free, the next import queues it, once.
-        $tgt->lockAnswers = [];
+        $tgt->lockAnswers   = [];
+        $tgt->beforeGetLock = null;
         $this->runImport($src, $tgt, $this->options(self::SKIP));
         $this->runImport($src, $tgt, $this->options(self::SKIP));
         self::assertSame(['free@example.com', 'busy@example.com'], array_column($this->requests($tgt), 'member_email'));
@@ -498,9 +525,12 @@ final class FanaticallyQueuedUpdatesTest extends TestCase
     {
         // The request changes the email, so two address locks are tried. On older
         // MySQL each one drops the last: the second check fails busy, and the run
-        // lock is long gone.
+        // lock is long gone. Only the queue step asks for the new address, so the
+        // older-server mode starts there, after the members step has run.
         [$src, $tgt, $options, $counts] = $this->everyLaterStep(['email' => 'new@example.com']);
-        $tgt->oneLockAtATime = true;
+        $this->onAttempt($tgt, $this->lockName($tgt, 'new@example.com'), 1, static function () use ($tgt): void {
+            $tgt->oneLockAtATime = true;
+        });
 
         $result = $this->runImport($src, $tgt, $this->options($options));
 
@@ -514,22 +544,33 @@ final class FanaticallyQueuedUpdatesTest extends TestCase
     public function testLosingTheRunLockOnASuccessfulAddressAttemptStopsBeforeTheMemberIsRead(): void
     {
         [$src, $tgt, $options, $counts] = $this->everyLaterStep(['name' => 'New Name']);
-        $tgt->oneLockAtATime = true;
+        // From the queue step's attempt on (the second for this address), with only
+        // what happens from there on recorded.
+        $this->onAttempt($tgt, $this->lockName($tgt, 'fan@example.com'), 2, static function () use ($tgt): void {
+            $tgt->oneLockAtATime = true;
+            $tgt->statements     = [];
+        });
 
         $result = $this->runImport($src, $tgt, $this->options($options));
 
         self::assertTrue(self::stopped($result));
         self::assertSame(self::NOTHING_AFTER, $counts());
+        self::assertSame(1, $this->resultRow($result, 'Members')['imported'], 'The members step ran first');
         self::assertSame([], $tgt->statementsMatching('/WHERE email = :email|WHERE import_ref = :ref/'), 'The work never read the member or their requests');
     }
 
     public function testARunLockThatCantBeCheckedStopsTheImport(): void
     {
         [$src, $tgt, $options, $counts] = $this->everyLaterStep(['name' => 'New Name']);
-        // The address lock checks its own lock first; the next check is the run lock's.
+        // From the queue step's attempt on (the second for this address): the address
+        // lock checks its own lock first; the next check is the run lock's.
+        $armed  = false;
         $checks = 0;
-        $tgt->failWhen = static function (string $sql) use (&$checks): bool {
-            return str_contains($sql, 'IS_USED_LOCK(') && ++$checks === 2;
+        $this->onAttempt($tgt, $this->lockName($tgt, 'fan@example.com'), 2, static function () use (&$armed): void {
+            $armed = true;
+        });
+        $tgt->failWhen = static function (string $sql) use (&$armed, &$checks): bool {
+            return $armed && str_contains($sql, 'IS_USED_LOCK(') && ++$checks === 2;
         };
 
         $result = $this->runImport($src, $tgt, $this->options($options));
@@ -537,6 +578,7 @@ final class FanaticallyQueuedUpdatesTest extends TestCase
 
         self::assertTrue(self::stopped($result));
         self::assertSame(self::NOTHING_AFTER, $counts());
+        self::assertSame(1, $this->resultRow($result, 'Members')['imported'], 'The members step ran first');
     }
 
     /**

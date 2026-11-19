@@ -17,6 +17,9 @@ use PDO;
  *    go of the one the connection holds, whatever the answer then is. So a busy answer
  *    in this mode has still dropped the lock that was held.
  *  - locksHeld: the names held right now.
+ *  - beforeGetLock: called with the name at the start of every GET_LOCK, before
+ *    anything above is looked at, so a test can change the script for one attempt
+ *    (say, the second time an import asks for one address).
  *
  * TracingPdo keeps the three on itself (tests set $pdo->lockAnswers and so on); any
  * other SQLite connection gets a SqliteNamedLocks of its own from on().
@@ -31,6 +34,9 @@ final class SqliteNamedLocks
     /** @var list<string> */
     public array $locksHeld = [];
 
+    /** @var (\Closure(string): void)|null */
+    public ?\Closure $beforeGetLock = null;
+
     /** Gives $pdo the lock functions, with their state in the object returned. */
     public static function on(PDO $pdo): self
     {
@@ -43,11 +49,14 @@ final class SqliteNamedLocks
     /**
      * Gives $pdo the lock functions, keeping their state on $state.
      *
-     * @param TracingPdo|self $state Where lockAnswers, oneLockAtATime and locksHeld live.
+     * @param TracingPdo|self $state Where lockAnswers, oneLockAtATime, locksHeld and beforeGetLock live.
      */
     public static function register(PDO $pdo, TracingPdo|self $state): void
     {
         $pdo->sqliteCreateFunction('GET_LOCK', static function (string $name, mixed $timeout) use ($state): ?int {
+            if ($state->beforeGetLock !== null) {
+                ($state->beforeGetLock)($name);
+            }
             // Older MySQL lets go of the lock it holds before it even tries for this one.
             if ($state->oneLockAtATime) {
                 $state->locksHeld = [];

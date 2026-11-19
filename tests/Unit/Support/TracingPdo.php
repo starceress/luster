@@ -76,6 +76,9 @@ final class TracingPdo extends PDO
     /** @var list<string> The named locks currently held. */
     public array $locksHeld = [];
 
+    /** @var (\Closure(string): void)|null Called with the name at the start of every GET_LOCK (see SqliteNamedLocks). */
+    public ?\Closure $beforeGetLock = null;
+
     /**
      * The unique column to use for MySQL's ON DUPLICATE KEY UPDATE, so SQLite can run
      * it as an upsert. Null leaves those statements as they are.

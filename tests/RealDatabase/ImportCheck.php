@@ -497,6 +497,7 @@ final class ImportCheck
         );
 
         self::fanaticallyAddressLock($report, $site, $sources['a'], $import, $addressLock->nameFor($moon, 'fan-a@example.com'));
+        self::fanaticallyMemberLock($report, $site, $sources['a'], $import, $addressLock, $moon);
         self::fanaticallyDeletes($report, $site);
         self::fanaticallyPictures($report, $site, $sources['a'], $target, $runLock, $locks, $moon, $keyOf('a'));
     }
@@ -753,6 +754,101 @@ final class ImportCheck
             !$free->hasErrors() && $requests === ['{"name":"Fan A Again"}'],
             json_encode($requests) . ' ' . $free->toText()
         );
+    }
+
+    /**
+     * A new member's address held by another connection while a Fanatically import
+     * adds them, on a real server, as a fan joining at that moment would: they're
+     * reported busy and not added, and the other members still go through. Once it's
+     * free the next import adds them, once, after clearing what was left at their
+     * free address (a reset link, a request that isn't held, the Collective Update
+     * link), keeping a held request.
+     *
+     * @param \Closure(\PDO, string): ImportResult $import
+     */
+    private static function fanaticallyMemberLock(
+        Report $report,
+        LusterSite $site,
+        \PDO $source,
+        \Closure $import,
+        MemberAddressLock $addressLock,
+        int $moon
+    ): void {
+        $email = 'fan-new@example.com';
+        $source->prepare("INSERT INTO `fanatic_members` (listing_id, name, email, country, joined_at) VALUES (1, 'Fan New', ?, 'Canada', '2016-06-06 00:00:00')")
+               ->execute([$email]);
+        $table = (string) $site->value('SELECT dbtable FROM owned WHERE listingid = ?', [$moon]);
+        $count = static fn(): int => (int) $site->value("SELECT COUNT(*) FROM `{$table}` WHERE email = ?", [$email]);
+        $left  = static fn(): array => [
+            'resets'  => (int) $site->value('SELECT COUNT(*) FROM lstr_fan_password_resets WHERE fanlisting_id = ? AND email = ?', [$moon, $email]),
+            'waiting' => (int) $site->value('SELECT COUNT(*) FROM lstr_pending_updates WHERE fanlisting_id = ? AND member_email = ? AND review_state IS NULL', [$moon, $email]),
+            'held'    => (int) $site->value('SELECT COUNT(*) FROM lstr_pending_updates WHERE fanlisting_id = ? AND member_email = ? AND review_state IS NOT NULL', [$moon, $email]),
+            'tokens'  => (int) $site->value('SELECT COUNT(*) FROM lstr_collective_update_tokens WHERE email = ?', [$email]),
+        ];
+        $membersRow = static function (ImportResult $result): array {
+            foreach ($result->rows as $row) {
+                if ($row['type'] === 'Members') {
+                    return $row;
+                }
+            }
+            return ['errors' => ['no Members row'], 'skipped_items' => [], 'imported' => 0];
+        };
+
+        // What someone who had this address before left behind.
+        $other = $site->pdo();
+        $other->prepare('INSERT INTO lstr_fan_password_resets (fanlisting_id, email, token_hash, expires_at) VALUES (?, ?, ?, ?)')
+              ->execute([$moon, $email, str_repeat('a', 64), '2999-01-01 00:00:00']);
+        $other->prepare('INSERT INTO lstr_pending_updates (fanlisting_id, member_email, changes) VALUES (?, ?, ?)')
+              ->execute([$moon, $email, '{"name":"Waiting"}']);
+        $other->prepare('INSERT INTO lstr_pending_updates (fanlisting_id, member_email, changes, review_state) VALUES (?, ?, ?, ?)')
+              ->execute([$moon, $email, '{"name":"Held"}', 'address_moved']);
+        $other->prepare('INSERT INTO lstr_collective_update_tokens (token_hash, email, expires_at) VALUES (?, ?, ?)')
+              ->execute([str_repeat('b', 64), $email, '2999-01-01 00:00:00']);
+        $everything = ['resets' => 1, 'waiting' => 1, 'held' => 1, 'tokens' => 1];
+
+        $lockName = $addressLock->nameFor($moon, $email);
+        $held     = $other->prepare('SELECT GET_LOCK(?, 5)');
+        $held->execute([$lockName]);
+        $report->check("Fanatically members: another connection holds a new member's address lock", (string) $held->fetchColumn() === '1');
+        try {
+            $busy = $import($source, 'overwrite');
+        } finally {
+            $other->prepare('SELECT RELEASE_LOCK(?)')->execute([$lockName]);
+        }
+        $row     = $membersRow($busy);
+        $reasons = [];
+        foreach ($row['skipped_items'] as $item) {
+            if ($item['label'] === $email) {
+                $reasons[] = $item['reason'];
+            }
+        }
+        $report->check(
+            "Fanatically members: a busy address is reported, and that member isn't added or cleared",
+            $reasons === [ImportLocks::MEMBER_ADDRESS_BUSY] && $count() === 0 && $left() === $everything,
+            json_encode([$reasons, $count(), $left()])
+        );
+        $report->check(
+            'Fanatically members: the other members still go through',
+            $row['errors'] === [] && $row['imported'] > 0,
+            json_encode([$row['errors'], $row['imported']])
+        );
+
+        $free = $import($source, 'skip');
+        $report->check(
+            "Fanatically members: once it's free, the next import adds them, once",
+            !$free->hasErrors() && $count() === 1,
+            "found {$count()} " . $free->toText()
+        );
+        $report->check(
+            'Fanatically members: their free address was cleared first, except the held request',
+            $left() === ['resets' => 0, 'waiting' => 0, 'held' => 1, 'tokens' => 0],
+            json_encode($left())
+        );
+        $import($source, 'skip');
+        $report->check('Fanatically members: importing again never adds them twice', $count() === 1, "found {$count()}");
+
+        // The held request was only there to be kept; later checks don't expect it.
+        $other->prepare('DELETE FROM lstr_pending_updates WHERE fanlisting_id = ? AND member_email = ?')->execute([$moon, $email]);
     }
 
     /**

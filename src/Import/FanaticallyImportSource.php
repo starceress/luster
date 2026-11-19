@@ -227,14 +227,17 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
     private bool $transactionLeftOpen = false;
 
     /**
-     * Set when the queued-update step finds the run lock gone, or can't check it;
-     * run() stops. Another import could have started by then.
+     * Set when the members or queued-update step finds the run lock gone, or can't
+     * check it (loseRunLock()); run() stops. Another import could have started by then.
      */
     private bool $runLockLost = false;
 
+    /** What the "Import stopped" row says when runLockLost: which step it happened in. */
+    private string $runLockLostMessage = self::RUN_LOCK_LOST;
+
     /**
-     * The run lock the caller holds around run(), and the address lock each queued
-     * request is saved under (see useLocks()). Null when none were given.
+     * The run lock the caller holds around run(), and the address lock each member
+     * and queued request is saved under (see useLocks()). Null when none were given.
      */
     private ?ImportLocks $locks = null;
 
@@ -856,6 +859,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         $imgRows = [];
         $this->transactionLeftOpen = false;
         $this->runLockLost         = false;
+        $this->runLockLostMessage  = self::RUN_LOCK_LOST;
         $caps   = $this->detectCapabilities($source, $p);
 
         $targetSchema = $this->detectTargetSchema($target);
@@ -1107,10 +1111,10 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
     }
 
     /**
-     * The locks the queued-update step works under: the run lock the caller holds
-     * around run(), and each member's address lock, taken before their request is
-     * read or saved. They must be on the target connection. Without them that step
-     * writes nothing.
+     * The locks the members and queued-update steps work under: the run lock the
+     * caller holds around run(), and each member's address lock, taken before they
+     * or their request are read or saved. They must be on the target connection.
+     * Without them those steps write nothing.
      */
     public function useLocks(ImportLocks $locks): void
     {
@@ -1121,6 +1125,13 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
     private function mustStop(): bool
     {
         return $this->transactionLeftOpen || $this->runLockLost;
+    }
+
+    /** The run lock is gone, or couldn't be checked: run() stops, with $message as the reason. */
+    private function loseRunLock(string $message): void
+    {
+        $this->runLockLost        = true;
+        $this->runLockLostMessage = $message;
     }
 
     /** Whether a result row has anything to show (it did something, or has a note or error). @param array<string,mixed> $row */
@@ -1155,7 +1166,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
     private function importStopped(array $rows, array $imgRows, float $start, ImportOptions $options): ImportResult
     {
         $rows[] = ['type' => 'Import stopped', 'imported' => 0, 'skipped' => 0, 'warnings' => [],
-                   'errors' => [$this->transactionLeftOpen ? self::TRANSACTION_LEFT_OPEN : self::RUN_LOCK_LOST], 'skipped_items' => []];
+                   'errors' => [$this->transactionLeftOpen ? self::TRANSACTION_LEFT_OPEN : $this->runLockLostMessage], 'skipped_items' => []];
         $this->closeActiveZip($options);
         return new ImportResult(self::withZeroCounts($rows), $imgRows, microtime(true) - $start, 'fanatically_1x');
     }
@@ -2032,6 +2043,22 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
     // -----------------------------------------------------------------------
 
     /**
+     * Each member is saved holding the address lock for their address in their
+     * Luster listing, the one Join and Update take, so a fan joining or updating
+     * there at that moment can't cross with the import (ImportLocks::forAddresses(),
+     * MemberImportWrite::save()):
+     *  - someone already there is kept (Skip) or updated (Overwrite, their own
+     *    showemail/showurl kept);
+     *  - someone new gets Join's clean start first: what was left at that free
+     *    address (an unused reset link, a request that isn't held, the Collective
+     *    Update link) is cleared, then they're added;
+     *  - a busy address costs that member only (listed, not imported);
+     *  - a read or write that fails costs that member only (an error, not added or
+     *    updated);
+     *  - the run lock gone after any attempt, or uncheckable, stops the whole
+     *    import (runLockLost).
+     * Without the locks, or with them on another connection, nothing is written.
+     *
      * @param array<int,int>                 $listingIdMap
      * @param array<int,array<string,mixed>> $memberStorage From provisionMemberStorage(), keyed by source listing id
      */
@@ -2048,6 +2075,22 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         $droppedValues = 0;
 
         [, , $isOwned] = $this->targetRegistryInfo($targetSchema);
+
+        $locks = $this->locks;
+        if ($locks === null || !$locks->isOn($target)) {
+            // Nothing was read yet, so nothing counts as not imported.
+            return self::countedRow('Members', 0, 0, 0, 0,
+                ['warnings' => [], 'errors' => [ImportLocks::MEMBERS_NEED_LOCKS], 'skipped_items' => []]);
+        }
+        // The address clean-up asks whether the member table is there, and the
+        // answer may have been remembered before this import made it.
+        $locks->forgetTables();
+        $writer  = new MemberImportWrite($locks);
+        $countAs = [
+            MemberImportWrite::CREATED => 'created',
+            MemberImportWrite::UPDATED => 'updated',
+            MemberImportWrite::KEPT    => 'unchanged',
+        ];
 
         $offset = 0;
         do {
@@ -2088,20 +2131,6 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                     continue;
                 }
 
-                // Check duplicate
-                try {
-                    $ck = $target->prepare("SELECT COUNT(*) FROM `{$memberTable}` WHERE email=:email");
-                    $ck->execute(['email' => $email]);
-                    $exists = (int) $ck->fetchColumn() > 0;
-                } catch (\Throwable) {
-                    $exists = false;
-                }
-
-                if ($exists && $options->conflictStrategy === 'skip') {
-                    $tally['unchanged']++;
-                    continue;
-                }
-
                 $approved = (int) ($mem['is_approved'] ?? 1) === 1;
 
                 // Pending vs approved lives in a different column on each schema.
@@ -2116,8 +2145,10 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
 
                 // Custom field values go to the column each source field was given by
                 // the field plan. A value for a field the table doesn't have (a listing
-                // that was already in Luster and left alone under Skip) is dropped.
+                // that was already in Luster and left alone under Skip) is dropped, and
+                // counted once the member is really added or updated.
                 $fieldValues = []; // column => value
+                $dropped     = 0;
                 $cfJson      = trim((string) ($mem['custom_field_values'] ?? ''));
                 if ($cfJson !== '' && $cfJson !== 'null') {
                     $cf = json_decode($cfJson, true);
@@ -2125,7 +2156,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                         foreach ($cf as $origName => $val) {
                             $column = $this->plannedFieldColumn($storage['plan'], (string) $origName, $isOwned);
                             if ($column === null || !isset($columns[$column])) {
-                                $droppedValues++;
+                                $dropped++;
                                 continue;
                             }
                             $fieldValues[$column] = is_scalar($val) ? (string) $val : '';
@@ -2154,24 +2185,38 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                 $data = array_filter($data, static fn(string $col): bool => isset($columns[$col]), ARRAY_FILTER_USE_KEY);
                 $data = array_merge($data, $fieldValues);
 
+                // Skip keeps someone already there as they are; Overwrite keeps their
+                // own showemail/showurl choices.
+                $update = null;
+                if ($options->conflictStrategy !== 'skip') {
+                    $update = $data;
+                    unset($update['email'], $update['showemail'], $update['showurl']);
+                }
+                $listingId = (int) $listingIdMap[$srcListingId];
+                $dbprefix  = (string) ($storage['dbprefix'] ?? $memberTable);
+
                 try {
-                    if ($exists) {
-                        // Overwrite keeps the member's own showemail/showurl choices.
-                        $update = $data;
-                        unset($update['email'], $update['showemail'], $update['showurl']);
-                        $set = implode(', ', array_map(static fn(string $col): string => "`{$col}`=:{$col}", array_keys($update)));
-                        $target->prepare("UPDATE `{$memberTable}` SET {$set} WHERE email=:email")
-                               ->execute($update + ['email' => $email]);
-                        $tally['updated']++;
-                    } else {
-                        $cols = implode(', ', array_map(static fn(string $col): string => "`{$col}`", array_keys($data)));
-                        $vals = implode(', ', array_map(static fn(string $col): string => ':' . $col, array_keys($data)));
-                        $target->prepare("INSERT INTO `{$memberTable}` ({$cols}) VALUES ({$vals})")
-                               ->execute($data);
-                        $tally['created']++;
-                    }
+                    [$locked, $saved] = $locks->forAddresses(
+                        [[$listingId, $email]],
+                        static fn(): string => $writer->save($target, $memberTable, $listingId, $dbprefix, $email, $data, $update),
+                    );
                 } catch (\Throwable $e) {
+                    // This member wasn't added or updated; the rest go on.
                     $errors[] = "Member '{$email}': " . $e->getMessage();
+                    continue;
+                }
+
+                if ($locked === ImportLocks::LOST) {
+                    $this->loseRunLock(ImportLocks::RUN_LOCK_LOST_MEMBERS);
+                    break 2;
+                }
+                if ($locked === ImportLocks::BUSY) {
+                    $skippedItems[] = ['label' => $email, 'reason' => ImportLocks::MEMBER_ADDRESS_BUSY];
+                    continue;
+                }
+                $tally[$countAs[$saved]]++;
+                if ($saved !== MemberImportWrite::KEPT) {
+                    $droppedValues += $dropped;
                 }
             }
 
@@ -4304,7 +4349,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             }
 
             if ($locked === ImportLocks::LOST) {
-                $this->runLockLost = true;
+                $this->loseRunLock(self::RUN_LOCK_LOST);
                 break;
             }
             if ($locked === ImportLocks::BUSY) {
@@ -5880,8 +5925,10 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         }
 
         // enth_ schema: MemberRepo reads {dbprefix}members, with additional_ columns.
-        $table          = $isOwned ? $dbtable : $dbtable . 'members';
-        $entry['table'] = $table;
+        $table             = $isOwned ? $dbtable : $dbtable . 'members';
+        $entry['table']    = $table;
+        // What the registry calls it, for the address clean-up (MemberRepo's own name).
+        $entry['dbprefix'] = $dbtable;
         $wanted         = array_map(
             static fn(array $f): string => $isOwned ? $f['name'] : 'additional_' . $f['name'],
             $fields,
