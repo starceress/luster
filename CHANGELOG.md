@@ -57,6 +57,9 @@ release page.
   lives.
 
 **Fixed:**
+- **The Emails page tells you when KIM members can't set a password.** It's meant to point out
+  a KIM Sign-Up Approved email with no password link in it, or a missing KIM Reset page, but it
+  never noticed KIM was switched on, so those notes never showed up. They do now.
 - **Your Statistics and Affiliates templates stay put now.** If your Statistics template
   started with the same `<div class="fl-stats">` line as Luster's default, the editor showed
   the default instead of your work, and saving anything on the Templates tab then replaced

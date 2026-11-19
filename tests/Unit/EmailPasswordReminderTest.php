@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Luster\Tests\Unit;
 
+use Luster\Addons\Kim\KimAddon;
 use Luster\Controllers\Admin\EmailPasswordController;
 use Luster\Core\Application;
 use Luster\Core\Database;
@@ -188,9 +189,10 @@ final class EmailPasswordReminderTest extends TestCase
         $this->pdo->prepare("INSERT INTO lstr_site_settings (setting_key, setting_value) VALUES ('global_form_url_reset', ?)")->execute([$url]);
     }
 
+    /** Registers KIM the way a real install does: under KimAddon's own key ('Kim'). */
     private function installKim(): void
     {
-        $this->pdo->quiet("INSERT INTO lstr_addons (addon_key) VALUES ('kim')");
+        $this->pdo->prepare('INSERT INTO lstr_addons (addon_key) VALUES (?)')->execute([(new KimAddon())->getKey()]);
     }
 
     /** @return list<array<string,mixed>> */
@@ -278,6 +280,20 @@ final class EmailPasswordReminderTest extends TestCase
 
         self::assertCount(1, $this->notesOfKind('kim_has_no_page'));
         self::assertFalse($this->notesOfKind('email_has_no_link')[0]['has_page']);
+    }
+
+    public function testAKimSiteWithAResetPageIsOnlyToldAboutTheMissingLink(): void
+    {
+        $this->installKim();
+        $this->pdo->quiet("INSERT INTO lstr_site_settings (setting_key, setting_value) VALUES ('kim_url_reset', 'https://fans.test/kim-reset.php')");
+        $this->seed(-1, 'kim_approved', 'Hi', 'You are in.');
+
+        $links = $this->notesOfKind('email_has_no_link');
+
+        self::assertCount(1, $links);
+        self::assertSame(EmailTemplateRepo::TYPE_KIM_APPROVED, $links[0]['type']);
+        self::assertTrue($links[0]['has_page']);
+        self::assertSame([], $this->notesOfKind('kim_has_no_page'));
     }
 
     // -------------------------------------------------------------------------

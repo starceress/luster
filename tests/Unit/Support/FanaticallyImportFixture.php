@@ -179,7 +179,7 @@ trait FanaticallyImportFixture
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NULL,
             UNIQUE (source, entity, external_id, placement))");
         $pdo->exec("CREATE TABLE lstr_addons (addon_key TEXT PRIMARY KEY, version TEXT NOT NULL DEFAULT '1.0.0', installed_at TEXT NULL)");
-        $pdo->exec("INSERT INTO lstr_addons (addon_key) VALUES ('kim')");
+        $pdo->exec("INSERT INTO lstr_addons (addon_key) VALUES ('Kim')");
     }
 
     /** An in-memory PDO that records statements and can be told to fail some (TracingPdo::$failOn). */

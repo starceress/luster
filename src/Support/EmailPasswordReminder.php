@@ -215,7 +215,7 @@ final class EmailPasswordReminder
             $site         = new SiteSettingsRepo($db);
             $settings     = new ListingSettingsRepo($db);
             $names        = $this->listingNames();
-            $hasKim       = $this->app->isAddonInstalled('kim');
+            $hasKim       = $this->app->isAddonInstalled('Kim');
             $globalReset  = trim((string) ($site->getGlobalFormUrls()['global_form_url_reset'] ?? ''));
             $kimReset     = trim((string) $site->get('kim_url_reset'));
             $notes        = [];
