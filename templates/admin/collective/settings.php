@@ -59,9 +59,9 @@ $_affiliateOn = ($site_settings['collective_affiliate_apply_enabled'] ?? '1') ==
         <div>
           <input id="s-collective-contact-recipient" type="email"
                  name="collective_contact_recipient" class="form" maxlength="255"
-                 placeholder="Defaults to Owner Email"
+                 placeholder="Defaults to Contact Email"
                  value="<?= View::e($site_settings['collective_contact_recipient'] ?? '') ?>">
-          <p class="form-hint">Where collective contact messages are sent. Leave blank to use the Owner Email from General Settings.</p>
+          <p class="form-hint">Where collective contact messages are sent. Leave blank to use the Contact Email from General Settings.</p>
         </div>
       </div>
 

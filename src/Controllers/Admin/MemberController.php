@@ -1702,11 +1702,14 @@ final class MemberController extends AdminController
         }
 
         $approval = null;
+        // Reject only removes the member on the layout with no rejected state; on the
+        // other they stay, in the Rejected tab. The message below says which happened.
+        $rejectRemoved = false;
         try {
             match ($action) {
                 'approve' => $approval = ApprovalEmails::for($this->app)->approveMember($listing, $email),
                 'pending' => $memberRepo->setPending($listing->dbprefix, $email),
-                'reject'  => MemberRemoval::for($this->app)->reject($listingId, $listing->dbprefix, $email),
+                'reject'  => $rejectRemoved = MemberRemoval::for($this->app)->reject($listingId, $listing->dbprefix, $email),
                 'delete'  => MemberRemoval::for($this->app)->remove($listingId, $listing->dbprefix, $email),
             };
         } catch (MemberAddressBusy) {
@@ -1749,9 +1752,17 @@ final class MemberController extends AdminController
             $request->ip(),
         );
 
+        // The bulk approvals say how many emails couldn't be sent; one Approve says
+        // so too, instead of a plain "approved" that hides a failed email.
+        $approveMailFailed = $approval !== null && $approval['mail'] === ApprovalEmails::FAILED;
+
         $label = match ($action) {
-            'approve' => 'Member approved.',
-            'reject'  => 'Member rejected and removed.',
+            'approve' => $approveMailFailed
+                ? "Member approved, but the approval email couldn't be sent."
+                : 'Member approved.',
+            'reject'  => $rejectRemoved
+                ? 'Member rejected and removed.'
+                : "Member rejected. They're in the Rejected tab now.",
             'delete'  => 'Member deleted.',
         };
 
@@ -2044,7 +2055,7 @@ final class MemberController extends AdminController
             $mailer->send($toEmail, $member ? $member->name : '', $finalSubject, $finalBody);
             $session->set('lstr_flash_success', 'Email sent successfully!');
         } catch (\RuntimeException $e) {
-            $session->set('lstr_flash_error', 'The email could not be sent. Check that Owner Email is set in Settings and that your server supports outgoing mail.');
+            $session->set('lstr_flash_error', 'The email could not be sent. Check that Contact Email is set in Settings and that your server supports outgoing mail.');
             $session->set('lstr_email_old', ['subject' => $suffix, 'body' => $body]);
         }
 

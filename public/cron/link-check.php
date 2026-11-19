@@ -63,9 +63,9 @@ if (!$force && $lastRun !== '') {
 $affRepo    = new \Luster\Repositories\AffiliateRepo($db);
 $joinedRepo = new \Luster\Repositories\JoinedListingRepo($db);
 
-$cfg        = $app->getConfig();
-$reciprocal = trim((string) $cfg->get('reciprocal_url', ''));
-$ownerUrl   = rtrim($reciprocal !== '' ? $reciprocal : (string) $cfg->get('app_url', ''), '/');
+// The same address the Link Checker page looks for: the saved Reciprocal URL, or
+// else the Website Public URL.
+$ownerUrl   = \Luster\Support\ReciprocalUrl::resolve($app->getConfig());
 
 $affiliates = $affRepo->getAllForLinkCheck();
 $joined     = $joinedRepo->getAllForLinkCheck();

@@ -13,7 +13,7 @@ declare(strict_types=1);
  Usage: php -d sendmail_path="<php> capture-mail.php <mail file>" -d error_log=<log file>
             member-add-harness.php <scenarios.json> <mail file> <log file>
 
- A scenario: {"schema": "owned"|"enth", "action": "add"|"get"|"overview"|"approve",
+ A scenario: {"schema": "owned"|"enth", "action": "add"|"get"|"overview"|"approve"|"reject",
    "post": {...}, "query": {...},
    "existing": [{"listing": 1, "email": "...", "status": "pending"|"approved"|"rejected", "extra": {"field": "value"}}],
    "templates": [{"fanlisting_id": 1, "type": "approve", "enabled": 1, "subject": "...", "body": "..."}],
@@ -253,7 +253,7 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
     [$app, $pdo, $memberTables] = memberAddFixture($root, $s);
     $_SESSION = ['lstr_admin_id' => 1, 'lstr_admin_username' => 'admin'];
 
-    $isPost  = in_array($s['action'], ['add', 'approve'], true);
+    $isPost  = in_array($s['action'], ['add', 'approve', 'reject'], true);
     $request = new Request($s['query'] ?? [], $s['post'] ?? [], [
         'REQUEST_METHOD' => $isPost ? 'POST' : 'GET', 'REMOTE_ADDR' => '127.0.0.1', 'HTTP_HOST' => 'luster.test',
     ], [], []);
@@ -266,6 +266,7 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
             'add', 'get' => $controller->add($request, []),
             'overview'   => $controller->overview($request, []),
             'approve'    => $controller->approve($request, ['id' => (string) ($s['listing'] ?? 1)]),
+            'reject'     => $controller->reject($request, ['id' => (string) ($s['listing'] ?? 1)]),
         };
     } catch (\Throwable $e) {
         $error = get_class($e) . ': ' . $e->getMessage();

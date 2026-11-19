@@ -40,10 +40,10 @@ $b = rtrim(View::e($base_url), '/');
       <div class="field-row">
         <label class="field-label" for="lc_reciprocal_url">Reciprocal URL</label>
         <div>
-          <?php $_reciprocalUrl = $reciprocal_url !== '' ? $reciprocal_url : rtrim($app_url, '/'); ?>
+          <?php $_reciprocalUrl = $reciprocal_url !== '' ? $reciprocal_url : $reciprocal_default; ?>
           <input type="url" id="lc_reciprocal_url" name="reciprocal_url" class="form" maxlength="500"
                  value="<?= View::e($_reciprocalUrl) ?>">
-          <p class="form-hint">The URL the Link Checker looks for on affiliate pages to confirm they are linking back. Leave this as your site&rsquo;s public URL unless your affiliate pages should link to a different address.</p>
+          <p class="form-hint">The URL the Link Checker looks for on affiliate pages to confirm they are linking back. It starts as your Website Public URL from <a href="<?= $b ?>/admin/settings#panel-general" class="link">Settings &rsaquo; General</a>, which is where affiliates usually link. Only change it if your affiliate pages link to a different address.</p>
         </div>
       </div>
     </div>

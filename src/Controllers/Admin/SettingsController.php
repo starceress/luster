@@ -2031,7 +2031,7 @@ final class SettingsController extends AdminController
 
         $fromEmail = (string) $config->get('owner_email', '');
         if ($fromEmail === '') {
-            $session->set('lstr_flash_error', 'Owner Email is not set. Add it in Settings > General before sending a test.');
+            $session->set('lstr_flash_error', 'Contact Email is not set. Add it in Settings > General before sending a test.');
             return Response::redirect($baseUrl . '/admin/settings#panel-general');
         }
 

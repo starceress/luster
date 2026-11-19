@@ -28,6 +28,7 @@ use Luster\Repositories\ListingRepo;
 use Luster\Repositories\MemberLinkCheckRepo;
 use Luster\Repositories\MemberRepo;
 use Luster\Repositories\SiteSettingsRepo;
+use Luster\Support\ReciprocalUrl;
 
 /**
  * Admin link checker — scans affiliate, joined-listing, and member URLs for dead links
@@ -343,7 +344,11 @@ final class LinkCheckerController extends AdminController
             $updated = $config->all();
             $updated['lc_default_sort'] = $defaultSort;
             $updated['lc_per_page']     = $perPage;
-            $updated['reciprocal_url']  = self::httpsify(rtrim(trim((string) $request->post('reciprocal_url', '')), '/'));
+            // The box shows the Website Public URL until something else is saved. Saving
+            // it unchanged stores nothing, so it keeps following that URL if it changes.
+            // toSave() compares before httpsify(), so an http:// site still counts as unchanged.
+            $reciprocal = ReciprocalUrl::toSave($request->post('reciprocal_url', ''), $config);
+            $updated['reciprocal_url']  = $reciprocal === '' ? '' : self::httpsify($reciprocal);
             $this->writeConfig($updated);
 
             $msg = $request->post('reset_defaults') === '1' ? 'Settings reset to defaults.' : 'Link Checker settings saved.';
@@ -370,7 +375,8 @@ final class LinkCheckerController extends AdminController
                 'lc_default_sort' => (string) ($config->get('lc_default_sort', 'name') ?? 'name'),
                 'lc_per_page'     => max(5, min(100, (int) ($config->get('lc_per_page', 10) ?? 10))),
                 'reciprocal_url'  => (string) ($config->get('reciprocal_url', '') ?? ''),
-                'app_url'         => (string) ($config->get('app_url', '') ?? ''),
+                // What the check uses while no Reciprocal URL is saved: the Website Public URL.
+                'reciprocal_default' => ReciprocalUrl::fallback($config),
                 'cron_enabled'    => $cronEnabled,
                 'cron_token'      => $cronToken,
                 'cron_last_run'   => $cronLastRun,
@@ -1472,14 +1478,11 @@ final class LinkCheckerController extends AdminController
 
     /**
      * Returns the URL to search for in affiliate pages when performing a
-     * reciprocal-link check. Uses the `reciprocal_url` config key when set,
-     * falling back to `app_url`.
+     * reciprocal-link check: the saved Reciprocal URL, or else the Website
+     * Public URL (see ReciprocalUrl).
      */
     private function resolveReciprocalUrl(): string
     {
-        $cfg        = $this->app->getConfig();
-        $reciprocal = trim((string) $cfg->get('reciprocal_url', ''));
-        $base       = $reciprocal !== '' ? $reciprocal : (string) $cfg->get('app_url', '');
-        return rtrim($base, '/');
+        return ReciprocalUrl::resolve($this->app->getConfig());
     }
 }

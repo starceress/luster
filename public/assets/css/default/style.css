@@ -12,20 +12,15 @@
 
 /* ------------------------------------------------------------------------
    CSS CUSTOM PROPERTIES
-   Override these in your own stylesheet to change spacing, shape, and fonts.
-   All fl-* classes reference these variables with fallback defaults.
+   Override these in your own stylesheet to change spacing and shape.
+   These four are the only variables the fl-* classes read. Fonts and colors
+   come from your own page, so style them there.
 ------------------------------------------------------------------------ */
 
 :root {
-  /* Typography - inherit from host */
-  --fl-font-family:   inherit;
-  --fl-font-size:     inherit;
-  --fl-color:         inherit;
-
   /* Spacing and shape - non-color structural defaults */
-  --fl-radius:        3px;
-  --fl-gap:           0.5em;
-  --fl-row-gap:       0.6em;
+  --fl-radius:        3px;   /* corners of the thank-you box, a few buttons and badges */
+  --fl-gap:           0.5em; /* space between form buttons, and between affiliate buttons */
 
   /* Form inputs - structural only */
   --fl-input-padding: 0.35em 0.6em;

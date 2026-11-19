@@ -128,7 +128,11 @@ SQL;
 
     public function testBeforeTheMigrationNoTokensAreIssuedOrAccepted(): void
     {
-        $db   = SqliteDatabase::make(str_replace(",\n    member_stamp   TEXT    NULL", '', self::DDL));
+        // \R matches both line endings: a checkout with Windows line endings has \r\n
+        // in the schema text above, and a plain ",\n" search silently found nothing.
+        $ddl = preg_replace('/,\R\s*member_stamp\s+TEXT\s+NULL/', '', self::DDL, -1, $removed);
+        self::assertSame(1, $removed, 'The member_stamp column should be cut from the schema exactly once.');
+        $db   = SqliteDatabase::make((string) $ddl);
         $repo = new MemberFormSessionRepo($db);
         $service = new MemberFormSessionService($repo);
 

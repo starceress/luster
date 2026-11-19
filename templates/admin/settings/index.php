@@ -180,7 +180,7 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
         </div>
         <?php if ($devices === []): ?>
         <div class="card-body">
-          <p class="form-hint">No remembered devices. Use &ldquo;Keep me signed in&rdquo; on the login form to add one.</p>
+          <p class="form-hint">No remembered devices. Use &ldquo;Remember Me&rdquo; on the login form to add one.</p>
         </div>
         <?php else: ?>
         <div class="table-wrap">

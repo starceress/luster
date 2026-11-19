@@ -480,7 +480,7 @@ final class KimAdminController extends AdminController
 
     /**
      * Approves a pending KIM member and sends the configured approval email.
-     * Email failures are caught and silently ignored so the approval itself is not blocked.
+     * A failed email never undoes the approval; the message says it didn't go.
      */
     public function approve(Request $request, array $params): Response
     {
@@ -496,7 +496,7 @@ final class KimAdminController extends AdminController
             return Response::notFound('KIM member not found.');
         }
 
-        ApprovalEmails::for($this->app)->approveKim($memberId);
+        $approval = ApprovalEmails::for($this->app)->approveKim($memberId);
 
         $activityRepo = new ActivityRepo($db);
         $activityRepo->log(
@@ -507,7 +507,9 @@ final class KimAdminController extends AdminController
         );
 
         $fromFid  = (int) $request->post('from_fid', $member->fanlistingId);
-        $session->set('lstr_flash_success', 'KIM member approved.');
+        $session->set('lstr_flash_success', $approval['mail'] === ApprovalEmails::FAILED
+            ? "KIM member approved, but the approval email couldn't be sent."
+            : 'KIM member approved.');
         $tab = $kimRepo->getTabCounts($fromFid, '')['pending'] > 0 ? 'pending' : 'all';
         return Response::redirect($baseUrl . '/admin/kim?listing_id=' . $fromFid . '&tab=' . $tab);
     }
@@ -840,7 +842,7 @@ final class KimAdminController extends AdminController
             $session->set('lstr_flash_success', 'Email sent to ' . $member->name . '.');
         } catch (\Throwable $e) {
             error_log('[KIM] Email member failed for ' . $member->email . ': ' . $e->getMessage());
-            $session->set('lstr_flash_error', 'The email could not be sent. Check that Owner Email is set in Settings and that your server supports outgoing mail.');
+            $session->set('lstr_flash_error', 'The email could not be sent. Check that Contact Email is set in Settings and that your server supports outgoing mail.');
             $session->set('lstr_email_old', ['subject' => $suffix, 'body' => $body]);
             return Response::redirect($redirectBack);
         }
@@ -1080,8 +1082,9 @@ final class KimAdminController extends AdminController
         $passwordHash = $newPassword !== '' ? password_hash($newPassword, PASSWORD_ARGON2ID) : '';
         $newId = $kimRepo->create($fanlistingId, $name, $email, $url, $passwordHash);
 
+        $approveMailFailed = false;
         if ($approveNow) {
-            ApprovalEmails::for($this->app)->approveKim($newId);
+            $approveMailFailed = ApprovalEmails::for($this->app)->approveKim($newId)['mail'] === ApprovalEmails::FAILED;
         }
 
         $activityRepo = new ActivityRepo($db);
@@ -1092,7 +1095,11 @@ final class KimAdminController extends AdminController
             $request->ip(),
         );
 
-        $session->set('lstr_flash_success', 'KIM entry added' . ($approveNow ? ' and approved.' : ' as pending.'));
+        $session->set('lstr_flash_success', 'KIM entry added' . match (true) {
+            $approveMailFailed => " and approved, but the approval email couldn't be sent.",
+            $approveNow        => ' and approved.',
+            default            => ' as pending.',
+        });
         return Response::redirect($baseUrl . '/admin/kim?listing_id=' . $fanlistingId);
     }
 

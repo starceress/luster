@@ -248,6 +248,49 @@ final class MemberControllerAddTest extends TestCase
         }
     }
 
+    /** One Approve says when its email didn't go, the way the bulk approvals do. */
+    public function testTheApproveButtonSaysWhenTheApprovalEmailCouldntBeSent(): void
+    {
+        $existing = [['listing' => 1, 'email' => 'kai@example.com', 'name' => 'Kai', 'url' => 'https://kai.test/', 'country' => 'Japan', 'status' => 'pending']];
+        $approve  = ['action' => 'approve', 'listing' => 1, 'post' => ['member_email' => 'kai@example.com'], 'existing' => $existing, 'smtp_fail' => true];
+
+        $results = $this->runScenarios([
+            'owned' => ['schema' => 'owned'] + $approve,
+            'enth'  => ['schema' => 'enth'] + $approve,
+        ]);
+
+        foreach ($results as $case => $r) {
+            self::assertNull($r['error'], $case);
+            self::assertSame("Member approved, but the approval email couldn't be sent.", $r['flash_success'], $case);
+            self::assertSame('approved', self::statusOf($r['members'][1][0]), $case . ': the approval stands');
+            self::assertSame([], $r['mails'], $case);
+        }
+    }
+
+    /**
+     * Reject only removes the member on the layout with no rejected state. On the
+     * other they stay, in the Rejected tab, and the message says so.
+     */
+    public function testTheRejectButtonSaysWhetherTheMemberWasRemoved(): void
+    {
+        $existing = [['listing' => 1, 'email' => 'kai@example.com', 'name' => 'Kai', 'url' => 'https://kai.test/', 'country' => 'Japan', 'status' => 'pending']];
+        $reject   = ['action' => 'reject', 'listing' => 1, 'post' => ['member_email' => 'kai@example.com'], 'existing' => $existing];
+
+        $results = $this->runScenarios([
+            'owned' => ['schema' => 'owned'] + $reject,
+            'enth'  => ['schema' => 'enth'] + $reject,
+        ]);
+
+        self::assertNull($results['owned']['error']);
+        self::assertSame("Member rejected. They're in the Rejected tab now.", $results['owned']['flash_success']);
+        self::assertCount(1, $results['owned']['members'][1]);
+        self::assertSame('rejected', self::statusOf($results['owned']['members'][1][0]));
+
+        self::assertNull($results['enth']['error']);
+        self::assertSame('Member rejected and removed.', $results['enth']['flash_success']);
+        self::assertSame([], $results['enth']['members'][1]);
+    }
+
     // ------------------------------------------------------------------
     // Additional fields
     // ------------------------------------------------------------------

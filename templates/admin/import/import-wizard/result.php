@@ -346,6 +346,12 @@ $hasErr  = $result->hasErrors();
     </div>
   </div>
 <?php endif; ?>
+<?php if ($source === 'fanatically'): ?>
+  <div class="callout callout-info">
+    <?= View::icon('template') ?>
+    <div><strong>Your templates come over separately.</strong> This import brought your data. To bring your Fanatically templates (stats, forms, thank-you messages, pages and emails) too, upload a ZIP of your Fanatically folder to <a href="<?= $b ?>/admin/import/fanatically/templates" class="link">Import Fanatically Templates</a>.</div>
+  </div>
+<?php endif; ?>
 <!-- ──── ACTIONS ────────────────────────────────────────────────────── -->
 <div class="actions-row actions-row--wrap" style="justify-content:space-between;margin-top:1.5rem">
   <a href="<?= $b ?>/admin/import" class="btn btn-secondary">&larr; Run Another Import </a>

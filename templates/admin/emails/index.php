@@ -766,7 +766,7 @@ $oldBodyE    = htmlspecialchars($old_body ?? '', ENT_QUOTES, 'UTF-8');
               <?php if (($from_email_val ?? '') !== ''): ?>
                 <span class="composer-email">&lt;<?= View::e($from_email_val) ?>&gt;</span>
               <?php else: ?>
-                <span><a href="<?= $b ?>/admin/settings#panel-general" class="link">Set Owner Email in Settings</a></span>
+                <span><a href="<?= $b ?>/admin/settings#panel-general" class="link">Set Contact Email in Settings</a></span>
               <?php endif; ?>
             </div>
           </div>

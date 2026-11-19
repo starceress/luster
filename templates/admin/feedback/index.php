@@ -18,7 +18,7 @@ use Luster\Core\View;
 
 <?php if ($sender_warning === 'strong'): ?>
 <div class="alert alert-warning">
-  <?= View::icon('alert') ?> <strong>Owner Email is not set.</strong>
+  <?= View::icon('alert') ?> <strong>Contact Email is not set.</strong>
   Your report may not be delivered. Set it in <a href="<?= View::e($base_url) ?>/admin/settings#panel-general" class="link">Settings &rsaquo; General</a>, or use the copy fallback below the form.
 </div>
 <?php endif; ?>

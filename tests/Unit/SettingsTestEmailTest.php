@@ -110,7 +110,8 @@ final class SettingsTestEmailTest extends TestCase
     {
         $message = $this->makeMissingOwnerEmailFlash();
 
-        self::assertStringContainsString('Owner Email', $message);
+        // The Settings box is called Contact Email, so the message uses that name.
+        self::assertStringContainsString('Contact Email', $message);
         self::assertStringContainsString('Settings', $message);
     }
 
@@ -154,6 +155,6 @@ final class SettingsTestEmailTest extends TestCase
 
     private function makeMissingOwnerEmailFlash(): string
     {
-        return 'Owner Email is not set. Add it in Settings > General before sending a test.';
+        return 'Contact Email is not set. Add it in Settings > General before sending a test.';
     }
 }

@@ -68,7 +68,7 @@ $snip = static function(array $lines): string {
 
       <?php $_s = $snip([
           '<?php',
-          '// Enable collective affiliate applications in Admin → Settings',
+          '// Enable collective affiliate applications in Admin → Collective → Collective Settings',
           '$luster_fanlisting_id = 0; // collective affiliate application',
           "require LUSTER_EMBED . '/affiliate-apply.php';",
       ]); ?>
