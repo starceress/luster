@@ -391,7 +391,7 @@ final class FanaticallySkipAndOverwriteTest extends TestCase
             id INTEGER PRIMARY KEY AUTOINCREMENT, subject TEXT NOT NULL DEFAULT '', url TEXT NOT NULL DEFAULT '', image TEXT NULL,
             category TEXT NOT NULL DEFAULT '', type TEXT NOT NULL DEFAULT 'wanted', description TEXT NULL, added_at TEXT NULL,
             sort_order INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1)");
-        $tgt->exec("INSERT INTO lstr_addons (addon_key) VALUES ('wishlist')");
+        $tgt->exec("INSERT INTO lstr_addons (addon_key) VALUES ('Wishlist')");
         return $tgt;
     }
 

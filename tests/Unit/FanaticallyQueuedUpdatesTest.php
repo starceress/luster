@@ -481,7 +481,7 @@ final class FanaticallyQueuedUpdatesTest extends TestCase
         $tgt->exec("CREATE TABLE lstr_categories (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL COLLATE NOCASE,
             slug TEXT NOT NULL DEFAULT '', parent_id INTEGER NULL, source TEXT NOT NULL DEFAULT 'custom',
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)");
-        $tgt->exec("INSERT INTO lstr_addons (addon_key) VALUES ('wishlist'), ('adoption')");
+        $tgt->exec("INSERT INTO lstr_addons (addon_key) VALUES ('Wishlist'), ('Adoption')");
 
         $options = self::SKIP + [
             'import_affiliates' => '1', 'import_codes' => '1', 'import_joined' => '1', 'import_wishlist' => '1',
