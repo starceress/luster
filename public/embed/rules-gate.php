@@ -7,8 +7,11 @@
  page to enforce a "read and agree to the rules" step. Returns the rules
  gate HTML (checkbox or button) if the fan has not yet agreed to the current
  rule version, or an empty string if no gate is needed (rules disabled, no
- rules set, or already agreed this session). Requires the Rules add-on to be
- installed.
+ rules set, or already agreed this session).
+
+ While the Rules add-on is switched off (Disable on the Add-ons page), this
+ always gives back and prints exactly nothing, so a page that shows the join
+ form when the gate is empty shows it. The saved rules stay put.
 */
 
 declare(strict_types=1);
@@ -53,6 +56,18 @@ defined('LUSTER_BASE') || define('LUSTER_BASE', $_lusterRoot);
 
 /** @var \Luster\Core\Application $_lusterApp */
 $_lusterApp = require $_lusterRoot . '/bootstrap.php';
+
+// Switched off: exactly nothing, whatever rules are saved, so "no gate, show the
+// join form" still works, and an agreement sent from a tab opened earlier is
+// never handed to the controller. Before the session starts, so a switched-off
+// gate doesn't start one either.
+if (!$_lusterApp->isAddonInstalled('Rules')) {
+    if ($luster_return ?? false) {
+        return '';
+    }
+    return;
+}
+
 $_lusterSessionError = View::startEmbedSession($_lusterApp->getSession());
 if ($_lusterSessionError !== null) {
     if ($luster_return ?? false) {

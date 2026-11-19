@@ -5,8 +5,11 @@
 
  Embeddable wishlist page. Renders the collective-wide fanlisting wishlist
  (not per-listing) with optional type filtering (wanted/top/granted) and
- pagination. Requires the Wishlist add-on to be installed. When showing all
- types, entries are grouped by type with section headers.
+ pagination. When showing all types, entries are grouped by type with section
+ headers.
+
+ While the Wishlist add-on is switched off (Disable on the Add-ons page), this
+ prints nothing. The saved wishlist stays put.
 */
 
 declare(strict_types=1);
@@ -33,6 +36,16 @@ if (!is_file($_lusterRoot . '/vendor/autoload.php') || !is_file($_lusterRoot . '
 }
 
 $_app = require $_lusterRoot . '/bootstrap.php';
+
+// Switched off: nothing on the page. Before the session starts, so a
+// switched-off wishlist doesn't start one either.
+if (!$_app->isAddonInstalled('Wishlist')) {
+    if ($luster_return ?? false) {
+        return '';
+    }
+    return;
+}
+
 $_lusterSessionError = View::startEmbedSession($_app->getSession());
 if ($_lusterSessionError !== null) {
     if ($luster_return ?? false) {

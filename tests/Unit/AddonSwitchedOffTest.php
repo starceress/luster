@@ -335,7 +335,7 @@ final class AddonSwitchedOffTest extends TestCase
     }
 
     /** @return array<string, array{0: bool}> */
-    public static function kimSwitch(): array
+    public static function switchedOnOrOff(): array
     {
         return [
             'switched off' => [false],
@@ -343,7 +343,7 @@ final class AddonSwitchedOffTest extends TestCase
         ];
     }
 
-    /** @dataProvider kimSwitch */
+    /** @dataProvider switchedOnOrOff */
     public function testTheKimControllersOnlyTakeFormsWhileSwitchedOn(bool $on): void
     {
         $r = $this->runOne(self::scenario([
@@ -372,5 +372,160 @@ final class AddonSwitchedOffTest extends TestCase
         self::assertSame('', $r['mail']);
         self::assertSame(1, $r['form_entries'], 'and the sign-up form was not used up');
         self::assertSame(0, $r['rate_limits']);
+    }
+
+    // -------------------------------------------------------------------------
+    // News Feed, Wishlist and the rules gate
+    // -------------------------------------------------------------------------
+
+    /** What each snippet shows for listing 1 while its add-on is on. */
+    private const SHOWS = [
+        'newsfeed'            => 'Moon News',
+        'collective-newsfeed' => 'Collective News',
+        'wishlist'            => 'A Wished Subject',
+        'rules-gate'          => 'Be kind to the moon.',
+    ];
+
+    /**
+     * The three add-ons' tables (SQLite stand-ins for what their install() makes), each
+     * with something to show: news for listing 1 and for the collective, a wish, and
+     * rules for listing 1 that ask the fan to agree.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private static function listsAndRules(): array
+    {
+        return [
+            ['do' => 'sql', 'sql' => "CREATE TABLE lstr_newsfeed (id INTEGER PRIMARY KEY AUTOINCREMENT, fanlisting_id INTEGER NULL, title TEXT NOT NULL,
+                body TEXT NOT NULL, category TEXT NOT NULL DEFAULT '', author TEXT NOT NULL DEFAULT '', posted_at TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"],
+            ['do' => 'sql', 'sql' => "INSERT INTO lstr_newsfeed (fanlisting_id, title, body, posted_at) VALUES (1, 'Moon News', 'News for the moon.', '2026-11-01 10:00:00')"],
+            ['do' => 'sql', 'sql' => "INSERT INTO lstr_newsfeed (fanlisting_id, title, body, posted_at) VALUES (NULL, 'Collective News', 'News for everyone.', '2026-11-02 10:00:00')"],
+            ['do' => 'sql', 'sql' => "CREATE TABLE lstr_wishlist (id INTEGER PRIMARY KEY AUTOINCREMENT, subject TEXT NOT NULL DEFAULT '', url TEXT NOT NULL DEFAULT '',
+                image TEXT NULL, category TEXT NOT NULL DEFAULT '', type TEXT NOT NULL DEFAULT 'wanted', description TEXT NULL, added_at TEXT NULL,
+                sort_order INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1)"],
+            ['do' => 'sql', 'sql' => "INSERT INTO lstr_wishlist (subject, type) VALUES ('A Wished Subject', 'wanted')"],
+            ['do' => 'sql', 'sql' => "CREATE TABLE lstr_rules (id INTEGER PRIMARY KEY AUTOINCREMENT, fanlisting_id INTEGER NOT NULL UNIQUE, body TEXT NOT NULL,
+                enabled INTEGER NOT NULL DEFAULT 1, list_style TEXT NOT NULL DEFAULT 'numbered', gate_type TEXT NOT NULL DEFAULT 'checkbox',
+                gate_label TEXT NOT NULL DEFAULT '', title TEXT NOT NULL DEFAULT '', version INTEGER NOT NULL DEFAULT 1,
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"],
+            ['do' => 'sql', 'sql' => "INSERT INTO lstr_rules (fanlisting_id, body) VALUES (1, 'Be kind to the moon.')"],
+        ];
+    }
+
+    /** @return list<array<string, mixed>> The four snippets for listing 1, as a page draws them. */
+    private static function listAndRulesDraws(bool $echo): array
+    {
+        return array_map(static fn(string $embed): array => ['do' => 'embed', 'embed' => $embed, 'echo' => $echo], array_keys(self::SHOWS));
+    }
+
+    /** @return array<string, array{0: string, 1: list<string>}> Each add-on, and its snippets. */
+    public static function listAddons(): array
+    {
+        return [
+            'News Feed' => ['Newsfeed', ['newsfeed', 'collective-newsfeed']],
+            'Wishlist'  => ['Wishlist', ['wishlist']],
+            'Rules'     => ['Rules', ['rules-gate']],
+        ];
+    }
+
+    /**
+     * @dataProvider listAddons
+     * @param list<string> $its
+     */
+    public function testASwitchedOffAddonsSnippetsShowNothingAndTheOthersCarryOn(string $key, array $its): void
+    {
+        $r = $this->runOne(self::scenario([
+            ...self::listsAndRules(),
+            ['do' => 'addon_off', 'key' => $key],
+            ...self::listAndRulesDraws(false),
+            ...self::listAndRulesDraws(true),
+        ]));
+
+        self::assertNull($r['error']);
+        self::assertCount(8, $r['embeds']);
+        $embeds = array_keys(self::SHOWS);
+        foreach ($r['embeds'] as $i => $drawn) {
+            $embed = $embeds[$i % 4];
+            $how   = $i < 4 ? 'given back' : 'printed';
+            if (in_array($embed, $its, true)) {
+                self::assertSame('', $drawn['html'], "{$embed} ({$how}) gives back nothing while {$key} is off");
+                self::assertSame('', $drawn['printed'], "{$embed} ({$how}) prints nothing while {$key} is off");
+                continue;
+            }
+            self::assertStringContainsString(self::SHOWS[$embed], $drawn['html'] . $drawn['printed'], "{$embed} ({$how}) still shows: only {$key} is off");
+        }
+    }
+
+    public function testSwitchingThemBackOnBringsThemBack(): void
+    {
+        $r = $this->runOne(self::scenario([
+            ...self::listsAndRules(),
+            ['do' => 'addon_off', 'key' => 'Newsfeed'],
+            ['do' => 'addon_off', 'key' => 'Wishlist'],
+            ['do' => 'addon_off', 'key' => 'Rules'],
+            ['do' => 'addon_on', 'key' => 'Newsfeed'],
+            ['do' => 'addon_on', 'key' => 'Wishlist'],
+            ['do' => 'addon_on', 'key' => 'Rules'],
+            ...self::listAndRulesDraws(false),
+        ]));
+
+        self::assertNull($r['error']);
+        foreach (array_keys(self::SHOWS) as $i => $embed) {
+            self::assertStringContainsString(self::SHOWS[$embed], $r['embeds'][$i]['html'], "{$embed} is back");
+        }
+    }
+
+    /** @dataProvider switchedOnOrOff */
+    public function testAnAgreementSentWhileRulesIsOffRecordsNothing(bool $on): void
+    {
+        $r = $this->runOne(self::scenario([
+            ...self::listsAndRules(),
+            ['do' => 'embed', 'embed' => 'rules-gate'],
+            ...($on ? [] : [['do' => 'addon_off', 'key' => 'Rules']]),
+            ['do' => 'embed_post', 'embed' => 'rules-gate', 'post' => ['agree' => '1']],
+        ]));
+
+        self::assertNull($r['error']);
+        self::assertStringContainsString(self::SHOWS['rules-gate'], $r['embeds'][0]['html'], 'The gate was showing');
+        if ($on) {
+            self::assertTrue($r['exited'], 'On: handled, and sent on to the join form');
+            self::assertSame(['lstr_rules_agreed_1'], $r['rules_agreed']);
+            return;
+        }
+        self::assertFalse($r['exited'], 'Off: the snippet stops before it handles the form, so nothing redirects');
+        self::assertSame('', $r['embeds'][1]['html'], 'and it gives back nothing');
+        self::assertSame('', $r['embeds'][1]['printed']);
+        self::assertSame([], $r['rules_agreed'], 'and no agreement is recorded');
+    }
+
+    /** @dataProvider switchedOnOrOff */
+    public function testTheRulesControllerOnlyRecordsAnAgreementWhileSwitchedOn(bool $on): void
+    {
+        $r = $this->runOne(self::scenario([
+            ...self::listsAndRules(),
+            ...($on ? [] : [['do' => 'addon_off', 'key' => 'Rules']]),
+            ['do' => 'rules_agree'],
+        ]));
+
+        self::assertNull($r['error']);
+        self::assertSame($on ? ['lstr_rules_agreed_1'] : [], $r['rules_agreed']);
+    }
+
+    /** @dataProvider switchedOnOrOff */
+    public function testAJoinNeedsNoAgreementWhileRulesIsOff(bool $on): void
+    {
+        $r = $this->runOne(self::scenario([
+            ...self::listsAndRules(),
+            ...($on ? [] : [['do' => 'addon_off', 'key' => 'Rules']]),
+            ['do' => 'join', 'email' => 'joiner@x.test'],
+        ]));
+
+        self::assertNull($r['error']);
+        self::assertSame(
+            $on ? [] : ['Joined Fan'],
+            array_column($r['members'][1], 'name'),
+            $on ? 'On: the rules are really there, so a join without agreeing is turned away' : 'Off: the join goes through',
+        );
     }
 }

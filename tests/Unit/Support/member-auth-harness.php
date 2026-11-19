@@ -38,6 +38,7 @@ use Luster\Addons\Kim\Controllers\KimUpdateController;
 use Luster\Addons\Kim\KimMemberRepo;
 use Luster\Addons\Kim\KimPasswordResetRepo;
 use Luster\Addons\Kim\KimSignIn;
+use Luster\Addons\Rules\Controllers\RulesPublicController;
 use Luster\Controllers\Admin\AffiliateController;
 use Luster\Controllers\Admin\AuthController;
 use Luster\Controllers\Admin\GlobalCodesController;
@@ -574,6 +575,8 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
             'exited'         => $exited,
             // FormGuard entries still in the session: a form shown and not used up yet.
             'form_entries'   => count((array) ($_SESSION[FormGuard::SESSION_KEY] ?? [])),
+            // Each listing whose rules this visitor has agreed to, as the rules gate saves it.
+            'rules_agreed'   => array_values(array_filter(array_keys($_SESSION), static fn($k): bool => str_starts_with((string) $k, 'lstr_rules_agreed_'))),
             'rate_limits'    => (int) $pdo->query('SELECT COUNT(*) FROM lstr_rate_limits')->fetchColumn(),
         ];
     };
@@ -995,6 +998,10 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
                     break;
                 case 'addon_on':
                     $pdo->prepare('INSERT INTO lstr_addons (addon_key) VALUES (?)')->execute([(string) $step['key']]);
+                    break;
+                case 'rules_agree':
+                    // The rules gate's "I agree", sent straight to its controller.
+                    (new RulesPublicController($app))->agree($post(['agree' => '1']), ['id' => (string) $listing]);
                     break;
 
                 // ---- KIM ----

@@ -4,10 +4,12 @@
  Copyright (c) 2026 Star (https://dreamesque.net)
 
  Embeddable collective newsfeed. Renders the site-wide newsfeed with
- pagination, using the admin-editable collective news template. Requires
- the Newsfeed add-on to be installed. Each entry can optionally show category
- tags. The feed only includes entries where fanlisting_id IS NULL (collective
- scope).
+ pagination, using the admin-editable collective news template. Each entry
+ can optionally show category tags. The feed only includes entries where
+ fanlisting_id IS NULL (collective scope).
+
+ While the News Feed add-on is switched off (Disable on the Add-ons page),
+ this prints nothing. The saved news stays put.
 */
 
 declare(strict_types=1);
@@ -37,6 +39,14 @@ defined('LUSTER_BASE') || define('LUSTER_BASE', $_lusterRoot);
 
 /** @var \Luster\Core\Application $_lusterApp */
 $_lusterApp = require $_lusterRoot . '/bootstrap.php';
+
+// Switched off: nothing on the page.
+if (!$_lusterApp->isAddonInstalled('Newsfeed')) {
+    if ($luster_return ?? false) {
+        return '';
+    }
+    return;
+}
 
 // ---------------------------------------------------------------------------
 // 2. Resolve optional parameters

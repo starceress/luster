@@ -32,10 +32,25 @@ use Luster\Repositories\SiteSettingsRepo;
  *
  * When the admin updates the rule body, the version increments and any stored
  * session value will no longer match, requiring the fan to re-agree.
+ *
+ * Never while the Rules add-on is switched off: public/embed/rules-gate.php calls
+ * agree() itself, not through the route, so both check (see switchedOff()).
  */
 final class RulesPublicController
 {
+    private const NO_RULES = 'Rules not found.';
+
     public function __construct(private readonly Application $app) {}
+
+    /**
+     * True while Disable on the Add-ons page has Rules switched off. The route is
+     * gone then, but the rules gate snippet calls this controller directly, so
+     * agree() checks too: no agreement is recorded.
+     */
+    private function switchedOff(): bool
+    {
+        return !$this->app->isAddonInstalled('Rules');
+    }
 
     // -----------------------------------------------------------------------
     // POST /rules/{id}/agree  (CSRF validated by CsrfMiddleware)
@@ -49,6 +64,10 @@ final class RulesPublicController
      */
     public function agree(Request $request, array $params): Response
     {
+        if ($this->switchedOff()) {
+            return Response::notFound(self::NO_RULES);
+        }
+
         $listingId = (int) ($params['id'] ?? 0);
         $ruleSet   = $this->requireActiveRules($listingId);
 
@@ -103,7 +122,7 @@ final class RulesPublicController
     private function requireActiveRules(int $listingId): mixed
     {
         $ruleSet = $this->resolveActiveRules($listingId);
-        return $ruleSet ?? Response::notFound('Rules not found.');
+        return $ruleSet ?? Response::notFound(self::NO_RULES);
     }
 
     /**
