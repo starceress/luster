@@ -133,10 +133,8 @@ final class FanaticallyImagesTest extends TestCase
     private function import(PDO $src, PDO $tgt, array $options, ?callable $transfer = null): ImportResult
     {
         $adapter = new FanaticallyImportSource($this->publicDir, $transfer ?? $this->web([]));
-        [$runLock, $addressLock] = $this->importLocks($tgt);
-        $adapter->useLocks($runLock, $addressLock);
 
-        return $runLock->run(fn(): ImportResult => $adapter->run($src, $tgt, $this->options($options)));
+        return $this->runLocked($adapter, $src, $tgt, $this->options($options));
     }
 
     private function stored(string $folder, ?string $file): ?string

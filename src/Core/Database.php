@@ -94,6 +94,8 @@ final class Database
      * ListingRepo::provisionMemberTable() and updateDbPrefix(), Delete Listing, and
      * ImportController after every import run, including one that failed partway (the
      * sources write through this connection's PDO, so they can't call it themselves).
+     * An import step that changes members also calls it first, through
+     * ImportLocks::forgetTables(), because its address clean-up asks about the table.
      *
      * @throws RuntimeException if the name isn't a valid table name.
      * @throws \PDOException    for any error other than "no such table".

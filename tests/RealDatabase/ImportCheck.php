@@ -11,6 +11,7 @@ use Luster\Core\Database;
 use Luster\Import\EnthusiastImportSource;
 use Luster\Import\FanaticallyImportSource;
 use Luster\Import\FanaticallySourceKey;
+use Luster\Import\ImportLocks;
 use Luster\Import\ImportOptions;
 use Luster\Import\ImportResult;
 use Luster\Import\ImportSourceInterface;
@@ -22,6 +23,7 @@ use Luster\Repositories\ImportRecordRepo;
 use Luster\Repositories\ListingRepo;
 use Luster\Repositories\TemplateRevisionRepo;
 use Luster\Support\FanaticallyBridgeResolver;
+use Luster\Support\MemberAddressHandover;
 use Luster\Support\MemberAddressLock;
 use Luster\Support\MemberTableClaims;
 
@@ -316,16 +318,17 @@ final class ImportCheck
         ];
 
         // As the import page runs it: holding the run lock, with the address lock for
-        // queued updates, both on the import's own connection.
+        // queued updates, all on the import's own connection.
         $db          = $site->luster();
         $target      = $db->pdo();
         $runLock     = new MemberTableClaims($db, 'realdb-check');
         $addressLock = new MemberAddressLock($db, 'realdb-check');
+        $locks       = new ImportLocks($db, $runLock, $addressLock, new MemberAddressHandover($db, $site->config()));
         // Any picture goes into the throwaway site's uploads folder, never this checkout's.
         $publicDir   = $site->root . '/public';
-        $import      = static function (\PDO $source, string $strategy) use ($target, $runLock, $addressLock, $choices, $publicDir): ImportResult {
+        $import      = static function (\PDO $source, string $strategy) use ($target, $runLock, $locks, $choices, $publicDir): ImportResult {
             $adapter = new FanaticallyImportSource($publicDir);
-            $adapter->useLocks($runLock, $addressLock);
+            $adapter->useLocks($locks);
             return $runLock->run(static fn(): ImportResult => $adapter->run($source, $target, ImportOptions::fromPost($choices($strategy))));
         };
         foreach ([['a', 'skip'], ['b', 'skip'], ['a', 'overwrite'], ['b', 'overwrite']] as [$name, $strategy]) {
@@ -495,7 +498,7 @@ final class ImportCheck
 
         self::fanaticallyAddressLock($report, $site, $sources['a'], $import, $addressLock->nameFor($moon, 'fan-a@example.com'));
         self::fanaticallyDeletes($report, $site);
-        self::fanaticallyPictures($report, $site, $sources['a'], $runLock, $addressLock, $moon, $keyOf('a'));
+        self::fanaticallyPictures($report, $site, $sources['a'], $target, $runLock, $locks, $moon, $keyOf('a'));
     }
 
     /**
@@ -512,8 +515,9 @@ final class ImportCheck
         Report $report,
         LusterSite $site,
         \PDO $source,
+        \PDO $target,
         MemberTableClaims $runLock,
-        MemberAddressLock $addressLock,
+        ImportLocks $locks,
         int $moon,
         string $key
     ): void {
@@ -539,10 +543,10 @@ final class ImportCheck
         $source->exec("UPDATE `fanatic_joined` SET image_file = 'images/joined/joined.png' WHERE id = 1");
         $source->exec("UPDATE `fanatic_wishlist` SET image_file = 'images/wishlist/dream.png' WHERE id = 1");
 
-        $target = $site->luster()->pdo();
-        $import = static function (string $strategy) use ($report, $source, $target, $runLock, $addressLock, $publicDir, $oldSite): ?ImportResult {
+        // The connection the locks are on: named locks belong to one connection.
+        $import = static function (string $strategy) use ($report, $source, $target, $runLock, $locks, $publicDir, $oldSite): ?ImportResult {
             $adapter = new FanaticallyImportSource($publicDir);
-            $adapter->useLocks($runLock, $addressLock);
+            $adapter->useLocks($locks);
             $options = ImportOptions::fromPost([
                 'source'            => 'fanatically',
                 'conflict_strategy' => $strategy,

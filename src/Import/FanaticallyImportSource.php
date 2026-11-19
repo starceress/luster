@@ -22,9 +22,6 @@ use Luster\Addons\Wishlist\WishlistAddon;
 use Luster\Models\AdditionalField;
 use Luster\Repositories\ImportRecordRepo;
 use Luster\Repositories\PendingUpdateRepo;
-use Luster\Support\MemberAddressBusy;
-use Luster\Support\MemberAddressLock;
-use Luster\Support\MemberTableClaims;
 use Luster\Support\RequiredColumns;
 use PDO;
 
@@ -39,7 +36,7 @@ use PDO;
  * KIM sign-ups, and adoption applications. Table prefix validation is enforced via
  * assertValidPrefix() before any SQL interpolation.
  */
-final class FanaticallyImportSource implements ImportSourceInterface
+final class FanaticallyImportSource implements ImportSourceInterface, WritesMembers
 {
     private const CHUNK = 500;
 
@@ -235,11 +232,11 @@ final class FanaticallyImportSource implements ImportSourceInterface
      */
     private bool $runLockLost = false;
 
-    /** The lock the caller holds around run() (see useLocks()). Null when none was given. */
-    private ?MemberTableClaims $runLock = null;
-
-    /** The lock each queued request is saved under (see useLocks()). Null when none was given. */
-    private ?MemberAddressLock $addressLock = null;
+    /**
+     * The run lock the caller holds around run(), and the address lock each queued
+     * request is saved under (see useLocks()). Null when none were given.
+     */
+    private ?ImportLocks $locks = null;
 
     /**
      * This Fanatically site's source key (FanaticallySourceKey), worked out at the
@@ -1110,15 +1107,14 @@ final class FanaticallyImportSource implements ImportSourceInterface
     }
 
     /**
-     * The locks the queued-update step works under. $runLock is the one the caller
-     * holds around run(); $addressLock is taken for each member before their
-     * request is read or saved. Both must be on the target connection. Without
-     * them that step writes nothing.
+     * The locks the queued-update step works under: the run lock the caller holds
+     * around run(), and each member's address lock, taken before their request is
+     * read or saved. They must be on the target connection. Without them that step
+     * writes nothing.
      */
-    public function useLocks(MemberTableClaims $runLock, MemberAddressLock $addressLock): void
+    public function useLocks(ImportLocks $locks): void
     {
-        $this->runLock     = $runLock;
-        $this->addressLock = $addressLock;
+        $this->locks = $locks;
     }
 
     /** Whether run() has to stop where it is: see importStopped(). */
@@ -4223,7 +4219,8 @@ final class FanaticallyImportSource implements ImportSourceInterface
             return $row;
         }
 
-        if ($this->runLock === null || $this->addressLock === null) {
+        $locks = $this->locks;
+        if ($locks === null || !$locks->isOn($target)) {
             return $stopped($row, self::QUEUE_NEEDS_LOCKS, count($requests));
         }
         try {
@@ -4291,16 +4288,13 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 $addresses[] = [$listingId, trim($asked)];
             }
 
+            // The run lock is checked after the address-lock attempt, got or not
+            // (ImportLocks::forAddresses()).
             try {
-                $outcome = $this->addressLock->run(
+                [$locked, $outcome] = $locks->forAddresses(
                     $addresses,
-                    fn(): array => $this->runLockStillHeld()
-                        ? $this->queueOneRequest($target, $records, $writer, $request, $options)
-                        : ['lost' => true],
+                    fn(): array => $this->queueOneRequest($target, $records, $writer, $request, $options),
                 );
-            } catch (MemberAddressBusy) {
-                // The attempt that failed may be the one that dropped the run lock.
-                $outcome = $this->runLockStillHeld() ? ['skip' => self::QUEUE_ADDRESS_BUSY] : ['lost' => true];
             } catch (\Throwable $e) {
                 // A read under the lock failed. Nothing was written for this member,
                 // and nothing more is in this step.
@@ -4309,9 +4303,13 @@ final class FanaticallyImportSource implements ImportSourceInterface
                 break;
             }
 
-            if (isset($outcome['lost'])) {
+            if ($locked === ImportLocks::LOST) {
                 $this->runLockLost = true;
                 break;
+            }
+            if ($locked === ImportLocks::BUSY) {
+                $skip($row, $label, self::QUEUE_ADDRESS_BUSY);
+                continue;
             }
             if (isset($outcome['skip'])) {
                 $skip($row, $label, $outcome['skip']);
@@ -4483,16 +4481,6 @@ final class FanaticallyImportSource implements ImportSourceInterface
     private static function requestFingerprint(int $listingId, string $email, string $changesJson): string
     {
         return hash('sha256', $listingId . "\0" . strtolower(trim($email)) . "\0" . $changesJson);
-    }
-
-    /** Whether the caller's run lock is still held. A check that fails counts as not held. */
-    private function runLockStillHeld(): bool
-    {
-        try {
-            return $this->runLock !== null && $this->runLock->stillHeld();
-        } catch (\Throwable) {
-            return false;
-        }
     }
 
     // -----------------------------------------------------------------------

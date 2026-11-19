@@ -9,8 +9,6 @@ use Luster\Core\Database;
 use Luster\Import\FanaticallyImportSource;
 use Luster\Import\ImportOptions;
 use Luster\Import\ImportResult;
-use Luster\Support\MemberAddressLock;
-use Luster\Support\MemberTableClaims;
 use PDO;
 
 /**
@@ -24,6 +22,8 @@ use PDO;
  */
 trait FanaticallyImportFixture
 {
+    use RunsLockedImports;
+
     private function makePdo(): PDO
     {
         $pdo = new PDO('sqlite::memory:');
@@ -249,23 +249,7 @@ trait FanaticallyImportFixture
      */
     private function runImport(PDO $src, PDO $tgt, ImportOptions $options, ?string $publicDir = null): ImportResult
     {
-        $adapter = new FanaticallyImportSource($publicDir);
-        [$runLock, $addressLock] = $this->importLocks($tgt);
-        $adapter->useLocks($runLock, $addressLock);
-
-        return $runLock->run(static fn(): ImportResult => $adapter->run($src, $tgt, $options));
-    }
-
-    /**
-     * The locks the import page gives an import, on the target's connection.
-     *
-     * @return array{0: MemberTableClaims, 1: MemberAddressLock}
-     */
-    private function importLocks(PDO $tgt): array
-    {
-        $db = $this->database($tgt);
-
-        return [new MemberTableClaims($db, 'fixture'), new MemberAddressLock($db, 'fixture')];
+        return $this->runLocked(new FanaticallyImportSource($publicDir), $src, $tgt, $options);
     }
 
     /** @return array<string,mixed> The result row for one import step */

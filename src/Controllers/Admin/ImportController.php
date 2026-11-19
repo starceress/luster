@@ -27,6 +27,7 @@ use Luster\Import\FanaticallyStockTemplates;
 use Luster\Import\FanaticallyTemplateTranslator;
 use Luster\Import\FanUpdateImportSource;
 use Luster\Import\ImageMigrator;
+use Luster\Import\ImportLocks;
 use Luster\Import\ListingAdminImportSource;
 use Luster\Import\CodeSortSourceKey;
 use Luster\Import\FanaticallySourceKey;
@@ -41,6 +42,7 @@ use Luster\Import\TemplateAddresses;
 use Luster\Import\TemplateRescueGroups;
 use Luster\Import\TemplateRescueReportText;
 use Luster\Import\TemplateRescueScope;
+use Luster\Import\WritesMembers;
 use Luster\Import\ZipTemplateReader;
 use Luster\Repositories\ActivityRepo;
 use Luster\Repositories\EmailTemplateRepo;
@@ -1054,11 +1056,11 @@ final class ImportController extends AdminController
             // nothing else can make or record one until it's done.
             $claims = MemberTableClaims::for($this->app->getDatabase(), $this->app->getConfig());
 
-            // The Fanatically import saves each queued request holding that member's
-            // address lock, and checks it still holds this one after each attempt.
-            // Both are on Luster's own connection, which is the import's target.
-            if ($adapter instanceof FanaticallyImportSource) {
-                $adapter->useLocks($claims, $this->app->getMemberAddressLock());
+            // An importer that changes members does it holding each member's address
+            // lock, and checks it still holds this one after each attempt. All of it
+            // is on Luster's own connection, which is the import's target.
+            if ($adapter instanceof WritesMembers) {
+                $adapter->useLocks(ImportLocks::for($this->app, $claims));
             }
 
             if ($source === 'bellabuffs') {

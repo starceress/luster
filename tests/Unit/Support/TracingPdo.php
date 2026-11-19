@@ -67,7 +67,10 @@ final class TracingPdo extends PDO
      */
     public array $lockAnswers = [];
 
-    /** True: behave like older MySQL, where taking a lock silently drops the last one. */
+    /**
+     * True: behave like older MySQL, where asking for a lock silently drops the one held
+     * first, even when the answer is then a timeout (see SqliteNamedLocks).
+     */
     public bool $oneLockAtATime = false;
 
     /** @var list<string> The named locks currently held. */
@@ -92,24 +95,7 @@ final class TracingPdo extends PDO
         $pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
 
         // MySQL's named locks, scripted through $lockAnswers and $oneLockAtATime.
-        $pdo->sqliteCreateFunction('GET_LOCK', static function (string $name, $timeout) use ($pdo): ?int {
-            if (array_key_exists($name, $pdo->lockAnswers)) {
-                return $pdo->lockAnswers[$name];
-            }
-            $pdo->locksHeld = $pdo->oneLockAtATime ? [$name] : [...$pdo->locksHeld, $name];
-            return 1;
-        });
-        $pdo->sqliteCreateFunction('RELEASE_LOCK', static function (string $name) use ($pdo): ?int {
-            $at = array_search($name, $pdo->locksHeld, true);
-            if ($at === false) {
-                return null;
-            }
-            unset($pdo->locksHeld[$at]);
-            $pdo->locksHeld = array_values($pdo->locksHeld);
-            return 1;
-        });
-        $pdo->sqliteCreateFunction('IS_USED_LOCK', static fn(string $name): ?int => in_array($name, $pdo->locksHeld, true) ? 1 : null);
-        $pdo->sqliteCreateFunction('CONNECTION_ID', static fn(): int => 1);
+        SqliteNamedLocks::register($pdo, $pdo);
 
         return $pdo;
     }
