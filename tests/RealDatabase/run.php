@@ -25,6 +25,7 @@ declare(strict_types=1);
  afterwards, and no email can leave the machine.
 */
 
+use Luster\Tests\RealDatabase\AddonsSwitchedOffCheck;
 use Luster\Tests\RealDatabase\CapitalsCheck;
 use Luster\Tests\RealDatabase\DatabaseServer;
 use Luster\Tests\RealDatabase\DatesCheck;
@@ -68,6 +69,7 @@ try {
     $ids = CapitalsCheck::run($report, $server, $main, $ids);
     PagesCheck::run($report, $main, $ids);
     ScheduledChecksCheck::run($report, $server, $main);
+    AddonsSwitchedOffCheck::run($report, $main, $ids);
     TemplateContractsCheck::run($report, $main, $ids);
     ImportCheck::run($report, $server, $newSite('imports'));
 

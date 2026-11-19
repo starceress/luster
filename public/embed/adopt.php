@@ -6,9 +6,11 @@
  Embeddable adoption application form. Lists every fanlisting that has
  "Available for Adoption" enabled in a dropdown so visitors can apply to
  adopt any of them from a single embedded form. No $luster_fanlisting_id is
- required. Requires the Adoption add-on to be installed. Includes CAPTCHA
- validation and redirects back to the host page with a flash message after
- submission.
+ required. Includes CAPTCHA validation and redirects back to the host page
+ with a flash message after submission.
+
+ While the Adoption add-on is switched off (Disable on the Add-ons page), this
+ prints nothing and takes no applications. The saved applications stay put.
 */
 
 declare(strict_types=1);
@@ -39,6 +41,17 @@ defined('LUSTER_BASE') || define('LUSTER_BASE', $_lusterRoot);
 
 /** @var \Luster\Core\Application $_lusterApp */
 $_lusterApp = $_lusterApp ?? require $_lusterRoot . '/bootstrap.php';
+
+// Switched off: nothing on the page, and a form sent from a tab opened earlier
+// is never handed to the controller, so nothing is saved or emailed. Before the
+// session starts, so a switched-off form doesn't start one either.
+if (!$_lusterApp->isAddonInstalled('Adoption')) {
+    if ($luster_return ?? false) {
+        return '';
+    }
+    return;
+}
+
 $_lusterSessionError = View::startEmbedSession($_lusterApp->getSession());
 if ($_lusterSessionError !== null) {
     if ($luster_return ?? false) {

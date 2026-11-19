@@ -40,11 +40,25 @@ use Luster\Support\SuccessRenderer;
  *   POST /adopt-collective    — validates input for collective form, inserts, redirects.
  *
  * Only available when the listing has for_adoption=1 in lstr_fanlisting_settings
- * and the listing is not inactive.
+ * and the listing is not inactive, and never while the Adoption add-on is switched
+ * off: public/embed/adopt.php calls these methods itself, not through the routes,
+ * so both check (see switchedOff()).
  */
 final class AdoptPublicController
 {
+    private const NOT_ACCEPTING = 'This listing is not accepting adoption applications.';
+
     public function __construct(private readonly Application $app) {}
+
+    /**
+     * True while Disable on the Add-ons page has the add-on switched off. The routes
+     * are gone then, but the adoption snippet calls this controller directly, so
+     * each submit checks too: nothing is saved, emailed or counted.
+     */
+    private function switchedOff(): bool
+    {
+        return !$this->app->isAddonInstalled('Adoption');
+    }
 
     // -----------------------------------------------------------------------
     // POST /adopt/{id}
@@ -59,6 +73,10 @@ final class AdoptPublicController
      */
     public function submit(Request $request, array $params): Response
     {
+        if ($this->switchedOff()) {
+            return Response::notFound(self::NOT_ACCEPTING);
+        }
+
         $listingId     = (int) ($params['id'] ?? 0);
         $baseUrl       = $this->app->getBaseUrl();
         $session       = $this->app->getSession();
@@ -218,6 +236,10 @@ final class AdoptPublicController
      */
     public function collectiveSubmit(Request $request, array $params): Response
     {
+        if ($this->switchedOff()) {
+            return Response::notFound(self::NOT_ACCEPTING);
+        }
+
         $baseUrl       = $this->app->getBaseUrl();
         $config        = $this->app->getConfig();
         $session       = $this->app->getSession();
@@ -392,12 +414,12 @@ final class AdoptPublicController
         $listing     = $listingRepo->getById($listingId);
 
         if ($listing === null || $listing->trouble) {
-            return Response::notFound('This listing is not accepting adoption applications.');
+            return Response::notFound(self::NOT_ACCEPTING);
         }
 
         $settingsRepo = new ListingSettingsRepo($db);
         if (!$settingsRepo->getForAdoption($listingId)) {
-            return Response::notFound('This listing is not accepting adoption applications.');
+            return Response::notFound(self::NOT_ACCEPTING);
         }
 
         return $listing;

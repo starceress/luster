@@ -62,6 +62,7 @@ use Luster\Repositories\CollectiveUpdateTokenRepo;
 use Luster\Repositories\EmailTemplateRepo;
 use Luster\Repositories\FanPasswordResetRepo;
 use Luster\Repositories\MemberFormSessionRepo;
+use Luster\Support\FormGuard;
 use Luster\Support\MemberRemoval;
 use Luster\Support\MemberSignIn;
 use Luster\Support\QueuedUpdateApplier;
@@ -254,9 +255,27 @@ function authFixture(string $root, array $s): array
         id INTEGER PRIMARY KEY AUTOINCREMENT, admin_user_id INTEGER NOT NULL, token_hash TEXT NOT NULL,
         expires_at TEXT NOT NULL, used INTEGER NOT NULL DEFAULT 0, created_at TEXT NULL)");
 
+    // Every add-on switched on, under its real key, the way a fresh install has them.
+    // The "addon_off" step switches one off, the way Disable on the Add-ons page does.
+    $pdo->exec("CREATE TABLE lstr_addons (addon_key TEXT PRIMARY KEY, installed_at TEXT NULL)");
+    foreach (array_keys($app->discoverAddons()) as $key) {
+        $pdo->prepare('INSERT INTO lstr_addons (addon_key) VALUES (?)')->execute([$key]);
+    }
+
     $pdo->statements = [];
 
     return [$app, $pdo];
+}
+
+/**
+ * Application reads which add-ons are on once a request and keeps it. Each step
+ * stands for its own request, so it reads them again.
+ */
+function forgetAddons(Application $app): void
+{
+    static $loaded = null;
+    $loaded ??= new ReflectionProperty(Application::class, 'addonsLoaded');
+    $loaded->setValue($app, false);
 }
 
 function memberTable(string $layout, int $listing): string
@@ -296,9 +315,12 @@ function insertMember(TracingPdo $pdo, string $layout, array $m): void
  *
  * @param array<string, string> $vars The host page's $luster_* values going in.
  * @param string|null $url The address the browser is on, when its query string matters.
- * @return array{html: string, vars: array<string, mixed>} The output, and those values after.
+ * @param bool $echo Let it print, as a page without $luster_return does, instead of giving it back.
+ * @param array<string, string>|null $post A form sent to it (a POST) instead of just opening it.
+ * @return array{html: string, printed: string, vars: array<string, mixed>} What it gave back,
+ *         what it printed (which should be nothing without $echo), and those values after.
  */
-function drawEmbed(Application $app, string $root, string $embed, int $listing, array $vars, ?string $url = null): array
+function drawEmbed(Application $app, string $root, string $embed, int $listing, array $vars, ?string $url = null, bool $echo = false, ?array $post = null): array
 {
     static $tree = null;
     if ($tree === null) {
@@ -310,8 +332,8 @@ function drawEmbed(Application $app, string $root, string $embed, int $listing, 
         file_put_contents($tree . '/config/app.php', "<?php\nreturn [];\n");
         file_put_contents($tree . '/bootstrap.php', "<?php\nreturn \$GLOBALS['lusterHarnessApp'];\n");
         mkdir($tree . '/sessions');
-        foreach (['members.php', 'stats.php', 'update.php', 'collective-update.php'] as $file) {
-            copy($root . '/public/embed/' . $file, $tree . '/public/embed/' . $file);
+        foreach (glob($root . '/public/embed/*.php') ?: [] as $file) {
+            copy($file, $tree . '/public/embed/' . basename($file));
         }
 
         // An embed starts the session, so it has to really be running, with what the
@@ -332,27 +354,85 @@ function drawEmbed(Application $app, string $root, string $embed, int $listing, 
     }
 
     $GLOBALS['lusterHarnessApp'] = $app;
-    $_SERVER['REQUEST_METHOD']   = 'GET';
+    $_SERVER['REQUEST_METHOD']   = $post === null ? 'GET' : 'POST';
     $_SERVER['REQUEST_URI']      = '/' . $embed;
+    $_SERVER['REMOTE_ADDR']      = '127.0.0.1';
     $_GET                        = [];
+    $_POST                       = $post ?? [];
     if ($url !== null) {
         $query = (string) parse_url($url, PHP_URL_QUERY);
         parse_str($query, $_GET);
         $_SERVER['REQUEST_URI'] = parse_url($url, PHP_URL_PATH) . '?' . $query;
     }
 
-    return (static function (string $lusterHarnessFile, int $luster_fanlisting_id, array $lusterHarnessVars): array {
+    // A form an embed handles ends in a redirect and exit(), so nothing after this
+    // runs then: see the "embed_post" step.
+    $drawn = (static function (string $lusterHarnessFile, int $luster_fanlisting_id, array $lusterHarnessVars, bool $lusterHarnessEcho): array {
         extract($lusterHarnessVars);
-        $luster_return = true;
-        $html = (string) require $lusterHarnessFile;
-        $out  = [];
+        $luster_return = !$lusterHarnessEcho;
+        ob_start();
+        $html    = (string) require $lusterHarnessFile;
+        $printed = (string) ob_get_clean();
+        $out     = [];
         foreach (get_defined_vars() as $name => $value) {
             if (str_starts_with($name, 'luster_') && is_scalar($value)) {
                 $out[$name] = $value;
             }
         }
-        return ['html' => $html, 'vars' => $out];
-    })($tree . '/public/embed/' . $embed . '.php', $listing, $vars);
+        return ['html' => $html, 'printed' => $printed, 'vars' => $out];
+    })($tree . '/public/embed/' . $embed . '.php', $listing, $vars, $echo);
+
+    $_SERVER['REQUEST_METHOD'] = 'GET';
+    $_POST                     = [];
+
+    return $drawn;
+}
+
+/**
+ * What a browser sends back from the first form in $html, untouched: every named
+ * input's value (a checkbox or radio only when checked), each textarea's text and
+ * each select's chosen option.
+ *
+ * @return array<string, string>
+ */
+function formFieldsFrom(string $html): array
+{
+    $doc      = new DOMDocument();
+    $previous = libxml_use_internal_errors(true);
+    $doc->loadHTML('<?xml encoding="UTF-8">' . $html);
+    libxml_clear_errors();
+    libxml_use_internal_errors($previous);
+
+    $form = $doc->getElementsByTagName('form')->item(0);
+    if (!$form instanceof DOMElement) {
+        throw new RuntimeException('There is no form to send.');
+    }
+
+    $fields = [];
+    foreach ($form->getElementsByTagName('input') as $input) {
+        $type = strtolower($input->getAttribute('type'));
+        if ($input->getAttribute('name') === '' || in_array($type, ['submit', 'button', 'reset', 'image', 'file'], true)) {
+            continue;
+        }
+        if (in_array($type, ['checkbox', 'radio'], true) && !$input->hasAttribute('checked')) {
+            continue;
+        }
+        $fields[$input->getAttribute('name')] = $input->getAttribute('value');
+    }
+    foreach ($form->getElementsByTagName('textarea') as $textarea) {
+        $fields[$textarea->getAttribute('name')] = $textarea->textContent;
+    }
+    foreach ($form->getElementsByTagName('select') as $select) {
+        $chosen = '';
+        foreach ($select->getElementsByTagName('option') as $option) {
+            if ($option->hasAttribute('selected')) {
+                $chosen = $option->getAttribute('value');
+            }
+        }
+        $fields[$select->getAttribute('name')] = $chosen;
+    }
+
+    return $fields;
 }
 
 function fileFrom(string $path, int $offset): string
@@ -367,6 +447,23 @@ function fileFrom(string $path, int $offset): string
 $startingZone = date_default_timezone_get();
 
 $results = [];
+
+// A form an embed handles ends in a redirect and exit() ("embed_post"), which ends
+// this run in the middle of its scenario. This reports that scenario, after every
+// one before it, on the way out. Registered before drawEmbed() registers its own
+// clean-up, so it runs first, while the session is still there.
+$exitReport = null;
+register_shutdown_function(static function () use (&$exitReport, &$results): void {
+    if ($exitReport === null) {
+        return;
+    }
+    while (ob_get_level() > 0) {
+        ob_end_clean();
+    }
+    $results[] = $exitReport();
+    echo json_encode($results, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);
+});
+
 foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_THROW_ON_ERROR) as $s) {
     clearstatcache();
     $mailStart = is_file($mailFile) ? filesize($mailFile) : 0;
@@ -405,12 +502,85 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
         return array_map(static fn($n): string => (string) ($ids[$n] ?? $n), $names);
     };
 
-    foreach ($s['steps'] ?? [] as $step) {
+    // What the scenario left behind, once its steps are done. A form an embed handles
+    // ends in a redirect and exit() ("embed_post"), so that scenario is reported on
+    // the way out instead, with exited = true.
+    $finish = static function (bool $exited) use ($pdo, $app, $s, $layout, $mailFile, $logFile, $logStart, &$ids, &$error, &$tallies, &$stepFlashes, &$embeds, &$reads, &$mailStart, &$mailAtRelease): array {
+        $pdo->beforeStatement = null;
+        // Only what the code did is traced, not reading the results here.
+        $traced = $pdo->statements;
+        $read = static fn(string $sql): array => $pdo->query($sql)->fetchAll(PDO::FETCH_ASSOC);
+
+        // A scenario can drop a listing's member table, which then reads as null.
+        $members = [];
+        foreach ([1, 2] as $l) {
+            try {
+                $members[$l] = $read('SELECT * FROM ' . memberTable($layout, $l) . ' ORDER BY email');
+            } catch (\PDOException $e) {
+                if (!str_contains($e->getMessage(), 'no such table')) {
+                    throw $e;
+                }
+                $members[$l] = null;
+            }
+        }
+        $kim = [];
+        foreach ($read('SELECT * FROM lstr_kim_members ORDER BY id') as $row) {
+            $name       = array_search((int) $row['id'], $ids, true);
+            $kim[$name !== false ? (string) $name : 'id' . $row['id']] = $row;
+        }
+
+        return [
+            'error'          => $error,
+            'members'        => $members,
+            'last_updated'   => array_column($read('SELECT fanlisting_id, last_updated FROM lstr_fanlisting_settings ORDER BY fanlisting_id'), 'last_updated', 'fanlisting_id'),
+            'saved_templates' => $read("SELECT fanlisting_id, type, enabled, subject, body FROM lstr_email_templates WHERE subject <> '' ORDER BY id"),
+            'today'          => date('Y-m-d'),
+            'kim'            => $kim,
+            'kim_tokens'     => (int) $pdo->query('SELECT COUNT(*) FROM lstr_kim_password_resets')->fetchColumn(),
+            'queue'          => $read('SELECT * FROM lstr_pending_updates ORDER BY id'),
+            'link_checks'    => $read('SELECT listing_id, member_email, member_name, member_url FROM lstr_member_link_checks ORDER BY id'),
+            'activity'       => array_column($read('SELECT action FROM lstr_activity_log ORDER BY id'), 'action'),
+            'tallies'        => $tallies,
+            'form_tokens'    => $read('SELECT member_email, allowed_action, used_at FROM lstr_member_form_sessions ORDER BY id'),
+            'resets'         => $read('SELECT fanlisting_id, email FROM lstr_fan_password_resets ORDER BY id'),
+            'collective_tokens' => $read('SELECT email, used_at FROM lstr_collective_update_tokens ORDER BY id'),
+            'expiries'       => array_map(static fn(string $table): array => array_column($read("SELECT expires_at FROM {$table} ORDER BY id"), 'expires_at'), [
+                'form_tokens'     => 'lstr_member_form_sessions',
+                'fan_resets'      => 'lstr_fan_password_resets',
+                'collective'      => 'lstr_collective_update_tokens',
+                'kim_resets'      => 'lstr_kim_password_resets',
+                'admin_resets'    => 'lstr_password_resets',
+                'remember_tokens' => 'lstr_admin_remember_tokens',
+            ]),
+            'flashes'        => $stepFlashes,
+            'embeds'         => $embeds,
+            'reads'          => $reads,
+            'error_log'      => $read('SELECT level, message, source FROM lstr_error_log ORDER BY id'),
+            'codes'          => $read('SELECT fanlisting_id, status FROM lstr_codes ORDER BY id'),
+            'affiliates'     => $read('SELECT fanlisting_id, name FROM lstr_affiliates ORDER BY id'),
+            'adoptions'      => $read('SELECT fanlisting_id, name FROM lstr_adoption_applications ORDER BY id'),
+            'session_authed' => array_values(array_filter(array_keys($_SESSION), static fn($k): bool => str_contains((string) $k, 'authed') || str_contains((string) $k, 'kim_update_entries') || str_contains((string) $k, 'formtoken'))),
+            'statements'     => $traced,
+            'locks_held'     => $pdo->locksHeld,
+            'lock_names'     => array_map(static fn(array $a): string => $app->getMemberAddressLock()->nameFor((int) $a[0], (string) $a[1]), $s['names_for'] ?? []),
+            'mail_at_release' => array_map(static fn(int $size): int => $size - $mailStart, $mailAtRelease),
+            'mail'           => fileFrom($mailFile, $mailStart),
+            'log'            => fileFrom($logFile, $logStart),
+            'exited'         => $exited,
+            // FormGuard entries still in the session: a form shown and not used up yet.
+            'form_entries'   => count((array) ($_SESSION[FormGuard::SESSION_KEY] ?? [])),
+            'rate_limits'    => (int) $pdo->query('SELECT COUNT(*) FROM lstr_rate_limits')->fetchColumn(),
+        ];
+    };
+
+    foreach ($s['steps'] ?? [] as $stepIndex => $step) {
         $listing = (int) ($step['listing'] ?? 1);
         $email   = (string) ($step['email'] ?? 'a@x.test');
         $body    = $step['post'] ?? [];
-        // Each step stands for its own request, which starts knowing nothing about tables.
+        // Each step stands for its own request, which starts knowing nothing about tables,
+        // or about which add-ons are on.
         $app->getDatabase()->forgetTables();
+        forgetAddons($app);
         try {
             switch ($step['do']) {
                 // ---- Scripting ----
@@ -764,6 +934,7 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
                     // on the same page would leave them; the result has them coming out.
                     // "follow" lands where the last step redirected; "collective_link" opens the
                     // emailed link; "url" opens that address, as a link on the page would.
+                    // "echo" lets it print, as a page without $luster_return does.
                     $url = null;
                     if (!empty($step['follow'])) {
                         $url = $redirect ?? throw new RuntimeException('No redirect to follow.');
@@ -772,7 +943,48 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
                     } elseif (!empty($step['url'])) {
                         $url = (string) $step['url'];
                     }
-                    $embeds[] = drawEmbed($app, $root, (string) $step['embed'], $listing, $step['vars'] ?? [], $url);
+                    $embeds[] = drawEmbed($app, $root, (string) $step['embed'], $listing, $step['vars'] ?? [], $url, !empty($step['echo']));
+                    break;
+                case 'embed_post':
+                    // A fan sending the form the last "embed" step drew, a minute later and
+                    // with its question's answer known (as ReadyForm does): its token, its
+                    // entry and its question are the ones the embed really made. "post" is
+                    // what the fan typed. An embed that handles the form ends in a redirect
+                    // and exit(), so this has to be the scenario's last step: $exitReport
+                    // reports it on the way out.
+                    if ($stepIndex !== array_key_last($s['steps'])) {
+                        throw new RuntimeException('embed_post has to be the last step.');
+                    }
+                    $drawnForm = end($embeds);
+                    $fields    = formFieldsFrom(is_array($drawnForm) ? $drawnForm['html'] . $drawnForm['printed'] : '');
+                    $formId    = (string) ($fields[FormGuard::ID_FIELD] ?? '');
+                    if (is_array($_SESSION[FormGuard::SESSION_KEY][$formId] ?? null)) {
+                        $_SESSION[FormGuard::SESSION_KEY][$formId]['at'] -= 60;
+                        FormGuard::keepAnswer($formId, ['7']);
+                    }
+                    $exitReport = static function () use ($finish, &$stepFlashes): array {
+                        // The step that exited never reached the end of the loop, where
+                        // its messages would have been read.
+                        $flashes = [];
+                        foreach ($_SESSION as $key => $value) {
+                            if (str_starts_with((string) $key, 'lstr_flash_') && !str_contains((string) $key, 'old')) {
+                                $flashes[(string) $key] = $value;
+                            }
+                        }
+                        $stepFlashes[] = $flashes;
+                        return $finish(true);
+                    };
+                    $embeds[]   = drawEmbed($app, $root, (string) $step['embed'], $listing, $step['vars'] ?? [], null, false, array_merge($fields, array_map('strval', $body)));
+                    $exitReport = null;
+                    break;
+
+                // ---- Add-ons ----
+                case 'addon_off':
+                    // Disable on the Add-ons page: only the add-on's lstr_addons row goes.
+                    $pdo->prepare('DELETE FROM lstr_addons WHERE addon_key = ?')->execute([(string) $step['key']]);
+                    break;
+                case 'addon_on':
+                    $pdo->prepare('INSERT INTO lstr_addons (addon_key) VALUES (?)')->execute([(string) $step['key']]);
                     break;
 
                 // ---- KIM ----
@@ -909,67 +1121,7 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
         $stepFlashes[] = $flashes;
     }
 
-    $pdo->beforeStatement = null;
-    // Only what the code did is traced, not reading the results here.
-    $traced = $pdo->statements;
-    $read = static fn(string $sql): array => $pdo->query($sql)->fetchAll(PDO::FETCH_ASSOC);
-
-    // A scenario can drop a listing's member table, which then reads as null.
-    $members = [];
-    foreach ([1, 2] as $l) {
-        try {
-            $members[$l] = $read('SELECT * FROM ' . memberTable($layout, $l) . ' ORDER BY email');
-        } catch (\PDOException $e) {
-            if (!str_contains($e->getMessage(), 'no such table')) {
-                throw $e;
-            }
-            $members[$l] = null;
-        }
-    }
-    $kim = [];
-    foreach ($read('SELECT * FROM lstr_kim_members ORDER BY id') as $row) {
-        $name       = array_search((int) $row['id'], $ids, true);
-        $kim[$name !== false ? (string) $name : 'id' . $row['id']] = $row;
-    }
-
-    $results[] = [
-        'error'          => $error,
-        'members'        => $members,
-        'last_updated'   => array_column($read('SELECT fanlisting_id, last_updated FROM lstr_fanlisting_settings ORDER BY fanlisting_id'), 'last_updated', 'fanlisting_id'),
-        'saved_templates' => $read("SELECT fanlisting_id, type, enabled, subject, body FROM lstr_email_templates WHERE subject <> '' ORDER BY id"),
-        'today'          => date('Y-m-d'),
-        'kim'            => $kim,
-        'kim_tokens'     => (int) $pdo->query('SELECT COUNT(*) FROM lstr_kim_password_resets')->fetchColumn(),
-        'queue'          => $read('SELECT * FROM lstr_pending_updates ORDER BY id'),
-        'link_checks'    => $read('SELECT listing_id, member_email, member_name, member_url FROM lstr_member_link_checks ORDER BY id'),
-        'activity'       => array_column($read('SELECT action FROM lstr_activity_log ORDER BY id'), 'action'),
-        'tallies'        => $tallies,
-        'form_tokens'    => $read('SELECT member_email, allowed_action, used_at FROM lstr_member_form_sessions ORDER BY id'),
-        'resets'         => $read('SELECT fanlisting_id, email FROM lstr_fan_password_resets ORDER BY id'),
-        'collective_tokens' => $read('SELECT email, used_at FROM lstr_collective_update_tokens ORDER BY id'),
-        'expiries'       => array_map(static fn(string $table): array => array_column($read("SELECT expires_at FROM {$table} ORDER BY id"), 'expires_at'), [
-            'form_tokens'     => 'lstr_member_form_sessions',
-            'fan_resets'      => 'lstr_fan_password_resets',
-            'collective'      => 'lstr_collective_update_tokens',
-            'kim_resets'      => 'lstr_kim_password_resets',
-            'admin_resets'    => 'lstr_password_resets',
-            'remember_tokens' => 'lstr_admin_remember_tokens',
-        ]),
-        'flashes'        => $stepFlashes,
-        'embeds'         => $embeds,
-        'reads'          => $reads,
-        'error_log'      => $read('SELECT level, message, source FROM lstr_error_log ORDER BY id'),
-        'codes'          => $read('SELECT fanlisting_id, status FROM lstr_codes ORDER BY id'),
-        'affiliates'     => $read('SELECT fanlisting_id, name FROM lstr_affiliates ORDER BY id'),
-        'adoptions'      => $read('SELECT fanlisting_id, name FROM lstr_adoption_applications ORDER BY id'),
-        'session_authed' => array_values(array_filter(array_keys($_SESSION), static fn($k): bool => str_contains((string) $k, 'authed') || str_contains((string) $k, 'kim_update_entries') || str_contains((string) $k, 'formtoken'))),
-        'statements'     => $traced,
-        'locks_held'     => $pdo->locksHeld,
-        'lock_names'     => array_map(static fn(array $a): string => $app->getMemberAddressLock()->nameFor((int) $a[0], (string) $a[1]), $s['names_for'] ?? []),
-        'mail_at_release' => array_map(static fn(int $size): int => $size - $mailStart, $mailAtRelease),
-        'mail'           => fileFrom($mailFile, $mailStart),
-        'log'            => fileFrom($logFile, $logStart),
-    ];
+    $results[] = $finish(false);
 }
 
 echo json_encode($results, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);
