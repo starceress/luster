@@ -12,10 +12,17 @@ $b      = rtrim(View::e($base_url), '/');
 $total   = (int) ($counts['total']    ?? 0);
 $approved = (int) ($counts['approved'] ?? 0);
 $pending  = (int) ($counts['pending']  ?? 0);
+$rejected = (int) ($counts['rejected'] ?? 0);
 $refused  = (int) ($counts['refused']  ?? 0);
 
 $formatLabels = ['enthusiast' => 'Enthusiast', 'listing_admin' => 'Listing Admin'];
 $formatLabel  = $formatLabels[$format] ?? 'Unknown';
+
+// File column => what it fills, for the Column Matching table.
+$columnLabels = ['email' => 'Email', 'name' => 'Name', 'country' => 'Country', 'url' => 'Website', 'password' => 'Password',
+                 'showemail' => 'Show email', 'showurl' => 'Show website', 'added' => 'Join date'];
+$fileColumns  = (array) ($mapping['columns'] ?? []);
+$statusColumn = is_array($mapping['status'] ?? null) ? (string) ($mapping['status']['column'] ?? '') : '';
 ?>
 
 <div class="toolbar">
@@ -57,11 +64,25 @@ $formatLabel  = $formatLabels[$format] ?? 'Unknown';
         <span class="stat-label">Pending</span>
         <div class="stat-value"><?= number_format($pending) ?></div>
       </div>
+      <?php if ($rejected > 0): ?>
+      <div class="surface stat-tile">
+        <span class="stat-label">Rejected</span>
+        <div class="stat-value"><?= number_format($rejected) ?></div>
+      </div>
+      <?php endif; ?>
     </div>
+
+    <?php if ($rejected > 0 && !$has_rejected_tab): ?>
+    <div class="callout callout-warn">
+      <?= View::icon('alert') ?>
+      <span><?= $rejected === 1 ? '<strong>1 rejected member</strong> stays out' : '<strong>' . number_format($rejected) . ' rejected members</strong> stay out' ?>:
+        this listing's member table has no Rejected tab, and bringing them in as pending or approved would undo your decision.</span>
+    </div>
+    <?php endif; ?>
 
     <div class="field-row">
       <span class="field-label">Destination</span>
-      <div><?= View::e($listing->title) ?> <span class="text-dim">(member table: <code><?= View::e($listing->dbprefix) ?></code>)</span></div>
+      <div><?= View::e($listing->title) ?> <span class="text-dim">(member table: <code><?= View::e($member_table) ?></code>)</span></div>
     </div>
     <div class="field-row">
       <span class="field-label">Detected format</span>
@@ -75,20 +96,45 @@ $formatLabel  = $formatLabels[$format] ?? 'Unknown';
 
   <div class="card-body">
     <div class="section-label">Column Matching</div>
-    <p class="form-hint">This shows which old file column will fill each Luster member field.</p>
+    <p class="form-hint">This shows which column in your file fills each member detail in Luster.</p>
     <table class="data-table" style="max-width:480px">
-      <thead><tr><th>Source column</th><th>Luster column</th></tr></thead>
+      <thead><tr><th>Column in your file</th><th>Fills</th></tr></thead>
       <tbody>
-        <?php
-        $displayCols = ['email','name','country','url','pending','password'];
-        foreach ($displayCols as $lusterCol): ?>
+        <?php foreach ($columnLabels as $lusterCol => $label): ?>
         <tr>
-          <td><code><?= View::e((string) ($mapping[$lusterCol] ?? '—')) ?></code></td>
-          <td><code><?= View::e($lusterCol) ?></code></td>
+          <td><?php if (isset($fileColumns[$lusterCol])): ?><code><?= View::e((string) $fileColumns[$lusterCol]) ?></code><?php else: ?><span class="text-dim">&mdash;</span><?php endif; ?></td>
+          <td><?= View::e($label) ?></td>
+        </tr>
+        <?php endforeach; ?>
+        <tr>
+          <td><?php if ($statusColumn !== ''): ?><code><?= View::e($statusColumn) ?></code><?php else: ?><span class="text-dim">&mdash; (everyone comes in approved)</span><?php endif; ?></td>
+          <td>Approved, pending or rejected</td>
+        </tr>
+        <?php foreach (($field_plan['fields'] ?? []) as $field): ?>
+        <tr>
+          <td><code><?= View::e((string) $field['source']) ?></code></td>
+          <td><?= View::e((string) $field['label']) ?> <span class="text-dim">(extra field)</span></td>
         </tr>
         <?php endforeach; ?>
       </tbody>
     </table>
+
+    <?php if (($field_plan['no_column'] ?? []) !== []): ?>
+    <div class="callout callout-warn">
+      <?= View::icon('alert') ?>
+      <span>Your file has answers for <strong><?= View::e(implode(', ', $field_plan['no_column'])) ?></strong>, but this listing's member table has no column for <?= count($field_plan['no_column']) === 1 ? 'that field' : 'those fields' ?>, so those answers won't come over. Fix it on the Fields page first if you need them.</span>
+    </div>
+    <?php endif; ?>
+    <?php if (($field_plan['left_out'] ?? []) !== []): ?>
+    <?php $_hasMExtra = in_array('mextra', array_map('strtolower', $field_plan['left_out']), true); ?>
+    <p class="form-hint">Not brought over (nothing in this listing matches them):
+      <?php foreach ($field_plan['left_out'] as $i => $column): ?><?= $i > 0 ? ', ' : '' ?><code><?= View::e((string) $column) ?></code><?php endforeach; ?>.
+      To bring a column over as an extra field, add a field with the same name to this listing on its Fields page, then reload this page.
+      <?php if ($_hasMExtra): ?>Listing Admin packs its extra fields into <code>mExtra</code>, which this importer can't unpack; the full <a href="<?= $b ?>/admin/import" class="link">Import Data</a> wizard can.<?php endif; ?></p>
+    <?php endif; ?>
+    <?php if ($field_plan === null): ?>
+    <p class="form-hint">Luster couldn't check this listing's extra fields just now. The import will check them again when it runs.</p>
+    <?php endif; ?>
   </div>
 
   <?php if (!empty($samples)): ?>

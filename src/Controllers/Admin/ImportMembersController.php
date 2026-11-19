@@ -16,22 +16,27 @@ declare(strict_types=1);
 namespace Luster\Controllers\Admin;
 
 use Luster\Core\Application;
+use Luster\Core\Database;
 use Luster\Core\Request;
 use Luster\Core\Response;
-use Luster\Import\ImportDate;
+use Luster\Import\MemberFileImport;
 use Luster\Import\SqlDumpLoader;
+use Luster\Models\Listing;
 use Luster\Repositories\ActivityRepo;
+use Luster\Repositories\FieldRepo;
 use Luster\Repositories\ListingRepo;
 use Luster\Repositories\MemberRepo;
+use Luster\Support\MemberStorageUnavailable;
 
 /**
  * Standalone member-only import wizard.
  *
  * Accepts an uploaded SQL dump containing a single member table (Enthusiast or
  * Listing Admin format), loads it into temporary prefixed tables, auto-detects
- * the column mapping, shows a preview with row counts and a sample, then merges
- * members into the selected listing's member table using INSERT IGNORE to skip
- * duplicates. Separate from the full import wizard; does not touch listings,
+ * the column mapping, shows a preview with row counts and a sample, then adds
+ * the members to the selected listing's member table through MemberFileImport,
+ * on either member-table layout. A member already in the listing is skipped, not
+ * overwritten. Separate from the full import wizard; does not touch listings,
  * categories, or any other data type.
  */
 final class ImportMembersController
@@ -149,22 +154,16 @@ final class ImportMembersController
             return Response::redirect($baseUrl . '/admin/import-members');
         }
 
-        [$memberTable, $format, $mapping] = $this->detectMembersTable($pdo, $tempPrefix, $createdTables);
+        [$memberTable, $detected] = $this->detectMembersTable($db, $tempPrefix, $createdTables);
 
-        if ($memberTable === null) {
+        if ($memberTable === null || $detected === null) {
             $loader->cleanup($createdTables, $tempPrefix, $pdo);
             $session->set('lstr_flash_error', 'Could not find a recognisable member table. Expected columns: email + name (Enthusiast) or mEmail + mName (Listing Admin).');
             return Response::redirect($baseUrl . '/admin/import-members');
         }
 
-        $fullTable = $tempPrefix . $memberTable;
-        try {
-            $total   = (int) $pdo->query("SELECT COUNT(*) FROM `{$fullTable}`")->fetchColumn();
-            $pending = (int) $pdo->query("SELECT COUNT(*) FROM `{$fullTable}` WHERE `{$mapping['pending']}` = 1")->fetchColumn();
-        } catch (\PDOException) {
-            $total   = 0;
-            $pending = 0;
-        }
+        $fullTable = $db->validatePrefix($tempPrefix . $memberTable);
+        $counts    = $this->countRows($pdo, $fullTable, $detected['status']);
 
         $samples = [];
         try {
@@ -176,11 +175,11 @@ final class ImportMembersController
         $session->set(self::SESS_LISTING_ID,  $listingId);
         $session->set(self::SESS_TEMP_TABLES, $createdTables);
         $session->set(self::SESS_TEMP_PREFIX, $tempPrefix);
-        $session->set(self::SESS_FORMAT,      $format);
-        $session->set(self::SESS_MAPPING,     array_merge($mapping, ['table' => $memberTable]));
+        $session->set(self::SESS_FORMAT,      $detected['format']);
+        $session->set(self::SESS_MAPPING,     ['table' => $memberTable, 'columns' => $detected['columns'], 'status' => $detected['status']]);
         // 'refused': rows anywhere in the file the loader couldn't put in, which the
         // preview mentions so they aren't lost without a word.
-        $session->set(self::SESS_COUNTS,      ['total' => $total, 'pending' => $pending, 'approved' => $total - $pending, 'refused' => $loader->refusedRows()]);
+        $session->set(self::SESS_COUNTS,      $counts + ['refused' => $loader->refusedRows()]);
         $session->set(self::SESS_SAMPLES,     $samples);
 
         return Response::redirect($baseUrl . '/admin/import-members/preview');
@@ -214,12 +213,29 @@ final class ImportMembersController
             return Response::redirect($this->app->getBaseUrl() . '/admin/import-members');
         }
 
+        $mapping   = (array) $session->get(self::SESS_MAPPING, []);
+        $memberRepo = new MemberRepo($db, $config);
+
+        // The preview's list of extra fields is worked out the way run() will, so what
+        // it shows is what happens. A read that fails just leaves the list out.
+        $fieldPlan = null;
+        if (isset($mapping['columns'], $mapping['table'])) {
+            try {
+                $fieldPlan = $this->fieldPlan($listing, $mapping, (string) $session->get(self::SESS_TEMP_PREFIX, ''));
+            } catch (\RuntimeException | \InvalidArgumentException $e) {
+                error_log('[Luster] Import Members: working out the fields for listing #' . $listingId . ' failed: ' . $e->getMessage());
+            }
+        }
+
         return $this->layout('admin/import/import-members/preview.php', 'Import Members — Preview', [
-            'listing' => $listing,
-            'format'  => (string) $session->get(self::SESS_FORMAT, 'unknown'),
-            'mapping' => (array)  $session->get(self::SESS_MAPPING, []),
-            'counts'  => (array)  $session->get(self::SESS_COUNTS,  []),
-            'samples' => (array)  $session->get(self::SESS_SAMPLES, []),
+            'listing'      => $listing,
+            'member_table' => $memberRepo->tableNameFor($listing->dbprefix),
+            'has_rejected_tab' => $memberRepo->supportsRejectedState(),
+            'format'       => (string) $session->get(self::SESS_FORMAT, 'unknown'),
+            'mapping'      => $mapping,
+            'field_plan'   => $fieldPlan,
+            'counts'       => (array)  $session->get(self::SESS_COUNTS,  []),
+            'samples'      => (array)  $session->get(self::SESS_SAMPLES, []),
         ]);
     }
 
@@ -230,11 +246,11 @@ final class ImportMembersController
     /**
      * Executes the member merge and redirects to the result page.
      *
-     * Reads all rows from the detected temp table, maps columns using the stored
-     * mapping, and inserts each row into the target listing's member table with
-     * INSERT IGNORE (duplicates by email are skipped, not updated). Validates all
-     * three table-name components against validatePrefix() before interpolating
-     * into SQL. Temp tables are dropped in a finally block. Logs the outcome to
+     * Reads all rows from the detected temp table and hands them to
+     * MemberFileImport::run(), which writes each one to the listing's own member
+     * table and status columns (either layout), skipping an address already there.
+     * The temp table's name is checked with validatePrefix() before it goes in SQL.
+     * Temp tables are dropped in a finally block. Logs the outcome to
      * lstr_activity_log and stores a result summary in session for the result page.
      */
     public function run(Request $request, array $params): Response
@@ -264,90 +280,65 @@ final class ImportMembersController
         $mapping    = (array)  $session->get(self::SESS_MAPPING, []);
         $tempTables = (array)  $session->get(self::SESS_TEMP_TABLES, []);
 
-        if ($tempPrefix === '' || empty($mapping)) {
+        // Mappings saved before this version had no 'columns': start again.
+        if ($tempPrefix === '' || !isset($mapping['columns'], $mapping['table']) || !is_array($mapping['columns'])) {
             $session->set('lstr_flash_error', 'Session expired. Please restart the import.');
             return Response::redirect($baseUrl . '/admin/import-members');
         }
 
-        $memberTable = (string) ($mapping['table'] ?? '');
-        $db->validatePrefix($memberTable);
-        $db->validatePrefix($listing->dbprefix);
-        $db->validatePrefix($tempPrefix);
-
-        $sourceTable = $tempPrefix . $memberTable;
-        $targetTable = $listing->dbprefix;
+        $memberTable = (string) $mapping['table'];
+        $sourceTable = $db->validatePrefix($tempPrefix . $memberTable);
 
         try {
-            $rows = $pdo->query("SELECT * FROM `{$sourceTable}`")->fetchAll(\PDO::FETCH_ASSOC);
-        } catch (\PDOException $e) {
+            $fieldPlan = $this->fieldPlan($listing, $mapping, $tempPrefix);
+            $rows      = $pdo->query("SELECT * FROM `{$sourceTable}`")->fetchAll(\PDO::FETCH_ASSOC);
+        } catch (\RuntimeException | \InvalidArgumentException $e) {
             (new SqlDumpLoader())->cleanup($tempTables, $tempPrefix, $pdo);
             $this->clearImportSession($session);
-            $session->set('lstr_flash_error', 'Could not read source table: ' . $e->getMessage());
+            error_log('[Luster] Import Members: reading for listing #' . $listingId . ' failed: ' . $e->getMessage());
+            $session->set('lstr_flash_error', "Couldn't read your file's member table or this listing's member table, so nothing was imported.");
             return Response::redirect($baseUrl . '/admin/import-members');
         }
 
-        $imported = 0;
-        $skipped  = 0;
-
+        $import = new MemberFileImport($db, $config, $this->app->getMemberAddressLock());
         try {
-            $insertStmt = $pdo->prepare(
-                "INSERT IGNORE INTO `{$targetTable}`
-                    (email, name, country, url, pending, password, showemail, showurl, added)
-                 VALUES
-                    (:email, :name, :country, :url, :pending, :password, :showemail, :showurl, :added)"
+            $counts = $import->run(
+                $listing,
+                ['columns' => $mapping['columns'], 'status' => $mapping['status'] ?? null],
+                $fieldPlan['fields'],
+                $rows,
             );
-
-            foreach ($rows as $row) {
-                $email = strtolower(trim((string) ($row[$mapping['email']] ?? '')));
-                if ($email === '') {
-                    continue;
-                }
-
-                try {
-                    $insertStmt->execute([
-                        'email'     => $email,
-                        'name'      => trim((string) ($row[$mapping['name']] ?? '')),
-                        'country'   => isset($mapping['country'])   ? trim((string) ($row[$mapping['country']]   ?? '')) : '',
-                        'url'       => isset($mapping['url'])        ? trim((string) ($row[$mapping['url']]        ?? '')) : '',
-                        'pending'   => isset($mapping['pending'])    ? (int) ($row[$mapping['pending']]            ?? 0)  : 0,
-                        'password'  => isset($mapping['password'])   ? (string) ($row[$mapping['password']]        ?? '') : '',
-                        'showemail' => isset($mapping['showemail'])  ? (int) ($row[$mapping['showemail']]           ?? 0)  : 0,
-                        'showurl'   => isset($mapping['showurl'])    ? (int) ($row[$mapping['showurl']]             ?? 0)  : 0,
-                        // Old servers stored 0000-00-00 for "no date". INSERT IGNORE would
-                        // keep it as that on a strict server, so it's no date, as the
-                        // import wizard makes it. A file with no date column gets today.
-                        'added'     => isset($mapping['added'])      ? ImportDate::normalize($row[$mapping['added']] ?? null) : date('Y-m-d H:i:s'),
-                    ]);
-                    if ($insertStmt->rowCount() > 0) {
-                        $imported++;
-                    } else {
-                        $skipped++;
-                    }
-                } catch (\PDOException) {
-                    $skipped++;
-                }
-            }
+        } catch (\RuntimeException $e) {
+            // Thrown before any member is saved: no member table, or its columns
+            // couldn't be read.
+            $this->clearImportSession($session);
+            error_log('[Luster] Import Members: listing #' . $listingId . ' failed: ' . $e->getMessage());
+            $session->set('lstr_flash_error', $e instanceof MemberStorageUnavailable
+                ? MemberStorageUnavailable::refusal($e->table)
+                : "Couldn't read this listing's member table, so nothing was imported.");
+            return Response::redirect($baseUrl . '/admin/import-members');
         } finally {
             (new SqlDumpLoader())->cleanup($tempTables, $tempPrefix, $pdo);
         }
+
+        $skipped = $counts['existing'] + $counts['no_email'] + $counts['rejected'] + $counts['busy'] + $counts['failed'];
 
         $activityRepo = new ActivityRepo($db);
         $adminUserId  = (int) $session->get('lstr_admin_id', 0) ?: null;
         $activityRepo->log(
             $adminUserId,
             'import_members',
-            "Imported {$imported} members (skipped {$skipped}) into listing #{$listingId}: {$listing->title}",
+            "Imported {$counts['imported']} members (skipped {$skipped}) into listing #{$listingId}: {$listing->title}",
             $request->ip()
         );
 
         $this->clearImportSession($session);
 
         $session->set(self::SESS_RESULT, [
-            'listing_id'   => $listingId,
+            'listing_id'    => $listingId,
             'listing_title' => $listing->title,
-            'imported'     => $imported,
-            'skipped'      => $skipped,
-        ]);
+            'skipped'       => $skipped,
+        ] + $counts);
 
         return Response::redirect($baseUrl . '/admin/import-members/result');
     }
@@ -382,59 +373,87 @@ final class ImportMembersController
     // -----------------------------------------------------------------------
 
     /**
-     * Scans temp tables to find one with recognisable member columns and returns the mapping.
-     *
-     * Checks for Listing Admin columns (mEmail + mName) first, then Enthusiast columns
-     * (email + name). Returns the table name, the detected format string, and a mapping
-     * from Luster column names to source column names. Returns null as the table name
-     * if no recognisable member table is found.
+     * Finds the first loaded table that's a member table (MemberFileImport::detect()).
      *
      * @param  string[] $tables Original table names (without prefix)
-     * @return array{0: string|null, 1: string, 2: array<string,string>}
+     * @return array{0: ?string, 1: ?array} The table's original name and what detect() found, or nulls.
      */
-    private function detectMembersTable(\PDO $pdo, string $tempPrefix, array $tables): array
+    private function detectMembersTable(Database $db, string $tempPrefix, array $tables): array
     {
         foreach ($tables as $tbl) {
-            $full = $tempPrefix . $tbl;
             try {
-                $cols = array_column(
-                    $pdo->query("DESCRIBE `{$full}`")->fetchAll(\PDO::FETCH_ASSOC),
-                    'Field'
-                );
-            } catch (\PDOException) {
+                $columns = array_column($db->tableColumns($tempPrefix . $tbl), 'name');
+            } catch (\RuntimeException | \InvalidArgumentException) {
                 continue;
             }
 
-            if (in_array('mEmail', $cols, true) && in_array('mName', $cols, true)) {
-                return [$tbl, 'listing_admin', [
-                    'email'     => 'mEmail',
-                    'name'      => 'mName',
-                    'country'   => in_array('mCountry',  $cols, true) ? 'mCountry'  : null,
-                    'url'       => in_array('mUrl',       $cols, true) ? 'mUrl'      : null,
-                    'pending'   => in_array('mPending',   $cols, true) ? 'mPending'  : null,
-                    'password'  => in_array('mPassword',  $cols, true) ? 'mPassword' : null,
-                    'showemail' => in_array('mShowEmail', $cols, true) ? 'mShowEmail': null,
-                    'showurl'   => in_array('mShowUrl',   $cols, true) ? 'mShowUrl'  : null,
-                    'added'     => in_array('mAdded',     $cols, true) ? 'mAdded'    : null,
-                ]];
-            }
-
-            if (in_array('email', $cols, true) && in_array('name', $cols, true)) {
-                return [$tbl, 'enthusiast', [
-                    'email'     => 'email',
-                    'name'      => 'name',
-                    'country'   => in_array('country',   $cols, true) ? 'country'  : null,
-                    'url'       => in_array('url',        $cols, true) ? 'url'      : null,
-                    'pending'   => in_array('pending',    $cols, true) ? 'pending'  : null,
-                    'password'  => in_array('password',   $cols, true) ? 'password' : null,
-                    'showemail' => in_array('showemail',  $cols, true) ? 'showemail': null,
-                    'showurl'   => in_array('showurl',    $cols, true) ? 'showurl'  : null,
-                    'added'     => in_array('added',      $cols, true) ? 'added'    : null,
-                ]];
+            $detected = MemberFileImport::detect($columns);
+            if ($detected !== null) {
+                return [(string) $tbl, $detected];
             }
         }
 
-        return [null, 'unknown', []];
+        return [null, null];
+    }
+
+    /**
+     * The preview's counts: every row, and how many are approved, pending and rejected.
+     * A failed status count leaves the total standing (it used to zero both).
+     *
+     * @param array{column: string, means: string}|null $status
+     * @return array{total: int, approved: int, pending: int, rejected: int}
+     */
+    private function countRows(\PDO $pdo, string $fullTable, ?array $status): array
+    {
+        $counts = ['total' => 0, 'approved' => 0, 'pending' => 0, 'rejected' => 0];
+        try {
+            $counts['total'] = (int) $pdo->query("SELECT COUNT(*) FROM `{$fullTable}`")->fetchColumn();
+        } catch (\PDOException) {
+            return $counts;
+        }
+
+        // detect() only returns its own column names, in the file's capitals: letters only.
+        if ($status === null || !preg_match('/^[a-zA-Z]+$/', $status['column'])) {
+            $counts['approved'] = $counts['total'];
+            return $counts;
+        }
+
+        try {
+            $stmt = $pdo->query("SELECT `{$status['column']}` AS s, COUNT(*) AS n FROM `{$fullTable}` GROUP BY `{$status['column']}`");
+            foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $group) {
+                $counts[MemberFileImport::statusFrom($group['s'], $status)] += (int) $group['n'];
+            }
+        } catch (\PDOException) {
+            // Without the split, the tiles show the total as approved and nothing else.
+            $counts['approved'] = $counts['total'];
+            $counts['pending']  = 0;
+            $counts['rejected'] = 0;
+        }
+
+        return $counts;
+    }
+
+    /**
+     * Which of the listing's extra fields the file fills, from the file table's columns
+     * and the listing's member table as they are right now.
+     *
+     * @param array{table: string, columns: array<string, string>, status: ?array} $mapping
+     * @return array{fields: array<string, array{source: string, target: string, label: string}>, no_column: list<string>, left_out: list<string>}
+     * @throws \RuntimeException         if either table's columns can't be read.
+     * @throws \InvalidArgumentException if a table name fails validation.
+     */
+    private function fieldPlan(Listing $listing, array $mapping, string $tempPrefix): array
+    {
+        $db        = $this->app->getDatabase();
+        $fieldRepo = new FieldRepo($db, $this->app->getConfig());
+        $fields    = $fieldRepo->getFieldsForListing($listing->id);
+
+        return MemberFileImport::planFields(
+            $fields,
+            $fieldRepo->fieldColumns($listing->dbprefix, $fields),
+            ['columns' => (array) $mapping['columns'], 'status' => $mapping['status'] ?? null],
+            array_column($db->tableColumns($tempPrefix . (string) $mapping['table']), 'name'),
+        );
     }
 
     /**
