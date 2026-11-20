@@ -5049,6 +5049,7 @@ function adminWireFilterPanel(btnId, panelId, htmlClass) {
     var fd = new FormData();
     fd.append('_csrf',          (document.querySelector('input[name="_csrf"]') || {}).value || '');
     fd.append('db_host',        (document.getElementById('db_host')        || {}).value || '');
+    fd.append('db_port',        (document.getElementById('db_port')        || {}).value || '');
     fd.append('db_name',        (document.getElementById('db_name')        || {}).value || '');
     fd.append('db_user',        (document.getElementById('db_user')        || {}).value || '');
     fd.append('db_pass',        (document.getElementById('db_pass')        || {}).value || '');
@@ -8290,13 +8291,19 @@ document.addEventListener('click', function (e) {
           setResult(data.message || 'Detection failed.', 'var(--c-error, #c00)');
           return;
         }
-        var fieldMap = {host: 'db_host', name: 'db_name', user: 'db_user', pass: 'db_pass'};
+        var fieldMap = {host: 'db_host', port: 'db_port', name: 'db_name', user: 'db_user', pass: 'db_pass'};
         var filled = 0;
         for (var key in fieldMap) {
           if (data[key]) {
             var el = document.getElementById(fieldMap[key]);
             if (el) { el.value = data[key]; filled++; }
           }
+        }
+        // A port goes with its host: a config naming a host but no port is on the usual
+        // one, so a port left from an earlier Detect mustn't stay with the new host.
+        if (data.host && !data.port) {
+          var portEl = document.getElementById('db_port');
+          if (portEl) { portEl.value = ''; }
         }
         if (prefixField && data.prefix) {
           var pfx = document.getElementById(prefixField);

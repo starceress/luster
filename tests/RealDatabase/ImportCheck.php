@@ -8,15 +8,19 @@ use Luster\Addons\Wishlist\WishlistRepo;
 use Luster\Controllers\Admin\ImportController;
 use Luster\Core\Application;
 use Luster\Core\Database;
+use Luster\Core\View;
 use Luster\Import\BellaBuffsImportSource;
+use Luster\Import\CodeSortImportSource;
 use Luster\Import\EnthusiastImportSource;
 use Luster\Import\FanaticallyImportSource;
 use Luster\Import\FanaticallySourceKey;
+use Luster\Import\FanUpdateImportSource;
 use Luster\Import\ImportLocks;
 use Luster\Import\ImportOptions;
 use Luster\Import\ImportResult;
 use Luster\Import\ImportSourceInterface;
 use Luster\Import\ListingAdminImportSource;
+use Luster\Import\SourceConnection;
 use Luster\Import\SqlDumpLoader;
 use Luster\Import\TemplateRescueScope;
 use Luster\Import\WritesMembers;
@@ -52,8 +56,88 @@ final class ImportCheck
         self::fanatically($report, $server, $site);
         self::fanaticallyBridge($report, $site);
         self::fanaticallyTemplates($report, $server, $site);
+        self::connectionPort($report, $server, $site);
 
         FreshInstallCheck::checkNothingWasLogged($report, $site);
+    }
+
+    /**
+     * The Connect step's Port box. Every database importer connects on the port it's
+     * given, the real Connect page passes it on (in the Port box, or on the end of the
+     * host the way Enthusiast saves it), and blank boxes reach Luster's own database on
+     * Luster's own port. The check's server can be on 3306, so a wrong port is tried too,
+     * to show the port is really used.
+     */
+    private static function connectionPort(Report $report, DatabaseServer $server, LusterSite $site): void
+    {
+        $name   = $server->createDatabase('portcheck');
+        $source = $server->connect($name);
+        LegacyTables::enthusiast($source, $name, self::MEMBER_TABLE);
+        $login = ['host' => $server->host, 'port' => $server->port, 'name' => $name, 'user' => $server->user, 'pass' => $server->password];
+
+        $adapters = [new EnthusiastImportSource(), new ListingAdminImportSource(), new FanaticallyImportSource(), new FanUpdateImportSource(), new CodeSortImportSource()];
+        foreach ($adapters as $adapter) {
+            $what = "Port box: {$adapter->getName()} connects on port {$server->port}";
+            try {
+                $reached = (string) $adapter->openConnection($login)->query('SELECT DATABASE()')->fetchColumn();
+                $report->check($what, $reached === $name, $reached);
+            } catch (\Throwable $e) {
+                $report->fail($what, $e->getMessage());
+            }
+        }
+
+        // Nothing listens on port 1. ("localhost" on Linux goes through the socket file
+        // and never uses a port, so there's nothing to show there.)
+        if (strtolower($server->host) !== 'localhost') {
+            $wrong = (new FanUpdateImportSource())->testConnection(['port' => 1] + $login);
+            $report->check('Port box: a wrong port is the one tried, and fails', $wrong !== null, 'it connected anyway');
+        }
+
+        $boxes = [
+            'db_host' => $server->host,
+            'db_port' => (string) $server->port,
+            'db_name' => $name,
+            'db_user' => $server->user,
+            'db_pass' => $server->password,
+        ];
+        $test = static function (array $boxes) use ($site): array {
+            $page = $site->browser->post('/public/admin/import/enthusiast/test-connection', $boxes);
+            return (array) (json_decode($page->body, true) ?? ['ok' => false, 'message' => $page->excerpt()]);
+        };
+
+        $site->browser->get('/public/admin/import/enthusiast/connect');
+        $answer = $test($boxes);
+        $report->check('Port box: Test Connection uses it', ($answer['ok'] ?? false) === true, (string) ($answer['message'] ?? ''));
+
+        // "localhost" on another port: on Linux PDO would use the socket file, which has no
+        // port, so it has to go over the network to reach this server. (GitHub runs this on
+        // port 3307 for that; on 3306 the socket is the usual server, nothing to show.)
+        if ($server->port !== SourceConnection::DEFAULT_PORT && in_array($server->host, ['127.0.0.1', 'localhost'], true)) {
+            $what = "Port box: localhost on port {$server->port} reaches this server";
+            try {
+                $reached = (string) (new EnthusiastImportSource())->openConnection(['host' => 'localhost'] + $login)->query('SELECT DATABASE()')->fetchColumn();
+                $report->check($what, $reached === $name, $reached);
+            } catch (\Throwable $e) {
+                $report->fail($what, $e->getMessage());
+            }
+            $answer = $test(['db_host' => 'localhost'] + $boxes);
+            $report->check("Port box: Test Connection with localhost on port {$server->port}", ($answer['ok'] ?? false) === true, (string) ($answer['message'] ?? ''));
+        }
+        $answer = $test(['db_host' => $server->host . ':' . $server->port, 'db_port' => ''] + $boxes);
+        $report->check('Port box: a port on the end of the host works too', ($answer['ok'] ?? false) === true, (string) ($answer['message'] ?? ''));
+        $answer = $test(['db_host' => '', 'db_port' => '', 'db_name' => '', 'db_user' => '', 'db_pass' => '']);
+        $report->check("Port box: blank boxes reach Luster's own database on its own port", ($answer['ok'] ?? false) === true, (string) ($answer['message'] ?? ''));
+
+        // Through the real steps: Connect saves it, and the Preview says where it read.
+        $site->browser->get('/public/admin/import/enthusiast/connect');
+        $page = $site->browser->post('/public/admin/import/enthusiast/connect', ['_conn_mode' => 'live'] + $boxes);
+        $report->check('Port box: Connect goes on to Options', str_contains($page->url, '/admin/import/enthusiast/options'), $page->url . ' ' . $page->excerpt());
+        $page  = $site->browser->get('/public/admin/import/enthusiast/preview');
+        $label = SourceConnection::label($login);
+        $report->check("Port box: the Preview names {$label}", $page->contains('<span style="color:var(--text-dim)">&mdash;</span>') && $page->contains(View::e($label)), $page->excerpt());
+
+        // Leaving through the import page forgets the login, as an owner's Back does.
+        $site->browser->get('/public/admin/import');
     }
 
     private static function enthusiast(Report $report, DatabaseServer $server, LusterSite $site): void

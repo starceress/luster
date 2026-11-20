@@ -36,6 +36,7 @@ use Luster\Import\ImportOptions;
 use Luster\Import\ImportSourceInterface;
 use Luster\Import\LegacyConfigReader;
 use Luster\Import\MemberConfirmationChanged;
+use Luster\Import\SourceConnection;
 use Luster\Import\SqlDumpLoader;
 use Luster\Import\TemplateRescueConflict;
 use Luster\Import\TemplateAddresses;
@@ -423,12 +424,7 @@ final class ImportController extends AdminController
 
             if ($error === '') {
                 // Live-DB / same-DB credential path
-                $submitted = [
-                    'host' => trim((string) $request->post('db_host', '')),
-                    'name' => trim((string) $request->post('db_name', '')),
-                    'user' => trim((string) $request->post('db_user', '')),
-                    'pass' => (string) $request->post('db_pass', ''),
-                ];
+                $submitted = $this->submittedCredentials($request);
 
                 // Dev bypass: empty creds + debug mode + fanatically skips connection test
                 $isDebug = (bool) $this->app->getConfig()->get('app_debug', false);
@@ -478,6 +474,8 @@ final class ImportController extends AdminController
         }
 
         $savedCreds   = (array) ($session->get(self::SESSION_CREDS) ?? []);
+        // The Port box stays blank for 3306, which is what blank means.
+        $savedPort    = (int) ($savedCreds['port'] ?? SourceConnection::DEFAULT_PORT);
         $savedFnPrefix = ($source === 'fanatically')
             ? (string) ($savedCreds['fn_prefix'] ?? 'fanatic_')
             : 'fanatic_';
@@ -500,6 +498,7 @@ final class ImportController extends AdminController
             'source_name'            => $this->sourceName($source),
             'error'                  => $error,
             'saved_creds'            => $savedCreds,
+            'saved_port'             => $savedPort === SourceConnection::DEFAULT_PORT ? '' : (string) $savedPort,
             'saved_fn_prefix'        => $savedFnPrefix,
             'enth_networks'          => $enthNetworks,
             'dump_active'            => $session->get(self::SESSION_DUMP_PREFIX) !== null,
@@ -547,14 +546,7 @@ final class ImportController extends AdminController
             return Response::json(['ok' => false, 'message' => 'Invalid request.']);
         }
 
-        $submittedCredentials = [
-            'host' => trim((string) $request->post('db_host', '')),
-            'name' => trim((string) $request->post('db_name', '')),
-            'user' => trim((string) $request->post('db_user', '')),
-            'pass' => (string) $request->post('db_pass', ''),
-        ];
-
-        [$credentials, $guardError] = $this->resolveImportCredentials($submittedCredentials);
+        [$credentials, $guardError] = $this->resolveImportCredentials($this->submittedCredentials($request));
         if ($guardError !== null) {
             return Response::json(['ok' => false, 'message' => $guardError]);
         }
@@ -625,7 +617,7 @@ final class ImportController extends AdminController
      * The file is never require()d — it is read as plain text and parsed with regex
      * to avoid executing arbitrary code. This feature is gated behind the
      * import_allow_config_reader site setting, which the admin must opt into explicitly
-     * in Settings → System. Returns parsed host, name, user, pass, and prefix fields.
+     * in Settings → System. Returns parsed host, port, name, user, pass, and prefix fields.
      */
     public function detectConfig(Request $request, array $params): Response
     {
@@ -661,6 +653,7 @@ final class ImportController extends AdminController
             'ok'     => true,
             'found'  => $found,
             'host'   => $parsed['host'],
+            'port'   => $parsed['port'],
             'name'   => $parsed['name'],
             'user'   => $parsed['user'],
             'pass'   => $parsed['pass'],
@@ -920,7 +913,7 @@ final class ImportController extends AdminController
             }
         }
 
-        $scopePost['_source_host'] = (string) (is_array($credentials) ? ($credentials['host'] ?? '') : '');
+        $scopePost['_source_host'] = is_array($credentials) ? SourceConnection::label($credentials) : '';
         unset($scopePost['_member_consent']);
 
         $options = ImportOptions::fromPost($scopePost);
@@ -961,11 +954,11 @@ final class ImportController extends AdminController
             $connHost = 'SQL dump';
         } elseif ($isSameDb) {
             $connType = 'Same database';
-            $connHost = (string) $this->app->getConfig()->get('db_host', 'localhost');
+            $connHost = SourceConnection::label($this->getPrimaryDatabaseCredentials());
             $connDb   = (string) $this->app->getConfig()->get('db_name', '');
         } elseif (is_array($credentials)) {
             $connType = 'Live connection';
-            $connHost = (string) ($credentials['host'] ?? '');
+            $connHost = SourceConnection::label($credentials);
             $connDb   = (string) ($credentials['name'] ?? '');
         }
 
@@ -1038,7 +1031,7 @@ final class ImportController extends AdminController
 
         // Set here, so neither can come from the Options step. A tick only counts with
         // the fingerprint of the Preview it was ticked on: no fingerprint can't match.
-        $scopePost['_source_host'] = (string) (is_array($credentials) ? ($credentials['host'] ?? '') : '');
+        $scopePost['_source_host'] = is_array($credentials) ? SourceConnection::label($credentials) : '';
         unset($scopePost['_member_consent']);
         if ($source === 'enthusiast' && (string) $request->post('confirm_member_location', '') !== '') {
             $fingerprint = trim((string) $request->post('member_location_fingerprint', ''));
@@ -1726,14 +1719,32 @@ final class ImportController extends AdminController
     }
 
     /**
+     * The Connect step's boxes, as typed (the Port box as text, blank when left empty).
+     *
+     * @return array{host:string,port:string,name:string,user:string,pass:string}
+     */
+    private function submittedCredentials(Request $request): array
+    {
+        return [
+            'host' => trim((string) $request->post('db_host', '')),
+            'port' => trim((string) $request->post('db_port', '')),
+            'name' => trim((string) $request->post('db_name', '')),
+            'user' => trim((string) $request->post('db_user', '')),
+            'pass' => (string) $request->post('db_pass', ''),
+        ];
+    }
+
+    /**
      * Resolves the credentials to use for the import connection.
      *
-     * If all four fields are blank, substitutes the Luster primary database credentials
-     * (same-database import). Otherwise validates the submitted credentials and returns
-     * them as-is. The second return value is a validation error string, or null on success.
+     * If every box is blank, substitutes the Luster primary database credentials
+     * (same-database import), port included. Otherwise reads the host and port
+     * (SourceConnection::hostAndPort(): blank is 3306, "host:port" works too) and
+     * validates the host. The second return value is a validation error string, or
+     * null on success.
      *
-     * @param array{host:string,name:string,user:string,pass:string} $submitted
-     * @return array{array{host:string,name:string,user:string,pass:string}, ?string}
+     * @param array{host:string,port:string,name:string,user:string,pass:string} $submitted
+     * @return array{array{host:string,port:int,name:string,user:string,pass:string,same_database?:true}, ?string}
      */
     private function resolveImportCredentials(array $submitted): array
     {
@@ -1741,8 +1752,16 @@ final class ImportController extends AdminController
             return [$this->getPrimaryDatabaseCredentials(), null];
         }
 
-        $guardError = $this->validateStoredCredentials($submitted);
-        return [$submitted, $guardError];
+        [$host, $port, $portError] = SourceConnection::hostAndPort($submitted['host'], $submitted['port']);
+        $credentials = [
+            'host' => $host,
+            'port' => $port,
+            'name' => $submitted['name'],
+            'user' => $submitted['user'],
+            'pass' => $submitted['pass'],
+        ];
+
+        return [$credentials, $this->validateStoredCredentials($credentials) ?? $portError];
     }
 
     /**
@@ -1751,22 +1770,29 @@ final class ImportController extends AdminController
     private function shouldUsePrimaryDatabase(array $credentials): bool
     {
         return ($credentials['host'] ?? '') === ''
+            && ($credentials['port'] ?? '') === ''
             && ($credentials['name'] ?? '') === ''
             && ($credentials['user'] ?? '') === ''
             && ($credentials['pass'] ?? '') === '';
     }
 
     /**
-     * Returns the Luster primary database credentials from config.
+     * Returns the Luster primary database credentials from config, with the port
+     * Luster itself connects on, marked so SourceConnection connects exactly the way
+     * Database::connect() does (a "localhost" stays the socket file, as it is for Luster).
+     *
+     * @return array{host:string,port:int,name:string,user:string,pass:string,same_database:true}
      */
     private function getPrimaryDatabaseCredentials(): array
     {
         $config = $this->app->getConfig();
         return [
-            'host' => (string) $config->get('db_host', 'localhost'),
-            'name' => (string) $config->get('db_name', ''),
-            'user' => (string) $config->get('db_user', ''),
-            'pass' => (string) $config->get('db_pass', ''),
+            'host'          => (string) $config->get('db_host', 'localhost'),
+            'port'          => (int) $config->get('db_port', SourceConnection::DEFAULT_PORT),
+            'name'          => (string) $config->get('db_name', ''),
+            'user'          => (string) $config->get('db_user', ''),
+            'pass'          => (string) $config->get('db_pass', ''),
+            'same_database' => true,
         ];
     }
 

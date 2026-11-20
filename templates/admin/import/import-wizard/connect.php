@@ -148,10 +148,11 @@ $connectUrl = $b . '/admin/import/' . $src . '/connect';
             <p class="form-hint">Usually <code>localhost</code> when the old script is on the same web host.</p>
           </div>
           <div class="field-group">
-            <label class="field-label" for="db_name">Database Name</label>
-            <input id="db_name" type="text" name="db_name" class="form"
-                   value="<?= View::e((string) ($saved_creds['name'] ?? '')) ?>">
-            <p class="form-hint">The MySQL database used by the old script.</p>
+            <label class="field-label" for="db_port">Port</label>
+            <input id="db_port" type="number" name="db_port" class="form form--narrow"
+                   min="1" max="65535" placeholder="3306"
+                   value="<?= View::e($saved_port) ?>">
+            <p class="form-hint">Leave it blank for the usual 3306. Only fill it in if your host gave you a different one.</p>
           </div>
         </div>
         <div class="field-grid">
@@ -171,6 +172,14 @@ $connectUrl = $b . '/admin/import/' . $src . '/connect';
               </button>
             </div>
             <p class="form-hint">The MySQL password for that user. Luster keeps it only for this import session.</p>
+          </div>
+        </div>
+        <div class="field-grid">
+          <div class="field-group">
+            <label class="field-label" for="db_name">Database Name</label>
+            <input id="db_name" type="text" name="db_name" class="form"
+                   value="<?= View::e((string) ($saved_creds['name'] ?? '')) ?>">
+            <p class="form-hint">The MySQL database used by the old script.</p>
           </div>
         </div>
         <div style="display:flex;align-items:center;gap:.75rem;margin-top:.5rem;flex-wrap:wrap">

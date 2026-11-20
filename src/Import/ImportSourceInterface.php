@@ -39,15 +39,16 @@ interface ImportSourceInterface
      * supplied credentials array. Returns null on success, or an error
      * message string on failure.
      *
-     * @param array{host:string,name:string,user:string,pass:string} $credentials
+     * @param array{host:string,port?:int,name:string,user:string,pass:string} $credentials
      */
     public function testConnection(array $credentials): ?string;
 
     /**
      * Opens and returns a PDO connection to the source database.
-     * Throws \RuntimeException on failure.
+     * Throws \RuntimeException on failure. Database importers open it through
+     * SourceConnection::open(); a missing port is 3306.
      *
-     * @param array{host:string,name:string,user:string,pass:string} $credentials
+     * @param array{host:string,port?:int,name:string,user:string,pass:string} $credentials
      */
     public function openConnection(array $credentials): PDO;
 

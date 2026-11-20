@@ -34,7 +34,9 @@ jobs:
 
   # The tests above use a stand-in database. This installs Luster for real, on Linux,
   # where `Members` and `members` are two different tables, and on the databases web
-  # hosts really run. The database lasts as long as the job does.
+  # hosts really run. The database lasts as long as the job does. It answers on port
+  # 3307, not the usual 3306, so everything also runs the way it does for a host on
+  # another port (on Linux, "localhost" with a port only works if Luster handles it).
   real-database:
     name: Real database (${{ matrix.database }})
     runs-on: ubuntu-latest
@@ -50,7 +52,7 @@ jobs:
           MYSQL_ROOT_PASSWORD: throwaway-password
           MARIADB_ROOT_PASSWORD: throwaway-password
         ports:
-          - 3306:3306
+          - 3307:3306
 
     steps:
       # The whole history, because it installs older versions and updates them.
@@ -73,4 +75,5 @@ jobs:
         env:
           LUSTER_REALDB_USER: root
           LUSTER_REALDB_PASS: throwaway-password
+          LUSTER_REALDB_PORT: 3307
         run: php tests/RealDatabase/run.php
