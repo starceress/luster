@@ -163,7 +163,7 @@ $dataExisting = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON_H
       <div class="field-row">
         <span class="field-label">Status</span>
         <div>
-          <div class="status-pill-row">
+          <div class="actions-row actions-row--wrap">
             <label class="status-pill status-pill--current">
               <input type="radio" name="status" value="current" <?= $selStatus === 'current' ? 'checked' : '' ?>>
               Current

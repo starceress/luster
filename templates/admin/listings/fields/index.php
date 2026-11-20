@@ -56,7 +56,7 @@ $id = (int) $listing->id;
               <td>
                 <?= View::e($field->label) ?>
                 <?php if (in_array((string) $field->name, $unsavable_fields ?? [], true)): ?>
-                  <span class="badge badge-error badge-inline">Can't save answers</span>
+                  <span class="badge badge-error badge-inline-sm">Can't save answers</span>
                   <p class="form-hint">Delete this field and add it again under another name.</p>
                 <?php endif; ?>
               </td>

@@ -375,7 +375,7 @@ $dataExisting = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON_H
         <div class="field-row">
           <label class="field-label">Status</label>
           <div>
-            <div class="status-pill-row" id="status-pills">
+            <div class="actions-row actions-row--wrap" id="status-pills">
               <label class="status-pill status-pill--current">
                 <input type="radio" name="status" value="current"  <?= $oldStatus === 'current'  ? 'checked' : '' ?>> Current
               </label>
@@ -1696,7 +1696,7 @@ unset($listing_id, $_rules_embedded, $defaultBody, $bodyVal, $currentGateType, $
               <td class="text-strong">
                 <?= View::e($field->label) ?>
                 <?php if (in_array((string) $field->name, $unsavable_fields ?? [], true)): ?>
-                  <span class="badge badge-error badge-inline">Can't save answers</span>
+                  <span class="badge badge-error badge-inline-sm">Can't save answers</span>
                   <p class="form-hint">Delete this field and add it again under another name.</p>
                 <?php endif; ?>
               </td>
@@ -2245,7 +2245,7 @@ $embedBaseUrl   = rtrim((string) ($cfg['embed_base_url'] ?? ''), '/') ?: rtrim((
       <div class="card-head-sub">The internal name Luster uses for this listing's member records. Most users never need to change this.</div>
     </summary>
     <div class="card-body">
-      <div class="value-action-row">
+      <div class="actions-row actions-row--wrap value-action-row">
         <input type="text" class="form mono" value="<?= View::e($listing->dbprefix) ?>"
                readonly>
         <a href="<?= $b ?>/admin/listings/<?= (int) $listing->id ?>/edit-prefix"

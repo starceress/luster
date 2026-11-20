@@ -3088,21 +3088,6 @@ function lstrTodayIso() {
 
 }());
 
-// ── Template reset buttons (.btn-tpl-reset → restore default HTML) ────────────
-
-document.addEventListener('click', function (e) {
-  var btn = e.target.closest('.btn-tpl-reset');
-  if (!btn) return;
-  var defaultsEl = document.getElementById('luster-tpl-defaults');
-  if (!defaultsEl) return;
-  var defaults = JSON.parse(defaultsEl.textContent);
-  var id  = btn.dataset.target;
-  var def = defaults[id];
-  if (def === undefined || def === null) return;
-  var ta = document.getElementById(id);
-  if (ta) { ta.value = def; ta.focus(); }
-});
-
 // ── Tokens the email composers can't fill in ─────────────────────────────────
 // A saved or hand-written email can hold a password or reset token, and none of the
 // composers have one to put there, so it would go out as plain text.

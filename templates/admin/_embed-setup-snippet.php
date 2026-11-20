@@ -24,10 +24,10 @@ $setupShowHelp     ??= true;
       <div class="wizard-step-node wizard-step-node--active ec-setup-step" id="ec-step1-node">
         <div class="wizard-step-bubble">1</div>
         <span class="wizard-step-label"
-              data-step-sub="Paste these snippets into your header files"><span class="ec-step-title">Include This <span class="badge badge-error badge-inline">Required!</span></span></span>
+              data-step-sub="Paste these snippets into your header files"><span class="ec-step-title">Include This <span class="badge badge-error badge-inline-sm">Required!</span></span></span>
       </div>
     <?php else: ?>
-      <strong class="ec-step-title">Include This <span class="badge badge-error badge-inline">Required!</span></strong>
+      <strong class="ec-step-title">Include This <span class="badge badge-error badge-inline-sm">Required!</span></strong>
     <?php endif; ?>
   </div>
 
