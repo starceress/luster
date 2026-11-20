@@ -102,6 +102,57 @@ final class MembersCountryViewTest extends TestCase
         self::assertStringNotContainsString(self::NO_MEMBERS, $html);
     }
 
+    /**
+     * With some countries given, the members who left Country blank used to show only
+     * under Name or Date Joined. They get the summary's last entry now, which lists
+     * them like a country's, page by page.
+     */
+    public function testMembersWithNoCountryGetAnEntryOfTheirOwn(): void
+    {
+        foreach (['owned', 'enth'] as $layout) {
+            [$summary, $first, $second, $chosen] = $this->draw($layout, [
+                self::member('amy@x.test', 'Amy Norway', 'Norway'),
+                self::member('zoe@x.test', 'Zoe Blank', ''),
+                self::member('bob@x.test', 'Bob Blank', ''),
+                self::member('pat@x.test', 'Pat Pending', '', 'pending'),
+            ], [
+                [],
+                ['vars' => ['luster_per_page' => 1], 'url' => 'https://fans.test/fans.php?sort=country&nocountry=1'],
+                ['vars' => ['luster_per_page' => 1], 'url' => 'https://fans.test/fans.php?sort=country&nocountry=1&page=2'],
+                ['url' => 'https://fans.test/fans.php?sort=country&country=Norway&nocountry=1'],
+            ]);
+
+            self::assertStringContainsString('Showing 1–1 of 1 country', $summary, $layout . ': it counts real countries');
+            self::assertMatchesRegularExpression('~href="/members\?sort=country&amp;nocountry=1">No country given</a>\s*<span class="fl-member-country">\(2\)</span>~', $summary, $layout . ': approved members only');
+            self::assertLessThan(strpos($summary, 'No country given'), (int) strpos($summary, '>Norway</a>'), $layout . ': last');
+
+            self::assertStringContainsString('Bob Blank', $first, $layout);
+            self::assertStringNotContainsString('Zoe Blank', $first, $layout . ': one a page, by name');
+            self::assertStringNotContainsString('Amy Norway', $first, $layout);
+            self::assertStringContainsString('Showing 1–1 of 2 members', $first, $layout);
+            self::assertStringContainsString('&larr; Back to countries', $first, $layout);
+            self::assertStringContainsString('href="/fans.php?sort=country&amp;nocountry=1&amp;page=2"', $first, $layout . ': the next page keeps it');
+
+            self::assertStringContainsString('Zoe Blank', $second, $layout);
+            self::assertStringNotContainsString('Bob Blank', $second, $layout);
+            self::assertStringNotContainsString('Pat Pending', $second, $layout);
+            self::assertStringContainsString('Showing 2–2 of 2 members', $second, $layout);
+
+            self::assertStringContainsString('Amy Norway', $chosen, $layout . ': a chosen country wins');
+            self::assertStringNotContainsString('Bob Blank', $chosen, $layout);
+        }
+    }
+
+    public function testACustomTemplatesCountryListHasTheEntryToo(): void
+    {
+        [$html] = $this->draw('owned', [self::member('amy@x.test', 'Amy Norway', 'Norway'), self::member('zoe@x.test', 'Zoe Blank', '')], [[]], [
+            ['do' => 'site_setting', 'key' => 'listing_default_members_template',
+                'value' => '<div class="mine">{each_member}<p>{fan_name}</p>{/each_member}</div>'],
+        ]);
+
+        self::assertStringContainsString('<a class="fl-member-name" href="/members?sort=country&amp;nocountry=1">No country given</a> <span class="fl-member-country">(1)</span>', $html);
+    }
+
     public function testWithNoApprovedMembersItStillSaysSo(): void
     {
         [$html] = $this->draw('owned', [self::member('pat@x.test', 'Pat Pending', '', 'pending')], [[]]);

@@ -626,7 +626,24 @@ final class MemberRepo
     }
 
     /**
-     * Returns a paginated slice of approved members from a single country.
+     * How many approved members gave no country: the ones getCountrySummary() leaves
+     * out, which the country view lists under their own entry.
+     */
+    public function countApprovedWithoutCountry(string $prefix): int
+    {
+        $p    = $this->resolveTable($prefix);
+        $stmt = $this->db->prepare(
+            "SELECT COUNT(*) FROM {$p}
+             WHERE {$this->approvedWhere} AND (country = '' OR country IS NULL)"
+        );
+        $stmt->execute();
+
+        return (int) $stmt->fetchColumn();
+    }
+
+    /**
+     * Returns a paginated slice of approved members from a single country, or with
+     * $country '' the members who gave none (blank or NULL).
      *
      * Members are ordered by name within the country.
      *
@@ -640,21 +657,25 @@ final class MemberRepo
     ): array {
         $p      = $this->resolveTable($prefix);
         $offset = max(0, ($page - 1) * $perPage);
+        $where  = $country === '' ? "(country = '' OR country IS NULL)" : 'country = :country';
+        $bind   = $country === '' ? [] : ['country' => $country];
 
         $countStmt = $this->db->prepare(
             "SELECT COUNT(*) FROM {$p}
-             WHERE {$this->approvedWhere} AND country = :country"
+             WHERE {$this->approvedWhere} AND {$where}"
         );
-        $countStmt->execute(['country' => $country]);
+        $countStmt->execute($bind);
         $total = (int) $countStmt->fetchColumn();
 
         $stmt = $this->db->prepare(
             "SELECT * FROM {$p}
-             WHERE {$this->approvedWhere} AND country = :country
+             WHERE {$this->approvedWhere} AND {$where}
              ORDER BY name ASC
              LIMIT :lim OFFSET :off"
         );
-        $stmt->bindValue(':country', $country);
+        foreach ($bind as $name => $value) {
+            $stmt->bindValue(':' . $name, $value);
+        }
         $stmt->bindValue(':lim',     $perPage, PDO::PARAM_INT);
         $stmt->bindValue(':off',     $offset,  PDO::PARAM_INT);
         $stmt->execute();

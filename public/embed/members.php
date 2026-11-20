@@ -113,6 +113,9 @@ $_lusterRawSort = isset($_GET['sort'])
         : 'country');
 $_lusterSort    = in_array($_lusterRawSort, ['name', 'country', 'added'], true) ? $_lusterRawSort : 'country';
 $_lusterCountry = trim((string) ($_GET['country'] ?? ''));
+// ?nocountry=1 is the country view's "No country given" entry: the members who
+// left Country blank, listed like one country's. A chosen country wins over it.
+$_lusterNoCountry = $_lusterCountry === '' && (string) ($_GET['nocountry'] ?? '') === '1';
 
 // Build pre-rendered sort link tokens for the members template
 $_lusterEscape          = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
@@ -228,12 +231,12 @@ $_lusterCommonData = [
 // nothing to show and say "No members yet", so everyone is listed by name below
 // instead, with Country still the chosen sort.
 $_lusterCountries = [];
-if ($_lusterCountry === '' && $_lusterSort === 'country') {
+if ($_lusterCountry === '' && !$_lusterNoCountry && $_lusterSort === 'country') {
     $_lusterCountries = $_lusterMemberRepo->getCountrySummary($_lusterListing->dbprefix);
 }
 
-if ($_lusterCountry !== '') {
-    // Path A: filtered by a specific country
+if ($_lusterCountry !== '' || $_lusterNoCountry) {
+    // Path A: filtered by a specific country, or to the members who gave none
     $_lusterResult     = $_lusterMemberRepo->paginateByCountry(
         $_lusterListing->dbprefix, $_lusterCountry, $_lusterPage, $_lusterPerPage,
     );
@@ -246,7 +249,7 @@ if ($_lusterCountry !== '') {
     }
     $_lusterPagination = Pagination::render(
         $_lusterPage, $_lusterResult['pages'], $_lusterMembersBase, $_lusterPaginationTemplate,
-        ['sort' => 'country', 'country' => $_lusterCountry],
+        $_lusterNoCountry ? ['sort' => 'country', 'nocountry' => '1'] : ['sort' => 'country', 'country' => $_lusterCountry],
     );
 
     $_lusterMembersHtml = null;
@@ -258,7 +261,8 @@ if ($_lusterCountry !== '') {
         );
     }
     $_lusterHtml = $_lusterApp->getView()->renderFragment('members.php', array_merge($_lusterCommonData, [
-        'country'         => $_lusterCountry,
+        // Not blank, so the template shows its "Back to countries" link.
+        'country'         => $_lusterNoCountry ? 'No country given' : $_lusterCountry,
         'members'         => $_lusterResult['members'],
         'members_html'    => $_lusterMembersHtml,
         'country_summary' => [],
@@ -273,6 +277,16 @@ if ($_lusterCountry !== '') {
             'country'   => $_lusterRow['country'],
             'fan_count' => (int) $_lusterRow['fan_count'],
             'url'       => $_lusterMembersBase . '?sort=country&country=' . urlencode($_lusterRow['country']),
+        ];
+    }
+    // Members who left Country blank get an entry of their own at the end, so the
+    // country view still reaches everyone. The stats line counts real countries.
+    $_lusterNoCountryCount = $_lusterMemberRepo->countApprovedWithoutCountry($_lusterListing->dbprefix);
+    if ($_lusterNoCountryCount > 0) {
+        $_lusterCountrySummary[] = [
+            'country'   => 'No country given',
+            'fan_count' => $_lusterNoCountryCount,
+            'url'       => $_lusterMembersBase . '?sort=country&nocountry=1',
         ];
     }
     $_lusterTotal     = count($_lusterCountries);
