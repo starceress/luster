@@ -119,7 +119,7 @@ $imagesOn     = !empty($old['import_images']) || empty($old);
                 $laPick      = $laOther;
             }
           ?>
-          <p class="form-hint" style="margin-top:0">Luster found more than one Listing Admin install in this database. Pick the one to import.</p>
+          <p class="form-hint mt-0">Luster found more than one Listing Admin install in this database. Pick the one to import.</p>
           <div style="display:flex;flex-direction:column;gap:8px">
             <?php foreach ($laInstalls as $install): ?>
             <label class="surface import-choice-item">

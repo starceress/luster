@@ -115,7 +115,7 @@ $bbMode  = ($conn_mode ?? 'path') === 'upload' ? 'upload' : 'path';
           </label>
         </div>
       </div>
-      <div class="field-row" style="margin-top:.5rem">
+      <div class="field-row mt-sm">
         <label class="field-label" for="newbies_file"><code>newbies.txt</code> <span class="text-dim">(optional)</span></label>
         <div>
           <label class="file-drop-zone" for="newbies_file">

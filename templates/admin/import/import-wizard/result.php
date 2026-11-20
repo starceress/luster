@@ -51,7 +51,7 @@ $hasErr  = $result->hasErrors();
       <?php endif; ?>
     </div>
     <div style="flex:1;min-width:0">
-      <div class="panel-header-title" style="margin-bottom:.25rem"><?= $hasErr ? 'Import Completed with Errors' : 'Import Complete' ?></div>
+      <div class="panel-header-title mb-xs"><?= $hasErr ? 'Import Completed with Errors' : 'Import Complete' ?></div>
       <div class="panel-header-sub">
         <?= $srcName ?> &middot;
         <?= View::e($result->schemaVariant) ?> &middot;
@@ -288,7 +288,7 @@ $hasErr  = $result->hasErrors();
       <?php if (count($missingImages) > count($missingShown)): ?>
         <span>&hellip; and <?= number_format(count($missingImages) - count($missingShown)) ?> more &mdash; <a href="<?= $b ?>/admin/import/<?= $src ?>/report" class="link">download the full report</a>.</span>
       <?php endif; ?>
-      <p style="margin:.5rem 0 0"><strong>To get their images:</strong> <?= View::e(ImportResult::MISSING_IMAGES_ADVICE) ?></p>
+      <p class="m-0 mt-sm"><strong>To get their images:</strong> <?= View::e(ImportResult::MISSING_IMAGES_ADVICE) ?></p>
     </div>
   </div>
 <?php endif; ?>
@@ -341,7 +341,7 @@ $hasErr  = $result->hasErrors();
         <span>&hellip; and <?= number_format(count($notCopied) - count($notCopiedShown)) ?> more &mdash; <a href="<?= $b ?>/admin/import/<?= $src ?>/report" class="link">download the full report</a>.</span>
       <?php endif; ?>
       <?php if ($notCopiedAdvice !== ''): ?>
-        <p style="margin:.5rem 0 0"><strong>To get them:</strong> <?= View::e($notCopiedAdvice) ?></p>
+        <p class="m-0 mt-sm"><strong>To get them:</strong> <?= View::e($notCopiedAdvice) ?></p>
       <?php endif; ?>
     </div>
   </div>

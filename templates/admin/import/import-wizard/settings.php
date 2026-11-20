@@ -56,7 +56,7 @@ $b = rtrim(View::e($base_url ?? ''), '/');
     <!-- ── Source card visibility ──────────────────────────────────── -->
     <div class="card-body">
       <div class="section-label">Source Card Visibility</div>
-      <p class="form-hint" style="margin-bottom:1rem">
+      <p class="form-hint mb-lg">
         After you finish moving data from an old script, you can hide that script's card.
         This only hides the card from the wizard; it does not delete any imported data.
       </p>

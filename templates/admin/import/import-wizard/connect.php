@@ -200,7 +200,7 @@ $connectUrl = $b . '/admin/import/' . $src . '/connect';
       <div class="card-body">
         <div class="section-label">SQL File Upload</div>
         <?php if ($dump_active): ?>
-          <div class="callout callout-info" style="margin-bottom:1rem">
+          <div class="callout callout-info mb-lg">
             <?= View::icon('check') ?>
             <span>SQL file already loaded for this session. <a href="<?= $b ?>/admin/import/<?= $src ?>/options" class="link">Skip to Options &rarr;</a></span>
           </div>

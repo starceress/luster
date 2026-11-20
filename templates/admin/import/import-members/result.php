@@ -27,7 +27,7 @@ $reasons = [
   <a href="<?= $b ?>/admin/import-members" class="link">&larr; Import Members</a>
 </div>
 
-<div class="card card--gradient" style="margin-bottom:1.5rem">
+<div class="card card--gradient mb-2xl">
   <div class="panel-header">
     <div class="panel-header-icon"><?= View::icon('check') ?></div>
     <div class="panel-header-meta">
