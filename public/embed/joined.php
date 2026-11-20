@@ -221,6 +221,10 @@ $_lusterHtml = $_lusterApp->getView()->renderFragment('joined.php', [
 ]);
 
 
+// The check for due emails, when one is due (VisitorChecks): only ever on a page's
+// finished HTML, once a page.
+$_lusterHtml .= \Luster\Support\VisitorChecks::tag($_lusterApp);
+
 if ($luster_return ?? false) {
     return $_lusterHtml;
 }

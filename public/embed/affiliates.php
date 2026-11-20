@@ -235,7 +235,11 @@ if ($_lusterApplyEnabled && $_lusterWillUseInlineApplyForm) {
 
     $_lusterReturnOrig = $luster_return ?? false;
     $luster_return     = true;
+    // The form draws without the check's script tag: this embed adds it to the page it
+    // builds, which shows this form only if its template uses {affiliate_apply_form}.
+    $_lusterInsideAnotherEmbed = true;
     $_lusterApplyFormHtml = (string) require __DIR__ . '/affiliate-apply.php';
+    unset($_lusterInsideAnotherEmbed);
     $luster_return     = $_lusterReturnOrig;
 
     $_lusterAffFormId = 'fl-affiliate-apply-form-' . $_lusterListingId;
@@ -304,6 +308,10 @@ $_lusterHtml = $_lusterApp->getView()->renderFragment('affiliates.php', [
     'affiliate_apply_form'   => $_lusterFormTokenHtml,
 ]);
 
+
+// The check for due emails, when one is due (VisitorChecks): only ever on a page's
+// finished HTML, once a page.
+$_lusterHtml .= \Luster\Support\VisitorChecks::tag($_lusterApp);
 
 if ($luster_return ?? false) {
     return $_lusterHtml;

@@ -25,6 +25,8 @@ use Luster\Support\VisitorChecks;
  *
  * A visitor's request (public/cron/visit.php) over HTTP: the image, a due check run
  * as a visitor, nothing when nothing's due, nothing when switched off in Settings.
+ * Before it, every embed on the stand-in host page carries the script tag that asks
+ * for it while a check is due, and after it, with nothing due, none does.
  *
  * And the scheduled task (public/cron.php) runs a due check and records that it ran.
  *
@@ -49,7 +51,8 @@ final class ScheduledChecksCheck
         'overdue_days',
     ];
 
-    public static function run(Report $report, DatabaseServer $server, LusterSite $site): void
+    /** @param array<string, int|string> $ids for the embeds: the listing they draw */
+    public static function run(Report $report, DatabaseServer $server, LusterSite $site, array $ids = []): void
     {
         $report->section('Scheduled checks');
 
@@ -65,7 +68,7 @@ final class ScheduledChecksCheck
                 self::race($report, $server, $site, $label, $start);
             }
             self::nextDueRace($report, $server, $site);
-            self::visits($report, $site);
+            self::visits($report, $site, (int) ($ids['listing'] ?? 0));
         } finally {
             foreach ($saved as $key => $value) {
                 $value === false ? self::remove($site, $key) : self::set($site, $key, $value);
@@ -226,13 +229,17 @@ final class ScheduledChecksCheck
      * straight away, nothing is due, and nothing changes. Switched off through the
      * real Settings > Notifications form, it runs nothing even with a check due.
      */
-    private static function visits(Report $report, LusterSite $site): void
+    private static function visits(Report $report, LusterSite $site, int $listing): void
     {
         self::set($site, 'overdue_notify_enabled', '1');
         self::set($site, 'pending_digest_enabled', '0');
         self::set($site, 'update_email_notify', '0');
         foreach (['overdue_notify_last_sent', 'scheduled_checks_next_due', 'scheduled_checks_last_run', 'scheduled_checks_last_trigger', VisitorChecks::SWITCH] as $key) {
             self::remove($site, $key);
+        }
+
+        if ($listing > 0) {
+            self::embedsWhileDue($report, $site, $listing);
         }
 
         $before = time();
@@ -260,6 +267,15 @@ final class ScheduledChecksCheck
             json_encode(['before' => $after, 'after' => $again]),
         );
 
+        if ($listing > 0) {
+            $members = self::openEmbed($site, 'members', $listing);
+            $report->check(
+                'with nothing due after that visit, a page\'s embeds carry no script tag',
+                $members['status'] === 200 && str_contains($members['body'], 'fl-embed') && !str_contains($members['body'], 'luster-checks.js'),
+                self::excerpt($members['body']),
+            );
+        }
+
         // The Settings page first, as the owner would open it: its form's token.
         $site->browser->get('/public/admin/settings');
         $page = $site->browser->post('/public/admin/settings/notifications', [
@@ -283,6 +299,71 @@ final class ScheduledChecksCheck
                 && $stopped['scheduled_checks_next_due'] === false,
             json_encode(['saved' => $page->status, 'settings' => $stopped]),
         );
+    }
+
+    /**
+     * Every embed on the stand-in host page while a check is due (no next-due time yet,
+     * as on an install updated from before these checks). An embed that shows its page
+     * carries VisitorChecks' script tag exactly once: at the end of its HTML, or inside
+     * it where an embed draws another one's form within its own. An empty answer, an
+     * HTML comment or a lone error line carries none. The five the unit tests can't draw
+     * (codes, the joined lists and collective-stats need MySQL or tables the harness
+     * doesn't make) have to show their page with it. Each is its own visit, so each gets
+     * its own tag; these requests carry no cookies and run no script, so nothing runs.
+     */
+    private static function embedsWhileDue(Report $report, LusterSite $site, int $listing): void
+    {
+        $wrong = [];
+        $shown = [];
+        foreach (glob(LusterSite::repoRoot() . '/public/embed/*.php') ?: [] as $file) {
+            $embed = basename($file, '.php');
+            $page  = self::openEmbed($site, $embed, $listing);
+            $body  = trim($page['body']);
+            $tags  = substr_count($body, 'luster-checks.js');
+            $blank = $body === ''
+                || str_starts_with($body, '<!--')
+                || (preg_match('#^<p class="fl-(?:errors|empty)">.*</p>$#s', $body) === 1 && substr_count($body, '<p') === 1);
+            if ($page['status'] !== 200 || $tags !== ($blank ? 0 : 1)) {
+                $wrong[] = "{$embed}: HTTP {$page['status']}, {$tags} tags" . ($blank ? ' on an empty or error answer' : '') . ' (' . self::excerpt($body) . ')';
+            }
+            if (!$blank) {
+                $shown[] = $embed;
+            }
+        }
+        $report->check(
+            'with a check due, every embed that shows its page carries the visit\'s script tag once, and an empty or error answer none',
+            $wrong === [],
+            implode('; ', $wrong),
+        );
+
+        $missing = array_diff(['codes', 'joined', 'latest-joined-listing', 'random-joined-listing', 'collective-stats'], $shown);
+        $report->check(
+            'among them codes, the joined lists and collective-stats, which only this check draws',
+            $missing === [],
+            'not shown: ' . implode(', ', $missing),
+        );
+    }
+
+    /**
+     * One embed on the stand-in host page, for the given listing, as a new visitor.
+     *
+     * @return array{status: int, body: string}
+     */
+    private static function openEmbed(LusterSite $site, string $embed, int $listing): array
+    {
+        $curl = curl_init($site->url . '/embed-host.php?embed=' . rawurlencode($embed) . '&listing=' . $listing);
+        curl_setopt_array($curl, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 60]);
+        $body = curl_exec($curl);
+
+        return [
+            'status' => (int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE),
+            'body'   => is_string($body) ? $body : '',
+        ];
+    }
+
+    private static function excerpt(string $html): string
+    {
+        return substr(trim((string) preg_replace('/\s+/', ' ', strip_tags($html))), 0, 120);
     }
 
     /**

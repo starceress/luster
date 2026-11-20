@@ -68,7 +68,7 @@ try {
     DatesCheck::run($report, $main, $ids);
     $ids = CapitalsCheck::run($report, $server, $main, $ids);
     PagesCheck::run($report, $main, $ids);
-    ScheduledChecksCheck::run($report, $server, $main);
+    ScheduledChecksCheck::run($report, $server, $main, $ids);
     AddonsSwitchedOffCheck::run($report, $main, $ids);
     TemplateContractsCheck::run($report, $main, $ids);
     ImportCheck::run($report, $server, $newSite('imports'));

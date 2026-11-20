@@ -120,6 +120,7 @@ $_lusterSession->remove('lstr_flash_error:' . $_lusterMarker);
 $_lusterSession->remove('lstr_flash_old:' . $_lusterMarker);
 
 if ($_lusterSuccess !== '') {
+    $_lusterSuccess .= \Luster\Support\VisitorChecks::tag($_lusterApp);
     if ($luster_return ?? false) { return $_lusterSuccess; }
     echo $_lusterSuccess;
     return;
@@ -239,6 +240,10 @@ $_lusterHtml = $_lusterApp->getView()->render('default/addons/kim/signup.php', [
 
 
 $_lusterHtml .= $luster_attribution;
+
+// The check for due emails, when one is due (VisitorChecks): only ever on a page's
+// finished HTML, once a page.
+$_lusterHtml .= \Luster\Support\VisitorChecks::tag($_lusterApp);
 
 if ($luster_return ?? false) {
     return $_lusterHtml;

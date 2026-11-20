@@ -81,6 +81,10 @@ $_lusterHtml = JoinedListingRowRenderer::renderTemplate($_lusterTemplate, [$_lus
 
 $_lusterHtml .= $luster_attribution;
 
+// The check for due emails, when one is due (VisitorChecks): only ever on a page's
+// finished HTML, once a page.
+$_lusterHtml .= \Luster\Support\VisitorChecks::tag($_lusterApp);
+
 if ($luster_return ?? false) {
     return $_lusterHtml;
 }

@@ -67,6 +67,7 @@ use Luster\Support\FormGuard;
 use Luster\Support\MemberRemoval;
 use Luster\Support\MemberSignIn;
 use Luster\Support\QueuedUpdateApplier;
+use Luster\Support\VisitorChecks;
 use Luster\Tests\Unit\Support\ReadyForm;
 use Luster\Tests\Unit\Support\TracingPdo;
 
@@ -263,6 +264,12 @@ function authFixture(string $root, array $s): array
         $pdo->prepare('INSERT INTO lstr_addons (addon_key) VALUES (?)')->execute([$key]);
     }
 
+    // An install whose emails were just checked: nothing is due till 2100, so no embed
+    // carries the check's script tag (VisitorChecks). A scenario makes it due with an
+    // "sql" step, or deletes the row, like an install updated from before these checks.
+    $pdo->prepare('INSERT INTO lstr_site_settings (setting_key, setting_value) VALUES (?, ?)')
+        ->execute(['scheduled_checks_next_due', '4102444800 1']);
+
     $pdo->statements = [];
 
     return [$app, $pdo];
@@ -277,6 +284,17 @@ function forgetAddons(Application $app): void
     static $loaded = null;
     $loaded ??= new ReflectionProperty(Application::class, 'addonsLoaded');
     $loaded->setValue($app, false);
+}
+
+/**
+ * VisitorChecks gives the script tag to the first embed on a page only, and remembers
+ * that for the request. Each step is a new page, unless it says "same_page".
+ */
+function forgetVisitorTag(): void
+{
+    static $decided = null;
+    $decided ??= new ReflectionProperty(VisitorChecks::class, 'tagDecided');
+    $decided->setValue(null, false);
 }
 
 function memberTable(string $layout, int $listing): string
@@ -586,9 +604,13 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
         $email   = (string) ($step['email'] ?? 'a@x.test');
         $body    = $step['post'] ?? [];
         // Each step stands for its own request, which starts knowing nothing about tables,
-        // or about which add-ons are on.
+        // or about which add-ons are on, or whether the page has its script tag yet. A
+        // "same_page" step is another embed on the page the last step drew.
         $app->getDatabase()->forgetTables();
         forgetAddons($app);
+        if (empty($step['same_page'])) {
+            forgetVisitorTag();
+        }
         try {
             switch ($step['do']) {
                 // ---- Scripting ----
@@ -944,7 +966,9 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
                     // emailed link; "kim_reset_link" opens the KIM reset link the last
                     // "kim_reset_token" or "use_mailed_link" step left; "url" opens that
                     // address, as a link on the page would. "echo" lets it print, as a page
-                    // without $luster_return does.
+                    // without $luster_return does. "posted" draws it in a POST request, as
+                    // when another form on the page was sent (an embed with no form of its
+                    // own just draws itself).
                     $url = null;
                     if (!empty($step['follow'])) {
                         $url = $redirect ?? throw new RuntimeException('No redirect to follow.');
@@ -955,7 +979,7 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
                     } elseif (!empty($step['url'])) {
                         $url = (string) $step['url'];
                     }
-                    $embeds[] = drawEmbed($app, $root, (string) $step['embed'], $listing, $step['vars'] ?? [], $url, !empty($step['echo']));
+                    $embeds[] = drawEmbed($app, $root, (string) $step['embed'], $listing, $step['vars'] ?? [], $url, !empty($step['echo']), !empty($step['posted']) ? [] : null);
                     break;
                 case 'embed_post':
                     // A fan sending the form the last "embed" step drew, a minute later and

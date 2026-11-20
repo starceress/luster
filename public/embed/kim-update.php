@@ -222,6 +222,7 @@ if ($_lusterAuthedEmail !== '') {
             'theme_path'         => $_lusterBaseUrl . '/assets/css/default/',
         ]);
 
+        $_lusterHtml .= \Luster\Support\VisitorChecks::tag($_lusterApp);
         if ($luster_return ?? false) { return $_lusterHtml; }
         echo $_lusterHtml;
         return;
@@ -278,6 +279,10 @@ $_lusterHtml = $_lusterApp->getView()->render('default/addons/kim/update.php', [
 ]);
 
 $_lusterHtml .= $luster_attribution;
+
+// The check for due emails, when one is due (VisitorChecks): only ever on a page's
+// finished HTML, once a page.
+$_lusterHtml .= \Luster\Support\VisitorChecks::tag($_lusterApp);
 
 if ($luster_return ?? false) {
     return $_lusterHtml;

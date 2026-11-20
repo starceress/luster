@@ -281,7 +281,11 @@ if ($_lusterCsEnabled && $_lusterWillUseInlineCsForm) {
                          || $_lusterApp->getSession()->get('lstr_flash_error:' . $_lusterCsSubmitMarker) !== null;
     $_lusterReturnOrig = $luster_return ?? false;
     $luster_return     = true;
+    // The form draws without the check's script tag: this embed adds it to the page
+    // it builds, which shows this form only if its template uses {codes_submit_form}.
+    $_lusterInsideAnotherEmbed = true;
     $_lusterCsFormHtml = (string) require __DIR__ . '/codes-submit.php';
+    unset($_lusterInsideAnotherEmbed);
     $luster_return     = $_lusterReturnOrig;
 
     if ($_lusterCsFormHtml !== '') {
@@ -366,11 +370,17 @@ if (($luster_append_submit ?? false) && !($_lusterCsToggleRendered ?? false) && 
     $_lusterGalleryHtml  = $_lusterHtml;
     $_lusterReturnOrig   = $luster_return ?? false;
     $luster_return       = true;   // make codes-submit.php return, not echo
+    $_lusterInsideAnotherEmbed = true; // this embed adds the check's script tag itself, below
     $_lusterSubmitHtml   = (string) require __DIR__ . '/codes-submit.php';
+    unset($_lusterInsideAnotherEmbed);
     $_lusterHtml         = $_lusterGalleryHtml . $_lusterSubmitHtml;
     $luster_return       = $_lusterReturnOrig; // restore so the outer embed behaves correctly
 }
 
+
+// The check for due emails, when one is due (VisitorChecks): only ever on a page's
+// finished HTML, once a page.
+$_lusterHtml .= \Luster\Support\VisitorChecks::tag($_lusterApp);
 
 if ($luster_return ?? false) {
     return $_lusterHtml;

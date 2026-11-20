@@ -152,6 +152,7 @@ $_lusterSession->remove('lstr_flash_error:' . $_lusterMarker);
 $_lusterSession->remove('lstr_flash_old:' . $_lusterMarker);
 
 if ($_lusterSuccess !== '') {
+    if (empty($_lusterInsideAnotherEmbed)) { $_lusterSuccess .= \Luster\Support\VisitorChecks::tag($_lusterApp); }
     if ($luster_return ?? false) { return $_lusterSuccess; }
     echo $_lusterSuccess;
     return;
@@ -267,6 +268,13 @@ $_lusterHtml = $_lusterApp->getView()->renderFragment('codes-submit.php', [
     'base_url'     => $_lusterBaseUrl,
 ]);
 
+
+// The check for due emails, when one is due (VisitorChecks): only ever on a page's
+// finished HTML, once a page. Drawn inside codes.php, it's that embed's to add: its
+// page might not show this form at all.
+if (empty($_lusterInsideAnotherEmbed)) {
+    $_lusterHtml .= \Luster\Support\VisitorChecks::tag($_lusterApp);
+}
 
 if ($luster_return ?? false) {
     return $_lusterHtml;
