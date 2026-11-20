@@ -41,10 +41,10 @@ $defaultGateLabel = $currentGateType === 'button'
 </div>
 
 <?php if ($success !== ''): ?>
-<div class="alert alert-success" style="margin-bottom:1.25rem"><?= View::e($success) ?></div>
+<div class="alert alert-success mb-xl"><?= View::e($success) ?></div>
 <?php endif; ?>
 <?php if ($error !== ''): ?>
-<div class="alert alert-error" style="margin-bottom:1.25rem"><?= View::e($error) ?></div>
+<div class="alert alert-error mb-xl"><?= View::e($error) ?></div>
 <?php endif; ?>
 
   <div class="composer-grid">
@@ -132,7 +132,7 @@ $defaultGateLabel = $currentGateType === 'button'
       <details class="card chevron">
         <summary class="chevron-head">Available Tokens</summary>
         <div class="chevron-body">
-          <p class="form-hint" style="margin-bottom:.75rem">Use these in your rules template &mdash; they're replaced when shown to fans.</p>
+          <p class="form-hint mb-md">Use these in your rules template &mdash; they're replaced when shown to fans.</p>
           <table class="et-token-table et-token-table--compact"><tbody>
             <tr><td><code>{subject}</code></td><td>Listing subject name</td></tr>
             <tr><td><code>{listing_title}</code></td><td>Listing title</td></tr>

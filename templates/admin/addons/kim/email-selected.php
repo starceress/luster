@@ -127,7 +127,7 @@ $returnSafe = View::e($return_url);
             <tr class="tok-row" tabindex="0" role="button" title="Owner's email address"  aria-label="Insert {owner_email}"     data-textarea="es-body" data-token="{owner_email}">    <td class="token-cell" data-desc="Owner's email address">   <code>{owner_email}</code></td></tr>
           </tbody>
         </table>
-        <p class="form-hint" style="margin-top:.5rem">Listing tokens are substituted per recipient based on their registered fanlisting.</p>
+        <p class="form-hint mt-sm">Listing tokens are substituted per recipient based on their registered fanlisting.</p>
       </div>
     </details>
 

@@ -474,7 +474,7 @@ endif; ?>
     </div>
     <div class="modal-body">
       <div id="aff-msg-modal-image" style="margin-bottom:.75rem;text-align:center" hidden></div>
-      <table class="data-table" style="margin-bottom:.75rem">
+      <table class="data-table mb-md">
         <tbody>
           <tr><th style="width:100px">Name</th><td id="aff-msg-modal-name"></td></tr>
           <tr><th>URL</th><td id="aff-msg-modal-url"></td></tr>

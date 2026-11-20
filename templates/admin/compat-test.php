@@ -15,7 +15,7 @@ $b = rtrim(View::e($base_url), '/');
   <a href="<?= $b ?>/admin/embed-codes" class="link">&larr; Back to Embed Codes</a>
 </div>
 
-<div class="card card--gradient" style="margin-bottom:1.5rem">
+<div class="card card--gradient mb-2xl">
   <div class="panel-header">
     <div class="panel-header-icon"><?= View::icon('embed') ?></div>
     <div class="panel-header-meta">
@@ -76,7 +76,7 @@ $b = rtrim(View::e($base_url), '/');
 <?php endif; ?>
 
 <?php if ($output !== null && $error === null): ?>
-<div class="card card--gradient" style="margin-bottom:1.5rem">
+<div class="card card--gradient mb-2xl">
   <div class="panel-header">
     <div class="panel-header-meta">
       <div class="panel-header-title">Rendered Output &mdash; <?= View::e(ucfirst($selected_type)) ?></div>
@@ -90,7 +90,7 @@ $b = rtrim(View::e($base_url), '/');
       <div style="border:1px solid var(--border);border-radius:6px;padding:1.25rem;background:var(--bg)">
         <?= $output ?>
       </div>
-      <p class="form-hint" style="margin-top:.75rem">
+      <p class="form-hint mt-md">
         The HTML above is what the embed renders. If it looks correct, your compat wrapper will work.
       </p>
     <?php endif; ?>

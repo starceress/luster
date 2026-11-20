@@ -112,18 +112,18 @@ $_tabRejected = $_codesBaseUrl !== null
           <input class="form" type="text" name="submitter_name"
                  value="<?= View::e($code->submitterName ?? '') ?>" maxlength="150" placeholder="Display name&hellip;">
         </div>
-        <div style="margin-top:.5rem">
+        <div class="mt-sm">
           <label class="field-label code-modal-label">Donor Email</label>
           <input class="form" type="email" name="submitter_email"
                  value="<?= View::e($code->submitterEmail ?? '') ?>" maxlength="255" placeholder="Optional">
         </div>
-        <div style="margin-top:.5rem">
+        <div class="mt-sm">
           <label class="field-label code-modal-label">Donor Website</label>
           <input class="form" type="url" name="submitter_url"
                  value="<?= View::e($code->submitterUrl ?? '') ?>" maxlength="255" placeholder="https://&hellip;">
         </div>
       </details>
-      <div class="composer-footer" style="margin-top:1rem">
+      <div class="composer-footer mt-lg">
         <button type="submit" class="btn btn-primary btn-sm">Save changes</button>
         <button type="button" class="btn btn-danger btn-sm code-dialog-delete-btn">Delete</button>
       </div>
@@ -227,7 +227,7 @@ $_tabRejected = $_codesBaseUrl !== null
       <span class="badge badge-<?= $_approvedCount > 0 ? 'current' : 'inactive' ?>"><?= $_approvedCount ?> Approved</span>
       <?php if ($_pendingCount > 0): ?><span class="badge badge-pending"><?= $_pendingCount ?> Pending</span><?php endif; ?>
       <?php if ($_rejectedCount > 0): ?><span class="badge badge-error"><?= $_rejectedCount ?> Rejected</span><?php endif; ?>
-      <?php if ($_approvedCount > 0): ?><a href="<?= $b ?>/admin/listings/<?= $_fid ?>/codes/export?from=<?= View::e($_from) ?>" class="btn btn-preview btn-xs" style="margin-left:auto"><?= View::icon('download') ?> Export Codes (ZIP)</a><?php endif; ?>
+      <?php if ($_approvedCount > 0): ?><a href="<?= $b ?>/admin/listings/<?= $_fid ?>/codes/export?from=<?= View::e($_from) ?>" class="btn btn-preview btn-xs ml-auto"><?= View::icon('download') ?> Export Codes (ZIP)</a><?php endif; ?>
       <?php if ($_groupCount > 0): ?><span class="card-head-sub">Click and drag the top left corner to reorder codes &mdash; changes are effective immediately.</span><?php endif; ?>
     </div>
 

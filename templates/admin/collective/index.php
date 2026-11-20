@@ -226,7 +226,7 @@ foreach (array_keys($quickActions) as $qaKey) {
       </div>
     </div>
 
-    <div class="card" style="margin-top:1rem">
+    <div class="card mt-lg">
       <div class="card-head">Migration & Bridges</div>
       <div class="auto-grid auto-grid--sm collective-action-grid">
         <a href="<?= $b ?>/admin/import" class="surface collective-action-tile">

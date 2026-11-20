@@ -112,7 +112,7 @@ $backLabel  = trim((string) ($back_label ?? $ctxDisplay)) ?: 'Collective';
           </div>
         </div>
 
-        <div class="field-group field-group--compact" style="margin-top:1.25rem">
+        <div class="field-group field-group--compact mt-xl">
           <textarea id="upd-body" name="body" class="form"
                     rows="9" required
                     placeholder="Write your entry here&hellip;"><?= $is_edit ? View::e($update->body) : '' ?></textarea>

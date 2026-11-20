@@ -9,7 +9,7 @@
 use Luster\Core\View;
 ?>
 <?php if (($finish_setup_action ?? '') !== ''): ?>
-<form method="POST" action="<?= View::e($finish_setup_action) ?>" style="margin-top:.5rem">
+<form method="POST" action="<?= View::e($finish_setup_action) ?>" class="mt-sm">
   <input type="hidden" name="_csrf" value="<?= View::e($csrf_token ?? '') ?>">
   <button type="submit" class="btn btn-primary btn-sm">Finish setting up</button>
 </form>

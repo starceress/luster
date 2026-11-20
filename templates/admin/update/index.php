@@ -84,7 +84,7 @@ $current = Version::CURRENT;
             <?php endif; ?>
 
             <?php if ($obsolete_count > 0): ?>
-              <details class="form-details" style="margin-top:.5rem">
+              <details class="form-details mt-sm">
                 <summary>View files to be removed</summary>
                 <div class="form-details-body">
                   <textarea class="form form-mono" rows="8" readonly><?= View::e(implode("\n", $obsolete_paths)) ?><?php if ($obsolete_count > count($obsolete_paths)): ?>
@@ -96,7 +96,7 @@ $current = Version::CURRENT;
         </div>
 
         <?php if ($htaccess_status === 'kept_customized' || $htaccess_status === 'kept_customized_reviewed'): ?>
-          <div class="callout <?= $htaccess_status === 'kept_customized' ? 'callout-warn' : 'callout-info' ?>" style="margin-top:1rem">
+          <div class="callout <?= $htaccess_status === 'kept_customized' ? 'callout-warn' : 'callout-info' ?> mt-lg">
             <?= View::icon('caution') ?>
             <div>
               <strong>public/.htaccess will be left alone.</strong>
@@ -105,13 +105,13 @@ $current = Version::CURRENT;
               <?php else: ?>
                 This release ships a new default public/.htaccess. Your live file is customized and you've already told Luster you've reviewed it — still left alone, just no longer flagged below.
               <?php endif; ?>
-              <details class="form-details" style="margin-top:.5rem">
+              <details class="form-details mt-sm">
                 <summary>Preview the new default public/.htaccess</summary>
                 <div class="form-details-body">
                   <textarea class="form form-mono" rows="8" readonly><?= View::e((string) ($htaccess_preview_content ?? '')) ?></textarea>
                 </div>
               </details>
-              <div style="margin-top:.5rem">
+              <div class="mt-sm">
                 <a href="<?= $b ?>/admin/update/htaccess-new" class="btn btn-tertiary"><?= View::icon('download', ['width' => 20, 'height' => 20]) ?> Download public.htaccess.new</a>
                 <?php if ($htaccess_status === 'kept_customized'): ?>
                   <form method="POST" action="<?= $b ?>/admin/update/htaccess/accept-current" class="action-form-inline" style="display:inline-block">
@@ -123,7 +123,7 @@ $current = Version::CURRENT;
             </div>
           </div>
         <?php elseif ($htaccess_status === 'updated'): ?>
-          <p class="form-hint" style="margin-top:.75rem">public/.htaccess will be updated automatically — it hasn't been customized since Luster last wrote it.</p>
+          <p class="form-hint mt-md">public/.htaccess will be updated automatically — it hasn't been customized since Luster last wrote it.</p>
         <?php endif; ?>
       </div>
 
@@ -172,7 +172,7 @@ $current = Version::CURRENT;
             Refresh this page after fixing the blocked checks. Luster will re-run pre-flight checks without re-downloading the package.
           </p>
           <?php if ($passingChecks !== []): ?>
-            <details class="form-details" style="margin-top:.75rem">
+            <details class="form-details mt-md">
               <summary><?= count($passingChecks) ?> check<?= count($passingChecks) === 1 ? '' : 's' ?> already passing</summary>
               <div class="form-details-body">
                 <table class="data-table">
@@ -272,7 +272,7 @@ $current = Version::CURRENT;
           <div>
             <strong>Update lock detected.</strong>
             A previous update was interrupted before it could finish &mdash; this can happen if the server timed out or the browser was closed mid-update.
-            The lock file prevents a new update from starting until it is cleared. &nbsp; <form method="POST" action="<?= $b ?>/admin/update/discard" class="action-form-inline" style="margin-top:.75rem">
+            The lock file prevents a new update from starting until it is cleared. &nbsp; <form method="POST" action="<?= $b ?>/admin/update/discard" class="action-form-inline mt-md">
               <input type="hidden" name="_csrf" value="<?= View::e($csrf_token) ?>">
               <button type="submit" class="btn btn-sm btn-tertiary">Clear Update Lock &rarr;</button>
             </form>

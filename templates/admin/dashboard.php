@@ -262,7 +262,7 @@ $growthDiff          = $growth_this_month - $growth_last_month;
       + ($pending_codes ?? 0)
       + ($pending_adoptions ?? 0)
       + ($pending_kim ?? 0); ?>
-  <div class="card" style="margin-bottom:0">
+  <div class="card mb-0">
     <div class="card-head"><?= View::icon('bell') ?> To Do List
       <span class="badge badge-error panel-header-badge" id="todo-total-badge"><?= $todoTotal ?></span>
     </div>

@@ -402,7 +402,7 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
         
           <?php if (!SkinCatalog::isBundled($activeSkin)): ?>
           <?php $activeSkinHash = $site_settings['selected_skin_hash'] ?? null; ?>
-          <div class="callout callout-warn" style="margin-top:1rem">
+          <div class="callout callout-warn mt-lg">
             <?= View::icon('alert') ?>
             <div>
               <strong>Community skin active.</strong>
@@ -687,7 +687,7 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
               
             <button type="submit" form="settings-test-email-form" class="btn btn-secondary btn-sm">Send Test Email</button>
             <?php if (($cfg['owner_email'] ?? '') === ''): ?>
-              <p class="form-hint text-warn" style="margin-top:.75rem">
+              <p class="form-hint text-warn mt-md">
                 Please set a Contact Email under the "General" tab before sending a test email.
               </p>
             <?php endif; ?>
@@ -814,7 +814,7 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
             <div class="section-label">How These Emails Get Sent</div>
 
             <?php if (($cfg['owner_email'] ?? '') === ''): ?>
-              <div class="callout callout-warn" style="margin-bottom:1rem">There's no Contact Email yet, so none of these emails can be sent. Add one under <a href="#panel-general" class="link">General</a>.</div>
+              <div class="callout callout-warn mb-lg">There's no Contact Email yet, so none of these emails can be sent. Add one under <a href="#panel-general" class="link">General</a>.</div>
             <?php endif; ?>
 
             <p>Luster checks for these emails when you're signed in here and when people visit your fanlistings. Last checked: <strong><?= View::e($checks_last ?? 'Not yet') ?></strong>.</p>
@@ -835,10 +835,10 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
             <div class="field-row">
               <label class="field-label">Checking Link</label>
               <div>
-                <p class="form-hint" style="margin-top:0">On a quiet site, visits can be days apart. For a check every day, give this link to a free scheduling site, like cron-job.org, and set it to open the link once a day.</p>
+                <p class="form-hint mt-0">On a quiet site, visits can be days apart. For a check every day, give this link to a free scheduling site, like cron-job.org, and set it to open the link once a day.</p>
                 <?php if (($checking_link ?? '') !== ''): ?>
                   <div class="readonly-field embed-snippet"><?= View::e($checking_link) ?></div>
-                  <div class="actions-row actions-row--wrap" style="margin-top:.5rem">
+                  <div class="actions-row actions-row--wrap mt-sm">
                     <button type="button" class="btn btn-secondary btn-sm embed-copy-btn" data-copy="<?= View::e($checking_link) ?>">Copy Link</button>
                     <button type="submit" name="new_checking_link" value="1" class="btn btn-quaternary btn-sm">Make a New Link</button>
                   </div>
@@ -852,7 +852,7 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
             <div class="field-row">
               <label class="field-label">Scheduled Task</label>
               <div>
-                <p class="form-hint" style="margin-top:0">If your host lets you run scheduled tasks, you can use one instead, once a day. In cPanel, under <strong>Cron Jobs</strong>, the command is:</p>
+                <p class="form-hint mt-0">If your host lets you run scheduled tasks, you can use one instead, once a day. In cPanel, under <strong>Cron Jobs</strong>, the command is:</p>
                 <div class="readonly-field embed-snippet">php <?= View::e($cron_script ?? '') ?></div>
                 <p class="form-hint">In Plesk, under <strong>Scheduled Tasks</strong>, choose <strong>Run a PHP script</strong> and give it this path: <code><?= View::e($cron_script ?? '') ?></code></p>
               </div>
@@ -1311,7 +1311,7 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
         <!-- Backup -->
         <div class="card-body">
           <div class="section-label">Backup</div>
-          <p class="text-dim" style="margin-bottom:1.25rem">
+          <p class="text-dim mb-xl">
             Downloads a ZIP of all Luster files (including uploaded images) and a SQL dump of
             every Luster and member table. Nothing is stored on the server after the download starts.
           </p>

@@ -448,7 +448,7 @@ endif; ?>
       <button type="button" class="modal-close" aria-label="Close">&times;</button>
     </div>
     <div class="modal-body">
-      <table class="data-table" style="margin-bottom:.75rem">
+      <table class="data-table mb-md">
         <tbody>
           <tr><th style="width:100px">Name</th><td id="adopt-app-modal-name"></td></tr>
           <tr><th>URL</th><td id="adopt-app-modal-url"></td></tr>

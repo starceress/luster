@@ -478,7 +478,7 @@ $oldBodyE    = htmlspecialchars($old_body ?? '', ENT_QUOTES, 'UTF-8');
       <nav class="card">
         <div class="card-head">Template Name</div>
         <div class="panel-body">
-          <div class="search-field-wrap" style="margin:.25rem 0 .5rem">
+          <div class="search-field-wrap m-0 mt-xs mb-sm">
             <?= View::icon('search', ['class' => 'search-field-icon', 'aria-hidden' => 'true']) ?>
             <input type="search" id="et-nav-search" class="form"
                    placeholder="Filter templates..." autocomplete="off"
@@ -501,7 +501,7 @@ $oldBodyE    = htmlspecialchars($old_body ?? '', ENT_QUOTES, 'UTF-8');
       <div class="mini-nav-tokens card">
         <div class="card-head">Available Tokens</div>
         <div class="panel-body">
-          <div class="search-field-wrap" style="margin:.25rem 0 .5rem">
+          <div class="search-field-wrap m-0 mt-xs mb-sm">
             <?= View::icon('search', ['class' => 'search-field-icon', 'aria-hidden' => 'true']) ?>
             <input type="search" id="et-token-search" class="form"
                    placeholder="Search email tokens" autocomplete="off"

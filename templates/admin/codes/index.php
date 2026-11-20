@@ -212,18 +212,18 @@ $_colUploads        = $uploads_url ?? ($b . '/uploads/codes');
           <input class="form" type="text" name="submitter_name"
                  value="<?= View::e($code->submitterName ?? '') ?>" maxlength="150" placeholder="Display name&hellip;">
         </div>
-        <div style="margin-top:.5rem">
+        <div class="mt-sm">
           <label class="field-label code-modal-label">Donor Email</label>
           <input class="form" type="email" name="submitter_email"
                  value="<?= View::e($code->submitterEmail ?? '') ?>" maxlength="255" placeholder="Optional">
         </div>
-        <div style="margin-top:.5rem">
+        <div class="mt-sm">
           <label class="field-label code-modal-label">Donor Website</label>
           <input class="form" type="url" name="submitter_url"
                  value="<?= View::e($code->submitterUrl ?? '') ?>" maxlength="255" placeholder="https://&hellip;">
         </div>
       </details>
-      <div class="composer-footer" style="margin-top:1rem">
+      <div class="composer-footer mt-lg">
         <button type="submit" class="btn btn-primary btn-sm">Save changes</button>
         <button type="button" class="btn btn-danger btn-sm code-dialog-delete-btn">Delete</button>
       </div>
@@ -305,7 +305,7 @@ $_colUploads        = $uploads_url ?? ($b . '/uploads/codes');
     <span class="badge badge-<?= $_colApproved > 0 ? 'current' : 'inactive' ?>"><?= $_colApproved ?> Approved</span>
     <?php if ($_colPending > 0): ?><span class="badge badge-pending"><?= $_colPending ?> Pending</span><?php endif; ?>
     <?php if ($_colRejected > 0): ?><span class="badge badge-error"><?= $_colRejected ?> Rejected</span><?php endif; ?>
-    <?php if ($_colApproved > 0): ?><a href="<?= $b ?>/admin/codes/collective/export" class="btn btn-preview btn-xs" style="margin-left:auto"><?= View::icon('download') ?> Export Codes (ZIP)</a><?php endif; ?>
+    <?php if ($_colApproved > 0): ?><a href="<?= $b ?>/admin/codes/collective/export" class="btn btn-preview btn-xs ml-auto"><?= View::icon('download') ?> Export Codes (ZIP)</a><?php endif; ?>
     <?php if ($_colGroupCount > 0): ?><span class="card-head-sub">Click and drag the top left corner to reorder codes &mdash; changes are effective immediately.</span><?php endif; ?>
   </div>
 
@@ -460,7 +460,7 @@ $_colUploads        = $uploads_url ?? ($b . '/uploads/codes');
   $_flName    = $_flListing ? View::e($_flListing->subject ?: $_flListing->title) : '#' . $_flId;
   $_flCount   = count($_flCodes);
 ?>
-<form method="POST" action="<?= $b ?>/admin/codes/bulk" style="margin-bottom:1.5rem">
+<form method="POST" action="<?= $b ?>/admin/codes/bulk" class="mb-2xl">
   <input type="hidden" name="_csrf"      value="<?= View::e($csrf_token) ?>">
   <input type="hidden" name="listing_id" value="<?= (int) $_flId ?>">
   <input type="hidden" name="_tab"       value="pending">

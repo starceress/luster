@@ -86,7 +86,7 @@ $dataExisting = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON_H
 </div>
 
 <?php if ($error !== ''): ?>
-<div class="alert alert-error" style="margin-bottom:1.25rem"><?= View::e($error) ?></div>
+<div class="alert alert-error mb-xl"><?= View::e($error) ?></div>
 <?php endif; ?>
 
 <form method="POST" action="<?= View::e($action) ?>" enctype="multipart/form-data">
