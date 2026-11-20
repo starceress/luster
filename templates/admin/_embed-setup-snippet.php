@@ -33,7 +33,7 @@ $setupShowHelp     ??= true;
 
   <div class="ec-setup-head">
     <p style="margin:0; color: var(--text-muted);">Paste this in the very beginning of your header.php, <em>before</em> any HTML begins (above <code>&lt;!doctype&gt;</code> or <code>&lt;html&gt;</code>):<?php if ($setupShowHelp): ?> <span class="ec-setup-help" data-desc="This one line sets up your page to work with Luster: it tells your page where Luster is installed, loads the tools Luster needs to run, and lets your page serve Luster's stylesheet and uploaded images without showing visitors where Luster lives on your server.">?</span><?php endif; ?></p>
-    <button type="button" class="btn btn-primary btn-xs es-copy ec-setup-cp-btn" data-snippet="<?= View::e($setupLine1) ?>">Copy</button>
+    <button type="button" class="btn btn-primary btn-xs es-copy ml-auto" data-snippet="<?= View::e($setupLine1) ?>">Copy</button>
   </div>
   <div class="ec-setup-snip">
     <div class="ec-setup-snip-line"><code><?= View::e($setupLine1) ?></code></div>
@@ -41,7 +41,7 @@ $setupShowHelp     ??= true;
 
   <div class="ec-setup-head">
     <p style="margin:0; color: var(--text-muted);">Paste this inside <code>&lt;head&gt;</code>, <em>before</em> your own stylesheets are linked:<?php if ($setupShowHelp): ?> <span class="ec-setup-help" data-desc="This loads Luster's default styles for embeds so they're styled automatically. It uses ?luster_css instead of a direct file path so visitors can't see where Luster is installed on your server. Placing it before your own stylesheets lets your CSS override Luster's default.">?</span><?php endif; ?></p>
-    <button type="button" class="btn btn-primary btn-xs es-copy ec-setup-cp-btn" data-snippet="<?= View::e($setupLine5) ?>">Copy</button>
+    <button type="button" class="btn btn-primary btn-xs es-copy ml-auto" data-snippet="<?= View::e($setupLine5) ?>">Copy</button>
   </div>
   <div class="ec-setup-snip">
     <div class="ec-setup-snip-line"><code><?= View::e($setupLine5) ?></code></div>

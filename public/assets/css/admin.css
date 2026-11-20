@@ -943,11 +943,7 @@ code { display: inline; background: color-mix(in srgb, var(--accent3) 10%, trans
 
 .db-info-grid { gap: .75rem 1rem; }
 
-.member-edit-form { margin-bottom: 1.25rem; }
-
 .choice-inline-group { margin-top: .1rem; flex-wrap: wrap; }
-
-.form-details--flush { margin-bottom: 0; }
 
 .field-group-preview-gap { margin-bottom: .875rem; }
 
@@ -1379,8 +1375,6 @@ body:not(:has(:target)) .mini-nav-item[href="#panel-general"], body:has(#panel-g
 
 .qa-drag-handle:active { cursor: grabbing; }
 
-.es-section { margin-bottom: 1.5rem; }
-
 .es-list { list-style: none; margin: 0; padding: 0; }
 
 .es-item { border-bottom: 1px solid var(--hairline); }
@@ -1704,8 +1698,6 @@ details.chevron:not([open]) > summary { border-bottom: none; border-radius: calc
 
 .ec-setup-head { display: flex; align-items: center; gap: .625rem; margin-bottom: .25rem; flex-wrap: wrap; }
 
-.ec-setup-cp-btn { margin-left: auto; }
-
 .ec-setup-step { flex: 0 0 auto; }
 
 .ec-setup-snip { background: var(--ec-code-bg); border: 1px solid var(--border); border-radius: var(--radius-sm); font-family: var(--font-mono); font-size: var(--fs-sm); line-height: 1.7; overflow-x: auto; margin-bottom: .75rem; }
@@ -2017,8 +2009,6 @@ details.chevron:not([open]) > summary { border-bottom: none; border-radius: calc
 .theme-mode-btn svg { width: 14px; height: 14px; flex-shrink: 0; }
 
 /* ---- ADDON MANAGER ------------------------------------ */
-
-.addon-grid { margin-bottom: 1.5rem; }
 
 .addon-card-installed { border-color: var(--accent); box-shadow: var(--shadow), 0 0 0 1px var(--accent-glow); }
 

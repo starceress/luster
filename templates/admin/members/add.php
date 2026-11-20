@@ -42,7 +42,7 @@ $emailFan = in_array($oldStr('email_fan'), ['0', '1'], true) ? $oldStr('email_fa
   <div class="alert alert-error"><?= View::e($error) ?></div>
 <?php endif; ?>
 
-<form method="POST" action="<?= $b ?>/admin/members/add" class="js-warn-unsaved member-edit-form">
+<form method="POST" action="<?= $b ?>/admin/members/add" class="js-warn-unsaved mb-xl">
   <input type="hidden" name="_csrf" value="<?= View::e($csrf_token ?? '') ?>">
 
   <div class="card card--gradient">

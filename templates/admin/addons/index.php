@@ -35,7 +35,7 @@ $b = rtrim(View::e($base_url), '/');
     No add-ons found. Place add-on directories inside <code>src/Addons/</code> to make them appear here.
   </div>
 <?php else: ?>
-  <div class="auto-grid auto-grid--lg addon-grid">
+  <div class="auto-grid auto-grid--lg mb-2xl">
     <?php foreach ($discovered as $key => $addon):
       $isInstalled = isset($installed[$key]);
     ?>

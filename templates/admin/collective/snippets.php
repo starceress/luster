@@ -35,14 +35,14 @@ $snip = static function(array $lines): string {
 <p>Paste the setup snippet below once — ideally in your site's shared header file — then drop any of the ready-to-copy snippets underneath it into your pages. The <a href="<?= $b ?>/admin/embed-codes" class="link">Full Embed Wizard</a> has per-listing snippets and all customisation options.</p>
 
 <!-- ── One-Time Setup ───────────────────────────────────────────────────── -->
-<section class="es-section">
+<section class="mb-2xl">
   <div class="card ec-wizard-card">
     <?php include LUSTER_BASE . '/templates/admin/_embed-setup-snippet.php'; ?>
   </div>
 </section>
 
 
-<section class="es-section">
+<section class="mb-2xl">
   <div class="card card--gradient">
     <div class="card-head">Collective Specific Embed Codes</div>
     <ul class="es-list" role="list">

@@ -29,7 +29,7 @@ $id = (int) $listing->id;
 <?php endif; ?>
 
 <form method="POST" action="<?= $b ?>/admin/members/<?= $id ?>/edit"
-      class="js-warn-unsaved member-edit-form">
+      class="js-warn-unsaved mb-xl">
   <input type="hidden" name="_csrf"        value="<?= View::e($csrf_token ?? '') ?>">
   <input type="hidden" name="member_email" value="<?= View::e($member->email) ?>">
 
@@ -209,7 +209,7 @@ $id = (int) $listing->id;
   </div>
 </form>
 
-<details class="card form-details form-details--flush">
+<details class="card form-details mb-0">
   <summary>
     <?= View::icon('merge') ?> Merge duplicate member
   </summary>
