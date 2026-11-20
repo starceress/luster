@@ -44,7 +44,7 @@ $defaultGateLabel = $currentGateType === 'button'
 <div class="alert alert-success mb-xl"><?= View::e($success) ?></div>
 <?php endif; ?>
 <?php if ($error !== ''): ?>
-<div class="alert alert-error mb-xl"><?= View::e($error) ?></div>
+<div class="alert alert-error" style="margin-bottom:1.25rem"><?= View::e($error) ?></div>
 <?php endif; ?>
 
   <div class="composer-grid">

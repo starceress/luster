@@ -44,7 +44,7 @@ $defaultGateLabel = $currentGateType === 'button'
 <?php endif; ?>
 
 <?php if (isset($success) && $success !== ''): ?>
-<div class="alert alert-success mb-xl"><?= View::e($success) ?></div>
+<div class="alert alert-success" style="margin-bottom:1.25rem"><?= View::e($success) ?></div>
 <?php endif; ?>
 <?php endif; ?>
 
