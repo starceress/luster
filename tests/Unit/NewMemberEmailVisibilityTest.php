@@ -8,7 +8,9 @@ use Luster\Core\Config;
 use Luster\Import\EnthusiastImportSource;
 use Luster\Import\ImportOptions;
 use Luster\Repositories\MemberRepo;
+use Luster\Tests\Unit\Support\RunsLockedImports;
 use Luster\Tests\Unit\Support\SqliteDatabase;
+use Luster\Tests\Unit\Support\SqliteNamedLocks;
 use PDO;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -23,6 +25,8 @@ use RuntimeException;
  */
 final class NewMemberEmailVisibilityTest extends TestCase
 {
+    use RunsLockedImports;
+
     private const BARE_TABLE = "CREATE TABLE fl_moon (email TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL DEFAULT '',
         pending INTEGER NOT NULL DEFAULT 0, showemail INTEGER NOT NULL DEFAULT 1)";
 
@@ -98,6 +102,7 @@ final class NewMemberEmailVisibilityTest extends TestCase
         $pdo = new PDO('sqlite::memory:');
         $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
         $pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
+        SqliteNamedLocks::on($pdo);
         return $pdo;
     }
 
@@ -121,12 +126,15 @@ final class NewMemberEmailVisibilityTest extends TestCase
         $tgt->exec("CREATE TABLE owned (listingid INTEGER PRIMARY KEY AUTOINCREMENT, dbtable TEXT NOT NULL DEFAULT '', title TEXT NOT NULL DEFAULT '',
             subject TEXT NOT NULL DEFAULT '', email TEXT NOT NULL DEFAULT '', url TEXT NOT NULL DEFAULT '', catid TEXT NOT NULL DEFAULT '',
             additional TEXT NOT NULL DEFAULT '', status INTEGER NOT NULL DEFAULT 2)");
+        // What a new member's address clean-up empties.
+        self::addAddressTables($tgt);
         return $tgt;
     }
 
     private function import(PDO $src, PDO $tgt, string $strategy = 'skip'): void
     {
-        $result = (new EnthusiastImportSource())->run($src, $tgt, ImportOptions::fromPost([
+        // Under the locks the import page gives (runLocked()).
+        $result = $this->runLocked(new EnthusiastImportSource(), $src, $tgt, ImportOptions::fromPost([
             'source' => 'enthusiast', 'conflict_strategy' => $strategy, 'import_owned_listings' => '1', 'import_members' => '1',
         ]));
         foreach ($result->rows as $row) {

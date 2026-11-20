@@ -35,7 +35,7 @@ use RuntimeException;
  * ImageMigrator; directory paths are read from the Enthusiast settings table when
  * available.
  */
-final class EnthusiastImportSource implements ImportSourceInterface
+final class EnthusiastImportSource implements ImportSourceInterface, WritesMembers
 {
     private const CHUNK    = 500;
     private const SKIP_CAP = 500;
@@ -47,6 +47,15 @@ final class EnthusiastImportSource implements ImportSourceInterface
     private const IN_PLACE_NOTE = 'These member tables are in this database, and Luster is already reading them directly, so keep this database and these tables. To stop using Enthusiast, remove only its PHP files.';
 
     private ?\ZipArchive $activeZip = null;
+
+    /**
+     * The run lock the caller holds around run(), and the address lock each member is
+     * saved under (see useLocks()). Null when none were given.
+     */
+    private ?ImportLocks $locks = null;
+
+    /** Set when the members step finds the run lock gone, or can't check it; run() stops after that step. */
+    private bool $runLockLost = false;
 
     // Default image subdirectory names relative to the Enthusiast install root.
     // These are the Enthusiast defaults seeded by its install script:
@@ -214,6 +223,7 @@ final class EnthusiastImportSource implements ImportSourceInterface
         $tp       = $options->tablePrefix;
         $rows     = [];
         $imageRows = [];
+        $this->runLockLost = false;
 
         // Decided before anything is written, and followed by every phase below. A yes
         // from the Preview step that no longer matches stops here too.
@@ -305,7 +315,15 @@ final class EnthusiastImportSource implements ImportSourceInterface
             $rows[] = $this->runMembers($source, $target, $options, $plan);
         }
 
-        if ($options->importSettings) {
+        // The run lock gone means another import could be writing too, so nothing
+        // after the members step runs, and the results end saying why.
+        $stopped = $this->runLockLost;
+        if ($stopped) {
+            $rows[] = ['type' => 'Import stopped', 'imported' => 0, 'skipped' => 0, 'warnings' => [],
+                       'errors' => [ImportLocks::RUN_LOCK_LOST_MEMBERS], 'skipped_items' => []];
+        }
+
+        if ($options->importSettings && !$stopped) {
             ['row' => $settRow, 'imageMap' => $settMap] = $this->runSettings(
                 $source, $target, $schema, $options, $migrator, $imageSettings, $plan
             );
@@ -321,11 +339,11 @@ final class EnthusiastImportSource implements ImportSourceInterface
             }
         }
 
-        if ($options->importTemplates) {
+        if ($options->importTemplates && !$stopped) {
             $rows[] = $this->runTemplates($source, $target, $schema, $options, $plan);
         }
 
-        if ($options->importSavedTemplates) {
+        if ($options->importSavedTemplates && !$stopped) {
             $rows[] = $this->runSavedTemplates($source, $target, $tp, $options);
         }
 
@@ -351,6 +369,16 @@ final class EnthusiastImportSource implements ImportSourceInterface
             duration:      microtime(true) - $start,
             schemaVariant: $schema,
         );
+    }
+
+    /**
+     * The locks the members step works under: the run lock the caller holds around
+     * run(), and each member's address lock, taken before they're looked up or saved.
+     * They must be on the target connection. Without them no member is copied.
+     */
+    public function useLocks(ImportLocks $locks): void
+    {
+        $this->locks = $locks;
     }
 
     // -----------------------------------------------------------------------
@@ -2648,6 +2676,10 @@ final class EnthusiastImportSource implements ImportSourceInterface
      * Copies members for each listing the plan says can have them, into that listing's own
      * table, through the columns it really has.
      *
+     * Each member is copied holding their address lock (copyMembers()). Without the locks,
+     * or with them on another connection, every listing still gets its member table, but
+     * no member is copied.
+     *
      * @return array{type:string,imported:int,skipped:int,warnings:string[],errors:string[],skipped_items:array<int,array{label:string,reason:string}>}
      */
     private function runMembers(PDO $source, PDO $target, ImportOptions $options, ?EnthusiastListingPlan $plan): array
@@ -2660,6 +2692,7 @@ final class EnthusiastImportSource implements ImportSourceInterface
         $warnings     = [];
         $copiedAny    = false;
         $inPlace      = false;
+        $locks        = $this->locks !== null && $this->locks->isOn($target) ? $this->locks : null;
 
         if ($plan !== null && $plan->sourceError !== '') {
             $errors[] = 'Could not read listing registry: ' . $plan->sourceError;
@@ -2696,9 +2729,20 @@ final class EnthusiastImportSource implements ImportSourceInterface
                 $errors[] = "Could not read `{$tp}{$entry->sourceTable}` for \"{$entry->label()}\": that table isn't in the source.";
                 continue;
             }
+            if ($locks === null) {
+                // Said once, for every listing.
+                if (!in_array(ImportLocks::MEMBERS_NEED_LOCKS, $errors, true)) {
+                    $errors[] = ImportLocks::MEMBERS_NEED_LOCKS;
+                }
+                continue;
+            }
 
             $copiedAny = true;
-            $this->copyMembers($source, $target, $entry, $options, $imported, $skipped, $skippedItems, $errors, $warnings);
+            $this->copyMembers($source, $target, $entry, $options, $locks, $imported, $skipped, $skippedItems, $errors, $warnings);
+            if ($this->runLockLost) {
+                // Not one more member: another import could be writing too.
+                break;
+            }
         }
 
         if ($inPlace) {
@@ -2713,16 +2757,40 @@ final class EnthusiastImportSource implements ImportSourceInterface
     }
 
     /**
+     * Each member is saved holding the address lock for their address in this listing,
+     * the one Join and Update take, so a fan joining or updating there at that moment
+     * can't cross with the import (ImportLocks::forAddresses(), MemberImportWrite::save()):
+     *  - someone already there is kept (Skip) or updated (Overwrite);
+     *  - someone new gets Join's clean start first: what was left at that free address
+     *    (an unused reset link, a request that isn't held, the Collective Update link)
+     *    is cleared, then they're added;
+     *  - a busy address costs that member only (skipped, listed);
+     *  - a read or write that fails costs that member only (an error, not added or
+     *    updated);
+     *  - the run lock gone after any attempt, or uncheckable, sets runLockLost and
+     *    nothing more is copied.
+     *
      * @param array<int,array{label:string,reason:string}> $skippedItems
      * @param string[] $errors
      * @param string[] $warnings
      */
     private function copyMembers(
-        PDO $source, PDO $target, EnthusiastPlannedListing $entry, ImportOptions $options,
+        PDO $source, PDO $target, EnthusiastPlannedListing $entry, ImportOptions $options, ImportLocks $locks,
         int &$imported, int &$skipped, array &$skippedItems, array &$errors, array &$warnings
     ): void {
         $dbtable    = (string) $entry->targetTable;
         $srcDbtable = $options->tablePrefix . $entry->sourceTable;
+        // The listing's number here: a member's lock is for their address in it.
+        $listingId  = (int) $entry->targetId;
+        if ($listingId <= 0) {
+            $errors[] = "\"{$entry->label()}\" has no listing number here, so no members were copied.";
+            return;
+        }
+
+        // The address clean-up asks whether the member table is there, and the answer
+        // may have been remembered before prepareMemberTable() made it.
+        $locks->forgetTables();
+        $writer = new MemberImportWrite($locks);
 
         try {
             $columns = EnthusiastListingPlan::columnsOf($target, $dbtable);
@@ -2786,25 +2854,24 @@ final class EnthusiastImportSource implements ImportSourceInterface
                     }
                 }
 
-                $exists = false;
-                try {
-                    $chk = $target->prepare("SELECT email FROM `{$dbtable}` WHERE email = :email LIMIT 1");
-                    $chk->execute(['email' => $email]);
-                    $exists = $chk->fetchColumn() !== false;
-                } catch (\Throwable) {
-                    // The table's columns were just read, so treat as not found.
-                }
+                // A new member: every built-in this table has.
+                $insert = ['email' => $email] + self::onlyColumns([
+                    'name'      => trim((string) ($row['name']      ?? '')),
+                    'country'   => trim((string) ($row['country']   ?? '')),
+                    'url'       => trim((string) ($row['url']       ?? '')),
+                    'pending'   => self::memberPending($row),
+                    'password'  => (string)      ($row['password']  ?? ''),
+                    // No choice in the source means nobody agreed to show it.
+                    'showemail' => (int)         ($row['showemail'] ?? 0),
+                    'showurl'   => (int)         ($row['showurl']   ?? 1),
+                    // Old servers stored 0000-00-00 for "no date", which a strict server refuses.
+                    'added'     => self::normalizeImportDate($row['added'] ?? null),
+                ], $hasCore) + $fieldValues;
 
-                if ($exists) {
-                    if ($options->conflictStrategy === 'skip') {
-                        $skipped++;
-                        if (count($skippedItems) < self::SKIP_CAP) {
-                            $skippedItems[] = ['label' => $email, 'reason' => 'Already exists'];
-                        }
-                        continue;
-                    }
-
-                    // Overwrite — UPDATE all member fields.
+                // Someone already here: Skip leaves them as they are; Overwrite replaces
+                // every member field, but not their join date.
+                $update = null;
+                if ($options->conflictStrategy !== 'skip') {
                     $core = [
                         'name'     => trim((string) ($row['name']     ?? '')),
                         'country'  => trim((string) ($row['country']  ?? '')),
@@ -2817,77 +2884,51 @@ final class EnthusiastImportSource implements ImportSourceInterface
                     if (isset($row['showemail'])) {
                         $core['showemail'] = (int) $row['showemail'];
                     }
-
-                    $assignments = [];
-                    $values      = ['email' => $email];
-                    foreach ($core as $column => $value) {
-                        if ($hasCore($column)) {
-                            $assignments[]   = "`{$column}` = :{$column}";
-                            $values[$column] = $value;
-                        }
-                    }
-                    $n = 0;
-                    foreach ($fieldValues as $column => $value) {
-                        $assignments[]    = "`{$column}` = :f{$n}";
-                        $values['f' . $n] = $value;
-                        $n++;
-                    }
-
-                    try {
-                        $upd = $target->prepare("UPDATE `{$dbtable}` SET " . implode(', ', $assignments) . ' WHERE email = :email');
-                        $upd->execute($values);
-                        $imported++;
-                    } catch (\Throwable $e) {
-                        $errors[] = "Member {$email} in `{$dbtable}`: " . $e->getMessage();
-                    }
-                    continue;
-                }
-
-                // New member — INSERT.
-                $core = [
-                    'name'      => trim((string) ($row['name']      ?? '')),
-                    'country'   => trim((string) ($row['country']   ?? '')),
-                    'url'       => trim((string) ($row['url']       ?? '')),
-                    'pending'   => self::memberPending($row),
-                    'password'  => (string)      ($row['password']  ?? ''),
-                    // No choice in the source means nobody agreed to show it.
-                    'showemail' => (int)         ($row['showemail'] ?? 0),
-                    'showurl'   => (int)         ($row['showurl']   ?? 1),
-                    // Old servers stored 0000-00-00 for "no date", which a strict server refuses.
-                    'added'     => self::normalizeImportDate($row['added'] ?? null),
-                ];
-
-                $cols   = ['`email`'];
-                $places = [':email'];
-                $values = ['email' => $email];
-                foreach ($core as $column => $value) {
-                    if ($hasCore($column)) {
-                        $cols[]          = "`{$column}`";
-                        $places[]        = ':' . $column;
-                        $values[$column] = $value;
-                    }
-                }
-                $n = 0;
-                foreach ($fieldValues as $column => $value) {
-                    $cols[]           = "`{$column}`";
-                    $places[]         = ':f' . $n;
-                    $values['f' . $n] = $value;
-                    $n++;
+                    $update = self::onlyColumns($core, $hasCore) + $fieldValues;
                 }
 
                 try {
-                    $ins = $target->prepare(
-                        "INSERT INTO `{$dbtable}` (" . implode(', ', $cols) . ') VALUES (' . implode(', ', $places) . ')'
+                    [$locked, $saved] = $locks->forAddresses(
+                        [[$listingId, $email]],
+                        static fn(): string => $writer->save($target, $dbtable, $listingId, $dbtable, $email, $insert, $update),
                     );
-                    $ins->execute($values);
-                    $imported++;
                 } catch (\Throwable $e) {
+                    // This member wasn't added or updated; the rest go on.
                     $errors[] = "Member {$email} in `{$dbtable}`: " . $e->getMessage();
+                    continue;
                 }
+
+                if ($locked === ImportLocks::LOST) {
+                    $this->runLockLost = true;
+                    return;
+                }
+                if ($locked === ImportLocks::BUSY || $saved === MemberImportWrite::KEPT) {
+                    $skipped++;
+                    if (count($skippedItems) < self::SKIP_CAP) {
+                        $skippedItems[] = [
+                            'label'  => $email,
+                            'reason' => $locked === ImportLocks::BUSY ? ImportLocks::MEMBER_ADDRESS_BUSY : 'Already exists',
+                        ];
+                    }
+                    continue;
+                }
+                $imported++;
             }
 
             $offset += self::CHUNK;
         } while (count($chunk) === self::CHUNK);
+    }
+
+    /**
+     * Just the built-in columns this member table really has.
+     *
+     * @param array<string, mixed>     $values  Column => value.
+     * @param callable(string): bool   $hasCore Whether the table has that column.
+     * @return array<string, mixed>
+     */
+    private static function onlyColumns(array $values, callable $hasCore): array
+    {
+        return array_filter($values, static fn(string $column): bool => $hasCore($column), ARRAY_FILTER_USE_KEY);
     }
 
     /**

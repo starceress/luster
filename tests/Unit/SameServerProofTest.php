@@ -31,7 +31,12 @@ final class SameServerProofTest extends TestCase
         $target = TracingPdo::memory();
         $source->sqliteCreateFunction('CONNECTION_ID', static fn(): int => $sourceId);
         $target->sqliteCreateFunction('CONNECTION_ID', static fn(): int => 88);
-        $target->sqliteCreateFunction('IS_USED_LOCK', static function (string $name) use ($source, $sourceId, $ownerSeen): ?int {
+        $target->sqliteCreateFunction('IS_USED_LOCK', static function (string $name) use ($source, $target, $sourceId, $ownerSeen): ?int {
+            // Only the proof's lock is rigged. The target's own locks (an import's run
+            // and address locks, all taken on the target) answer as usual.
+            if (!str_starts_with($name, 'lstr_import_')) {
+                return in_array($name, $target->locksHeld, true) ? 88 : null;
+            }
             if ($ownerSeen !== false) {
                 return $ownerSeen;
             }
@@ -180,8 +185,9 @@ final class SameServerProofTest extends TestCase
         $target->exec(self::ownedSourceDdl());
         $target->exec("INSERT INTO owned (listingid, dbtable, url) VALUES (1, 'moon', 'http://a.test/moon')");
         $this->createTargetMemberTable($target, 'moon');
+        self::addAddressTables($target);
 
-        $result = (new EnthusiastImportSource())->run($source, $target, ImportOptions::fromPost([
+        $result = $this->runLocked(new EnthusiastImportSource(), $source, $target, ImportOptions::fromPost([
             'source' => 'enthusiast', 'conflict_strategy' => 'skip', 'import_members' => '1', '_source_host' => 'localhost',
         ]));
 
@@ -201,7 +207,7 @@ final class SameServerProofTest extends TestCase
         $this->addFan($source, 'moon', ['email' => 'one@example.test']);
         $this->createSourceMemberTable($target, 'moon');
 
-        $result = (new EnthusiastImportSource())->run($source, $target, ImportOptions::fromPost([
+        $result = $this->runLocked(new EnthusiastImportSource(), $source, $target, ImportOptions::fromPost([
             'source' => 'enthusiast', 'conflict_strategy' => 'skip', 'import_members' => '1', '_source_host' => 'localhost',
         ]));
 
@@ -219,7 +225,7 @@ final class SameServerProofTest extends TestCase
         $source->exec(self::ownedSourceDdl());
         $target->exec(self::ownedSourceDdl());
 
-        (new EnthusiastImportSource())->run($source, $target, ImportOptions::fromPost([
+        $this->runLocked(new EnthusiastImportSource(), $source, $target, ImportOptions::fromPost([
             'source' => 'enthusiast', 'conflict_strategy' => 'skip', 'import_members' => '1', '_source_host' => 'localhost',
         ]));
 

@@ -586,9 +586,15 @@ final class EnthusiastImportFieldsTest extends TestCase
         $this->addSourceListing($src, 1, 'moon', 'http://a.test/moon', ['additional' => 'fave,era'], ['fave', 'era']);
         $this->addFan($src, 'moon', ['email' => 'fan@example.test']);
         $this->addTargetListing($tgt, 9, 'moon', 'http://a.test/moon', ['additional' => 'fave'], ['fave']);
+        // The fan is here already, with a request waiting. (Someone new gets their free
+        // address cleared first, as Join does: see MemberImportWrite.)
+        $this->addFan($tgt, 'moon', ['email' => 'fan@example.test']);
+        $tgt->quiet("INSERT INTO lstr_pending_updates (fanlisting_id, member_email, changes) VALUES (9, 'fan@example.test', '{\"fave\":\"blue\"}')");
+        $tgt->statements = [];
 
         $this->runImport($src, $tgt, ['conflict_strategy' => 'overwrite'] + self::SCOPE);
 
         self::assertSame([], $tgt->statementsMatching('/lstr_pending_updates/'));
+        self::assertSame('{"fave":"blue"}', $tgt->query('SELECT changes FROM lstr_pending_updates')->fetchColumn());
     }
 }

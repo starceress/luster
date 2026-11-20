@@ -18,6 +18,7 @@ use Luster\Import\ImportSourceInterface;
 use Luster\Import\ListingAdminImportSource;
 use Luster\Import\SqlDumpLoader;
 use Luster\Import\TemplateRescueScope;
+use Luster\Import\WritesMembers;
 use Luster\Repositories\EmailTemplateRepo;
 use Luster\Repositories\ImportRecordRepo;
 use Luster\Repositories\ListingRepo;
@@ -101,6 +102,65 @@ final class ImportCheck
 
         $page = $site->browser->get('/public/admin/members/' . (int) $row['listingid']);
         $report->check('Enthusiast: the members page shows them', $page->status === 200 && $page->contains('Moon Fan'), $page->excerpt());
+
+        self::enthusiastMemberLock($report, $site, $source, $choices, (int) $row['listingid'], $table);
+    }
+
+    /**
+     * A new fan's address held by another connection while an Enthusiast import copies
+     * them, on a real server, as a fan joining at that moment would: they're reported
+     * busy and not copied, and the members already here are left as they are. Once
+     * it's free, a Skip import adds them, once.
+     *
+     * @param array<string, string> $choices
+     */
+    private static function enthusiastMemberLock(Report $report, LusterSite $site, \PDO $source, array $choices, int $listingId, string $table): void
+    {
+        $email = 'moon3@example.com';
+        $source->prepare('INSERT INTO `' . self::MEMBER_TABLE . "` (email, name, country, pending, password, added) VALUES (?, 'Moon Fan Three', 'Peru', 0, '', '2010-01-01')")
+               ->execute([$email]);
+        $count  = static fn(): int => (int) $site->value("SELECT COUNT(*) FROM `{$table}` WHERE email = ?", [$email]);
+        $import = static fn(): ImportResult => self::runAsImportPage(new EnthusiastImportSource(), $source, $site, $choices);
+
+        $lockName = (new MemberAddressLock($site->luster(), 'realdb-check'))->nameFor($listingId, $email);
+        $other    = $site->pdo();
+        $held     = $other->prepare('SELECT GET_LOCK(?, 5)');
+        $held->execute([$lockName]);
+        $report->check("Enthusiast members: another connection holds a new fan's address lock", (string) $held->fetchColumn() === '1');
+        try {
+            $busy = $import();
+        } catch (\Throwable $e) {
+            $report->fail('Enthusiast members: the import with a busy address ran', get_class($e) . ': ' . $e->getMessage());
+            return;
+        } finally {
+            $other->prepare('SELECT RELEASE_LOCK(?)')->execute([$lockName]);
+        }
+
+        $row = ['errors' => ['no Members row'], 'skipped_items' => []];
+        foreach ($busy->rows as $candidate) {
+            if ($candidate['type'] === 'Members') {
+                $row = $candidate;
+            }
+        }
+        $reasons = [];
+        foreach ($row['skipped_items'] as $item) {
+            $reasons[$item['label']] = $item['reason'];
+        }
+        $report->check(
+            "Enthusiast members: a busy address is reported, and that fan isn't copied",
+            ($reasons[$email] ?? null) === ImportLocks::MEMBER_ADDRESS_BUSY && $count() === 0 && $row['errors'] === [],
+            json_encode([$reasons, $count(), $row['errors']])
+        );
+        $report->check(
+            'Enthusiast members: the fans already here are left as they are (Skip)',
+            ($reasons['moon1@example.com'] ?? null) === 'Already exists' && ($reasons['moon2@example.com'] ?? null) === 'Already exists',
+            json_encode($reasons)
+        );
+
+        $free = $import();
+        $report->check("Enthusiast members: once it's free, the next import adds them, once", !$free->hasErrors() && $count() === 1, "found {$count()} " . $free->toText());
+        $import();
+        $report->check('Enthusiast members: importing again never adds them twice', $count() === 1, "found {$count()}");
     }
 
     /**
@@ -1283,22 +1343,44 @@ final class ImportCheck
         );
     }
 
+    /**
+     * Previews and runs an import as the import page does: confirming where the members
+     * are the way the wizard asks, then holding the run lock, with the address locks
+     * handed to an importer that changes members, all on the import's own connection.
+     *
+     * @param array<string, string> $choices What the owner picked in the wizard.
+     * @param (\Closure(): void)|null $previewed Called once the preview has run.
+     */
+    private static function runAsImportPage(ImportSourceInterface $adapter, \PDO $source, LusterSite $site, array $choices, ?\Closure $previewed = null): ImportResult
+    {
+        $db      = $site->luster();
+        $target  = $db->pdo();
+        $runLock = new MemberTableClaims($db, 'realdb-check');
+        if ($adapter instanceof WritesMembers) {
+            $adapter->useLocks(new ImportLocks($db, $runLock, new MemberAddressLock($db, 'realdb-check'), new MemberAddressHandover($db, $site->config())));
+        }
+
+        $options = ImportOptions::fromPost($choices);
+        $preview = $adapter->preview($source, $target, $options);
+        if ($previewed !== null) {
+            $previewed();
+        }
+
+        // The wizard shows where the members are and asks the owner to confirm it.
+        if ($preview->memberConfirmation !== null) {
+            $options = ImportOptions::fromPost($choices + ['_member_consent' => $preview->memberConfirmation['fingerprint']]);
+        }
+
+        return $runLock->run(static fn(): ImportResult => $adapter->run($source, $target, $options));
+    }
+
     /** @param array<string, string> $choices What the owner picked in the wizard. */
     private static function importAndReport(Report $report, string $label, ImportSourceInterface $adapter, \PDO $source, LusterSite $site, array $choices): ?ImportResult
     {
-        $target = $site->luster()->pdo();
-
         try {
-            $options = ImportOptions::fromPost($choices);
-            $preview = $adapter->preview($source, $target, $options);
-            $report->check("{$label}: the preview runs", true);
-
-            // The wizard shows where the members are and asks the owner to confirm it.
-            if ($preview->memberConfirmation !== null) {
-                $options = ImportOptions::fromPost($choices + ['_member_consent' => $preview->memberConfirmation['fingerprint']]);
-            }
-
-            $result = $adapter->run($source, $target, $options);
+            $result = self::runAsImportPage($adapter, $source, $site, $choices, static function () use ($report, $label): void {
+                $report->check("{$label}: the preview runs", true);
+            });
         } catch (\Throwable $e) {
             $report->fail("{$label}: the import ran", get_class($e) . ': ' . $e->getMessage());
             return null;

@@ -7,6 +7,8 @@ namespace Luster\Tests\Unit;
 use Luster\Import\EnthusiastImportSource;
 use Luster\Import\ImportOptions;
 use Luster\Core\NetworkAddressGuard;
+use Luster\Tests\Unit\Support\RunsLockedImports;
+use Luster\Tests\Unit\Support\SqliteNamedLocks;
 use Luster\Tests\Unit\Support\TracingPdo;
 use PDO;
 use PHPUnit\Framework\TestCase;
@@ -24,6 +26,9 @@ use PHPUnit\Framework\TestCase;
  */
 final class EnthusiastMemberImportTest extends TestCase
 {
+    // Members are copied under the locks the import page gives (runLocked()).
+    use RunsLockedImports;
+
     // -----------------------------------------------------------------------
     // Helpers
     // -----------------------------------------------------------------------
@@ -33,6 +38,9 @@ final class EnthusiastMemberImportTest extends TestCase
         $pdo = new PDO('sqlite::memory:');
         $pdo->setAttribute(PDO::ATTR_ERRMODE,            PDO::ERRMODE_EXCEPTION);
         $pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
+        SqliteNamedLocks::on($pdo);
+        // What a new member's address clean-up empties, when this is the target.
+        self::addAddressTables($pdo);
         return $pdo;
     }
 
@@ -294,7 +302,7 @@ final class EnthusiastMemberImportTest extends TestCase
         $this->seedUnprefixedSource($pdo, 'huntrix');
         $this->insertMember($pdo, 'huntrix', ['email' => 'fan@test.com']);
 
-        $result = $this->adapter()->run($pdo, $pdo, $this->makeOptions());
+        $result = $this->runLocked($this->adapter(),$pdo, $pdo, $this->makeOptions());
 
         $membersRow = null;
         foreach ($result->rows as $row) {
@@ -322,7 +330,7 @@ final class EnthusiastMemberImportTest extends TestCase
         $this->insertMember($src, 'huntrix', ['email' => 'alice@test.com', 'name' => 'Alice', 'country' => 'GB']);
         $this->insertMember($src, 'huntrix', ['email' => 'bob@test.com',   'name' => 'Bob',   'country' => 'US']);
 
-        $result = $this->adapter()->run($src, $tgt, $this->makeOptions());
+        $result = $this->runLocked($this->adapter(),$src, $tgt, $this->makeOptions());
 
         $membersRow = null;
         foreach ($result->rows as $row) {
@@ -364,7 +372,7 @@ final class EnthusiastMemberImportTest extends TestCase
             $this->insertMember($src, 'huntrix', ['email' => $email, 'added' => $added]);
         }
 
-        $this->adapter()->run($src, $tgt, $this->makeOptions());
+        $this->runLocked($this->adapter(),$src, $tgt, $this->makeOptions());
 
         $stored = $tgt->query('SELECT email, added FROM `huntrix` ORDER BY email')->fetchAll(PDO::FETCH_KEY_PAIR);
         $this->assertSame([
@@ -390,7 +398,7 @@ final class EnthusiastMemberImportTest extends TestCase
         $this->seedEnthSource($src, 'fl_hunt_');
         $this->insertMember($src, 'fl_hunt_members', ['email' => 'fan@test.com', 'name' => 'Fan']);
 
-        $result = $this->adapter()->run($src, $tgt, $this->makeOptions());
+        $result = $this->runLocked($this->adapter(),$src, $tgt, $this->makeOptions());
 
         $membersRow = null;
         foreach ($result->rows as $row) {
@@ -429,7 +437,7 @@ final class EnthusiastMemberImportTest extends TestCase
         );
         $tgt->exec("INSERT INTO `huntrix` (email, name) VALUES ('alice@test.com', 'Old Name')");
 
-        $result = $this->adapter()->run($src, $tgt, $this->makeOptions(['conflict_strategy' => 'skip']));
+        $result = $this->runLocked($this->adapter(),$src, $tgt, $this->makeOptions(['conflict_strategy' => 'skip']));
 
         $membersRow = null;
         foreach ($result->rows as $row) {
@@ -464,7 +472,7 @@ final class EnthusiastMemberImportTest extends TestCase
         );
         $tgt->exec("INSERT INTO `huntrix` (email, name, country) VALUES ('alice@test.com', 'Old Name', 'US')");
 
-        $result = $this->adapter()->run($src, $tgt, $this->makeOptions(['conflict_strategy' => 'overwrite']));
+        $result = $this->runLocked($this->adapter(),$src, $tgt, $this->makeOptions(['conflict_strategy' => 'overwrite']));
 
         $membersRow = null;
         foreach ($result->rows as $row) {
@@ -492,7 +500,7 @@ final class EnthusiastMemberImportTest extends TestCase
         $this->seedUnprefixedSource($src, 'huntrix', ['favorite']);
         $this->insertMember($src, 'huntrix', ['email' => 'fan@test.com', 'favorite' => 'Hunters']);
 
-        $result = $this->adapter()->run($src, $tgt, $this->makeOptions());
+        $result = $this->runLocked($this->adapter(),$src, $tgt, $this->makeOptions());
 
         $membersRow = null;
         foreach ($result->rows as $row) {
@@ -523,7 +531,7 @@ final class EnthusiastMemberImportTest extends TestCase
             'additional_fave_song'    => 'Hunters Theme',
         ]);
 
-        $result = $this->adapter()->run($src, $tgt, $this->makeOptions());
+        $result = $this->runLocked($this->adapter(),$src, $tgt, $this->makeOptions());
 
         $membersRow = null;
         foreach ($result->rows as $row) {
@@ -561,7 +569,7 @@ final class EnthusiastMemberImportTest extends TestCase
         // Insert a listing with an invalid dbtable name (contains spaces / special chars)
         $src->exec("INSERT INTO `owned` (listingid, dbtable, url) VALUES (1, 'bad table!', 'http://test.com')");
 
-        $result = $this->adapter()->run($src, $tgt, $this->makeOptions());
+        $result = $this->runLocked($this->adapter(),$src, $tgt, $this->makeOptions());
 
         $membersRow = $this->findRow($result->rows, 'Members');
         $this->assertSame(0, $membersRow['imported']);
@@ -589,7 +597,7 @@ final class EnthusiastMemberImportTest extends TestCase
         }
         $src->exec('COMMIT');
 
-        $result = $this->adapter()->run($src, $tgt, $this->makeOptions());
+        $result = $this->runLocked($this->adapter(),$src, $tgt, $this->makeOptions());
 
         $membersRow = null;
         foreach ($result->rows as $row) {
@@ -620,7 +628,7 @@ final class EnthusiastMemberImportTest extends TestCase
             'country2' => 'Japan',
         ]);
 
-        $this->adapter()->run($src, $tgt, $this->makeOptions());
+        $this->runLocked($this->adapter(),$src, $tgt, $this->makeOptions());
 
         $stmt = $tgt->query("SELECT * FROM `huntrix`");
         $row  = $stmt->fetch();
@@ -643,7 +651,7 @@ final class EnthusiastMemberImportTest extends TestCase
             'additional_fave_arc'  => 'Flower Garden',
         ]);
 
-        $this->adapter()->run($src, $tgt, $this->makeOptions());
+        $this->runLocked($this->adapter(),$src, $tgt, $this->makeOptions());
 
         $stmt = $tgt->query("SELECT * FROM `fl_g_members`");
         $row  = $stmt->fetch();
@@ -664,7 +672,7 @@ final class EnthusiastMemberImportTest extends TestCase
         $this->insertMember($src, 'huntrix', ['email' => 'pending@test.com', 'pending' => 1]);
         $this->insertMember($src, 'huntrix', ['email' => 'approved@test.com', 'pending' => 0]);
 
-        $this->adapter()->run($src, $tgt, $this->makeOptions());
+        $this->runLocked($this->adapter(),$src, $tgt, $this->makeOptions());
 
         $stmt = $tgt->query("SELECT email, pending FROM `huntrix` ORDER BY email");
         $rows = $stmt->fetchAll();
@@ -704,7 +712,7 @@ final class EnthusiastMemberImportTest extends TestCase
         $this->insertMember($src, 'gachia', ['email' => 'b@test.com']);
         $this->insertMember($src, 'gachia', ['email' => 'c@test.com']);
 
-        $result = $this->adapter()->run($src, $tgt, $this->makeOptions());
+        $result = $this->runLocked($this->adapter(),$src, $tgt, $this->makeOptions());
 
         $membersRow = null;
         foreach ($result->rows as $row) {
@@ -744,7 +752,7 @@ final class EnthusiastMemberImportTest extends TestCase
 
         $src->exec("INSERT INTO category (catid, catname) VALUES (1, 'Academia'), (2, 'Actors'), (3, 'Animals')");
 
-        $result = $this->adapter()->run($src, $tgt, ImportOptions::fromPost([
+        $result = $this->runLocked($this->adapter(),$src, $tgt, ImportOptions::fromPost([
             'source'             => 'enthusiast',
             'conflict_strategy'  => 'skip',
             'import_categories'  => '1',
@@ -765,7 +773,7 @@ final class EnthusiastMemberImportTest extends TestCase
 
         $src->exec("INSERT INTO category (catid, catname) VALUES (1, 'Anime/Manga: Series'), (2, 'Anime/Manga: Characters 0-M')");
 
-        $this->adapter()->run($src, $tgt, ImportOptions::fromPost([
+        $this->runLocked($this->adapter(),$src, $tgt, ImportOptions::fromPost([
             'source'            => 'enthusiast',
             'conflict_strategy' => 'skip',
             'import_categories' => '1',
@@ -785,7 +793,7 @@ final class EnthusiastMemberImportTest extends TestCase
 
         $src->exec("INSERT INTO category (catid, catname) VALUES (1, 'My Site Categories'), (2, 'Fanfiction')");
 
-        $this->adapter()->run($src, $tgt, ImportOptions::fromPost([
+        $this->runLocked($this->adapter(),$src, $tgt, ImportOptions::fromPost([
             'source'            => 'enthusiast',
             'conflict_strategy' => 'skip',
             'import_categories' => '1',
@@ -814,7 +822,7 @@ final class EnthusiastMemberImportTest extends TestCase
         $src->exec("INSERT INTO joined (joinedid, url, subject, catid) VALUES (2, 'http://b.com', 'B', '2')");
         $src->exec("INSERT INTO joined (joinedid, url, subject, catid) VALUES (3, 'http://c.com', 'C', '3')");
 
-        $this->adapter()->run($src, $tgt, ImportOptions::fromPost([
+        $this->runLocked($this->adapter(),$src, $tgt, ImportOptions::fromPost([
             'source'            => 'enthusiast',
             'conflict_strategy' => 'skip',
             'import_joined'     => '1',
@@ -845,7 +853,7 @@ final class EnthusiastMemberImportTest extends TestCase
         $src->exec("INSERT INTO category (catid, catname) VALUES (1, 'Albums')");
         $src->exec("INSERT INTO joined (joinedid, url, subject, catid) VALUES (1, 'http://fl.com', 'Test FL', '1')");
 
-        $this->adapter()->run($src, $tgt, ImportOptions::fromPost([
+        $this->runLocked($this->adapter(),$src, $tgt, ImportOptions::fromPost([
             'source'            => 'enthusiast',
             'conflict_strategy' => 'skip',
             'import_categories' => '1',
@@ -880,7 +888,7 @@ final class EnthusiastMemberImportTest extends TestCase
                 (3, 'http://real.com', 'Real', '1', '2010-03-04')"
         );
 
-        $this->adapter()->run($src, $tgt, ImportOptions::fromPost([
+        $this->runLocked($this->adapter(),$src, $tgt, ImportOptions::fromPost([
             'source'            => 'enthusiast',
             'conflict_strategy' => 'skip',
             'import_joined'     => '1',
@@ -963,7 +971,7 @@ final class EnthusiastMemberImportTest extends TestCase
         $tgt->exec("INSERT INTO owned (listingid, dbtable, url, emailsignup, emailapproved, emailupdate, emaillostpass, listtemplate)
                     VALUES (8, 'other', 'http://other.com', '', '', '', '', '')");
 
-        $result = $this->adapter()->run($src, $tgt, $this->makeOptions(['import_members' => '', 'import_owned_listings' => '1']));
+        $result = $this->runLocked($this->adapter(),$src, $tgt, $this->makeOptions(['import_members' => '', 'import_owned_listings' => '1']));
 
         $row = $this->findRow($result->rows, 'Owned listings');
         $this->assertSame([], $row['errors'] ?? null, 'A strict server used to refuse both');
@@ -987,7 +995,7 @@ final class EnthusiastMemberImportTest extends TestCase
         $this->useOldOwnedTable($tgt);
         $tgt->failOn = '/PRAGMA table_info\(`owned`\)/';
 
-        $result = $this->adapter()->run($src, $tgt, $this->makeOptions(['import_members' => '', 'import_owned_listings' => '1']));
+        $result = $this->runLocked($this->adapter(),$src, $tgt, $this->makeOptions(['import_members' => '', 'import_owned_listings' => '1']));
         $tgt->failOn = null;
 
         $row = $this->findRow($result->rows, 'Owned listings');
@@ -1111,7 +1119,7 @@ final class EnthusiastMemberImportTest extends TestCase
         $this->createOwnedTable($tgt);
         $this->createAffiliatesTable($tgt);
 
-        $result = $this->adapter()->run($src, $tgt, ImportOptions::fromPost([
+        $result = $this->runLocked($this->adapter(),$src, $tgt, ImportOptions::fromPost([
             'source'               => 'enthusiast',
             'conflict_strategy'    => 'skip',
             'import_owned_listings' => '1',
@@ -1171,7 +1179,7 @@ final class EnthusiastMemberImportTest extends TestCase
         $tgt->exec("INSERT INTO owned (listingid, dbtable, url) VALUES (5, 'existing', 'http://other.com')");
         $this->createSettingsTable($tgt);
 
-        $result = $this->adapter()->run($src, $tgt, ImportOptions::fromPost([
+        $result = $this->runLocked($this->adapter(),$src, $tgt, ImportOptions::fromPost([
             'source'               => 'enthusiast',
             'conflict_strategy'    => 'skip',
             'import_owned_listings' => '1',
@@ -1236,7 +1244,7 @@ final class EnthusiastMemberImportTest extends TestCase
         $tgt->exec("INSERT INTO owned (listingid, dbtable, url) VALUES (7, 'other', 'http://other7.com')");
         $this->createEmailTemplatesTable($tgt);
 
-        $result = $this->adapter()->run($src, $tgt, ImportOptions::fromPost([
+        $result = $this->runLocked($this->adapter(),$src, $tgt, ImportOptions::fromPost([
             'source'               => 'enthusiast',
             'conflict_strategy'    => 'skip',
             'import_owned_listings' => '1',
@@ -1276,7 +1284,7 @@ final class EnthusiastMemberImportTest extends TestCase
         $this->createOwnedTable($tgt);
         $this->createEmailTemplatesTable($tgt);
 
-        $result = $this->adapter()->run($src, $tgt, ImportOptions::fromPost([
+        $result = $this->runLocked($this->adapter(),$src, $tgt, ImportOptions::fromPost([
             'source'               => 'enthusiast',
             'conflict_strategy'    => 'skip',
             'import_owned_listings' => '1',
@@ -1312,7 +1320,7 @@ final class EnthusiastMemberImportTest extends TestCase
         $this->createOwnedTable($tgt);
         $this->createEmailTemplatesTable($tgt);
 
-        $this->adapter()->run($src, $tgt, ImportOptions::fromPost([
+        $this->runLocked($this->adapter(),$src, $tgt, ImportOptions::fromPost([
             'source'               => 'enthusiast',
             'conflict_strategy'    => 'skip',
             'import_owned_listings' => '1',
@@ -1344,7 +1352,7 @@ final class EnthusiastMemberImportTest extends TestCase
         $this->createOwnedTable($tgt);
         $this->createEmailTemplatesTable($tgt);
 
-        $this->adapter()->run($src, $tgt, ImportOptions::fromPost([
+        $this->runLocked($this->adapter(),$src, $tgt, ImportOptions::fromPost([
             'source'               => 'enthusiast',
             'conflict_strategy'    => 'skip',
             'import_owned_listings' => '1',
@@ -1391,7 +1399,7 @@ final class EnthusiastMemberImportTest extends TestCase
         $this->createOwnedTable($tgt);
         $this->createAffiliatesTable($tgt);
 
-        $result = $this->adapter()->run($src, $tgt, ImportOptions::fromPost([
+        $result = $this->runLocked($this->adapter(),$src, $tgt, ImportOptions::fromPost([
             'source'            => 'enthusiast',
             'conflict_strategy' => 'skip',
             'import_affiliates' => '1',
@@ -1450,7 +1458,7 @@ final class EnthusiastMemberImportTest extends TestCase
         $src->exec("INSERT INTO emailtemplate (templatename, subject, content)
                     VALUES ('Reminder', 'Just a reminder', 'Your listing is \$\$fanlisting_url\$\$.')");
 
-        $result = $this->adapter()->run($src, $tgt, ImportOptions::fromPost([
+        $result = $this->runLocked($this->adapter(),$src, $tgt, ImportOptions::fromPost([
             'source'                  => 'enthusiast',
             'conflict_strategy'       => 'skip',
             'import_saved_templates'  => '1',
@@ -1485,7 +1493,7 @@ final class EnthusiastMemberImportTest extends TestCase
         $src->exec("INSERT INTO emailtemplate (templatename, subject, content) VALUES ('Existing', 'Subj', 'Body')");
         $tgt->exec("INSERT INTO lstr_saved_emails (name, subject, body) VALUES ('Existing', 'Old Subj', 'Old Body')");
 
-        $result = $this->adapter()->run($src, $tgt, ImportOptions::fromPost([
+        $result = $this->runLocked($this->adapter(),$src, $tgt, ImportOptions::fromPost([
             'source'                 => 'enthusiast',
             'conflict_strategy'      => 'skip',
             'import_saved_templates' => '1',
@@ -1513,7 +1521,7 @@ final class EnthusiastMemberImportTest extends TestCase
         $src->exec("CREATE TABLE IF NOT EXISTS `owned` (listingid INTEGER PRIMARY KEY, dbtable TEXT NOT NULL DEFAULT '')");
         $tgt->exec('CREATE TABLE lstr_saved_emails (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL DEFAULT \'\', subject TEXT NOT NULL DEFAULT \'\', body TEXT NOT NULL DEFAULT \'\', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)');
 
-        $result = $this->adapter()->run($src, $tgt, ImportOptions::fromPost([
+        $result = $this->runLocked($this->adapter(),$src, $tgt, ImportOptions::fromPost([
             'source'                 => 'enthusiast',
             'conflict_strategy'      => 'skip',
             'import_saved_templates' => '1',
@@ -1541,7 +1549,7 @@ final class EnthusiastMemberImportTest extends TestCase
 
         $src->exec("INSERT INTO emailtemplate (templatename, subject, content) VALUES ('All Tokens', 'Sub', " . $src->quote($body) . ")");
 
-        $this->adapter()->run($src, $tgt, ImportOptions::fromPost([
+        $this->runLocked($this->adapter(),$src, $tgt, ImportOptions::fromPost([
             'source'                 => 'enthusiast',
             'conflict_strategy'      => 'skip',
             'import_saved_templates' => '1',
@@ -1614,7 +1622,7 @@ final class EnthusiastMemberImportTest extends TestCase
                     VALUES (1, 'huntrix', 'http://huntrix.example.com', 'HxH', 'HxH', '2019-04-01')");
         $src->exec("CREATE TABLE huntrix (email TEXT PRIMARY KEY)");
 
-        $result = $this->adapter()->run($src, $tgt, ImportOptions::fromPost([
+        $result = $this->runLocked($this->adapter(),$src, $tgt, ImportOptions::fromPost([
             'source'               => 'enthusiast',
             'conflict_strategy'    => 'skip',
             'import_owned_listings' => '1',
@@ -1651,7 +1659,7 @@ final class EnthusiastMemberImportTest extends TestCase
                     VALUES (1, 'fl', 'http://fl.example.com', 'FL', 'FL')");
         $src->exec("CREATE TABLE fl (email TEXT PRIMARY KEY)");
 
-        $this->adapter()->run($src, $tgt, ImportOptions::fromPost([
+        $this->runLocked($this->adapter(),$src, $tgt, ImportOptions::fromPost([
             'source'               => 'enthusiast',
             'conflict_strategy'    => 'skip',
             'import_owned_listings' => '1',
@@ -1687,7 +1695,7 @@ final class EnthusiastMemberImportTest extends TestCase
         $tgt->exec("INSERT INTO owned (listingid, dbtable, url, title, subject, status)
                     VALUES (1, 'fl', 'http://fl.example.com', 'FL', 'FL', 2)");
 
-        $this->adapter()->run($src, $tgt, ImportOptions::fromPost([
+        $this->runLocked($this->adapter(),$src, $tgt, ImportOptions::fromPost([
             'source'            => 'enthusiast',
             'conflict_strategy' => 'skip',
             'import_settings'   => '1',
@@ -1720,7 +1728,7 @@ final class EnthusiastMemberImportTest extends TestCase
         $tgt->exec("INSERT INTO owned (listingid, dbtable, url, title, subject, status)
                     VALUES (1, 'empty_fl', 'http://empty.example.com', 'FL', 'FL', 2)");
 
-        $this->adapter()->run($src, $tgt, ImportOptions::fromPost([
+        $this->runLocked($this->adapter(),$src, $tgt, ImportOptions::fromPost([
             'source'            => 'enthusiast',
             'conflict_strategy' => 'skip',
             'import_settings'   => '1',
@@ -1757,7 +1765,7 @@ final class EnthusiastMemberImportTest extends TestCase
         $tgt->exec("INSERT INTO owned (listingid, dbtable, url, title, subject, status)
                     VALUES (1, 'odd_fl', 'http://odd.example.com', 'FL', 'FL', 2)");
 
-        $this->adapter()->run($src, $tgt, ImportOptions::fromPost([
+        $this->runLocked($this->adapter(),$src, $tgt, ImportOptions::fromPost([
             'source'            => 'enthusiast',
             'conflict_strategy' => 'skip',
             'import_settings'   => '1',
@@ -1797,7 +1805,7 @@ final class EnthusiastMemberImportTest extends TestCase
         $tgt->exec("INSERT INTO lstr_fanlisting_settings (fanlisting_id, members_per_page, queue_updates, last_updated)
                     VALUES (1, 25, 0, '2024-05-24')");
 
-        $this->adapter()->run($src, $tgt, ImportOptions::fromPost([
+        $this->runLocked($this->adapter(),$src, $tgt, ImportOptions::fromPost([
             'source'            => 'enthusiast',
             'conflict_strategy' => 'skip',
             'import_settings'   => '1',
@@ -1862,7 +1870,7 @@ final class EnthusiastMemberImportTest extends TestCase
             )'
         );
 
-        $this->adapter()->run($src, $tgt, ImportOptions::fromPost([
+        $this->runLocked($this->adapter(),$src, $tgt, ImportOptions::fromPost([
             'source'            => 'enthusiast',
             'conflict_strategy' => 'skip',
             'import_settings'   => '1',
@@ -1935,7 +1943,7 @@ final class EnthusiastMemberImportTest extends TestCase
             )'
         );
 
-        $this->adapter()->run($src, $tgt, ImportOptions::fromPost([
+        $this->runLocked($this->adapter(),$src, $tgt, ImportOptions::fromPost([
             'source'            => 'enthusiast',
             'conflict_strategy' => 'skip',
             'import_settings'   => '1',
@@ -2005,7 +2013,7 @@ final class EnthusiastMemberImportTest extends TestCase
         // Pre-insert an existing row so the overwrite path is exercised.
         $tgt->exec("INSERT INTO lstr_fanlisting_settings (fanlisting_id) VALUES (1)");
 
-        $this->adapter()->run($src, $tgt, ImportOptions::fromPost([
+        $this->runLocked($this->adapter(),$src, $tgt, ImportOptions::fromPost([
             'source'            => 'enthusiast',
             'conflict_strategy' => 'overwrite',
             'import_settings'   => '1',

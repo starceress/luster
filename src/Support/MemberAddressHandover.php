@@ -30,9 +30,18 @@ use Luster\Repositories\PendingUpdateRepo;
  *
  * A Collective Update link isn't tied to a listing, so this ends it everywhere that
  * address is a member, not only in this listing.
+ *
+ * One instance keeps its repositories, so what they work out about the tables is asked
+ * once: whether lstr_pending_updates has review_state yet is a column read, about 10 ms
+ * on a slow server, and an import clears thousands of addresses with one instance.
  */
 final class MemberAddressHandover
 {
+    private ?MemberRepo $members = null;
+    private ?PendingUpdateRepo $requests = null;
+    private ?FanPasswordResetRepo $resets = null;
+    private ?CollectiveUpdateTokenRepo $tokens = null;
+
     public function __construct(
         private readonly Database $db,
         private readonly Config $config,
@@ -53,10 +62,10 @@ final class MemberAddressHandover
      */
     public function clear(int $listingId, string $dbprefix, string $email): void
     {
-        (new MemberRepo($this->db, $this->config))->requireTable($dbprefix);
+        ($this->members ??= new MemberRepo($this->db, $this->config))->requireTable($dbprefix);
 
-        (new PendingUpdateRepo($this->db))->deleteStale($listingId, $email);
-        (new FanPasswordResetRepo($this->db))->deleteByEmail($listingId, $email);
-        (new CollectiveUpdateTokenRepo($this->db))->deleteByEmail($email);
+        ($this->requests ??= new PendingUpdateRepo($this->db))->deleteStale($listingId, $email);
+        ($this->resets ??= new FanPasswordResetRepo($this->db))->deleteByEmail($listingId, $email);
+        ($this->tokens ??= new CollectiveUpdateTokenRepo($this->db))->deleteByEmail($email);
     }
 }

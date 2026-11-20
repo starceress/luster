@@ -19,6 +19,9 @@ use PDO;
  */
 trait EnthusiastImportFixture
 {
+    // Members are copied under the locks the import page gives (runLocked()).
+    use RunsLockedImports;
+
     protected function sourceDb(): TracingPdo
     {
         $pdo = TracingPdo::memory();
@@ -104,6 +107,8 @@ trait EnthusiastImportFixture
         $pdo->exec("CREATE TABLE lstr_listing_categories (fanlisting_id INTEGER NOT NULL, category_id INTEGER NOT NULL, PRIMARY KEY (fanlisting_id, category_id))");
         $pdo->exec("CREATE TABLE lstr_email_templates (id INTEGER PRIMARY KEY AUTOINCREMENT, fanlisting_id INTEGER NULL, type TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, subject TEXT NOT NULL DEFAULT '', body TEXT NOT NULL DEFAULT '')");
         $pdo->exec("CREATE TABLE lstr_affiliates (id INTEGER PRIMARY KEY AUTOINCREMENT, fanlisting_id INTEGER NULL, name TEXT NOT NULL DEFAULT '', url TEXT NOT NULL DEFAULT '', email TEXT NOT NULL DEFAULT '', image TEXT NULL, sort_order INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1)");
+        // What a new member's address clean-up empties.
+        self::addAddressTables($pdo);
     }
 
     /**
@@ -149,10 +154,15 @@ trait EnthusiastImportFixture
         return ImportOptions::fromPost(array_merge(['source' => 'enthusiast', 'conflict_strategy' => 'skip'], $post));
     }
 
-    /** @param array<string, mixed> $post */
+    /**
+     * Runs an import the way the import page does: holding the run lock, with the
+     * locks handed to the importer (EnthusiastImportSource::useLocks()).
+     *
+     * @param array<string, mixed> $post
+     */
     protected function runImport(PDO $source, PDO $target, array $post = []): ImportResult
     {
-        return (new EnthusiastImportSource())->run($source, $target, $this->importOptions($post));
+        return $this->runLocked(new EnthusiastImportSource(), $source, $target, $this->importOptions($post));
     }
 
     /** @param array<string, mixed> $post */

@@ -128,6 +128,20 @@ final class MemberImportWriteTest extends TestCase
         self::assertGreaterThan($lastDelete, $insertAt, 'cleared before the member was added');
     }
 
+    public function testTheCleanUpReadsTheRequestTablesColumnsOnceForManyNewMembers(): void
+    {
+        // Whether review_state exists is a column read (about 10 ms on a slow server),
+        // and an import clears thousands of addresses through one ImportLocks.
+        $this->pdo->statements = [];
+
+        foreach (['one', 'two', 'three'] as $name) {
+            self::assertSame(MemberImportWrite::CREATED, $this->save("{$name}@example.com"));
+        }
+
+        self::assertCount(1, $this->pdo->statementsMatching('/PRAGMA table_info\(`lstr_pending_updates`\)/'));
+        self::assertCount(3, $this->pdo->statementsMatching('/DELETE FROM lstr_pending_updates/'), 'each address is still cleared');
+    }
+
     public function testSomeoneAlreadyThereIsKeptUnderSkip(): void
     {
         $this->pdo->quiet("INSERT INTO fl_moon (email, name, url) VALUES ('fan@example.com', 'Theirs', 'https://theirs.test')");
