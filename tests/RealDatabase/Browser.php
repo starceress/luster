@@ -62,7 +62,14 @@ final class Browser
     public function upload(string $path, string $fileField, string $filePath, array $fields = []): Page
     {
         $fields += ['_csrf' => $this->csrf];
-        $fields[$fileField] = new \CURLFile($filePath, 'application/zip', basename($filePath));
+        // The file's bytes, not a CURLFile: curl keeps a CURLFile open until this
+        // browser is gone, and Windows can't delete an open file, so the site's
+        // folder was left behind in the temp folder after every run.
+        $bytes = file_get_contents($filePath);
+        if ($bytes === false) {
+            throw new RuntimeException('Could not read ' . $filePath);
+        }
+        $fields[$fileField] = new \CURLStringFile($bytes, basename($filePath), 'application/zip');
 
         curl_setopt_array($this->curl, [
             CURLOPT_URL        => $this->baseUrl . $path,
