@@ -13,6 +13,7 @@ use Luster\Repositories\FieldRepo;
 use Luster\Support\MemberAddressLock;
 use Luster\Support\MemberStorageUnavailable;
 use Luster\Tests\Unit\Support\SqliteDatabase;
+use Luster\Tests\Unit\Support\TracingPdo;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -298,6 +299,85 @@ final class MemberFileImportTest extends TestCase
     }
 
     // -----------------------------------------------------------------------
+    // Under the address lock, the same rules as the import wizard's members steps
+    // -----------------------------------------------------------------------
+
+    public function testABusyAddressCostsThatRowOnly(): void
+    {
+        [$db, , $import, $pdo] = $this->makeTracing('', self::OWNED_TABLE);
+        $this->leaveSomethingAt($pdo, 'bo@example.com');
+        $busy = (new MemberAddressLock($db, 'test'))->nameFor(1, 'bo@example.com');
+        $pdo->lockAnswers[$busy] = 0;
+        $rows = [['email' => 'ann@example.com', 'name' => 'Ann'], ['email' => 'bo@example.com', 'name' => 'Bo']];
+
+        $counts = $import->run($this->listing(''), MemberFileImport::detect(['email', 'name']), [], $rows);
+
+        self::assertSame([1, 1], [$counts['imported'], $counts['busy']]);
+        self::assertSame(['ann@example.com'], $pdo->query('SELECT email FROM fl_moon')->fetchAll(\PDO::FETCH_COLUMN));
+        self::assertSame(['resets' => 1, 'waiting' => 1, 'tokens' => 1], $this->leftAt($pdo, 'bo@example.com'), 'nothing cleared at a busy address');
+
+        // Once it's free, the next run adds them, once, and leaves the other one alone.
+        $pdo->lockAnswers = [];
+        $again = $import->run($this->listing(''), MemberFileImport::detect(['email', 'name']), [], $rows);
+        self::assertSame([1, 1, 0], [$again['imported'], $again['existing'], $again['busy']]);
+    }
+
+    public function testAFailedLookCostsThatRowOnly(): void
+    {
+        [, , $import, $pdo] = $this->makeTracing('', self::OWNED_TABLE);
+        $this->leaveSomethingAt($pdo, 'ann@example.com');
+        // The first "is this member here?" read fails once. A failed read never counts as
+        // "not there", so nothing is cleared or added for that row.
+        $failed = false;
+        $pdo->failWhen = static function (string $sql) use (&$failed): bool {
+            if (!$failed && str_contains($sql, 'WHERE email = :email LIMIT 1')) {
+                $failed = true;
+                return true;
+            }
+            return false;
+        };
+        $rows = [['email' => 'ann@example.com', 'name' => 'Ann'], ['email' => 'bo@example.com', 'name' => 'Bo']];
+
+        $log    = tempnam(sys_get_temp_dir(), 'lstr_mfi_log_');
+        $oldLog = ini_set('error_log', (string) $log);
+        try {
+            $counts = $import->run($this->listing(''), MemberFileImport::detect(['email', 'name']), [], $rows);
+        } finally {
+            ini_set('error_log', (string) $oldLog);
+            $pdo->failWhen = null;
+            unlink((string) $log);
+        }
+
+        self::assertSame([1, 1], [$counts['imported'], $counts['failed']]);
+        self::assertSame(['bo@example.com'], $pdo->query('SELECT email FROM fl_moon')->fetchAll(\PDO::FETCH_COLUMN));
+        self::assertSame(['resets' => 1, 'waiting' => 1, 'tokens' => 1], $this->leftAt($pdo, 'ann@example.com'), 'nothing cleared for that row');
+    }
+
+    public function testANewMembersHeldRequestStays(): void
+    {
+        [, , $import, $pdo] = $this->makeTracing('', self::OWNED_TABLE);
+        $pdo->exec('ALTER TABLE lstr_pending_updates ADD COLUMN review_state TEXT NULL');
+        $pdo->exec("INSERT INTO lstr_pending_updates (fanlisting_id, member_email, changes) VALUES (1, 'new@example.com', 'waiting')");
+        $pdo->exec("INSERT INTO lstr_pending_updates (fanlisting_id, member_email, changes, review_state) VALUES (1, 'new@example.com', 'held', 'address_moved')");
+
+        $counts = $import->run($this->listing(''), MemberFileImport::detect(['email', 'name']), [], [['email' => 'new@example.com', 'name' => 'New']]);
+
+        self::assertSame(1, $counts['imported']);
+        self::assertSame(['held'], $pdo->query('SELECT changes FROM lstr_pending_updates')->fetchAll(\PDO::FETCH_COLUMN), 'only the held request is left');
+    }
+
+    public function testANewMemberFillsARequiredColumnTheTableHas(): void
+    {
+        [, , $import, $pdo] = $this->makeTracing('', "CREATE TABLE fl_moon (
+            email TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL DEFAULT '', pending INTEGER NOT NULL DEFAULT 0, oldfield TEXT NOT NULL)");
+
+        $counts = $import->run($this->listing(''), MemberFileImport::detect(['email', 'name']), [], [['email' => 'a@example.com', 'name' => 'A']]);
+
+        self::assertSame([1, 0], [$counts['imported'], $counts['failed']]);
+        self::assertSame('', $pdo->query("SELECT oldfield FROM fl_moon WHERE email = 'a@example.com'")->fetchColumn());
+    }
+
+    // -----------------------------------------------------------------------
     // Helpers
     // -----------------------------------------------------------------------
 
@@ -326,6 +406,53 @@ final class MemberFileImportTest extends TestCase
         $config = $this->config($enthTablePrefix);
 
         return [$db, $config, new MemberFileImport($db, $config, new MemberAddressLock($db, 'test'))];
+    }
+
+    /**
+     * As make(), on a TracingPdo whose named locks, failures and statements a test can
+     * script (lockAnswers, failWhen).
+     *
+     * @return array{0: Database, 1: Config, 2: MemberFileImport, 3: TracingPdo}
+     */
+    private function makeTracing(string $enthTablePrefix, string $memberTable): array
+    {
+        $pdo = TracingPdo::memory();
+        $pdo->sqliteCreateFunction('NOW', static fn(): string => date('Y-m-d H:i:s'));
+        foreach (array_filter(array_map('trim', explode(';', self::HANDOVER_TABLES . ';' . $memberTable))) as $sql) {
+            $pdo->exec($sql);
+        }
+
+        $config = $this->config($enthTablePrefix);
+        $db     = new Database($config);
+        $prop   = new \ReflectionProperty(Database::class, 'pdo');
+        $prop->setAccessible(true);
+        $prop->setValue($db, $pdo);
+
+        return [$db, $config, new MemberFileImport($db, $config, new MemberAddressLock($db, 'test')), $pdo];
+    }
+
+    /** What's left at an address in listing 1: a reset link, a waiting request, a Collective Update link. */
+    private function leaveSomethingAt(TracingPdo $pdo, string $email): void
+    {
+        $pdo->quiet("INSERT INTO lstr_fan_password_resets (fanlisting_id, email, token_hash, expires_at) VALUES (1, '{$email}', 'h', '2099-01-01')");
+        $pdo->quiet("INSERT INTO lstr_pending_updates (fanlisting_id, member_email) VALUES (1, '{$email}')");
+        $pdo->quiet("INSERT INTO lstr_collective_update_tokens (token_hash, email, expires_at) VALUES ('h', '{$email}', '2099-01-01')");
+    }
+
+    /** @return array{resets: int, waiting: int, tokens: int} */
+    private function leftAt(\PDO $pdo, string $email): array
+    {
+        $count = static function (string $sql) use ($pdo, $email): int {
+            $st = $pdo->prepare($sql);
+            $st->execute([$email]);
+            return (int) $st->fetchColumn();
+        };
+
+        return [
+            'resets'  => $count('SELECT COUNT(*) FROM lstr_fan_password_resets WHERE email = ?'),
+            'waiting' => $count('SELECT COUNT(*) FROM lstr_pending_updates WHERE member_email = ?'),
+            'tokens'  => $count('SELECT COUNT(*) FROM lstr_collective_update_tokens WHERE email = ?'),
+        ];
     }
 
     /**

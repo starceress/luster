@@ -21,6 +21,7 @@ use Luster\Support\FieldColumnMap;
 use Luster\Support\MemberAddressBusy;
 use Luster\Support\MemberAddressHandover;
 use Luster\Support\MemberAddressLock;
+use Luster\Support\RequiredColumns;
 
 /**
  * What it reads. A file's member table is one of these, told apart by its column names
@@ -44,6 +45,13 @@ use Luster\Support\MemberAddressLock;
  * MemberAddressLock and written in the same hold, the way Add Member does it. A member
  * already in the listing, in any status, is left alone. A rejected member is only
  * brought over where the listing has a Rejected tab (the layout with no prefix).
+ *
+ * Under the lock, the same rules as the import wizard's members steps (ImportLocks,
+ * MemberImportWrite): the "already here?" read is strict (a failed one counts that row
+ * as failed, nothing cleared or added); someone new gets Join's clean start first; a
+ * busy address counts that row as busy; one row's trouble never stops the rest. It takes
+ * no run lock: it only adds rows to one listing's existing table, and never decides
+ * which member tables are free.
  */
 final class MemberFileImport
 {
@@ -258,10 +266,15 @@ final class MemberFileImport
 
         // Only columns the member table really has are written: an older table can be
         // missing one, and naming it would refuse every row.
+        $table    = $memberRepo->tableNameFor($listing->dbprefix);
         $tableHas = [];
-        foreach ($this->db->tableColumns($memberRepo->tableNameFor($listing->dbprefix)) as $column) {
+        foreach ($this->db->tableColumns($table) as $column) {
             $tableHas[strtolower($column['name'])] = true;
         }
+        // And it can insist on a text column the file knows nothing about: each new member
+        // gives that an empty string, as RequiredColumns does for listings, instead of every
+        // row being refused.
+        $required = RequiredColumns::missingFrom($this->db->pdo(), $table, []);
 
         $handover = new MemberAddressHandover($this->db, $this->config);
         $columns  = $detected['columns'];
@@ -287,6 +300,12 @@ final class MemberFileImport
                 + $this->statusColumns($memberRepo, $status);
             foreach ($fieldPlan as $field) {
                 $data[$field['target']] = (string) ($row[$field['source']] ?? '');
+            }
+            $given = array_change_key_case($data, CASE_LOWER);
+            foreach ($required as $column) {
+                if (!array_key_exists(strtolower($column), $given)) {
+                    $data[$column] = '';
+                }
             }
 
             try {
