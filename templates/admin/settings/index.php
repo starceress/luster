@@ -257,7 +257,7 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
                 <td data-label="Username">
                   <?= View::e($user->username) ?>
                   <?php if ($user->id === ($current_admin_id ?? 0)): ?>
-                    <span class="badge badge-info badge-inline-gap">You</span>
+                    <span class="badge badge-info badge-inline-sm">You</span>
                   <?php endif; ?>
                 </td>
                 <td data-label="Display Name"><?= $user->displayName !== null && $user->displayName !== '' ? View::e($user->displayName) : '<span class="text-dim">&mdash;</span>' ?></td>

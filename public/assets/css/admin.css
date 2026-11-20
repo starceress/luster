@@ -431,7 +431,7 @@ a.badge.badge--active { outline: 2px solid currentColor; outline-offset: 2px; }
 
 .badge-tafl { background: rgb(from var(--accent4) r g b / 0.12); color: var(--accent4); border-color: rgb(from var(--accent4) r g b / 0.2); }
 
-.badge-inline-sm, .badge-inline-gap { margin-left: .4rem; font-size: .7rem; }
+.badge-inline-sm { margin-left: .4rem; font-size: .7rem; }
 
 /* ---- ALERTS AND CALLOUTS ------------------------------ */
 
