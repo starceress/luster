@@ -4,8 +4,16 @@ declare(strict_types=1);
 
 namespace Luster\Tests\Unit;
 
+use Luster\Core\Config;
+use Luster\Core\Database;
 use Luster\Import\BellaBuffsImportSource;
+use Luster\Import\ImportLocks;
 use Luster\Import\ImportOptions;
+use Luster\Import\ImportResult;
+use Luster\Support\MemberAddressLock;
+use Luster\Tests\Unit\Support\RunsLockedImports;
+use Luster\Tests\Unit\Support\SqliteNamedLocks;
+use Luster\Tests\Unit\Support\TracingPdo;
 use PDO;
 use PHPUnit\Framework\TestCase;
 
@@ -17,6 +25,9 @@ use PHPUnit\Framework\TestCase;
  */
 final class BellaBuffsImportSourceTest extends TestCase
 {
+    // Members are saved under the locks the import page gives (runLocked()).
+    use RunsLockedImports;
+
     /** @var string[] Temp files to delete in tearDown */
     private array $tempFiles = [];
 
@@ -39,6 +50,7 @@ final class BellaBuffsImportSourceTest extends TestCase
         $pdo = new PDO('sqlite::memory:');
         $pdo->setAttribute(PDO::ATTR_ERRMODE,            PDO::ERRMODE_EXCEPTION);
         $pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
+        SqliteNamedLocks::on($pdo);
         return $pdo;
     }
 
@@ -112,6 +124,9 @@ final class BellaBuffsImportSourceTest extends TestCase
             name TEXT NOT NULL DEFAULT '',
             url TEXT NOT NULL DEFAULT ''
         )");
+
+        // What a new member's address clean-up empties.
+        self::addAddressTables($pdo);
     }
 
     /** Write $content to a temp file and register for cleanup. */
@@ -382,7 +397,7 @@ final class BellaBuffsImportSourceTest extends TestCase
         $adapter = new BellaBuffsImportSource();
         $options = $this->makeOptions(['_bb_approved_path' => $path]);
 
-        $result = $adapter->run($pdo, $pdo, $options);
+        $result = $this->runLocked($adapter, $pdo, $pdo, $options);
 
         $approvedRow = $this->findResultRow($result->rows, 'Members (approved)');
         $this->assertNotNull($approvedRow);
@@ -424,7 +439,7 @@ final class BellaBuffsImportSourceTest extends TestCase
             'bb_import_pending' => '1',
         ]);
 
-        $result = $adapter->run($pdo, $pdo, $options);
+        $result = $this->runLocked($adapter, $pdo, $pdo, $options);
 
         $pendingRow = $this->findResultRow($result->rows, 'Members (pending)');
         $this->assertNotNull($pendingRow);
@@ -444,7 +459,7 @@ final class BellaBuffsImportSourceTest extends TestCase
         $adapter = new BellaBuffsImportSource();
         $options = $this->makeOptions(['_bb_approved_path' => $path]);
 
-        $result      = $adapter->run($pdo, $pdo, $options);
+        $result      = $this->runLocked($adapter, $pdo, $pdo, $options);
         $approvedRow = $this->findResultRow($result->rows, 'Members (approved)');
         $this->assertNotNull($approvedRow);
         $this->assertSame(0, $approvedRow['imported']);
@@ -466,7 +481,7 @@ final class BellaBuffsImportSourceTest extends TestCase
         $adapter = new BellaBuffsImportSource();
         $options = $this->makeOptions(['_bb_approved_path' => $path]);
 
-        $result      = $adapter->run($pdo, $pdo, $options);
+        $result      = $this->runLocked($adapter, $pdo, $pdo, $options);
         $approvedRow = $this->findResultRow($result->rows, 'Members (approved)');
         $this->assertSame(1, $approvedRow['imported']);
         $this->assertSame(1, $approvedRow['skipped']);
@@ -481,7 +496,7 @@ final class BellaBuffsImportSourceTest extends TestCase
 
         $this->expectException(\RuntimeException::class);
         $this->expectExceptionMessageMatches('/not found/');
-        $adapter->run($pdo, $pdo, $options);
+        $this->runLocked($adapter, $pdo, $pdo, $options);
     }
 
     public function testRun_decodeEmailTokens_fullSet(): void
@@ -494,7 +509,7 @@ final class BellaBuffsImportSourceTest extends TestCase
         $adapter = new BellaBuffsImportSource();
         $options = $this->makeOptions(['_bb_approved_path' => $path]);
 
-        $adapter->run($pdo, $pdo, $options);
+        $this->runLocked($adapter, $pdo, $pdo, $options);
 
         $row = $pdo->query("SELECT email FROM testfl LIMIT 1")->fetch();
         $this->assertSame('test-name_tag@my-host.com', $row['email']);
@@ -510,7 +525,7 @@ final class BellaBuffsImportSourceTest extends TestCase
         $adapter = new BellaBuffsImportSource();
         $options = $this->makeOptions(['_bb_approved_path' => $path]);
 
-        $result = $adapter->run($pdo, $pdo, $options);
+        $result = $this->runLocked($adapter, $pdo, $pdo, $options);
         $row    = $this->findResultRow($result->rows, 'Members (approved)');
         // Fave field is currently not stored (no additional field column), but import should succeed
         $this->assertSame(1, $row['imported']);
@@ -525,7 +540,7 @@ final class BellaBuffsImportSourceTest extends TestCase
         $adapter = new BellaBuffsImportSource();
         $options = $this->makeOptions(['_bb_approved_path' => $path]);
 
-        $adapter->run($pdo, $pdo, $options);
+        $this->runLocked($adapter, $pdo, $pdo, $options);
 
         $row = $pdo->query("SELECT url, showurl FROM testfl WHERE email = 'jane@example.com'")->fetch();
         $this->assertSame('', $row['url']);
@@ -544,7 +559,7 @@ final class BellaBuffsImportSourceTest extends TestCase
         $adapter = new BellaBuffsImportSource();
         $options = $this->makeOptions(['_bb_approved_path' => $path]);
 
-        $adapter->run($pdo, $pdo, $options);
+        $this->runLocked($adapter, $pdo, $pdo, $options);
 
         $jane = $pdo->query("SELECT showemail FROM testfl WHERE email = 'jane@example.com'")->fetch();
         $bob  = $pdo->query("SELECT showemail FROM testfl WHERE email = 'bob@example.com'")->fetch();
@@ -561,7 +576,7 @@ final class BellaBuffsImportSourceTest extends TestCase
         $adapter = new BellaBuffsImportSource();
         $options = $this->makeOptions(['_bb_approved_path' => $path]);
 
-        $result = $adapter->run($pdo, $pdo, $options);
+        $result = $this->runLocked($adapter, $pdo, $pdo, $options);
         $row    = $this->findResultRow($result->rows, 'Members (approved)');
         $this->assertSame(1, $row['imported']);
     }
@@ -585,7 +600,7 @@ final class BellaBuffsImportSourceTest extends TestCase
             '_bb_affiliates_path'  => $path,
         ]);
 
-        $result = $adapter->run($pdo, $pdo, $options);
+        $result = $this->runLocked($adapter, $pdo, $pdo, $options);
         $affRow = $this->findResultRow($result->rows, 'Affiliates');
         $this->assertNotNull($affRow);
         $this->assertSame(1, $affRow['imported']);
@@ -613,7 +628,7 @@ final class BellaBuffsImportSourceTest extends TestCase
             '_bb_affiliates_path'  => $path,
         ]);
 
-        $result = $adapter->run($pdo, $pdo, $options);
+        $result = $this->runLocked($adapter, $pdo, $pdo, $options);
         $affRow = $this->findResultRow($result->rows, 'Affiliates');
         $this->assertNotNull($affRow);
         $this->assertSame(0, $affRow['imported']);
@@ -634,7 +649,7 @@ final class BellaBuffsImportSourceTest extends TestCase
             '_bb_affiliates_path'  => $path,
         ]);
 
-        $adapter->run($pdo, $pdo, $options);
+        $this->runLocked($adapter, $pdo, $pdo, $options);
 
         $aff = $pdo->query("SELECT name FROM lstr_affiliates WHERE url = 'https://site.com'")->fetch();
         $this->assertNotFalse($aff);
@@ -661,7 +676,7 @@ final class BellaBuffsImportSourceTest extends TestCase
             '_bb_buttons_dir'   => '',
         ]);
 
-        $result  = $adapter->run($pdo, $pdo, $options);
+        $result  = $this->runLocked($adapter, $pdo, $pdo, $options);
         $codeRow = $this->findResultRow($result->rows, 'Codes / Buttons');
         $this->assertNotNull($codeRow);
         // Skipped because no image dir = no migrator = no image = skip
@@ -694,7 +709,7 @@ final class BellaBuffsImportSourceTest extends TestCase
             '_bb_buttons_dir'   => '',
         ]);
 
-        $result  = $adapter->run($pdo, $pdo, $options);
+        $result  = $this->runLocked($adapter, $pdo, $pdo, $options);
         $codeRow = $this->findResultRow($result->rows, 'Codes / Buttons');
         $this->assertNotNull($codeRow);
         $this->assertSame(1, $codeRow['skipped']);
@@ -743,7 +758,7 @@ final class BellaBuffsImportSourceTest extends TestCase
         $adapter = new BellaBuffsImportSource();
         $options = $this->makeOptions(['_bb_approved_path' => $path]);
 
-        $result = $adapter->run($pdo, $pdo, $options);
+        $result = $this->runLocked($adapter, $pdo, $pdo, $options);
         $this->assertSame('bellabuffs_flatfile', $result->schemaVariant);
     }
 
@@ -814,5 +829,245 @@ final class BellaBuffsImportSourceTest extends TestCase
             }
         }
         return null;
+    }
+
+    // -----------------------------------------------------------------------
+    // Members under the address lock: a busy address costs that member only, a
+    // run lock lost after any attempt stops the whole import, a failed read costs
+    // that member only, and someone new gets Join's clean start.
+    // -----------------------------------------------------------------------
+
+    /** @return array{0: TracingPdo, 1: ImportOptions} Listing 1 with two approved fans, one pending, and an affiliate after them. */
+    private function lockedBbSite(): array
+    {
+        $pdo = TracingPdo::memory();
+        $this->makeDb($pdo);
+
+        $options = $this->makeOptions([
+            '_bb_approved_path'    => $this->tmpFile("First,firstATTIEexampleDOTTYtest,no,,Canada,\nSecond,secondATTIEexampleDOTTYtest,no,,Japan,\n"),
+            '_bb_pending_path'     => $this->tmpFile("Third,thirdATTIEexampleDOTTYtest,no,,Peru,\n"),
+            'bb_import_pending'    => '1',
+            'bb_import_affiliates' => '1',
+            '_bb_affiliates_path'  => $this->tmpFile("button1.gif,Site Admin,adminATTIEsite.com,https://site.com,The Site\n"),
+        ]);
+
+        return [$pdo, $options];
+    }
+
+    /** The address lock's name in listing 1, as Join and the import page work it out (install id 'fixture'). */
+    private function bbLockName(string $email): string
+    {
+        $path = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'lstr_bb_locks_' . uniqid('', true) . '.php';
+        file_put_contents($path, '<?php return [];');
+        $config = new Config($path);
+        unlink($path);
+
+        return (new MemberAddressLock(new Database($config), 'fixture'))->nameFor(1, $email);
+    }
+
+    /** @return list<string> */
+    private function bbMembers(PDO $pdo): array
+    {
+        return $pdo->query('SELECT email FROM testfl ORDER BY email')->fetchAll(PDO::FETCH_COLUMN);
+    }
+
+    private function bbAffiliates(PDO $pdo): int
+    {
+        return (int) $pdo->query('SELECT COUNT(*) FROM lstr_affiliates')->fetchColumn();
+    }
+
+    /** The error on the "Import stopped" row, or null when the import didn't stop. */
+    private static function bbStoppedWith(ImportResult $result): ?string
+    {
+        $rows = $result->rows;
+        $last = end($rows);
+        return $last !== false && $last['type'] === 'Import stopped' ? (string) $last['errors'][0] : null;
+    }
+
+    /** What's left at an address: a reset link, a waiting request, a held one, a Collective Update link. */
+    private function bbLeaveSomethingAt(TracingPdo $pdo, string $email): void
+    {
+        $pdo->quiet("INSERT INTO lstr_fan_password_resets (fanlisting_id, email, token_hash, expires_at) VALUES (1, '{$email}', 'hash', '2999-01-01 00:00:00')");
+        $pdo->quiet("INSERT INTO lstr_pending_updates (fanlisting_id, member_email, changes) VALUES (1, '{$email}', '{\"name\":\"Waiting\"}')");
+        $pdo->quiet("INSERT INTO lstr_pending_updates (fanlisting_id, member_email, changes, review_state) VALUES (1, '{$email}', '{\"name\":\"Held\"}', 'address_moved')");
+        $pdo->quiet("INSERT INTO lstr_collective_update_tokens (token_hash, email, expires_at) VALUES ('hash', '{$email}', '2999-01-01 00:00:00')");
+    }
+
+    /** @return array{resets: int, waiting: int, held: int, tokens: int} */
+    private function bbLeftAt(PDO $pdo, string $email): array
+    {
+        $count = static function (string $sql) use ($pdo, $email): int {
+            $st = $pdo->prepare($sql);
+            $st->execute([$email]);
+            return (int) $st->fetchColumn();
+        };
+
+        return [
+            'resets'  => $count('SELECT COUNT(*) FROM lstr_fan_password_resets WHERE email = ?'),
+            'waiting' => $count('SELECT COUNT(*) FROM lstr_pending_updates WHERE member_email = ? AND review_state IS NULL'),
+            'held'    => $count('SELECT COUNT(*) FROM lstr_pending_updates WHERE member_email = ? AND review_state IS NOT NULL'),
+            'tokens'  => $count('SELECT COUNT(*) FROM lstr_collective_update_tokens WHERE email = ?'),
+        ];
+    }
+
+    public function testRun_aBusyAddressCostsThatMemberOnly(): void
+    {
+        [$pdo, $options] = $this->lockedBbSite();
+        $pdo->lockAnswers[$this->bbLockName('first@example.test')] = 0;
+
+        $result   = $this->runLocked(new BellaBuffsImportSource(), $pdo, $pdo, $options);
+        $approved = $this->findResultRow($result->rows, 'Members (approved)');
+
+        $this->assertSame(['second@example.test', 'third@example.test'], $this->bbMembers($pdo), 'the pending file still ran');
+        $this->assertSame([1, 1], [$approved['imported'], $approved['skipped']]);
+        $this->assertSame([['label' => 'first@example.test', 'reason' => ImportLocks::MEMBER_ADDRESS_BUSY]], $approved['skipped_items']);
+        $this->assertNull(self::bbStoppedWith($result));
+        $this->assertSame(1, $this->bbAffiliates($pdo), 'the steps after it still ran');
+
+        // Once it's free, the next import adds them, once, and leaves the others as they are.
+        $pdo->lockAnswers = [];
+        $again = $this->findResultRow($this->runLocked(new BellaBuffsImportSource(), $pdo, $pdo, $options)->rows, 'Members (approved)');
+
+        $this->assertSame(['first@example.test', 'second@example.test', 'third@example.test'], $this->bbMembers($pdo));
+        $this->assertSame([1, 1], [$again['imported'], $again['skipped']]);
+    }
+
+    public function testRun_losingTheRunLockOnABusyAttemptStopsTheWholeImport(): void
+    {
+        // Older MySQL lets go of the run lock as soon as it's asked for the address,
+        // and then the address is busy: the failed attempt is the one that dropped it.
+        [$pdo, $options] = $this->lockedBbSite();
+        $pdo->oneLockAtATime = true;
+        $pdo->lockAnswers[$this->bbLockName('first@example.test')] = 0;
+
+        $result = $this->runLocked(new BellaBuffsImportSource(), $pdo, $pdo, $options);
+
+        $this->assertSame(ImportLocks::RUN_LOCK_LOST_MEMBERS, self::bbStoppedWith($result));
+        $this->assertSame([], $this->bbMembers($pdo), 'nobody added, not even from the pending file');
+        $this->assertSame([], $this->findResultRow($result->rows, 'Members (approved)')['skipped_items'], "it isn't reported as a busy address");
+        $this->assertNull($this->findResultRow($result->rows, 'Members (pending)'), 'the pending file never ran');
+        $this->assertSame(0, $this->bbAffiliates($pdo), 'no step after it ran');
+    }
+
+    public function testRun_losingTheRunLockOnASuccessfulAttemptStopsBeforeTheMemberIsLookedAt(): void
+    {
+        [$pdo, $options] = $this->lockedBbSite();
+        $pdo->oneLockAtATime = true;
+        $pdo->statements     = [];
+
+        $result = $this->runLocked(new BellaBuffsImportSource(), $pdo, $pdo, $options);
+
+        $this->assertSame(ImportLocks::RUN_LOCK_LOST_MEMBERS, self::bbStoppedWith($result));
+        $this->assertSame([], $this->bbMembers($pdo));
+        $this->assertSame([], $pdo->statementsMatching('/WHERE email = \? LIMIT 1/'), 'the work never looked for the member');
+        $this->assertSame(0, $this->bbAffiliates($pdo));
+    }
+
+    public function testRun_aRunLockThatCantBeCheckedStopsTheImport(): void
+    {
+        [$pdo, $options] = $this->lockedBbSite();
+        // The address lock checks its own lock first; the next check is the run lock's.
+        $checks = 0;
+        $pdo->failWhen = static function (string $sql) use (&$checks): bool {
+            return str_contains($sql, 'IS_USED_LOCK(') && ++$checks === 2;
+        };
+
+        $result = $this->runLocked(new BellaBuffsImportSource(), $pdo, $pdo, $options);
+        $pdo->failWhen = null;
+
+        $this->assertSame(ImportLocks::RUN_LOCK_LOST_MEMBERS, self::bbStoppedWith($result));
+        $this->assertSame([], $this->bbMembers($pdo));
+        $this->assertSame(0, $this->bbAffiliates($pdo));
+    }
+
+    public function testRun_withoutTheLocksNobodyIsImported(): void
+    {
+        [$pdo, $options] = $this->lockedBbSite();
+
+        $result = (new BellaBuffsImportSource())->run($pdo, $pdo, $options);
+
+        foreach (['Members (approved)', 'Members (pending)'] as $type) {
+            $row = $this->findResultRow($result->rows, $type);
+            $this->assertSame([ImportLocks::MEMBERS_NEED_LOCKS], $row['errors'], $type);
+            $this->assertSame([0, 0], [$row['imported'], $row['skipped']], $type);
+        }
+        $this->assertSame([], $this->bbMembers($pdo));
+        $this->assertNull(self::bbStoppedWith($result), 'only these steps refuse');
+        $this->assertSame(1, $this->bbAffiliates($pdo));
+    }
+
+    public function testRun_locksOnAnotherConnectionAreRefused(): void
+    {
+        [$pdo, $options] = $this->lockedBbSite();
+        $adapter = new BellaBuffsImportSource();
+        ['run' => $runLock, 'locks' => $locks] = self::importLocksOn(TracingPdo::memory());
+        $adapter->useLocks($locks);
+
+        $result = $runLock->run(fn(): ImportResult => $adapter->run($pdo, $pdo, $options));
+
+        $this->assertSame([ImportLocks::MEMBERS_NEED_LOCKS], $this->findResultRow($result->rows, 'Members (approved)')['errors']);
+        $this->assertSame([], $this->bbMembers($pdo));
+    }
+
+    public function testRun_onlySomeoneNewGetsTheirAddressCleared(): void
+    {
+        [$pdo, $options] = $this->lockedBbSite();
+        $pdo->quiet("INSERT INTO testfl (email, name) VALUES ('first@example.test', 'Already Here')");
+        $this->bbLeaveSomethingAt($pdo, 'first@example.test');
+        $this->bbLeaveSomethingAt($pdo, 'second@example.test');
+
+        $approved = $this->findResultRow($this->runLocked(new BellaBuffsImportSource(), $pdo, $pdo, $options)->rows, 'Members (approved)');
+
+        $this->assertSame([1, 1], [$approved['imported'], $approved['skipped']]);
+        $this->assertSame(['resets' => 0, 'waiting' => 0, 'held' => 1, 'tokens' => 0], $this->bbLeftAt($pdo, 'second@example.test'), 'cleared, except the held request');
+        $this->assertSame(['resets' => 1, 'waiting' => 1, 'held' => 1, 'tokens' => 1], $this->bbLeftAt($pdo, 'first@example.test'), 'someone already here keeps everything');
+        $this->assertSame('Already Here', $pdo->query("SELECT name FROM testfl WHERE email = 'first@example.test'")->fetchColumn(), 'and is left as they are');
+    }
+
+    public function testRun_aFailedLookCostsThatMemberOnly(): void
+    {
+        [$pdo, $options] = $this->lockedBbSite();
+        $this->bbLeaveSomethingAt($pdo, 'first@example.test');
+        // The first "is this member here?" read fails once. A failed read never counts
+        // as "not there".
+        $failed = false;
+        $pdo->failWhen = static function (string $sql) use (&$failed): bool {
+            if (!$failed && str_contains($sql, 'WHERE email = ? LIMIT 1')) {
+                $failed = true;
+                return true;
+            }
+            return false;
+        };
+
+        $result = $this->runLocked(new BellaBuffsImportSource(), $pdo, $pdo, $options);
+        $pdo->failWhen = null;
+        $approved = $this->findResultRow($result->rows, 'Members (approved)');
+
+        $this->assertSame(['second@example.test', 'third@example.test'], $this->bbMembers($pdo));
+        $this->assertCount(1, $approved['errors']);
+        $this->assertStringStartsWith('first@example.test: ', $approved['errors'][0]);
+        $this->assertSame(1, $approved['imported']);
+        $this->assertSame(['resets' => 1, 'waiting' => 1, 'held' => 1, 'tokens' => 1], $this->bbLeftAt($pdo, 'first@example.test'), 'nothing cleared for them');
+        $this->assertNull(self::bbStoppedWith($result));
+        $this->assertSame(1, $this->bbAffiliates($pdo));
+    }
+
+    public function testRun_aNewMemberFillsARequiredColumnTheListingsTableHas(): void
+    {
+        $pdo = TracingPdo::memory();
+        $this->makeDb($pdo, 'keptfl');
+        $pdo->exec('DROP TABLE keptfl');
+        $pdo->exec("CREATE TABLE keptfl (
+            email TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', country TEXT NOT NULL DEFAULT '', url TEXT NOT NULL DEFAULT '',
+            pending INTEGER NOT NULL DEFAULT 0, password TEXT NOT NULL DEFAULT '', showemail INTEGER NOT NULL DEFAULT 0,
+            showurl INTEGER NOT NULL DEFAULT 1, added TEXT NULL, oldfield TEXT NOT NULL)");
+
+        $result = $this->runLocked(new BellaBuffsImportSource(), $pdo, $pdo, $this->makeOptions([
+            '_bb_approved_path' => $this->tmpFile("First,firstATTIEexampleDOTTYtest,no,,Canada,\n"),
+        ]));
+        $approved = $this->findResultRow($result->rows, 'Members (approved)');
+
+        $this->assertSame([[], 1], [$approved['errors'], $approved['imported']]);
+        $this->assertSame('', $pdo->query("SELECT oldfield FROM keptfl WHERE email = 'first@example.test'")->fetchColumn());
     }
 }

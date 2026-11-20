@@ -15,6 +15,7 @@ declare(strict_types=1);
 
 namespace Luster\Import;
 
+use Luster\Support\RequiredColumns;
 use PDO;
 use RuntimeException;
 
@@ -29,8 +30,17 @@ use RuntimeException;
  * the controller passes Luster's own PDO as both the $source and $target arguments
  * in preview() and run(); openConnection() always throws RuntimeException.
  */
-final class BellaBuffsImportSource implements ImportSourceInterface
+final class BellaBuffsImportSource implements ImportSourceInterface, WritesMembers
 {
+    /**
+     * The run lock the caller holds around run(), and the address lock each member is
+     * saved under (see useLocks()). Null when none were given.
+     */
+    private ?ImportLocks $locks = null;
+
+    /** Set when a members pass finds the run lock gone, or can't check it; run() stops there. */
+    private bool $runLockLost = false;
+
     // Longer/more-specific tokens must come before shorter ones that are substrings of them.
     // UNDERSCORE before SCORE (SCORE is a suffix of UNDERSCORE).
     // DASHY before DASH (DASH is a prefix of DASHY).
@@ -47,6 +57,16 @@ final class BellaBuffsImportSource implements ImportSourceInterface
     public function getName(): string
     {
         return 'BellaBuffs';
+    }
+
+    /**
+     * The locks the members passes work under: the run lock the caller holds around
+     * run(), and each member's address lock, taken before they're looked up or saved.
+     * They must be on the target connection. Without them no member is imported.
+     */
+    public function useLocks(ImportLocks $locks): void
+    {
+        $this->locks = $locks;
     }
 
     /**
@@ -247,6 +267,7 @@ final class BellaBuffsImportSource implements ImportSourceInterface
         $startTime = microtime(true);
         $rows      = [];
         $imageRows = [];
+        $this->runLockLost = false;
 
         [$fanlistingId, $dbtable] = $this->resolveTargetListing($target, $options->bbTargetListingId);
 
@@ -259,17 +280,21 @@ final class BellaBuffsImportSource implements ImportSourceInterface
         // --- Approved members
         if ($options->bbImportApproved && $options->bbMembersPath !== '') {
             $approved = $this->parseMemberFile($options->bbMembersPath);
-            $rows[]   = $this->insertMembers($target, $dbtable, $approved, 0, $today);
+            $rows[]   = $this->insertMembers($target, $fanlistingId, $dbtable, $approved, 0, $today);
         }
 
         // --- Pending members
-        if ($options->bbImportPending && $options->bbNewbiesPath !== '') {
+        if ($options->bbImportPending && $options->bbNewbiesPath !== '' && !$this->runLockLost) {
             $pending = $this->parseMemberFile($options->bbNewbiesPath);
-            $rows[]  = $this->insertMembers($target, $dbtable, $pending, 1, $today);
+            $rows[]  = $this->insertMembers($target, $fanlistingId, $dbtable, $pending, 1, $today);
         }
 
+        // The run lock gone means another import could be writing too, so nothing
+        // after it runs, and the results end saying why.
+        $stopped = $this->runLockLost;
+
         // --- Affiliates
-        if ($options->bbImportAffiliates && $options->bbAffiliatesPath !== '') {
+        if ($options->bbImportAffiliates && $options->bbAffiliatesPath !== '' && !$stopped) {
             [$affRow, $affImageRow] = $this->insertAffiliates($target, $fanlistingId, $options, $migrator);
             $rows[] = $affRow;
             if ($affImageRow !== []) {
@@ -278,12 +303,17 @@ final class BellaBuffsImportSource implements ImportSourceInterface
         }
 
         // --- Codes / Buttons
-        if ($options->bbImportCodes && $options->bbButtonsPath !== '') {
+        if ($options->bbImportCodes && $options->bbButtonsPath !== '' && !$stopped) {
             [$codeRow, $codeImageRow] = $this->insertCodes($target, $fanlistingId, $options, $migrator);
             $rows[] = $codeRow;
             if ($codeImageRow !== []) {
                 $imageRows[] = $codeImageRow;
             }
+        }
+
+        if ($stopped) {
+            $rows[] = ['type' => 'Import stopped', 'imported' => 0, 'skipped' => 0, 'warnings' => [],
+                       'errors' => [ImportLocks::RUN_LOCK_LOST_MEMBERS], 'skipped_items' => []];
         }
 
         if (empty($rows)) {
@@ -309,9 +339,30 @@ final class BellaBuffsImportSource implements ImportSourceInterface
     // Member insertion
     // -----------------------------------------------------------------------
 
-    /** @return array{type:string,imported:int,skipped:int,warnings:string[],errors:string[],skipped_items:array<array{label:string,reason:string}>} */
+    /**
+     * Adds one file's members to the listing. A BellaBuffs import is Skip only:
+     * someone already there is left as they are.
+     *
+     * Each member is saved holding the address lock for their address in this listing,
+     * the one Join and Update take, so a fan joining or updating there at that moment
+     * can't cross with the import (ImportLocks::forAddresses(), MemberImportWrite::save()):
+     *  - someone already there is left as they are ("Email already exists");
+     *  - someone new gets Join's clean start first: what was left at that free address
+     *    (an unused reset link, a request that isn't held, the Collective Update link)
+     *    is cleared, then they're added;
+     *  - a busy address costs that member only (skipped, listed);
+     *  - a read or write that fails costs that member only (an error, not added);
+     *  - the run lock gone after any attempt, or uncheckable, sets runLockLost and
+     *    nothing more is imported.
+     * The table is the listing's own, picked on the Options step, so it can have a
+     * required text column BellaBuffs knows nothing about: that gets an empty string,
+     * as RequiredColumns does for listings. Without the locks, or with them on another
+     * connection, no member is imported.
+     *
+     * @return array{type:string,imported:int,skipped:int,warnings:string[],errors:string[],skipped_items:array<array{label:string,reason:string}>}
+     */
     private function insertMembers(
-        PDO $pdo, string $dbtable, array $members, int $pending, string $today
+        PDO $pdo, int $fanlistingId, string $dbtable, array $members, int $pending, string $today
     ): array {
         $imported     = 0;
         $skipped      = 0;
@@ -319,43 +370,84 @@ final class BellaBuffsImportSource implements ImportSourceInterface
         $skippedItems = [];
         $label        = $pending === 0 ? 'Members (approved)' : 'Members (pending)';
 
-        foreach ($members as $m) {
-            try {
-                if ($m['email'] === '') {
-                    $skipped++;
-                    $skippedItems[] = ['label' => $m['name'] ?: '(blank)', 'reason' => 'Empty email after decoding'];
-                    continue;
-                }
+        $locks = $this->locks;
+        if ($locks === null || !$locks->isOn($pdo)) {
+            return self::membersRow($label, 0, 0, [ImportLocks::MEMBERS_NEED_LOCKS], []);
+        }
+        // The address clean-up asks whether the member table is there, and the answer
+        // may have been remembered from earlier in the request.
+        $locks->forgetTables();
+        $writer = new MemberImportWrite($locks);
 
-                $check = $pdo->prepare("SELECT COUNT(*) FROM `{$dbtable}` WHERE email = :email");
-                $check->execute(['email' => $m['email']]);
-                if ((int) $check->fetchColumn() > 0) {
-                    $skipped++;
-                    $skippedItems[] = ['label' => $m['email'], 'reason' => 'Email already exists'];
-                    continue;
-                }
-
-                $stmt = $pdo->prepare(
-                    "INSERT INTO `{$dbtable}`
-                     (email, name, url, country, pending, password, showemail, showurl, added)
-                     VALUES (:email, :name, :url, :country, :pending, '', :showemail, :showurl, :added)"
-                );
-                $stmt->execute([
-                    'email'     => $m['email'],
-                    'name'      => $m['name'],
-                    'url'       => $m['url'],
-                    'country'   => $m['country'],
-                    'pending'   => $pending,
-                    'showemail' => $m['dispemail'] === 'yes' ? 1 : 0,
-                    'showurl'   => $m['url'] !== '' ? 1 : 0,
-                    'added'     => $today,
-                ]);
-                $imported++;
-            } catch (\Throwable $e) {
-                $errors[] = ($m['email'] ?: $m['name'] ?: '?') . ': ' . $e->getMessage();
-            }
+        $columns = ['email', 'name', 'url', 'country', 'pending', 'password', 'showemail', 'showurl', 'added'];
+        try {
+            $required = RequiredColumns::missingFrom($pdo, $dbtable, $columns);
+        } catch (\Throwable $e) {
+            return self::membersRow($label, 0, 0, ["Member table {$dbtable} couldn't be read, so these members weren't imported: " . $e->getMessage()], []);
         }
 
+        foreach ($members as $m) {
+            if ($m['email'] === '') {
+                $skipped++;
+                $skippedItems[] = ['label' => $m['name'] ?: '(blank)', 'reason' => 'Empty email after decoding'];
+                continue;
+            }
+
+            $insert = [
+                'email'     => $m['email'],
+                'name'      => $m['name'],
+                'url'       => $m['url'],
+                'country'   => $m['country'],
+                'pending'   => $pending,
+                'password'  => '',
+                'showemail' => $m['dispemail'] === 'yes' ? 1 : 0,
+                'showurl'   => $m['url'] !== '' ? 1 : 0,
+                'added'     => $today,
+            ];
+            foreach ($required as $column) {
+                $insert[$column] = '';
+            }
+
+            try {
+                [$locked, $saved] = $locks->forAddresses(
+                    [[$fanlistingId, $m['email']]],
+                    static fn(): string => $writer->save($pdo, $dbtable, $fanlistingId, $dbtable, $m['email'], $insert, null),
+                );
+            } catch (\Throwable $e) {
+                // This member wasn't added; the rest go on.
+                $errors[] = $m['email'] . ': ' . $e->getMessage();
+                continue;
+            }
+
+            if ($locked === ImportLocks::LOST) {
+                $this->runLockLost = true;
+                break;
+            }
+            if ($locked === ImportLocks::BUSY) {
+                $skipped++;
+                $skippedItems[] = ['label' => $m['email'], 'reason' => ImportLocks::MEMBER_ADDRESS_BUSY];
+                continue;
+            }
+            if ($saved === MemberImportWrite::KEPT) {
+                $skipped++;
+                $skippedItems[] = ['label' => $m['email'], 'reason' => 'Email already exists'];
+                continue;
+            }
+            $imported++;
+        }
+
+        return self::membersRow($label, $imported, $skipped, $errors, $skippedItems);
+    }
+
+    /**
+     * One members pass's result row.
+     *
+     * @param string[] $errors
+     * @param array<array{label:string,reason:string}> $skippedItems
+     * @return array{type:string,imported:int,skipped:int,warnings:string[],errors:string[],skipped_items:array<array{label:string,reason:string}>}
+     */
+    private static function membersRow(string $label, int $imported, int $skipped, array $errors, array $skippedItems): array
+    {
         return [
             'type'          => $label,
             'imported'      => $imported,

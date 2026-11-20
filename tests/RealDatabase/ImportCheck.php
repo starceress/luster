@@ -8,6 +8,7 @@ use Luster\Addons\Wishlist\WishlistRepo;
 use Luster\Controllers\Admin\ImportController;
 use Luster\Core\Application;
 use Luster\Core\Database;
+use Luster\Import\BellaBuffsImportSource;
 use Luster\Import\EnthusiastImportSource;
 use Luster\Import\FanaticallyImportSource;
 use Luster\Import\FanaticallySourceKey;
@@ -44,6 +45,7 @@ final class ImportCheck
         $site->logIn();
 
         self::enthusiast($report, $server, $site);
+        self::bellaBuffs($report, $site);
         self::listingAdmin($report, $server, $site);
         self::sqlDumps($report, $site);
         self::importMembers($report, $site);
@@ -162,6 +164,67 @@ final class ImportCheck
         $report->check("Enthusiast members: once it's free, the next import adds them, once", !$free->hasErrors() && $count() === 1, "found {$count()} " . $free->toText());
         $import();
         $report->check('Enthusiast members: importing again never adds them twice', $count() === 1, "found {$count()}");
+    }
+
+    /**
+     * A BellaBuffs members file into the listing the Enthusiast import brought, on a real
+     * server, while another connection holds one fan's address lock, as a fan joining
+     * at that moment would: that fan is reported busy and not imported, the other one
+     * is. Once it's free, the next import adds them, once.
+     */
+    private static function bellaBuffs(Report $report, LusterSite $site): void
+    {
+        $listing = $site->rows("SELECT listingid, dbtable FROM owned WHERE subject = 'Imported Moons'")[0] ?? null;
+        if (!$report->check('BellaBuffs: the Enthusiast listing is there to import into', $listing !== null)) {
+            return;
+        }
+        $listingId = (int) $listing['listingid'];
+        $table     = (string) $listing['dbtable'];
+
+        $file = $site->root . '/bb-members.txt';
+        file_put_contents($file, "BB One,bb1ATTIEexampleDOTTYcom,no,,Canada,\nBB Two,bb2ATTIEexampleDOTTYcom,no,,Japan,\n");
+        $choices = ['source' => 'bellabuffs', 'bb_target_listing_id' => (string) $listingId, 'bb_mode' => 'upload', '_bb_approved_path' => $file];
+        // BellaBuffs reads files, so Luster's own connection stands in as the source too.
+        $import  = static fn(): ImportResult => self::runAsImportPage(new BellaBuffsImportSource(), $site->pdo(), $site, $choices);
+        $count   = static fn(string $email): int => (int) $site->value("SELECT COUNT(*) FROM `{$table}` WHERE email = ?", [$email]);
+
+        $lockName = (new MemberAddressLock($site->luster(), 'realdb-check'))->nameFor($listingId, 'bb1@example.com');
+        $other    = $site->pdo();
+        $held     = $other->prepare('SELECT GET_LOCK(?, 5)');
+        $held->execute([$lockName]);
+        $report->check("BellaBuffs members: another connection holds a fan's address lock", (string) $held->fetchColumn() === '1');
+        try {
+            $busy = $import();
+        } catch (\Throwable $e) {
+            $report->fail('BellaBuffs members: the import with a busy address ran', get_class($e) . ': ' . $e->getMessage());
+            return;
+        } finally {
+            $other->prepare('SELECT RELEASE_LOCK(?)')->execute([$lockName]);
+        }
+
+        $reasons = [];
+        foreach ($busy->rows as $row) {
+            foreach ($row['skipped_items'] ?? [] as $item) {
+                $reasons[$item['label']] = $item['reason'];
+            }
+        }
+        $report->check(
+            "BellaBuffs members: a busy address is reported, and only that fan isn't imported",
+            !$busy->hasErrors() && ($reasons['bb1@example.com'] ?? null) === ImportLocks::MEMBER_ADDRESS_BUSY
+                && $count('bb1@example.com') === 0 && $count('bb2@example.com') === 1,
+            json_encode([$reasons, $count('bb1@example.com'), $count('bb2@example.com')]) . ' ' . $busy->toText()
+        );
+
+        $free = $import();
+        $import();
+        $report->check(
+            "BellaBuffs members: once it's free, the next import adds them, once, and never adds anyone twice",
+            !$free->hasErrors() && $count('bb1@example.com') === 1 && $count('bb2@example.com') === 1,
+            json_encode([$count('bb1@example.com'), $count('bb2@example.com')]) . ' ' . $free->toText()
+        );
+        if (is_file($file)) {
+            unlink($file);
+        }
     }
 
     /**
