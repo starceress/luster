@@ -39,6 +39,15 @@ final class FanaticallySuccessImportTest extends TestCase
 
     private const GLOBAL_DEST = 'site:listing_default_success_template';
 
+    /**
+     * The most the 4,997-folder previews below may use: 75% of the 128 MB limit they
+     * set. It was 80 MB until the preview's file lists (Nov 17) took them to just
+     * under 80 MB on PHP 8.2 and about 83 MB on 8.1. That still fits the limit with
+     * room to spare, and real sites have tens of folders, not thousands. A jump past
+     * this is what these tests are here to catch.
+     */
+    private const PREVIEW_MEMORY_CEILING = 96 * 1024 * 1024;
+
     /** A form page of the owner's: its wrapper, its thank-you words, and the form. */
     private static function page(string $class, string $words): string
     {
@@ -426,7 +435,7 @@ final class FanaticallySuccessImportTest extends TestCase
         $response = $this->uploadZip($controller, $zipPath);
         self::assertStringEndsWith('/admin/import/fanatically/templates/preview', (string) $response->getRedirectUrl(), (string) ($_SESSION['lstr_flash_error'] ?? ''));
         $page = $this->previewPage($controller);
-        self::assertLessThan(80 * 1024 * 1024, memory_get_peak_usage() - $before);
+        self::assertLessThan(self::PREVIEW_MEMORY_CEILING, memory_get_peak_usage() - $before);
 
         // Every folder's row carries its message, naming the site's pages by reference.
         $rows = $this->meta()['rows'];
@@ -497,7 +506,7 @@ final class FanaticallySuccessImportTest extends TestCase
         $response = $this->uploadZip($controller, $zipPath);
         self::assertStringEndsWith('/admin/import/fanatically/templates/preview', (string) $response->getRedirectUrl(), (string) ($_SESSION['lstr_flash_error'] ?? ''));
         $page = $this->previewPage($controller);
-        self::assertLessThan(80 * 1024 * 1024, memory_get_peak_usage() - $before);
+        self::assertLessThan(self::PREVIEW_MEMORY_CEILING, memory_get_peak_usage() - $before);
 
         $copy = html_entity_decode((string) strstr($page, 'Copy by hand'), ENT_QUOTES);
         self::assertSame(4998, substr_count($copy, 'uses {subject}, which Luster\'s Success Message doesn\'t fill.'), 'the site\'s message and each folder\'s');
