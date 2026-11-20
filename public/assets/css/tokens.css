@@ -146,10 +146,10 @@
   --accent3: var(--brand-quinary);
   --accent4: #a21caf;
   --highlight: #00669e;
-  --pending: #b83d00;
+  --pending: #a63700; /* #b83d00 left pending counts on tabs and To Do rows at 4.1:1 */
   --success: #007313;
   --success-bg: rgb(from var(--success) r g b / 0.08);
-  --danger: #bb0214;
+  --danger: #b00213; /* #bb0214 left the To Do total on its card-head at 4.4:1 */
   --danger-bg: rgb(from var(--danger) r g b / 0.08);
   --warn: #b14d09;
   --warn-bg: rgb(from var(--warn) r g b / 0.08);
