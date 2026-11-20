@@ -6,6 +6,8 @@ namespace Luster\Tests\Unit;
 
 use Luster\Import\ImportOptions;
 use Luster\Import\ListingAdminImportSource;
+use Luster\Tests\Unit\Support\RunsLockedImports;
+use Luster\Tests\Unit\Support\SqliteNamedLocks;
 use Luster\Tests\Unit\Support\TracingPdo;
 use PDO;
 use PHPUnit\Framework\TestCase;
@@ -23,6 +25,8 @@ use PHPUnit\Framework\TestCase;
  */
 final class ListingAdminImportTest extends TestCase
 {
+    use RunsLockedImports;
+
     // -----------------------------------------------------------------------
     // Helpers
     // -----------------------------------------------------------------------
@@ -32,6 +36,8 @@ final class ListingAdminImportTest extends TestCase
         $pdo = new PDO('sqlite::memory:');
         $pdo->setAttribute(PDO::ATTR_ERRMODE,            PDO::ERRMODE_EXCEPTION);
         $pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
+        // Members are saved under the locks the import page gives (runLocked()).
+        SqliteNamedLocks::on($pdo);
         return $pdo;
     }
 
@@ -225,6 +231,8 @@ final class ListingAdminImportTest extends TestCase
                 sort_order     INTEGER NOT NULL DEFAULT 0
             )'
         );
+        // What a new member's address clean-up empties.
+        self::addAddressTables($pdo);
     }
 
     // -----------------------------------------------------------------------
@@ -1224,13 +1232,8 @@ final class ListingAdminImportTest extends TestCase
 
     /**
      * Integration-level check of the extraFailures warning produced by runMembers().
-     *
-     * Note: the member INSERT in runMembers() uses MySQL's "ON DUPLICATE KEY UPDATE",
-     * which SQLite rejects as a syntax error (caught per-row into $errors). The
-     * extraFailures count/warning is computed before that INSERT is attempted, so it
-     * remains verifiable here even though imported counts/member rows are not
-     * (consistent with this file's existing "member import correctness is out of
-     * scope" note for SQLite fixtures).
+     * Both members really arrive now: the member write no longer uses MySQL's
+     * "ON DUPLICATE KEY UPDATE", which SQLite refused.
      */
     public function testLaMemberImportWarnsWhenMExtraUnparseable(): void
     {
@@ -1246,7 +1249,7 @@ final class ListingAdminImportTest extends TestCase
         $src->exec("INSERT INTO members (fNiq, mName, mEmail, mExtra) VALUES ({$listingId}, 'Double Pipe', 'pp@test.com', 'red||metal')");
         $src->exec("INSERT INTO members (fNiq, mName, mEmail, mExtra) VALUES ({$listingId}, 'Unparseable', 'up@test.com', 'unparseable')");
 
-        $result = $this->adapter()->run($src, $tgt, $this->makeOptions([
+        $result = $this->runLocked($this->adapter(), $src, $tgt, $this->makeOptions([
             'import_listings' => '1',
             'import_members'  => '1',
         ]));
@@ -1256,6 +1259,7 @@ final class ListingAdminImportTest extends TestCase
             if ($r['type'] === 'Members') { $membersRow = $r; break; }
         }
         $this->assertNotNull($membersRow);
+        $this->assertSame([2, []], [$membersRow['imported'], $membersRow['errors']]);
         $this->assertContains(
             '1 member(s) imported without custom field data (mExtra could not be parsed).',
             $membersRow['warnings']
@@ -2075,5 +2079,471 @@ final class ListingAdminImportTest extends TestCase
             'impossible@test.com' => $today,
             'missing@test.com'    => $today,
         ], $tgt->query('SELECT email, added_at FROM lstr_kim_members ORDER BY id')->fetchAll(PDO::FETCH_KEY_PAIR));
+    }
+
+    // -----------------------------------------------------------------------
+    // Members under the address lock: a busy address costs that member only, a
+    // run lock lost after any attempt stops the whole import, a failed read costs
+    // that member only, someone new gets Join's clean start, and Skip never changes
+    // someone already here.
+    // -----------------------------------------------------------------------
+
+    private const LA_MEMBERS = ['import_listings' => '1', 'import_members' => '1', 'import_affiliates' => '1'];
+
+    /** @return array<string, array{0: array<string,string>}> */
+    public static function laStrategyProvider(): array
+    {
+        return ['Skip' => [self::LA_MEMBERS], 'Overwrite' => [self::LA_MEMBERS + ['conflict_strategy' => 'overwrite']]];
+    }
+
+    /**
+     * A Listing Admin listing already brought over (listings only), with two fans
+     * waiting, an affiliate for a step that runs after members, and the listing's id
+     * here.
+     *
+     * @return array{0: PDO, 1: TracingPdo, 2: int}
+     */
+    private function lockedSite(): array
+    {
+        $src = $this->makePdo();
+        $tgt = TracingPdo::memory();
+        $this->seedLaSource($src);
+        $this->seedTarget($tgt);
+        $listing = $this->insertSourceListing($src, 'http://moon.test');
+        foreach (['first', 'second'] as $name) {
+            $src->prepare("INSERT INTO members (fNiq, mName, mEmail, mCountry, mURL, mPending, mPassword) VALUES (?, ?, ?, 'Canada', ?, 0, 'hash')")
+                ->execute([$listing, ucfirst($name), "{$name}@example.test", "https://{$name}.test"]);
+        }
+        $src->prepare("INSERT INTO affiliates (fNiq, aSubject, aURL) VALUES (?, 'Friend', 'https://friend.test')")->execute([(string) $listing]);
+        $this->runLocked($this->adapter(), $src, $tgt, $this->makeOptions(['import_listings' => '1']));
+
+        return [$src, $tgt, (int) $tgt->query('SELECT listingid FROM owned')->fetchColumn()];
+    }
+
+    /** The address lock's name, as Join and the import page work it out (install id 'fixture'). */
+    private function laLockName(int $listingId, string $email): string
+    {
+        $path = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'lstr_la_locks_' . uniqid('', true) . '.php';
+        file_put_contents($path, '<?php return [];');
+        $config = new \Luster\Core\Config($path);
+        unlink($path);
+
+        return (new \Luster\Support\MemberAddressLock(new \Luster\Core\Database($config), 'fixture'))->nameFor($listingId, $email);
+    }
+
+    /** @return array<string, array<string, mixed>> Each member's row, by email. */
+    private function laMembers(PDO $tgt, int $listingId): array
+    {
+        $table = (string) $tgt->query("SELECT dbtable FROM owned WHERE listingid = {$listingId}")->fetchColumn();
+        $rows  = [];
+        foreach ($tgt->query("SELECT * FROM `{$table}` ORDER BY email")->fetchAll() as $row) {
+            $rows[(string) $row['email']] = $row;
+        }
+        return $rows;
+    }
+
+    private function laAffiliates(PDO $tgt): int
+    {
+        return (int) $tgt->query('SELECT COUNT(*) FROM lstr_affiliates')->fetchColumn();
+    }
+
+    /** The error on the "Import stopped" row, or null when the import didn't stop. */
+    private static function laStoppedWith(\Luster\Import\ImportResult $result): ?string
+    {
+        $rows = $result->rows;
+        $last = end($rows);
+        return $last !== false && $last['type'] === 'Import stopped' ? (string) $last['errors'][0] : null;
+    }
+
+    /** What's left at an address: a reset link, a waiting request, a held one, a Collective Update link. */
+    private function laLeaveSomethingAt(TracingPdo $tgt, int $listingId, string $email): void
+    {
+        $tgt->quiet("INSERT INTO lstr_fan_password_resets (fanlisting_id, email, token_hash, expires_at)
+            VALUES ({$listingId}, '{$email}', 'hash', '2999-01-01 00:00:00')");
+        $tgt->quiet("INSERT INTO lstr_pending_updates (fanlisting_id, member_email, changes) VALUES ({$listingId}, '{$email}', '{\"name\":\"Waiting\"}')");
+        $tgt->quiet("INSERT INTO lstr_pending_updates (fanlisting_id, member_email, changes, review_state)
+            VALUES ({$listingId}, '{$email}', '{\"name\":\"Held\"}', 'address_moved')");
+        $tgt->quiet("INSERT INTO lstr_collective_update_tokens (token_hash, email, expires_at) VALUES ('hash', '{$email}', '2999-01-01 00:00:00')");
+    }
+
+    /** @return array{resets: int, waiting: int, held: int, tokens: int} */
+    private function laLeftAt(PDO $tgt, string $email): array
+    {
+        $count = static function (string $sql) use ($tgt, $email): int {
+            $st = $tgt->prepare($sql);
+            $st->execute([$email]);
+            return (int) $st->fetchColumn();
+        };
+
+        return [
+            'resets'  => $count('SELECT COUNT(*) FROM lstr_fan_password_resets WHERE email = ?'),
+            'waiting' => $count('SELECT COUNT(*) FROM lstr_pending_updates WHERE member_email = ? AND review_state IS NULL'),
+            'held'    => $count('SELECT COUNT(*) FROM lstr_pending_updates WHERE member_email = ? AND review_state IS NOT NULL'),
+            'tokens'  => $count('SELECT COUNT(*) FROM lstr_collective_update_tokens WHERE email = ?'),
+        ];
+    }
+
+    public function testLaSkipLeavesSomeoneHereAloneAndOverwriteChangesOnlyNameCountryAndWebsite(): void
+    {
+        [$src, $tgt, $id] = $this->lockedSite();
+        $this->runLocked($this->adapter(), $src, $tgt, $this->makeOptions(self::LA_MEMBERS));
+        $src->exec("UPDATE members SET mName = 'Renamed', mCountry = 'Peru', mURL = 'https://new.test', mPassword = 'other', mPending = 1
+            WHERE mEmail = 'first@example.test'");
+        $before = $this->laMembers($tgt, $id)['first@example.test'];
+
+        $skip = $this->resultRow($this->runLocked($this->adapter(), $src, $tgt, $this->makeOptions(self::LA_MEMBERS)), 'Members');
+
+        $this->assertSame($before, $this->laMembers($tgt, $id)['first@example.test'], 'Skip changed nothing');
+        $this->assertSame([0, 2], [$skip['imported'], $skip['skipped']]);
+
+        $this->runLocked($this->adapter(), $src, $tgt, $this->makeOptions(self::LA_MEMBERS + ['conflict_strategy' => 'overwrite']));
+        $after = $this->laMembers($tgt, $id)['first@example.test'];
+
+        $this->assertSame(['Renamed', 'Peru', 'https://new.test'], [$after['name'], $after['country'], $after['url']]);
+        $this->assertSame([$before['password'], (string) $before['pending']], [$after['password'], (string) $after['pending']], 'only name, country and website are overwritten');
+    }
+
+    public function testLaOverwriteKeepsTheListingsMemberTableAndEveryoneInIt(): void
+    {
+        [$src, $tgt, $id] = $this->lockedSite();
+        $this->runLocked($this->adapter(), $src, $tgt, $this->makeOptions(self::LA_MEMBERS));
+        $table = (string) $tgt->query("SELECT dbtable FROM owned WHERE listingid = {$id}")->fetchColumn();
+        // Someone who joined through Luster since.
+        $tgt->exec("INSERT INTO `{$table}` (email, name) VALUES ('joined@example.test', 'Joined Here')");
+
+        $this->runLocked($this->adapter(), $src, $tgt, $this->makeOptions(self::LA_MEMBERS + ['conflict_strategy' => 'overwrite']));
+
+        $this->assertSame($table, (string) $tgt->query("SELECT dbtable FROM owned WHERE listingid = {$id}")->fetchColumn(), 'the listing keeps its table');
+        $this->assertSame(['first@example.test', 'joined@example.test', 'second@example.test'], array_keys($this->laMembers($tgt, $id)));
+        $this->assertSame(
+            [$table],
+            $tgt->query("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'test_fanlisting%'")->fetchAll(PDO::FETCH_COLUMN),
+            'no new member table was made'
+        );
+    }
+
+    public function testLaOverwriteGivesAKeptTableItsNewExtraFields(): void
+    {
+        [$src, $tgt, $id] = $this->lockedSite();
+        $this->runLocked($this->adapter(), $src, $tgt, $this->makeOptions(self::LA_MEMBERS));
+        // The listing gained two extra fields in Listing Admin since, and a new fan answered them.
+        $src->exec("UPDATE main SET fave_fields = 'favcolor,favsong'");
+        $src->exec("INSERT INTO members (fNiq, mName, mEmail, mExtra) VALUES (1, 'Third', 'third@example.test', 'red||metal')");
+
+        $row = $this->resultRow($this->runLocked($this->adapter(), $src, $tgt, $this->makeOptions(self::LA_MEMBERS + ['conflict_strategy' => 'overwrite'])), 'Members');
+
+        $this->assertSame([], $row['errors']);
+        $third = $this->laMembers($tgt, $id)['third@example.test'];
+        $this->assertSame(['red', 'metal'], [$third['favcolor'], $third['favsong']]);
+    }
+
+    public function testLaSkipLeavesOutAnExtraFieldTheKeptTableHasNoColumnFor(): void
+    {
+        [$src, $tgt, $id] = $this->lockedSite();
+        $this->runLocked($this->adapter(), $src, $tgt, $this->makeOptions(self::LA_MEMBERS));
+        $src->exec("UPDATE main SET fave_fields = 'favcolor,favsong'");
+        $src->exec("INSERT INTO members (fNiq, mName, mEmail, mExtra) VALUES (1, 'Third', 'third@example.test', 'red||metal')");
+
+        $row = $this->resultRow($this->runLocked($this->adapter(), $src, $tgt, $this->makeOptions(self::LA_MEMBERS)), 'Members');
+
+        // Skip leaves the listing as it is, so the fan comes in without those two answers.
+        $this->assertSame([[], 1], [$row['errors'], $row['imported']]);
+        $this->assertArrayHasKey('third@example.test', $this->laMembers($tgt, $id));
+        $this->assertArrayNotHasKey('favcolor', $this->laMembers($tgt, $id)['third@example.test']);
+        $this->assertContains(
+            "2 custom field value(s) weren't imported because their listing in Luster has no matching field. (A listing that was already in Luster keeps its own fields when you pick Skip.)",
+            $row['warnings']
+        );
+    }
+
+    public function testLaOverwriteKeepsAnswersAFieldAlreadyKeepsUnderItsAdditionalName(): void
+    {
+        [$src, $tgt, $id] = $this->lockedSite();
+        $this->runLocked($this->adapter(), $src, $tgt, $this->makeOptions(self::LA_MEMBERS));
+        // This table keeps favcolor's answers as additional_favcolor, which Luster reads too.
+        $tgt->exec('ALTER TABLE test_fanlisting ADD COLUMN additional_favcolor TEXT NULL');
+        $tgt->exec("UPDATE test_fanlisting SET additional_favcolor = 'blue' WHERE email = 'first@example.test'");
+        $src->exec("UPDATE main SET fave_fields = 'favcolor,favsong'");
+        $src->exec("INSERT INTO members (fNiq, mName, mEmail, mExtra) VALUES (1, 'Third', 'third@example.test', 'red||metal')");
+
+        $row = $this->resultRow($this->runLocked($this->adapter(), $src, $tgt, $this->makeOptions(self::LA_MEMBERS + ['conflict_strategy' => 'overwrite'])), 'Members');
+
+        $this->assertSame([], $row['errors']);
+        $columns = array_column($tgt->query('PRAGMA table_info(test_fanlisting)')->fetchAll(), 'name');
+        $this->assertNotContains('favcolor', $columns, 'no second, empty column for favcolor');
+        $this->assertContains('favsong', $columns, 'favsong had nowhere, so it got its column');
+        $fields = [new \Luster\Models\AdditionalField('favcolor', '', 'text', false), new \Luster\Models\AdditionalField('favsong', '', 'text', false)];
+        $this->assertSame(['favcolor' => 'additional_favcolor', 'favsong' => 'favsong'], \Luster\Support\FieldColumnMap::resolve($fields, $columns, true));
+
+        $members = $this->laMembers($tgt, $id);
+        $this->assertSame('blue', $members['first@example.test']['additional_favcolor'], 'the answer already there is still the one Luster shows');
+        $this->assertSame(['red', 'metal'], [$members['third@example.test']['additional_favcolor'], $members['third@example.test']['favsong']]);
+    }
+
+    public function testLaSkipNeverPutsAnAnswerIntoAColumnAnotherFieldHolds(): void
+    {
+        [$src, $tgt, $id] = $this->lockedSite();
+        $this->runLocked($this->adapter(), $src, $tgt, $this->makeOptions(self::LA_MEMBERS));
+        // In Luster this listing has three fields. additional_favcolor is the column of the
+        // field called exactly that, so favcolor has no safe column (FieldRepo's own answer).
+        $tgt->exec("UPDATE owned SET additional = 'favcolor,additional_favcolor,favsong' WHERE listingid = {$id}");
+        $tgt->exec('ALTER TABLE test_fanlisting ADD COLUMN additional_favcolor TEXT NULL');
+        $tgt->exec('ALTER TABLE test_fanlisting ADD COLUMN favsong TEXT NULL');
+        $src->exec("UPDATE main SET fave_fields = 'favcolor,favsong'");
+        $src->exec("INSERT INTO members (fNiq, mName, mEmail, mExtra) VALUES (1, 'Third', 'third@example.test', 'red||metal')");
+
+        $row = $this->resultRow($this->runLocked($this->adapter(), $src, $tgt, $this->makeOptions(self::LA_MEMBERS)), 'Members');
+
+        $this->assertSame([[], 1], [$row['errors'], $row['imported']]);
+        $third = $this->laMembers($tgt, $id)['third@example.test'];
+        $this->assertNull($third['additional_favcolor'], "favcolor's answer never lands in the other field's column");
+        $this->assertSame('metal', $third['favsong']);
+        $this->assertContains(
+            "1 custom field value(s) weren't imported because their listing in Luster has no matching field. (A listing that was already in Luster keeps its own fields when you pick Skip.)",
+            $row['warnings']
+        );
+        $this->assertSame(
+            'favcolor,additional_favcolor,favsong',
+            (string) $tgt->query("SELECT additional FROM owned WHERE listingid = {$id}")->fetchColumn(),
+            'Skip left the listing its own fields'
+        );
+    }
+
+    /**
+     * Listing Admin's fields as listed, the new fan's answers, what lands in Luster's one
+     * field favcolor, and how many answers are left out.
+     *
+     * @return array<string, array{0: string, 1: string, 2: ?string, 3: int}>
+     */
+    public static function laCompetingFieldsProvider(): array
+    {
+        return [
+            'the exact name first'            => ['favcolor,FavColor', 'red||blue', 'red', 1],
+            'the exact name second'           => ['FavColor,favcolor', 'blue||red', 'red', 1],
+            'two loose matches, no exact one' => ['FavColor,FAVCOLOR', 'blue||green', null, 2],
+        ];
+    }
+
+    /**
+     * Two Listing Admin fields reaching one Luster field: only the exact name's answer is
+     * kept, whatever the order, and with no exact name neither is: never the second
+     * answer over the first.
+     *
+     * @dataProvider laCompetingFieldsProvider
+     */
+    public function testLaTwoSourceFieldsNeverWriteOneColumn(string $faveFields, string $answers, ?string $kept, int $leftOut): void
+    {
+        [$src, $tgt, $id] = $this->lockedSite();
+        $this->runLocked($this->adapter(), $src, $tgt, $this->makeOptions(self::LA_MEMBERS));
+        $tgt->exec("UPDATE owned SET additional = 'favcolor' WHERE listingid = {$id}");
+        $tgt->exec('ALTER TABLE test_fanlisting ADD COLUMN favcolor TEXT NULL');
+        $src->prepare('UPDATE main SET fave_fields = ?')->execute([$faveFields]);
+        $src->prepare("INSERT INTO members (fNiq, mName, mEmail, mExtra) VALUES (1, 'Third', 'third@example.test', ?)")->execute([$answers]);
+
+        $row = $this->resultRow($this->runLocked($this->adapter(), $src, $tgt, $this->makeOptions(self::LA_MEMBERS)), 'Members');
+
+        $this->assertSame([[], 1], [$row['errors'], $row['imported']]);
+        $this->assertSame($kept, $this->laMembers($tgt, $id)['third@example.test']['favcolor']);
+        $this->assertContains(
+            "{$leftOut} custom field value(s) weren't imported because their listing in Luster has no matching field. (A listing that was already in Luster keeps its own fields when you pick Skip.)",
+            $row['warnings']
+        );
+    }
+
+    /**
+     * @dataProvider laStrategyProvider
+     * @param array<string,string> $options
+     */
+    public function testLaANewMemberFillsARequiredColumnTheKeptTableHad(array $options): void
+    {
+        $src = $this->makePdo();
+        $tgt = TracingPdo::memory();
+        $this->seedLaSource($src);
+        $this->seedTarget($tgt);
+        $listing = $this->insertSourceListing($src, 'http://moon.test');
+        foreach (['first', 'second'] as $name) {
+            $src->prepare("INSERT INTO members (fNiq, mName, mEmail) VALUES (?, ?, ?)")->execute([$listing, ucfirst($name), "{$name}@example.test"]);
+        }
+        // The listing is here already, with a table that insists on a column Listing Admin knows nothing about.
+        $tgt->exec("INSERT INTO owned (dbtable, title, subject, url) VALUES ('kept_fans', 'Moon', 'Moon', 'http://moon.test')");
+        $tgt->exec("CREATE TABLE kept_fans (
+            email TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL DEFAULT '', country TEXT NOT NULL DEFAULT '', url TEXT NOT NULL DEFAULT '',
+            pending INTEGER NOT NULL DEFAULT 0, password TEXT NOT NULL DEFAULT '', showemail INTEGER NOT NULL DEFAULT 1,
+            showurl INTEGER NOT NULL DEFAULT 1, added TEXT NULL, oldfield TEXT NOT NULL)");
+
+        $row = $this->resultRow($this->runLocked($this->adapter(), $src, $tgt, $this->makeOptions($options)), 'Members');
+
+        $this->assertSame([[], 2], [$row['errors'], $row['imported']]);
+        $this->assertSame(
+            ['first@example.test' => '', 'second@example.test' => ''],
+            $tgt->query('SELECT email, oldfield FROM kept_fans ORDER BY email')->fetchAll(PDO::FETCH_KEY_PAIR)
+        );
+    }
+
+    public function testLaAFieldNamedLikeABuiltInDoesntStopANewListingsTable(): void
+    {
+        $src = $this->makePdo();
+        $tgt = $this->makePdo();
+        $this->seedLaSource($src);
+        $this->seedTarget($tgt);
+        $listing = $this->insertSourceListing($src, 'http://moon.test');
+        $src->exec("UPDATE main SET fave_fields = 'name,favsong' WHERE id = {$listing}");
+        $src->exec("INSERT INTO members (fNiq, mName, mEmail, mExtra) VALUES ({$listing}, 'Real Name', 'fan@example.test', 'Typed||pop')");
+
+        $result = $this->runLocked($this->adapter(), $src, $tgt, $this->makeOptions(['import_listings' => '1', 'import_members' => '1']));
+
+        $this->assertSame([], $this->resultRow($result, 'Listings')['errors'], 'the table was made');
+        $row = $this->resultRow($result, 'Members');
+        $this->assertSame([[], 1], [$row['errors'], $row['imported']]);
+        $id     = (int) $tgt->query('SELECT listingid FROM owned')->fetchColumn();
+        $member = $this->laMembers($tgt, $id)['fan@example.test'];
+        $this->assertSame(['Real Name', 'pop'], [$member['name'], $member['favsong']], "the field called name never writes over the member's name");
+        $this->assertContains(
+            "1 custom field value(s) weren't imported because their listing in Luster has no matching field. (A listing that was already in Luster keeps its own fields when you pick Skip.)",
+            $row['warnings']
+        );
+    }
+
+    public function testLaABusyAddressCostsThatMemberOnly(): void
+    {
+        [$src, $tgt, $id] = $this->lockedSite();
+        $tgt->lockAnswers[$this->laLockName($id, 'first@example.test')] = 0;
+
+        $result = $this->runLocked($this->adapter(), $src, $tgt, $this->makeOptions(self::LA_MEMBERS));
+        $row    = $this->resultRow($result, 'Members');
+
+        $this->assertSame(['second@example.test'], array_keys($this->laMembers($tgt, $id)));
+        $this->assertSame([1, 1], [$row['imported'], $row['skipped']]);
+        $this->assertSame([['label' => 'first@example.test', 'reason' => \Luster\Import\ImportLocks::MEMBER_ADDRESS_BUSY]], $row['skipped_items']);
+        $this->assertNull(self::laStoppedWith($result));
+        $this->assertSame(1, $this->laAffiliates($tgt), 'the steps after it still ran');
+
+        // Once it's free, Skip adds them, once, and leaves the other one as they are.
+        $tgt->lockAnswers = [];
+        $again = $this->resultRow($this->runLocked($this->adapter(), $src, $tgt, $this->makeOptions(self::LA_MEMBERS)), 'Members');
+
+        $this->assertSame(['first@example.test', 'second@example.test'], array_keys($this->laMembers($tgt, $id)));
+        $this->assertSame([1, 1], [$again['imported'], $again['skipped']]);
+    }
+
+    public function testLaLosingTheRunLockOnABusyAttemptStopsTheWholeImport(): void
+    {
+        // Older MySQL lets go of the run lock as soon as it's asked for the address,
+        // and then the address is busy: the failed attempt is the one that dropped it.
+        [$src, $tgt, $id] = $this->lockedSite();
+        $tgt->oneLockAtATime = true;
+        $tgt->lockAnswers[$this->laLockName($id, 'first@example.test')] = 0;
+
+        $result = $this->runLocked($this->adapter(), $src, $tgt, $this->makeOptions(self::LA_MEMBERS));
+
+        $this->assertSame(\Luster\Import\ImportLocks::RUN_LOCK_LOST_MEMBERS, self::laStoppedWith($result));
+        $this->assertSame([], $this->laMembers($tgt, $id), 'nobody added, not even the next member');
+        $this->assertSame([], $this->resultRow($result, 'Members')['skipped_items'], "it isn't reported as a busy address");
+        $this->assertSame(0, $this->laAffiliates($tgt), 'no step after it ran');
+    }
+
+    public function testLaLosingTheRunLockOnASuccessfulAttemptStopsBeforeTheMemberIsLookedAt(): void
+    {
+        [$src, $tgt, $id] = $this->lockedSite();
+        $tgt->oneLockAtATime = true;
+        $tgt->statements     = [];
+
+        $result = $this->runLocked($this->adapter(), $src, $tgt, $this->makeOptions(self::LA_MEMBERS));
+
+        $this->assertSame(\Luster\Import\ImportLocks::RUN_LOCK_LOST_MEMBERS, self::laStoppedWith($result));
+        $this->assertSame([], $this->laMembers($tgt, $id));
+        $this->assertSame([], $tgt->statementsMatching('/WHERE email = \? LIMIT 1/'), 'the work never looked for the member');
+        $this->assertSame(0, $this->laAffiliates($tgt));
+    }
+
+    public function testLaARunLockThatCantBeCheckedStopsTheImport(): void
+    {
+        [$src, $tgt, $id] = $this->lockedSite();
+        // The address lock checks its own lock first; the next check is the run lock's.
+        $checks = 0;
+        $tgt->failWhen = static function (string $sql) use (&$checks): bool {
+            return str_contains($sql, 'IS_USED_LOCK(') && ++$checks === 2;
+        };
+
+        $result = $this->runLocked($this->adapter(), $src, $tgt, $this->makeOptions(self::LA_MEMBERS));
+        $tgt->failWhen = null;
+
+        $this->assertSame(\Luster\Import\ImportLocks::RUN_LOCK_LOST_MEMBERS, self::laStoppedWith($result));
+        $this->assertSame([], $this->laMembers($tgt, $id));
+        $this->assertSame(0, $this->laAffiliates($tgt));
+    }
+
+    public function testLaWithoutTheLocksNobodyIsImported(): void
+    {
+        [$src, $tgt, $id] = $this->lockedSite();
+
+        $result = $this->adapter()->run($src, $tgt, $this->makeOptions(self::LA_MEMBERS));
+        $row    = $this->resultRow($result, 'Members');
+
+        $this->assertSame([\Luster\Import\ImportLocks::MEMBERS_NEED_LOCKS], $row['errors']);
+        $this->assertSame([0, 0], [$row['imported'], $row['skipped']]);
+        $this->assertSame([], $this->laMembers($tgt, $id));
+        $this->assertNull(self::laStoppedWith($result), 'only this step refuses');
+        $this->assertSame(1, $this->laAffiliates($tgt));
+    }
+
+    public function testLaLocksOnAnotherConnectionAreRefused(): void
+    {
+        [$src, $tgt, $id] = $this->lockedSite();
+        $adapter = $this->adapter();
+        ['run' => $runLock, 'locks' => $locks] = self::importLocksOn(TracingPdo::memory());
+        $adapter->useLocks($locks);
+
+        $result = $runLock->run(fn(): \Luster\Import\ImportResult => $adapter->run($src, $tgt, $this->makeOptions(self::LA_MEMBERS)));
+
+        $this->assertSame([\Luster\Import\ImportLocks::MEMBERS_NEED_LOCKS], $this->resultRow($result, 'Members')['errors']);
+        $this->assertSame([], $this->laMembers($tgt, $id));
+    }
+
+    /**
+     * @dataProvider laStrategyProvider
+     * @param array<string,string> $options
+     */
+    public function testLaOnlySomeoneNewGetsTheirAddressCleared(array $options): void
+    {
+        [$src, $tgt, $id] = $this->lockedSite();
+        $this->runLocked($this->adapter(), $src, $tgt, $this->makeOptions(self::LA_MEMBERS));
+        $src->prepare("INSERT INTO members (fNiq, mName, mEmail) VALUES (1, 'Third', 'third@example.test')")->execute();
+        $this->laLeaveSomethingAt($tgt, $id, 'first@example.test');
+        $this->laLeaveSomethingAt($tgt, $id, 'third@example.test');
+
+        $this->runLocked($this->adapter(), $src, $tgt, $this->makeOptions($options));
+
+        $this->assertSame(['first@example.test', 'second@example.test', 'third@example.test'], array_keys($this->laMembers($tgt, $id)));
+        $this->assertSame(['resets' => 0, 'waiting' => 0, 'held' => 1, 'tokens' => 0], $this->laLeftAt($tgt, 'third@example.test'), 'cleared, except the held request');
+        $this->assertSame(['resets' => 1, 'waiting' => 1, 'held' => 1, 'tokens' => 1], $this->laLeftAt($tgt, 'first@example.test'), 'someone already here keeps everything');
+    }
+
+    public function testLaAFailedLookCostsThatMemberOnly(): void
+    {
+        [$src, $tgt, $id] = $this->lockedSite();
+        $this->laLeaveSomethingAt($tgt, $id, 'first@example.test');
+        // The first "is this member here?" read fails once. A failed read never
+        // counts as "not there".
+        $failed = false;
+        $tgt->failWhen = static function (string $sql) use (&$failed): bool {
+            if (!$failed && str_contains($sql, 'WHERE email = ? LIMIT 1')) {
+                $failed = true;
+                return true;
+            }
+            return false;
+        };
+
+        $result = $this->runLocked($this->adapter(), $src, $tgt, $this->makeOptions(self::LA_MEMBERS));
+        $tgt->failWhen = null;
+        $row = $this->resultRow($result, 'Members');
+
+        $this->assertSame(['second@example.test'], array_keys($this->laMembers($tgt, $id)));
+        $this->assertCount(1, $row['errors']);
+        $this->assertStringStartsWith('Member first@example.test in ', $row['errors'][0]);
+        $this->assertSame(1, $row['imported']);
+        $this->assertSame(['resets' => 1, 'waiting' => 1, 'held' => 1, 'tokens' => 1], $this->laLeftAt($tgt, 'first@example.test'), 'nothing cleared for them');
+        $this->assertNull(self::laStoppedWith($result));
+        $this->assertSame(1, $this->laAffiliates($tgt));
     }
 }

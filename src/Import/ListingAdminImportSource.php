@@ -19,6 +19,8 @@ use Luster\Addons\Kim\KimAddon;
 use Luster\Addons\Rules\RulesAddon;
 use Luster\Addons\Newsfeed\NewsfeedAddon;
 use Luster\Addons\Wishlist\WishlistAddon;
+use Luster\Models\AdditionalField;
+use Luster\Support\FieldColumnMap;
 use Luster\Support\RequiredColumns;
 use PDO;
 
@@ -35,12 +37,21 @@ use PDO;
  * listing it creates or matches, it also saves the link the Listing Admin
  * compatibility bridge uses to find that listing (see writeBridgeRefs()).
  */
-final class ListingAdminImportSource implements ImportSourceInterface
+final class ListingAdminImportSource implements ImportSourceInterface, WritesMembers
 {
     private const CHUNK    = 500;
     private const SKIP_CAP = 500;
 
     private ?\ZipArchive $activeZip = null;
+
+    /**
+     * The run lock the caller holds around run(), and the address lock each member is
+     * saved under (see useLocks()). Null when none were given.
+     */
+    private ?ImportLocks $locks = null;
+
+    /** Set when the members step finds the run lock gone, or can't check it; run() stops after that step. */
+    private bool $runLockLost = false;
 
     /** Codes at or above this count get a "this may take a while" note in the preview. */
     private const CODES_SLOW_COUNT = 200;
@@ -56,6 +67,16 @@ final class ListingAdminImportSource implements ImportSourceInterface
     public function __construct(?string $publicDir = null)
     {
         $this->publicDir = rtrim($publicDir ?? dirname(__DIR__, 2) . '/public', '/\\');
+    }
+
+    /**
+     * The locks the members step works under: the run lock the caller holds around
+     * run(), and each member's address lock, taken before they're looked up or saved.
+     * They must be on the target connection. Without them no member is imported.
+     */
+    public function useLocks(ImportLocks $locks): void
+    {
+        $this->locks = $locks;
     }
 
     private const IMG_DIRS = [
@@ -530,6 +551,7 @@ final class ListingAdminImportSource implements ImportSourceInterface
         $sreg   = $tp . $laReg;  // full source registry table name
         $rows   = [];
         $imageRows = [];
+        $this->runLockLost = false;
 
         // Same check as the Options step and preview(), before anything is written.
         $missing = $this->missingTables($source, $options);
@@ -603,8 +625,16 @@ final class ListingAdminImportSource implements ImportSourceInterface
             $rows[] = $this->runMembers($source, $target, $targetSchema, $options, $listingIdMap, $sp, $sreg);
         }
 
+        // The run lock gone means another import could be writing too, so nothing
+        // after the members step runs, and the results end saying why.
+        $stopped = $this->runLockLost;
+        if ($stopped) {
+            $rows[] = ['type' => 'Import stopped', 'imported' => 0, 'skipped' => 0, 'warnings' => [],
+                       'errors' => [ImportLocks::RUN_LOCK_LOST_MEMBERS], 'skipped_items' => []];
+        }
+
         // --- Step 4: Affiliates
-        if ($options->importAffiliates) {
+        if ($options->importAffiliates && !$stopped) {
             ['row' => $affRow, 'imageMap' => $affMap] =
                 $this->runAffiliates($source, $target, $options, $migrator, $imageSettings, $listingIdMap, $sp);
             $rows[]   = $affRow;
@@ -616,7 +646,7 @@ final class ListingAdminImportSource implements ImportSourceInterface
         }
 
         // --- Step 5: Joined listings
-        if ($options->importJoined) {
+        if ($options->importJoined && !$stopped) {
             ['row' => $joinRow, 'imageMap' => $joinMap] =
                 $this->runJoined($source, $target, $options, $catNameToId, $catNameToNetwork, $srcCatIdToName, $migrator, $imageSettings, $sp);
             $rows[]   = $joinRow;
@@ -628,27 +658,27 @@ final class ListingAdminImportSource implements ImportSourceInterface
         }
 
         // --- Step 6: Updates
-        if ($options->importUpdates) {
+        if ($options->importUpdates && !$stopped) {
             $rows[] = $this->runUpdates($source, $target, $options, $listingIdMap, $sp);
         }
 
         // --- Step 7: Wishlist (owner's personal wishlist)
-        if ($options->importWishlist) {
+        if ($options->importWishlist && !$stopped) {
             $rows[] = $this->runWishlist($source, $target, $options, $migrator, $imageSettings, $sp);
         }
 
         // --- Step 8: KIM List (fan adoption interest)
-        if ($options->importKim) {
+        if ($options->importKim && !$stopped) {
             $rows[] = $this->runKim($source, $target, $options, $listingIdMap, $sp);
         }
 
         // --- Step 9: Join Rules
-        if ($options->importRules) {
+        if ($options->importRules && !$stopped) {
             $rows[] = $this->runRules($source, $target, $listingIdMap, $sreg);
         }
 
         // --- Step 10: Codes (fan graphics)
-        if ($options->importCodes) {
+        if ($options->importCodes && !$stopped) {
             $codesListingMap = $listingIdMap;
             if (!$options->importListings) {
                 // Codes only: use listings already in Luster, matched by URL the same
@@ -908,7 +938,10 @@ final class ListingAdminImportSource implements ImportSourceInterface
 
         [$regTable, $idCol, $isOwned] = $this->targetRegistryInfo($targetSchema);
 
-        $checkStmt = $target->prepare("SELECT {$idCol} FROM `{$regTable}` WHERE url = :url LIMIT 1");
+        // A listing already here, found by its address, and the registry's name for its
+        // member table (dbtable, or the enth_ layout's dbprefix), which Overwrite keeps.
+        $tableCol  = $isOwned ? 'dbtable' : 'dbprefix';
+        $checkStmt = $target->prepare("SELECT {$idCol}, {$tableCol} FROM `{$regTable}` WHERE url = :url LIMIT 1");
 
         try {
             $stmt    = $source->query("SELECT * FROM `{$sreg}` ORDER BY id ASC");
@@ -941,7 +974,10 @@ final class ListingAdminImportSource implements ImportSourceInterface
 
             // Skip if URL already exists in target
             $checkStmt->execute(['url' => $url]);
-            $existId = $checkStmt->fetchColumn();
+            $existRow = $checkStmt->fetch(PDO::FETCH_ASSOC);
+            $checkStmt->closeCursor();
+            $existId    = $existRow !== false ? $existRow[$idCol] : false;
+            $existTable = $existRow !== false ? (string) ($existRow[$tableCol] ?? '') : '';
             if ($existId !== false) {
                 if ($options->conflictStrategy === 'skip') {
                     $existingId = (int) $existId;
@@ -979,9 +1015,21 @@ final class ListingAdminImportSource implements ImportSourceInterface
                 }
             }
 
-            // Generate unique dbtable slug
-            $dbtable = $this->generateDbtable($subject, $existingDbtables);
-            $existingDbtables[$dbtable] = true;
+            // A listing already here keeps its member table, and the members in it: a new
+            // name would leave them behind in the old table, out of the listing's sight.
+            // Only a new listing, or one with no table name yet, gets a generated name.
+            if ($existId !== false && $existTable !== '') {
+                if (!preg_match('/^[a-zA-Z0-9_]+$/', $existTable)) {
+                    $errors[] = "Listing '{$subject}': its member table name here isn't valid, so it wasn't updated.";
+                    continue;
+                }
+                $dbtable     = null; // updateListing() leaves the name as it is
+                $memberTable = $isOwned ? $existTable : $existTable . 'members';
+            } else {
+                $dbtable = $this->generateDbtable($subject, $existingDbtables);
+                $existingDbtables[$dbtable] = true;
+                $memberTable = $isOwned ? $dbtable : $dbtable . '_members';
+            }
 
             // Resolve category — handles pipe-delimited IDs (|12|) and plain names.
             $catRaw      = trim((string) ($row['category'] ?? ''));
@@ -1033,15 +1081,15 @@ final class ListingAdminImportSource implements ImportSourceInterface
                 } else {
                     // Insert new listing row
                     $newListingId = $this->insertListing($target, $regTable, $idCol,
-                        $title, $subject, $url, $dbtable, $catId, $opened, $isOwned, $status, $newImage, $additional);
+                        $title, $subject, $url, (string) $dbtable, $catId, $opened, $isOwned, $status, $newImage, $additional);
                     $imported++;
                 }
 
                 $idMap[$laId] = $newListingId;
 
-                // Create per-listing member table (DDL is idempotent via CREATE TABLE IF NOT EXISTS)
-                $memberTable = $isOwned ? $dbtable : $dbtable . '_members';
-                $this->createMemberTable($target, $memberTable, $faveFields);
+                // Create per-listing member table (DDL is idempotent via CREATE TABLE IF NOT EXISTS),
+                // or give a kept one the extra fields it doesn't have yet.
+                $this->createMemberTable($target, $memberTable, $faveFields, $isOwned);
 
                 // Derive last_updated: prefer main.updated, fall back to MAX(member mAdd).
                 // Never invent today when no real source date exists.
@@ -1083,7 +1131,26 @@ final class ListingAdminImportSource implements ImportSourceInterface
     // Run helpers — Members
     // -----------------------------------------------------------------------
 
-    /** @return array{type:string,imported:int,skipped:int,warnings:string[],errors:string[],skipped_items:array<array{label:string,reason:string}>} */
+    /**
+     * Each member is saved holding the address lock for their address in their Luster
+     * listing, the one Join and Update take, so a fan joining or updating there at that
+     * moment can't cross with the import (ImportLocks::forAddresses(),
+     * MemberImportWrite::save()):
+     *  - someone already there is kept (Skip) or has their name, country and website
+     *    updated (Overwrite), as the old ON DUPLICATE KEY UPDATE did, but decided by the
+     *    look under the lock, so Skip never changes them;
+     *  - someone new gets Join's clean start first: what was left at that free address
+     *    (an unused reset link, a request that isn't held, the Collective Update link)
+     *    is cleared, then they're added;
+     *  - a busy address costs that member only (skipped, listed);
+     *  - a read or write that fails costs that member only (an error, not added or
+     *    updated);
+     *  - the run lock gone after any attempt, or uncheckable, sets runLockLost and
+     *    nothing more is imported.
+     * Without the locks, or with them on another connection, no member is imported.
+     *
+     * @return array{type:string,imported:int,skipped:int,warnings:string[],errors:string[],skipped_items:array<array{label:string,reason:string}>}
+     */
     private function runMembers(
         PDO $source, PDO $target, string $targetSchema,
         ImportOptions $options, array $listingIdMap, string $tp = '', string $sreg = 'main'
@@ -1094,10 +1161,23 @@ final class ListingAdminImportSource implements ImportSourceInterface
         $skippedItems  = [];
         $warnings      = [];
         $extraFailures = 0;
+        $droppedFields = 0;  // extra-field answers for new members whose table has no column for that field
+        $tableOf       = []; // LA listing id => Luster's field columns and the table's required text columns, or null when unreadable
+        $storageOf     = []; // LA listing id => LA field name => the column its answers go in (destinations())
+
+        $locks = $this->locks;
+        if ($locks === null || !$locks->isOn($target)) {
+            return ['type' => 'Members', 'imported' => 0, 'skipped' => 0,
+                    'warnings' => [], 'errors' => [ImportLocks::MEMBERS_NEED_LOCKS], 'skipped_items' => []];
+        }
+        // The address clean-up asks whether the member table is there, and the answer
+        // may have been remembered before the listings step made it.
+        $locks->forgetTables();
+        $writer = new MemberImportWrite($locks);
 
         [$regTable, $idCol, $isOwned] = $this->targetRegistryInfo($targetSchema);
 
-        // Build map: new Luster listing id → dbtable name
+        // Build map: new Luster listing id → its member table and the registry's name for it
         $dbtableMap = $this->buildDbtableMap($target, $regTable, $idCol, array_values($listingIdMap));
 
         // Load fave_fields for each LA listing (for mExtra parsing)
@@ -1132,8 +1212,31 @@ final class ListingAdminImportSource implements ImportSourceInterface
                     continue; // LA listing was not imported
                 }
 
-                $dbtable = $dbtableMap[$newListingId] ?? null;
-                if ($dbtable === null || $dbtable === '') {
+                $storage = $dbtableMap[$newListingId] ?? null;
+                if ($storage === null || $storage['dbprefix'] === '') {
+                    continue;
+                }
+                $dbtable  = $storage['table'];
+                $dbprefix = $storage['dbprefix'];
+
+                // What Luster has for this listing, read once per listing: where it reads
+                // each extra field from (its own definitions, which Skip leaves as they
+                // are, and its member table's columns, by ImportLocks::fieldColumns()), and
+                // the required text columns a new member must give something (a kept table
+                // can have columns Listing Admin knows nothing about).
+                if (!array_key_exists($laListingId, $tableOf)) {
+                    try {
+                        $tableOf[$laListingId] = [
+                            'fields'   => $locks->fieldColumns((int) $newListingId, $dbprefix),
+                            'required' => RequiredColumns::missingFrom($target, $dbtable, []),
+                        ];
+                    } catch (\Throwable $e) {
+                        $tableOf[$laListingId] = null;
+                        $errors[] = "Member table {$dbtable} couldn't be read, so its members weren't imported: " . $e->getMessage();
+                    }
+                }
+                $table = $tableOf[$laListingId];
+                if ($table === null) {
                     continue;
                 }
 
@@ -1142,34 +1245,16 @@ final class ListingAdminImportSource implements ImportSourceInterface
                     continue;
                 }
 
-                // Check for existing email in this member table
-                try {
-                    $chk = $target->prepare("SELECT email FROM `{$dbtable}` WHERE email = :email LIMIT 1");
-                    $chk->execute(['email' => $email]);
-                    if ($chk->fetchColumn() !== false) {
-                        if ($options->conflictStrategy === 'skip') {
-                            $skipped++;
-                            if (count($skippedItems) < self::SKIP_CAP) {
-                                $skippedItems[] = ['label' => $email, 'reason' => 'Already exists'];
-                            }
-                            continue;
-                        }
-                    }
-                } catch (\Throwable) {
-                    // Table may not exist yet for this listing
-                }
-
                 // Parse mExtra
                 $faveFields   = $faveMap[$laListingId] ?? [];
                 $extraValues  = $this->parseMExtra((string) ($row['mExtra'] ?? ''), $faveFields);
                 $extraParsed  = ($extraValues !== null);
-                if (!$extraParsed && !empty($faveFields)) {
-                    $extraFailures++;
-                }
+                // Where each Listing Admin field's answers go: the column Luster reads for
+                // its field of that name (destinations()).
+                $storageOf[$laListingId] ??= self::destinations($faveFields, $table['fields']);
 
-                // Build INSERT
-                $cols = ['email', 'name', 'country', 'url', 'pending', 'password', 'showemail', 'showurl', 'added'];
-                $vals = [
+                // A new member: every built-in, then the extra fields.
+                $insert = [
                     'email'     => $email,
                     'name'      => trim((string) ($row['mName'] ?? '')),
                     'country'   => trim((string) ($row['mCountry'] ?? '')),
@@ -1183,29 +1268,67 @@ final class ListingAdminImportSource implements ImportSourceInterface
                     // and "today" would make every such member look like the newest one.
                     'added'     => self::normalizeImportDate($row['mAdd'] ?? null),
                 ];
-
-                // Append additional field values
-                foreach ($faveFields as $i => $fieldName) {
-                    if (!preg_match('/^[a-zA-Z0-9_]+$/', $fieldName)) {
+                // Append additional field values, each into the column that holds that
+                // field's answers. One with nowhere to go (no field of that name here, no
+                // safe column for it, a built-in's name, or a column another field of the
+                // list has a better claim to) is left out and counted below.
+                $noColumn = 0;
+                foreach (array_values($faveFields) as $i => $fieldName) {
+                    $column = $storageOf[$laListingId][$i] ?? null;
+                    if ($column === null) {
+                        $noColumn++;
                         continue;
                     }
-                    $cols[] = $fieldName;
-                    $vals[$fieldName] = $extraParsed ? ($extraValues[$i] ?? '') : '';
+                    $insert[$column] = $extraParsed ? ($extraValues[$i] ?? '') : '';
                 }
 
-                $placeholders = implode(', ', array_map(fn(string $c) => ':' . $c, $cols));
-                $colList      = implode(', ', array_map(fn(string $c) => "`{$c}`", $cols));
+                // A required text column nobody gives a value (one the table had before
+                // this import) gets an empty string, as RequiredColumns does for listings.
+                $given = array_change_key_case($insert, CASE_LOWER);
+                foreach ($table['required'] as $column) {
+                    if (!array_key_exists(strtolower($column), $given)) {
+                        $insert[$column] = '';
+                    }
+                }
+
+                // Someone already here: Skip leaves them as they are; Overwrite updates
+                // their name, country and website, as Listing Admin imports always have.
+                $update = $options->conflictStrategy === 'skip'
+                    ? null
+                    : ['name' => $insert['name'], 'country' => $insert['country'], 'url' => $insert['url']];
 
                 try {
-                    $ins = $target->prepare(
-                        "INSERT INTO `{$dbtable}` ({$colList}) VALUES ({$placeholders})
-                         ON DUPLICATE KEY UPDATE
-                         name = VALUES(name), country = VALUES(country), url = VALUES(url)"
+                    [$locked, $saved] = $locks->forAddresses(
+                        [[(int) $newListingId, $email]],
+                        static fn(): string => $writer->save($target, $dbtable, (int) $newListingId, $dbprefix, $email, $insert, $update),
                     );
-                    $ins->execute($vals);
-                    $imported++;
                 } catch (\Throwable $e) {
+                    // This member wasn't added or updated; the rest go on.
                     $errors[] = "Member {$email} in {$dbtable}: " . $e->getMessage();
+                    continue;
+                }
+
+                if ($locked === ImportLocks::LOST) {
+                    $this->runLockLost = true;
+                    break 2;
+                }
+                if ($locked === ImportLocks::BUSY || $saved === MemberImportWrite::KEPT) {
+                    $skipped++;
+                    if (count($skippedItems) < self::SKIP_CAP) {
+                        $skippedItems[] = [
+                            'label'  => $email,
+                            'reason' => $locked === ImportLocks::BUSY ? ImportLocks::MEMBER_ADDRESS_BUSY : 'Already exists',
+                        ];
+                    }
+                    continue;
+                }
+                $imported++;
+                // Only a new member gets the extra fields, so only they can be missing them.
+                if ($saved === MemberImportWrite::CREATED && !$extraParsed && !empty($faveFields)) {
+                    $extraFailures++;
+                }
+                if ($saved === MemberImportWrite::CREATED) {
+                    $droppedFields += $noColumn;
                 }
             }
 
@@ -1214,6 +1337,10 @@ final class ListingAdminImportSource implements ImportSourceInterface
 
         if ($extraFailures > 0) {
             $warnings[] = "{$extraFailures} member(s) imported without custom field data (mExtra could not be parsed).";
+        }
+        if ($droppedFields > 0) {
+            $warnings[] = "{$droppedFields} custom field value(s) weren't imported because their listing in Luster has no matching field. "
+                . '(A listing that was already in Luster keeps its own fields when you pick Skip.)';
         }
 
         return ['type' => 'Members', 'imported' => $imported, 'skipped' => $skipped,
@@ -2081,19 +2208,190 @@ final class ListingAdminImportSource implements ImportSourceInterface
 
     /**
      * Creates a per-listing member table compatible with Enthusiast's schema.
-     * The CREATE TABLE is idempotent (IF NOT EXISTS).
+     * The CREATE TABLE is idempotent (IF NOT EXISTS). A table that was already there (a
+     * listing kept on Overwrite) gets a column for each extra field Luster finds nowhere
+     * to keep (fieldStorage()); nothing else about it changes. A field whose answers are
+     * already somewhere is left as it is: a second, empty column would be the one Luster
+     * reads from then on.
+     *
+     * Called once the registry row has this import's field list, so the fields here are
+     * the listing's definitions, as Luster will read them.
      *
      * @param string[] $additionalFields  Validated bare field names for extra columns
+     * @param bool     $isOwned           The unprefixed layout (bare columns), or enth_ (additional_{name})
      */
-    private function createMemberTable(PDO $target, string $dbtable, array $additionalFields): void
+    private function createMemberTable(PDO $target, string $dbtable, array $additionalFields, bool $isOwned): void
     {
-        $extraCols = '';
-        foreach ($additionalFields as $field) {
-            if (!preg_match('/^[a-zA-Z0-9_]+$/', $field)) {
+        $this->createMemberTableIfMissing($target, $dbtable, $additionalFields, $isOwned);
+
+        $have    = self::memberColumns($target, $dbtable);
+        $storage = self::fieldStorage($additionalFields, $have, $isOwned);
+        foreach (self::newColumnFields($additionalFields) as $field) {
+            $column = self::fieldColumnName($field, $isOwned);
+            if (($storage[$field] ?? null) !== null || isset($have[strtolower($column)])) {
                 continue;
             }
             // MySQL in strict mode refuses a default on a TEXT column.
-            $extraCols .= "  `{$field}` TEXT NULL,\n";
+            $target->exec("ALTER TABLE `{$dbtable}` ADD COLUMN `{$column}` TEXT NULL");
+            $have[strtolower($column)] = $column;
+        }
+    }
+
+    /**
+     * Where each Listing Admin field's answers go, by its place in the list: the column
+     * Luster reads for its field of the same name (ImportLocks::fieldColumns(), from the
+     * listing's own definitions). Decided for the whole list at once, so no column ever
+     * gets two answers:
+     *  1. Each field finds its match: the same spelling (exact), else the one Luster field
+     *     whose name differs only in capitals (loose; if two do, none).
+     *  2. Where several fields reach one column, the one exact match keeps it and the rest
+     *     are left out; with no single exact match, all of them are left out.
+     * No match, or no safe column for it, is null: that answer is left out (and counted),
+     * never put into a column another field holds.
+     *
+     * @param string[]               $faveFields   Listing Admin's field names for the listing.
+     * @param array<string, ?string> $lusterFields Luster's field name => its column, or null.
+     * @return array<int, ?string> Each field's place in $faveFields => the column, or null.
+     */
+    private static function destinations(array $faveFields, array $lusterFields): array
+    {
+        $byLower = [];
+        foreach ($lusterFields as $name => $column) {
+            $byLower[strtolower((string) $name)][] = $column;
+        }
+
+        // 1. Each field's own match, and whether it's exact.
+        $column = [];
+        $exact  = [];
+        foreach (array_values($faveFields) as $i => $field) {
+            if (array_key_exists($field, $lusterFields)) {
+                $column[$i] = $lusterFields[$field];
+                $exact[$i]  = true;
+                continue;
+            }
+            $matches    = $byLower[strtolower($field)] ?? [];
+            $column[$i] = count($matches) === 1 ? $matches[0] : null;
+            $exact[$i]  = false;
+        }
+
+        // 2. The fields reaching each column (capitals don't matter to MySQL).
+        $claims = [];
+        foreach ($column as $i => $target) {
+            if ($target !== null) {
+                $claims[strtolower($target)][] = $i;
+            }
+        }
+        foreach ($claims as $claimants) {
+            if (count($claimants) === 1) {
+                continue;
+            }
+            $exactOnes = array_values(array_filter($claimants, static fn(int $i): bool => $exact[$i]));
+            foreach ($claimants as $i) {
+                if (!(count($exactOnes) === 1 && $exactOnes[0] === $i)) {
+                    $column[$i] = null;
+                }
+            }
+        }
+
+        return $column;
+    }
+
+    /** The column a new extra field gets: its name on the unprefixed layout, additional_{name} on enth_ (what Luster reads). */
+    private static function fieldColumnName(string $field, bool $isOwned): string
+    {
+        return $isOwned ? $field : 'additional_' . $field;
+    }
+
+    /**
+     * Which column holds each extra field's answers in a member table, by the rule Luster
+     * reads them with (FieldColumnMap): on the unprefixed layout the field's own name
+     * first, else additional_{name}; on enth_ only additional_{name}. A field named like a
+     * built-in column never gets that column. Null means nowhere.
+     *
+     * @param string[]              $fields  Field names, as Listing Admin lists them.
+     * @param array<string, string> $columns memberColumns() for the table.
+     * @return array<string, ?string> Field name => its column's real name, or null.
+     */
+    private static function fieldStorage(array $fields, array $columns, bool $isOwned): array
+    {
+        $definitions = [];
+        foreach ($fields as $field) {
+            if (preg_match('/^[a-zA-Z0-9_]+$/', $field)) {
+                $definitions[] = new AdditionalField($field, '', 'text', false);
+            }
+        }
+
+        return FieldColumnMap::resolve($definitions, array_values($columns), $isOwned);
+    }
+
+    /**
+     * The extra fields that can have a column of their own made for them: a valid name,
+     * not a built-in column's name (that column holds real member data), and only the
+     * first of any that differ only in capitals (MySQL takes them as one column).
+     *
+     * @param string[] $fields
+     * @return list<string>
+     */
+    private static function newColumnFields(array $fields): array
+    {
+        $seen = [];
+        $ok   = [];
+        foreach ($fields as $field) {
+            $lower = strtolower($field);
+            if (!preg_match('/^[a-zA-Z0-9_]+$/', $field) || in_array($lower, FieldColumnMap::CORE_COLUMNS, true) || isset($seen[$lower])) {
+                continue;
+            }
+            $seen[$lower] = true;
+            $ok[]         = $field;
+        }
+        return $ok;
+    }
+
+    /**
+     * The columns a member table has: lowercased name => real name (MySQL ignores their
+     * case). A read that fails throws: it must never look like a table with no columns.
+     *
+     * @return array<string, string>
+     * @throws \RuntimeException
+     */
+    private static function memberColumns(PDO $pdo, string $table): array
+    {
+        if (!preg_match('/^[A-Za-z0-9_]+$/', $table)) {
+            throw new \RuntimeException("'{$table}' isn't a table name Luster can read.");
+        }
+
+        if ($pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite') {
+            $stmt = $pdo->query("PRAGMA table_info(`{$table}`)");
+            if ($stmt === false) {
+                throw new \RuntimeException("Couldn't read the columns of {$table}.");
+            }
+            $names = array_column($stmt->fetchAll(PDO::FETCH_ASSOC), 'name');
+        } else {
+            $stmt = $pdo->prepare(
+                'SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+                  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :table'
+            );
+            $stmt->execute(['table' => $table]);
+            $names = $stmt->fetchAll(PDO::FETCH_COLUMN);
+        }
+
+        $columns = [];
+        foreach ($names as $name) {
+            $columns[strtolower((string) $name)] = (string) $name;
+        }
+        return $columns;
+    }
+
+    /** @param string[] $additionalFields */
+    private function createMemberTableIfMissing(PDO $target, string $dbtable, array $additionalFields, bool $isOwned): void
+    {
+        $extraCols = '';
+        // A field named like a built-in column, or a second spelling of one already
+        // listed, would name a column twice and the whole table would be refused.
+        foreach (self::newColumnFields($additionalFields) as $field) {
+            $column = self::fieldColumnName($field, $isOwned);
+            // MySQL in strict mode refuses a default on a TEXT column.
+            $extraCols .= "  `{$column}` TEXT NULL,\n";
         }
 
         $driver = $target->getAttribute(PDO::ATTR_DRIVER_NAME);
@@ -2201,49 +2499,57 @@ final class ListingAdminImportSource implements ImportSourceInterface
 
     /**
      * Updates an existing listing row (overwrite strategy).
+     *
+     * @param ?string $dbtable A new member table name, only for a listing that had none.
+     *                         Null leaves the listing's own table name (and its members) as
+     *                         they are, which is what a listing already here always gets.
      */
     private function updateListing(
         PDO $target, string $regTable, string $idCol, int $listingId,
-        string $title, string $subject, string $url, string $dbtable,
+        string $title, string $subject, string $url, ?string $dbtable,
         ?int $catId, ?string $opened, bool $isOwned, int $status, ?string $image,
         string $additional = ''
     ): void {
         if ($isOwned) {
+            $setTable = $dbtable !== null ? 'dbtable = :dbtable,' : '';
             $stmt = $target->prepare(
                 "UPDATE `{$regTable}`
-                 SET title = :title, subject = :subject, dbtable = :dbtable,
+                 SET title = :title, subject = :subject, {$setTable}
                      catid = COALESCE(:catid, catid), opened = COALESCE(:opened, opened),
                      status = :status, imagefile = COALESCE(:image, imagefile),
                      additional = COALESCE(NULLIF(:additional, ''), additional)
                  WHERE {$idCol} = :id"
             );
-            $stmt->execute([
+            $values = [
                 'title'      => $title,
                 'subject'    => $subject,
-                'dbtable'    => $dbtable,
                 'catid'      => $catId,
                 'opened'     => $opened,
                 'status'     => $status,
                 'image'      => $image,
                 'additional' => $additional,
                 'id'         => $listingId,
-            ]);
+            ];
+            if ($dbtable !== null) {
+                $values['dbtable'] = $dbtable;
+            }
+            $stmt->execute($values);
         } else {
             $enthTrouble  = $status === 0 ? 1 : 0;
             $enthUpcoming = $status === 1 ? 1 : 0;
+            $setTable     = $dbtable !== null ? 'dbprefix = :dbprefix,' : '';
             $stmt = $target->prepare(
                 "UPDATE `{$regTable}`
-                 SET name = :name, subject = :subject, dbprefix = :dbprefix,
+                 SET name = :name, subject = :subject, {$setTable}
                      category = COALESCE(:catid, category), opened = COALESCE(:opened, opened),
                      upcoming = :upcoming, trouble = :trouble,
                      imagefile = COALESCE(:image, imagefile),
                      additional_info = COALESCE(NULLIF(:additional, ''), additional_info)
                  WHERE {$idCol} = :id"
             );
-            $stmt->execute([
+            $values = [
                 'name'       => $title,
                 'subject'    => $subject,
-                'dbprefix'   => $dbtable . '_',
                 'catid'      => $catId,
                 'opened'     => $opened,
                 'upcoming'   => $enthUpcoming,
@@ -2251,7 +2557,11 @@ final class ListingAdminImportSource implements ImportSourceInterface
                 'image'      => $image,
                 'additional' => $additional,
                 'id'         => $listingId,
-            ]);
+            ];
+            if ($dbtable !== null) {
+                $values['dbprefix'] = $dbtable . '_';
+            }
+            $stmt->execute($values);
         }
     }
 
@@ -2438,10 +2748,11 @@ final class ListingAdminImportSource implements ImportSourceInterface
     }
 
     /**
-     * Builds a map of new Luster listing id → dbtable name.
+     * Builds a map of new Luster listing id → its member table, and the registry's own
+     * name for it (dbtable, or the enth_ layout's dbprefix).
      *
      * @param int[] $listingIds
-     * @return array<int,string>
+     * @return array<int, array{table: string, dbprefix: string}>
      */
     private function buildDbtableMap(PDO $target, string $regTable, string $pkCol, array $listingIds): array
     {
@@ -2461,7 +2772,9 @@ final class ListingAdminImportSource implements ImportSourceInterface
         foreach ($stmt->fetchAll() as $row) {
             $raw   = (string) $row[$col];
             // For enth_ targets, dbprefix (e.g. "music_") + "members" = physical table name.
-            $map[(int) $row[$pkCol]] = $isOwned ? $raw : $raw . 'members';
+            // The registry's own name goes along too: the address clean-up asks
+            // MemberRepo about the table by it.
+            $map[(int) $row[$pkCol]] = ['table' => $isOwned ? $raw : $raw . 'members', 'dbprefix' => $raw];
         }
         return $map;
     }

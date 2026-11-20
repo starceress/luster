@@ -11,6 +11,7 @@ use Luster\Import\ImportOptions;
 use Luster\Import\ImportResult;
 use Luster\Import\ImportSourceInterface;
 use Luster\Import\WritesMembers;
+use Luster\Repositories\FieldRepo;
 use Luster\Support\MemberAddressHandover;
 use Luster\Support\MemberAddressLock;
 use Luster\Support\MemberTableClaims;
@@ -83,7 +84,7 @@ trait RunsLockedImports
 
         return [
             'run'   => $runLock,
-            'locks' => new ImportLocks($db, $runLock, new MemberAddressLock($db, 'fixture'), new MemberAddressHandover($db, $config)),
+            'locks' => new ImportLocks($db, $runLock, new MemberAddressLock($db, 'fixture'), new MemberAddressHandover($db, $config), new FieldRepo($db, $config)),
         ];
     }
 }

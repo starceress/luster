@@ -7,6 +7,7 @@ namespace Luster\Tests\Unit;
 use Luster\Core\Config;
 use Luster\Core\Database;
 use Luster\Import\ImportLocks;
+use Luster\Repositories\FieldRepo;
 use Luster\Support\MemberAddressBusy;
 use Luster\Support\MemberAddressHandover;
 use Luster\Support\MemberAddressLock;
@@ -46,7 +47,7 @@ final class ImportLocksTest extends TestCase
 
         $this->runLock     = new MemberTableClaims($this->db, 'test');
         $this->addressLock = new MemberAddressLock($this->db, 'test');
-        $this->locks       = new ImportLocks($this->db, $this->runLock, $this->addressLock, new MemberAddressHandover($this->db, $config));
+        $this->locks       = new ImportLocks($this->db, $this->runLock, $this->addressLock, new MemberAddressHandover($this->db, $config), new FieldRepo($this->db, $config));
     }
 
     /**

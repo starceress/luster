@@ -7,6 +7,8 @@ namespace Luster\Tests\Unit;
 use Luster\Import\EnthusiastImportSource;
 use Luster\Import\ListingAdminImportSource;
 use Luster\Import\ImportOptions;
+use Luster\Tests\Unit\Support\RunsLockedImports;
+use Luster\Tests\Unit\Support\TracingPdo;
 use PDO;
 use PHPUnit\Framework\TestCase;
 
@@ -24,6 +26,8 @@ use PHPUnit\Framework\TestCase;
  */
 final class ImportAdapterRegressionTest extends TestCase
 {
+    use RunsLockedImports;
+
     // -----------------------------------------------------------------------
     // Helpers
     // -----------------------------------------------------------------------
@@ -469,6 +473,103 @@ final class ImportAdapterRegressionTest extends TestCase
         $dbprefix = (string) $stmt->fetchColumn();
 
         $this->assertStringEndsWith('_', $dbprefix, "dbprefix stored in enth_fanlistings must end with '_' so MemberRepo can resolve '{$dbprefix}members' correctly");
+    }
+
+    /**
+     * On the enth_ layout Luster reads a field's answers from additional_{name}, so that's
+     * the column a new Listing Admin listing's table gets, and where the answers go.
+     */
+    public function testListingAdminEnthMembersAnswersGoWhereLusterReadsThem(): void
+    {
+        $src = $this->makePdo();
+        $src->exec(
+            "CREATE TABLE `main` (
+                id       INTEGER PRIMARY KEY,
+                fNiq     TEXT NOT NULL DEFAULT '',
+                title    TEXT NOT NULL DEFAULT '',
+                subject  TEXT NOT NULL DEFAULT '',
+                url      TEXT NOT NULL DEFAULT '',
+                fave_fields TEXT NOT NULL DEFAULT ''
+            )"
+        );
+        $src->exec("INSERT INTO `main` (id, fNiq, title, subject, url, fave_fields) VALUES (1, 'music-fanlisting', 'My Music FL', 'Music', 'http://music.example.com', 'favcolor,favsong')");
+        $src->exec("CREATE TABLE `members` (mID INTEGER PRIMARY KEY, fNiq INTEGER NOT NULL DEFAULT 0, mEmail TEXT NOT NULL DEFAULT '', mName TEXT NOT NULL DEFAULT '', mExtra TEXT NOT NULL DEFAULT '')");
+        $src->exec("INSERT INTO `members` (fNiq, mEmail, mName, mExtra) VALUES (1, 'fan@example.test', 'Fan', 'red||metal')");
+
+        $tgt = TracingPdo::memory();
+        $this->seedEnthTarget($tgt);
+        self::addAddressTables($tgt);
+
+        $result = $this->runLocked($this->laAdapter(), $src, $tgt, ImportOptions::fromPost([
+            'source' => 'listing-admin', 'conflict_strategy' => 'skip', 'import_listings' => '1', 'import_members' => '1',
+            '_dump_schema_variant' => 'listing_admin_3x',
+        ]), 'enth_');
+
+        $members = null;
+        foreach ($result->rows as $row) {
+            if ($row['type'] === 'Members') {
+                $members = $row;
+            }
+        }
+        $this->assertNotNull($members);
+        $this->assertSame([[], 1, []], [$members['errors'], $members['imported'], $members['warnings']]);
+
+        $dbprefix = (string) $tgt->query('SELECT dbprefix FROM enth_fanlistings')->fetchColumn();
+        $columns  = array_column($tgt->query("PRAGMA table_info(`{$dbprefix}members`)")->fetchAll(), 'name');
+        $this->assertContains('additional_favcolor', $columns);
+        $this->assertNotContains('favcolor', $columns);
+        $this->assertSame(
+            ['additional_favcolor' => 'red', 'additional_favsong' => 'metal'],
+            $tgt->query("SELECT additional_favcolor, additional_favsong FROM `{$dbprefix}members`")->fetch()
+        );
+    }
+
+    /**
+     * Overwrite keeps an enth_ listing's own dbprefix, and so its {dbprefix}members table
+     * and everyone in it. It used to give the listing a new name, moving it onto a new,
+     * empty table and leaving its members behind in the old one.
+     */
+    public function testListingAdminEnthOverwriteKeepsTheListingsMemberTable(): void
+    {
+        $src = $this->makePdo();
+        $src->exec(
+            "CREATE TABLE `main` (
+                id       INTEGER PRIMARY KEY,
+                fNiq     TEXT NOT NULL DEFAULT '',
+                title    TEXT NOT NULL DEFAULT '',
+                subject  TEXT NOT NULL DEFAULT '',
+                url      TEXT NOT NULL DEFAULT '',
+                email    TEXT NOT NULL DEFAULT '',
+                status   TEXT NOT NULL DEFAULT 'active',
+                opened   TEXT NULL,
+                imagefile TEXT NULL,
+                catid    INTEGER NULL,
+                fave_fields TEXT NOT NULL DEFAULT ''
+            )"
+        );
+        $src->exec("INSERT INTO `main` (id, fNiq, title, subject, url) VALUES (1, 'music-fanlisting', 'My Music FL', 'Music', 'http://music.example.com')");
+        $src->exec("CREATE TABLE `members` (mID INTEGER PRIMARY KEY, fNiq INTEGER NOT NULL DEFAULT 0, mEmail TEXT NOT NULL DEFAULT '', mName TEXT NOT NULL DEFAULT '', mExtra TEXT NOT NULL DEFAULT '')");
+
+        $tgt = $this->makePdo();
+        $this->seedEnthTarget($tgt);
+        $options = static fn(string $strategy): ImportOptions => ImportOptions::fromPost([
+            'source' => 'listing-admin', 'conflict_strategy' => $strategy, 'import_listings' => '1', '_dump_schema_variant' => 'listing_admin_3x',
+        ]);
+
+        $this->laAdapter()->run($src, $tgt, $options('skip'));
+        $dbprefix = (string) $tgt->query('SELECT dbprefix FROM enth_fanlistings')->fetchColumn();
+        // Someone who joined through Luster since.
+        $tgt->exec("INSERT INTO `{$dbprefix}members` (email, name) VALUES ('joined@example.test', 'Joined Here')");
+
+        $this->laAdapter()->run($src, $tgt, $options('overwrite'));
+
+        $this->assertSame($dbprefix, (string) $tgt->query('SELECT dbprefix FROM enth_fanlistings')->fetchColumn(), 'the listing keeps its name');
+        $this->assertSame(['joined@example.test'], $tgt->query("SELECT email FROM `{$dbprefix}members`")->fetchAll(PDO::FETCH_COLUMN));
+        $this->assertSame(
+            ["{$dbprefix}members"],
+            $tgt->query("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'music%members' ORDER BY name")->fetchAll(PDO::FETCH_COLUMN),
+            'no new member table was made'
+        );
     }
 
     /**

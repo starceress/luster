@@ -15,6 +15,7 @@ namespace Luster\Import;
 
 use Luster\Core\Application;
 use Luster\Core\Database;
+use Luster\Repositories\FieldRepo;
 use Luster\Support\MemberAddressBusy;
 use Luster\Support\MemberAddressHandover;
 use Luster\Support\MemberAddressLock;
@@ -60,12 +61,35 @@ final class ImportLocks
         private readonly MemberTableClaims $runLock,
         private readonly MemberAddressLock $addressLock,
         private readonly MemberAddressHandover $handover,
+        private readonly FieldRepo $fields,
     ) {}
 
     /** The locks the import page gives an import: $runLock is the one it holds around run(). */
     public static function for(Application $app, MemberTableClaims $runLock): self
     {
-        return new self($app->getDatabase(), $runLock, $app->getMemberAddressLock(), MemberAddressHandover::for($app));
+        return new self(
+            $app->getDatabase(),
+            $runLock,
+            $app->getMemberAddressLock(),
+            MemberAddressHandover::for($app),
+            new FieldRepo($app->getDatabase(), $app->getConfig()),
+        );
+    }
+
+    /**
+     * Where Luster reads each of a listing's extra fields from, the way every page does:
+     * the listing's own definitions as they stand now (FieldRepo::getFieldsForListing())
+     * and its member table's columns, read fresh (FieldRepo::fieldColumns()). A field with
+     * no safe column is null. An import puts an answer only where Luster will show it as
+     * that field's: never into a column another field holds.
+     *
+     * @param string $dbprefix The listing's dbtable, or the enth_ layout's dbprefix.
+     * @return array<string, ?string> Field name => its column, or null.
+     * @throws \RuntimeException if the definitions or the columns can't be read.
+     */
+    public function fieldColumns(int $listingId, string $dbprefix): array
+    {
+        return $this->fields->fieldColumns($dbprefix, $this->fields->getFieldsForListing($listingId));
     }
 
     /**

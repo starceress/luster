@@ -20,6 +20,7 @@ use Luster\Import\SqlDumpLoader;
 use Luster\Import\TemplateRescueScope;
 use Luster\Import\WritesMembers;
 use Luster\Repositories\EmailTemplateRepo;
+use Luster\Repositories\FieldRepo;
 use Luster\Repositories\ImportRecordRepo;
 use Luster\Repositories\ListingRepo;
 use Luster\Repositories\TemplateRevisionRepo;
@@ -347,6 +348,93 @@ final class ImportCheck
         $table = (string) $row['dbtable'];
         $count = (int) $site->value("SELECT COUNT(*) FROM `{$table}`");
         $report->check("Listing Admin: its members arrive in {$table}", $count === 2, "found {$count}");
+
+        self::listingAdminMemberLock($report, $site, $source, $choices, (int) $row['listingid'], $table);
+    }
+
+    /**
+     * Listing Admin's members on a real server, after the first import. Overwrite keeps
+     * the listing's own member table, with a fan who joined through Luster still in it
+     * (it used to move the listing onto a new, empty table). Then a new fan's address
+     * held by another connection: they're reported busy and not imported, and once it's
+     * free a Skip import adds them, once.
+     *
+     * @param array<string, string> $choices
+     */
+    private static function listingAdminMemberLock(Report $report, LusterSite $site, \PDO $source, array $choices, int $listingId, string $table): void
+    {
+        $import = static fn(string $strategy): ImportResult => self::runAsImportPage(
+            new ListingAdminImportSource(), $source, $site, ['conflict_strategy' => $strategy] + $choices
+        );
+        $count = static fn(string $email): int => (int) $site->value("SELECT COUNT(*) FROM `{$table}` WHERE email = ?", [$email]);
+
+        $site->pdo()->prepare("INSERT INTO `{$table}` (email, name) VALUES ('joined-here@example.com', 'Joined Here')")->execute();
+        // The kept table keeps favcolor's answers as additional_favcolor, which Luster reads
+        // too, and insists on a column Listing Admin knows nothing about. Listing Admin has
+        // gained two extra fields since.
+        $site->pdo()->exec("ALTER TABLE `{$table}` ADD COLUMN `additional_favcolor` TEXT NULL, ADD COLUMN `oldfield` VARCHAR(50) NOT NULL");
+        $site->pdo()->exec("UPDATE `{$table}` SET additional_favcolor = 'blue' WHERE email = 'sun1@example.com'");
+        $source->exec("UPDATE `main` SET fave_fields = 'favcolor,favsong' WHERE id = 1");
+        $columns = static fn(): array => array_map('strtolower', array_column($site->rows("SELECT COLUMN_NAME AS name FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?", [$table]), 'name'));
+
+        try {
+            $overwrite = $import('overwrite');
+        } catch (\Throwable $e) {
+            $report->fail('Listing Admin Overwrite: the import ran', get_class($e) . ': ' . $e->getMessage());
+            return;
+        }
+        $now = (string) $site->value('SELECT dbtable FROM owned WHERE listingid = ?', [$listingId]);
+        $report->check(
+            "Listing Admin Overwrite: the listing keeps its member table, and everyone in it",
+            !$overwrite->hasErrors() && $now === $table && $count('joined-here@example.com') === 1 && $count('sun1@example.com') === 1,
+            json_encode([$now, $count('joined-here@example.com'), $count('sun1@example.com')]) . ' ' . $overwrite->toText()
+        );
+        $report->check(
+            'Listing Admin Overwrite: a field already kept as additional_favcolor gets no second column, and a new one gets its own',
+            !in_array('favcolor', $columns(), true) && in_array('favsong', $columns(), true)
+                && $site->value("SELECT additional_favcolor FROM `{$table}` WHERE email = 'sun1@example.com'") === 'blue',
+            json_encode($columns())
+        );
+
+        $email = 'sun3@example.com';
+        $source->prepare("INSERT INTO `members` (fNiq, mName, mEmail, mCountry, mPassword, mAdd, mExtra) VALUES (1, 'Sun Fan Three', ?, 'Peru', '', '2015-05-05', 'red||metal')")
+               ->execute([$email]);
+        $lockName = (new MemberAddressLock($site->luster(), 'realdb-check'))->nameFor($listingId, $email);
+        $other    = $site->pdo();
+        $held     = $other->prepare('SELECT GET_LOCK(?, 5)');
+        $held->execute([$lockName]);
+        $report->check("Listing Admin members: another connection holds a new fan's address lock", (string) $held->fetchColumn() === '1');
+        try {
+            $busy = $import('skip');
+        } catch (\Throwable $e) {
+            $report->fail('Listing Admin members: the import with a busy address ran', get_class($e) . ': ' . $e->getMessage());
+            return;
+        } finally {
+            $other->prepare('SELECT RELEASE_LOCK(?)')->execute([$lockName]);
+        }
+
+        $reasons = [];
+        foreach ($busy->rows as $candidate) {
+            if ($candidate['type'] === 'Members') {
+                foreach ($candidate['skipped_items'] as $item) {
+                    $reasons[$item['label']] = $item['reason'];
+                }
+            }
+        }
+        $report->check(
+            "Listing Admin members: a busy address is reported, and that fan isn't imported",
+            ($reasons[$email] ?? null) === ImportLocks::MEMBER_ADDRESS_BUSY && $count($email) === 0 && ($reasons['sun1@example.com'] ?? null) === 'Already exists',
+            json_encode([$reasons, $count($email)])
+        );
+
+        $free = $import('skip');
+        $report->check("Listing Admin members: once it's free, the next import adds them, once", !$free->hasErrors() && $count($email) === 1, "found {$count($email)} " . $free->toText());
+        $sun3 = $site->rows("SELECT oldfield, additional_favcolor, favsong FROM `{$table}` WHERE email = ?", [$email])[0] ?? null;
+        $report->check(
+            'Listing Admin members: a new fan fills the required column with nothing and puts each answer where its field keeps them',
+            $sun3 === ['oldfield' => '', 'additional_favcolor' => 'red', 'favsong' => 'metal'],
+            json_encode($sun3)
+        );
     }
 
     /**
@@ -383,7 +471,7 @@ final class ImportCheck
         $target      = $db->pdo();
         $runLock     = new MemberTableClaims($db, 'realdb-check');
         $addressLock = new MemberAddressLock($db, 'realdb-check');
-        $locks       = new ImportLocks($db, $runLock, $addressLock, new MemberAddressHandover($db, $site->config()));
+        $locks       = new ImportLocks($db, $runLock, $addressLock, new MemberAddressHandover($db, $site->config()), new FieldRepo($db, $site->config()));
         // Any picture goes into the throwaway site's uploads folder, never this checkout's.
         $publicDir   = $site->root . '/public';
         $import      = static function (\PDO $source, string $strategy) use ($target, $runLock, $locks, $choices, $publicDir): ImportResult {
@@ -1357,7 +1445,10 @@ final class ImportCheck
         $target  = $db->pdo();
         $runLock = new MemberTableClaims($db, 'realdb-check');
         if ($adapter instanceof WritesMembers) {
-            $adapter->useLocks(new ImportLocks($db, $runLock, new MemberAddressLock($db, 'realdb-check'), new MemberAddressHandover($db, $site->config())));
+            $adapter->useLocks(new ImportLocks(
+                $db, $runLock, new MemberAddressLock($db, 'realdb-check'),
+                new MemberAddressHandover($db, $site->config()), new FieldRepo($db, $site->config()),
+            ));
         }
 
         $options = ImportOptions::fromPost($choices);

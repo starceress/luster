@@ -8,6 +8,7 @@ use Luster\Core\Config;
 use Luster\Core\Database;
 use Luster\Import\ImportLocks;
 use Luster\Import\MemberImportWrite;
+use Luster\Repositories\FieldRepo;
 use Luster\Support\MemberAddressHandover;
 use Luster\Support\MemberAddressLock;
 use Luster\Support\MemberTableClaims;
@@ -53,6 +54,7 @@ final class MemberImportWriteTest extends TestCase
             new MemberTableClaims($db, 'test'),
             new MemberAddressLock($db, 'test'),
             new MemberAddressHandover($db, $config),
+            new FieldRepo($db, $config),
         ));
     }
 

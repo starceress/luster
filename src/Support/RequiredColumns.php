@@ -43,22 +43,43 @@ final class RequiredColumns
      */
     public static function forInsert(PDO $pdo, string $table, array $listed): array
     {
+        $columns = '';
+        $values  = '';
+        foreach (self::missingFrom($pdo, $table, $listed) as $column) {
+            $columns .= ", `{$column}`";
+            $values  .= ", ''";
+        }
+
+        return ['columns' => $columns, 'values' => $values];
+    }
+
+    /**
+     * The required text columns an insert that lists $listed would leave out, for code
+     * that builds its own row: give each one an empty string, as forInsert() does.
+     * Capitals don't matter, as they don't to MySQL, and only safe names come back.
+     *
+     * @param string       $table  A table name, checked before it goes in any SQL.
+     * @param list<string> $listed The columns the insert already gives a value.
+     * @return list<string>
+     * @throws RuntimeException If the table's columns can't be read. That's never taken to
+     *                          mean there's nothing to fill.
+     */
+    public static function missingFrom(PDO $pdo, string $table, array $listed): array
+    {
         if (preg_match('/^[A-Za-z0-9_]+$/', $table) !== 1) {
             throw new RuntimeException("Invalid table name: '{$table}'.");
         }
 
         $alreadyListed = array_flip(array_map('strtolower', $listed));
 
-        $columns = '';
-        $values  = '';
+        $missing = [];
         foreach (self::requiredTextColumns($pdo, $table) as $column) {
             if (!isset($alreadyListed[strtolower($column)]) && preg_match('/^[A-Za-z0-9_]+$/', $column) === 1) {
-                $columns .= ", `{$column}`";
-                $values  .= ", ''";
+                $missing[] = $column;
             }
         }
 
-        return ['columns' => $columns, 'values' => $values];
+        return $missing;
     }
 
     /** @return list<string> */
