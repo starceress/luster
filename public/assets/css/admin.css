@@ -2195,3 +2195,42 @@ div:has(> .mem-table) { overflow-x: visible !important; }
 .import-wizard .composer-footer { flex-direction: column-reverse; align-items: stretch; }
 .import-wizard .composer-footer .btn { justify-content: center; }
 }
+
+/* ---- SPACING UTILITIES -------------------------------- */
+/* Use these in templates instead of style="margin...". They're last in the file on purpose: an
+   inline style beat every rule, and coming last lets these beat earlier rules of the same
+   weight. A more specific rule (.card-body > p) still wins, so check a swap's computed margin.
+   Steps: xs .25rem, sm .5rem, md .75rem, lg 1rem, xl 1.25rem, 2xl 1.5rem. Add a step here
+   rather than a new one-off margin class. */
+
+.m-0 { margin: 0; }
+
+.mt-0 { margin-top: 0; }
+
+.mt-xs { margin-top: .25rem; }
+
+.mt-sm { margin-top: .5rem; }
+
+.mt-md { margin-top: .75rem; }
+
+.mt-lg { margin-top: 1rem; }
+
+.mt-xl { margin-top: 1.25rem; }
+
+.mt-2xl { margin-top: 1.5rem; }
+
+.mb-0 { margin-bottom: 0; }
+
+.mb-xs { margin-bottom: .25rem; }
+
+.mb-sm { margin-bottom: .5rem; }
+
+.mb-md { margin-bottom: .75rem; }
+
+.mb-lg { margin-bottom: 1rem; }
+
+.mb-xl { margin-bottom: 1.25rem; }
+
+.mb-2xl { margin-bottom: 1.5rem; }
+
+.ml-auto { margin-left: auto; }
