@@ -202,6 +202,7 @@ Luster includes a few things made by other people. Each keeps its own license:
   SIL Open Font License 1.1, in `public/assets/fonts/OFL.txt`.
 - **The admin panel's icons** come from these sets. Their licenses are copied below.
   - [Lucide](https://lucide.dev/): Copyright (c) 2026 Lucide Icons and Contributors (ISC License)
+    Its Feather-derived icons, including `database`, also carry: Copyright (c) 2013-present Cole Bemis (MIT License)
   - [Feather](https://feathericons.com/): Copyright (c) 2013-2023 Cole Bemis (MIT License)
   - [Heroicons](https://heroicons.com/): Copyright (c) Tailwind Labs, Inc. (MIT License)
   - [Tabler Icons](https://tabler.io/icons): Copyright (c) 2020-2026 Paweł Kuna (MIT License)
@@ -221,7 +222,7 @@ Luster includes a few things made by other people. Each keeps its own license:
 > ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 > OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
-**MIT License** (Feather, Heroicons, Tabler Icons, Phosphor)
+**MIT License** (Lucide's Feather-derived icons, Feather, Heroicons, Tabler Icons, Phosphor)
 
 > Permission is hereby granted, free of charge, to any person obtaining a copy
 > of this software and associated documentation files (the "Software"), to deal
