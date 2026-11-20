@@ -5,7 +5,7 @@
 
  Loads a mysqldump .sql file into temporary tables so import
  adapters can run against the dump data without a live source
- database. Only CREATE TABLE and INSERT statements are executed;
+ database. Only CREATE TABLE, INSERT and REPLACE INTO statements are executed;
  all other SQL (DROP, ALTER, SET, GRANT, etc.) is silently
  discarded for security. Table names are prefixed to avoid
  collisions, and cleanup() drops them all after the import.
@@ -23,8 +23,8 @@ namespace Luster\Import;
  * Loads a mysqldump .sql file into temporary tables so import adapters can run
  * queries against the dump data without a live source database connection.
  *
- * Only CREATE TABLE (column-definition form) and INSERT … VALUES (literal-only)
- * statements are executed; every other SQL statement (DROP, ALTER, SET, GRANT,
+ * Only CREATE TABLE (column-definition form) and INSERT/REPLACE INTO … VALUES
+ * (literal-only) statements are executed; every other SQL statement (DROP, ALTER, SET, GRANT,
  * etc.) is silently discarded for security. Table names are prefixed to avoid
  * collisions with Luster's own tables. cleanup() drops all temp tables created
  * by a previous load() call.
@@ -124,7 +124,10 @@ final class SqlDumpLoader
                 continue;
             }
 
-            if (preg_match('/^INSERT\s+(?:IGNORE\s+)?INTO\s+[`"]?([a-zA-Z0-9_]+)[`"]?/i', $stmt, $m)) {
+            // REPLACE INTO is what mysqldump --replace writes for every row. In a table
+            // this load just made it adds rows exactly as INSERT does, and it can only
+            // ever touch these temp tables.
+            if (preg_match('/^(?:INSERT\s+(?:IGNORE\s+)?|REPLACE\s+)INTO\s+[`"]?([a-zA-Z0-9_]+)[`"]?/i', $stmt, $m)) {
                 $origName = $m[1];
                 // Every way out below without the rows going in adds them here.
                 $rows = self::rowsIn($stmt);
@@ -182,7 +185,13 @@ final class SqlDumpLoader
                     $this->refusedRows += max(0, $rows - $landed);
                 } else {
                     if (isset($held[$origName])) {
-                        $held[$origName] += $added;
+                        // A REPLACE's count isn't how much the table grew (a row it
+                        // replaces counts too, twice on MySQL), so the table is counted
+                        // instead. A row the file itself replaced isn't refused: the file
+                        // says that's how the table ends up.
+                        $held[$origName] = preg_match('/^REPLACE\b/i', $stmt)
+                            ? (self::countRows($pdo, $tempPrefix . $origName) ?? $held[$origName] + $added)
+                            : $held[$origName] + $added;
                     }
                     if (preg_match('/^INSERT\s+IGNORE\b/i', $stmt)) {
                         // INSERT IGNORE skips a bad row instead of refusing, and only
@@ -190,6 +199,14 @@ final class SqlDumpLoader
                         $this->refusedRows += max(0, $rows - $added);
                     }
                 }
+                continue;
+            }
+
+            // Any other way of adding rows (INSERT DELAYED, INSERT LOW_PRIORITY, REPLACE
+            // without INTO) isn't run, and its rows are counted so they aren't lost
+            // without a word. mysqldump writes none of these.
+            if (preg_match('/^(?:INSERT|REPLACE)\b/i', $stmt)) {
+                $this->refusedRows += self::rowsIn($stmt);
             }
             // All other statement types are silently discarded.
         }
