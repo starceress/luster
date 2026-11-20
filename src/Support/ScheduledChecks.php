@@ -68,7 +68,7 @@ final class ScheduledChecks
     public const UPDATE_RETRY_AFTER = 86400;   // a day after an update email that didn't go
 
     /** The jobs, in the order they go when they've been due for equally long. */
-    private const JOBS = ['overdue', 'digest', 'update_fetch', 'update_email'];
+    public const JOBS = ['overdue', 'digest', 'update_fetch', 'update_email'];
 
     /** The jobs that can send an email. */
     private const EMAIL_JOBS = ['overdue', 'digest', 'update_email'];

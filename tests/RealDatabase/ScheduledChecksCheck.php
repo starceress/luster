@@ -9,6 +9,7 @@ use Luster\Core\PendingItemsDigest;
 use Luster\Core\UpdateChecker;
 use Luster\Repositories\ListingRepo;
 use Luster\Repositories\SiteSettingsRepo;
+use Luster\Support\CheckingLink;
 use Luster\Support\ScheduledChecks;
 use Luster\Support\VisitorChecks;
 
@@ -27,6 +28,10 @@ use Luster\Support\VisitorChecks;
  * as a visitor, nothing when nothing's due, nothing when switched off in Settings.
  * Before it, every embed on the stand-in host page carries the script tag that asks
  * for it while a check is due, and after it, with nothing due, none does.
+ *
+ * The checking link (public/cron/run.php), as a scheduling site opens it: the link
+ * Settings shows runs a due check and says so in JSON, and without its token, with a
+ * wrong one, or after "Make a New Link", it's turned away.
  *
  * And the scheduled task (public/cron.php) runs a due check and records that it ran.
  *
@@ -47,6 +52,7 @@ final class ScheduledChecksCheck
         'scheduled_checks_last_trigger',
         'scheduled_checks_next_due',
         VisitorChecks::SWITCH,
+        CheckingLink::TOKEN, // "Make a New Link" changes it
         'stale_days',   // the Notifications form saves these too
         'overdue_days',
     ];
@@ -69,6 +75,7 @@ final class ScheduledChecksCheck
             }
             self::nextDueRace($report, $server, $site);
             self::visits($report, $site, (int) ($ids['listing'] ?? 0));
+            self::checkingLink($report, $site);
         } finally {
             foreach ($saved as $key => $value) {
                 $value === false ? self::remove($site, $key) : self::set($site, $key, $value);
@@ -299,6 +306,121 @@ final class ScheduledChecksCheck
                 && $stopped['scheduled_checks_next_due'] === false,
             json_encode(['saved' => $page->status, 'settings' => $stopped]),
         );
+    }
+
+    /**
+     * The checking link over HTTP. The real Settings page shows it (making its token the
+     * first time), and opened with that token it runs the due overdue check as the link
+     * and answers JSON saying so. Without a token, or with a wrong one, it's a 403 and
+     * nothing runs. "Make a New Link" on the real Notifications form makes a new token:
+     * the old link is turned away and the new one works. Settings then says the link
+     * ran last.
+     */
+    private static function checkingLink(Report $report, LusterSite $site): void
+    {
+        self::set($site, 'overdue_notify_enabled', '1');
+        self::set($site, 'pending_digest_enabled', '0');
+        self::set($site, 'update_email_notify', '0');
+
+        $settings = $site->browser->get('/public/admin/settings');
+        $shown    = preg_match('#/cron/run\.php\?token=([0-9a-f]{32})#', $settings->body, $found) === 1 ? $found[1] : '';
+        $report->check(
+            'Settings > Notifications shows the checking link, with its token',
+            $shown !== '' && $shown === self::read($site, [CheckingLink::TOKEN])[CheckingLink::TOKEN],
+            $settings->excerpt(),
+        );
+
+        // Opening an admin page runs the checks too (as the signed-in admin), so the
+        // overdue check is made due again only now, for the link to find.
+        foreach (['overdue_notify_last_sent', 'scheduled_checks_last_trigger'] as $key) {
+            self::remove($site, $key);
+        }
+
+        $none  = self::openLink($site, null);
+        $wrong = self::openLink($site, str_repeat('0', 32));
+        $report->check(
+            'the checking link without its token, or with a wrong one, is turned away and runs nothing',
+            $none['status'] === 403 && $wrong['status'] === 403
+                && str_contains($none['body'], 'Forbidden')
+                && self::read($site, ['scheduled_checks_last_trigger'])['scheduled_checks_last_trigger'] === false,
+            json_encode(['none' => $none, 'wrong' => $wrong]),
+        );
+
+        $before = time();
+        $ran    = self::openLink($site, $shown);
+        $json   = json_decode($ran['body'], true);
+        $after  = self::read($site, ['scheduled_checks_last_trigger', 'overdue_notify_last_sent']);
+        $report->check(
+            'opened with its token, the checking link runs the due check as the link and says so',
+            $ran['status'] === 200
+                && str_starts_with($ran['type'], 'application/json')
+                && str_contains($ran['cache'], 'no-store')
+                && !$ran['cookie']
+                && is_array($json) && ($json['ok'] ?? false) === true && array_key_exists('overdue', (array) ($json['ran'] ?? []))
+                && $after['scheduled_checks_last_trigger'] === 'link'
+                && is_string($after['overdue_notify_last_sent']) && (int) $after['overdue_notify_last_sent'] >= $before,
+            json_encode(['response' => $ran, 'after' => $after]),
+        );
+
+        $site->browser->get('/public/admin/settings');
+        $page = $site->browser->post('/public/admin/settings/notifications', [
+            'update_email_notify'    => '0',
+            'pending_digest_enabled' => '0',
+            'overdue_notify_enabled' => '1',
+            'stale_days'             => '45',
+            'overdue_days'           => '55',
+            VisitorChecks::SWITCH    => '1',
+            'new_checking_link'      => '1',
+        ]);
+        $new     = (string) self::read($site, [CheckingLink::TOKEN])[CheckingLink::TOKEN];
+        $old     = self::openLink($site, $shown);
+        $current = self::openLink($site, $new);
+        $report->check(
+            '"Make a New Link" turns the old checking link away, and the new one works',
+            $new !== $shown && preg_match('/^[0-9a-f]{32}$/', $new) === 1
+                && $old['status'] === 403 && $current['status'] === 200
+                && str_contains($page->body, 'Your checking link is new'),
+            json_encode(['saved' => $page->status, 'old' => $old['status'], 'new' => $current['status']]),
+        );
+
+        $card = $site->browser->get('/public/admin/settings');
+        $report->check(
+            'Settings says the checks last ran by the checking link',
+            str_contains($card->text(), 'by your checking link'),
+            $card->excerpt(),
+        );
+    }
+
+    /**
+     * One GET of public/cron/run.php, as a scheduling site opens it: no cookies, and
+     * the token, or none.
+     *
+     * @return array{status: int, type: string, cache: string, cookie: bool, body: string}
+     */
+    private static function openLink(LusterSite $site, ?string $token): array
+    {
+        $headers = [];
+        $curl    = curl_init($site->url . '/public/cron/run.php' . ($token === null ? '' : '?token=' . rawurlencode($token)));
+        curl_setopt_array($curl, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT        => 120,
+            CURLOPT_HEADERFUNCTION => static function ($curl, string $line) use (&$headers): int {
+                $parts = explode(':', $line, 2);
+                if (count($parts) === 2) {
+                    $headers[strtolower(trim($parts[0]))] = trim($parts[1]);
+                }
+                return strlen($line);
+            },
+        ]);
+        $body = curl_exec($curl);
+
+        return [
+            'status' => (int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE),
+            'type'   => $headers['content-type'] ?? '',
+            'cache'  => $headers['cache-control'] ?? '',
+            'cookie' => isset($headers['set-cookie']),
+            'body'   => is_string($body) ? $body : '',
+        ];
     }
 
     /**

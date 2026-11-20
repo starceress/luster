@@ -811,7 +811,13 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
           </div>
 
           <div class="card-body">
-            <div class="section-label">Checking for Emails to Send</div>
+            <div class="section-label">How These Emails Get Sent</div>
+
+            <?php if (($cfg['owner_email'] ?? '') === ''): ?>
+              <div class="callout callout-warn" style="margin-bottom:1rem">There's no Contact Email yet, so none of these emails can be sent. Add one under <a href="#panel-general" class="link">General</a>.</div>
+            <?php endif; ?>
+
+            <p>Luster checks for these emails when you're signed in here and when people visit your fanlistings. Last checked: <strong><?= View::e($checks_last ?? 'Not yet') ?></strong>.</p>
 
             <div class="field-row">
               <label class="field-label" for="notif-visitor-checks">Visitors</label>
@@ -822,7 +828,33 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
                          <?= ($site_settings['scheduled_visitor_trigger'] ?? '1') === '1' ? 'checked' : '' ?>>
                   <span class="toggle-label">Let visits to my site check for these emails.</span>
                 </label>
-                <p class="form-hint">When one of these emails is due, the next visit to a page with your Luster lists or forms quietly starts the check, after that page has finished loading. Turn this off and Luster only checks when you're signed in here, or when your scheduled task runs.</p>
+                <p class="form-hint">When one of these emails is due, the next visit to a page with your Luster lists or forms quietly starts the check, after that page has finished loading. Turn this off and Luster only checks when you're signed in here, or when your checking link or scheduled task runs.</p>
+              </div>
+            </div>
+
+            <div class="field-row">
+              <label class="field-label">Checking Link</label>
+              <div>
+                <p class="form-hint" style="margin-top:0">On a quiet site, visits can be days apart. For a check every day, give this link to a free scheduling site, like cron-job.org, and set it to open the link once a day.</p>
+                <?php if (($checking_link ?? '') !== ''): ?>
+                  <div class="readonly-field embed-snippet"><?= View::e($checking_link) ?></div>
+                  <div class="actions-row actions-row--wrap" style="margin-top:.5rem">
+                    <button type="button" class="btn btn-secondary btn-sm embed-copy-btn" data-copy="<?= View::e($checking_link) ?>">Copy Link</button>
+                    <button type="submit" name="new_checking_link" value="1" class="btn btn-quaternary btn-sm">Make a New Link</button>
+                  </div>
+                  <p class="form-hint">Keep it to yourself: anyone with it can start the checks, though they can't see or change anything. Making a new link stops the old one working, and saves the settings above too.</p>
+                <?php else: ?>
+                  <p class="form-hint text-warn">Your checking link couldn't be shown just now. Reload this page to try again.</p>
+                <?php endif; ?>
+              </div>
+            </div>
+
+            <div class="field-row">
+              <label class="field-label">Scheduled Task</label>
+              <div>
+                <p class="form-hint" style="margin-top:0">If your host lets you run scheduled tasks, you can use one instead, once a day. In cPanel, under <strong>Cron Jobs</strong>, the command is:</p>
+                <div class="readonly-field embed-snippet">php <?= View::e($cron_script ?? '') ?></div>
+                <p class="form-hint">In Plesk, under <strong>Scheduled Tasks</strong>, choose <strong>Run a PHP script</strong> and give it this path: <code><?= View::e($cron_script ?? '') ?></code></p>
               </div>
             </div>
           </div>

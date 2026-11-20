@@ -61,6 +61,7 @@ use Luster\Support\JoinedListingRowRenderer;
 use Luster\Support\ListingRowRenderer;
 use Luster\Support\MemberStatsService;
 use Luster\Support\VisitorChecks;
+use Luster\Support\CheckingLink;
 use RuntimeException;
 
 /**
@@ -1826,8 +1827,28 @@ final class SettingsController extends AdminController
             'update_email_notify',
             'pending_digest_enabled',
             'scheduled_visitor_trigger',
+            'scheduled_checks_last_run',
+            'scheduled_checks_last_trigger',
             'admin_default_theme',
         ]);
+
+        // Notifications > How These Emails Get Sent: the checking link (its token is made
+        // the first time it's shown) and when the checks last ran. A token that can't be
+        // read or saved just leaves the link out for now, never the whole page, and a
+        // failed read never makes a new one (CheckingLink::token()).
+        try {
+            $checkingLink = CheckingLink::url(
+                (string) $this->app->getConfig()->get('app_url', ''),
+                CheckingLink::token($siteRepo),
+            );
+        } catch (\Throwable) {
+            $checkingLink = '';
+        }
+        $checksLast = CheckingLink::lastChecked(
+            $siteSettings['scheduled_checks_last_run'] ?? null,
+            $siteSettings['scheduled_checks_last_trigger'] ?? null,
+            time(),
+        );
 
         // Detect community skin files in public/assets/css/skins/
         $skinsDir      = LUSTER_BASE . '/public/assets/css/skins';
@@ -1856,6 +1877,10 @@ final class SettingsController extends AdminController
             'spam_rules'           => (new BlacklistController($this->app))->rulesData(),
             'my_ip'                => $request->ip(),
             'site_settings'        => $siteSettings,
+            'checking_link'        => $checkingLink,
+            'checks_last'          => $checksLast,
+            // The scheduled task's command, with this install's real path.
+            'cron_script'          => str_replace('\\', '/', LUSTER_BASE) . '/public/cron.php',
             'community_skins'      => $communitySkins,
             'success'              => $success,
             'error'                => $error,
@@ -2669,7 +2694,8 @@ final class SettingsController extends AdminController
      * Saves the notification and stale-listing settings: update email flag,
      * pending digest toggle, overdue notification toggle, stale threshold
      * (days), overdue threshold (days), and whether visitors start the checks
-     * (VisitorChecks::SWITCH).
+     * (VisitorChecks::SWITCH). Its "Make a New Link" button also makes a new checking
+     * link token (CheckingLink), so the old link stops working.
      */
     public function saveNotifications(Request $request, array $params): Response
     {
@@ -2688,14 +2714,21 @@ final class SettingsController extends AdminController
         // A switch turned on or off moves when the next check is due.
         $this->app->scheduledChecks()->writeNextDue();
 
+        $newLink = $request->post('new_checking_link') === '1';
+        if ($newLink) {
+            CheckingLink::newToken($siteSettings);
+        }
+
         (new ActivityRepo($db))->log(
             (int) $session->get('lstr_admin_id'),
             'settings.save',
-            'Notification settings updated',
+            $newLink ? 'Notification settings updated, and a new checking link made' : 'Notification settings updated',
             $request->ip(),
         );
 
-        $session->set('lstr_flash_success', 'Notification settings saved.');
+        $session->set('lstr_flash_success', $newLink
+            ? 'Notification settings saved. Your checking link is new: give the new one to your scheduling site, because the old one no longer works.'
+            : 'Notification settings saved.');
         return Response::redirect($baseUrl . '/admin/settings#panel-notifications');
     }
 
