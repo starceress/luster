@@ -176,7 +176,7 @@ $srcBadge = static function (string $key) use ($ct): string {
         <!-- ── Past Fanlistings ── -->
         <div class="tpl-group-section" data-tpl-group="past-owned" <?= $_grp('past-owned') ?>>
           <div class="section-label">Past Fanlistings <?= $srcBadge('past_owned_template') ?></div>
-          <p class="form-hint" style="margin-bottom:.75rem">Used by the Past Fanlistings view (Closed + Adopted Out combined). Independent from the Owned Listings template above, so Past can look different from your current/upcoming/pending list.</p>
+          <p class="form-hint mb-md">Used by the Past Fanlistings view (Closed + Adopted Out combined). Independent from the Owned Listings template above, so Past can look different from your current/upcoming/pending list.</p>
           <div class="field-group">
             <textarea name="past_owned_template" id="past_owned_template" class="form form-mono" spellcheck="false"><?= View::e($pastOwnedVal) ?></textarea>
           </div>
@@ -189,7 +189,7 @@ $srcBadge = static function (string $key) use ($ct): string {
         <!-- ── Latest Owned ── -->
         <div class="tpl-group-section" data-tpl-group="latest-owned" <?= $_grp('latest-owned') ?>>
           <div class="section-label">Latest Owned <?= $srcBadge('latest_listing_template') ?></div>
-          <p class="form-hint" style="margin-bottom:.75rem">Used by the Latest Owned embed. Styles the most recently opened listing.</p>
+          <p class="form-hint mb-md">Used by the Latest Owned embed. Styles the most recently opened listing.</p>
           <div class="field-group">
             <textarea name="latest_listing_template" id="latest_listing_template" class="form form-mono" spellcheck="false"><?= View::e($latestVal) ?></textarea>
           </div>
@@ -202,7 +202,7 @@ $srcBadge = static function (string $key) use ($ct): string {
         <!-- ── Random Owned ── -->
         <div class="tpl-group-section" data-tpl-group="random-owned" <?= $_grp('random-owned') ?>>
           <div class="section-label">Random Owned <?= $srcBadge('random_listing_template') ?></div>
-          <p class="form-hint" style="margin-bottom:.75rem">Used by the Random Owned embed. Styles one listing chosen at random from your active pool.</p>
+          <p class="form-hint mb-md">Used by the Random Owned embed. Styles one listing chosen at random from your active pool.</p>
           <div class="field-group">
             <textarea name="random_listing_template" id="random_listing_template" class="form form-mono" spellcheck="false"><?= View::e($randomVal) ?></textarea>
           </div>
@@ -215,7 +215,7 @@ $srcBadge = static function (string $key) use ($ct): string {
         <!-- ── Collective Update Membership Form ── -->
         <div class="tpl-group-section" data-tpl-group="collective-update-form" <?= $_grp('collective-update-form') ?>>
           <div class="section-label">Collective Update Membership Form <?= $srcBadge('collective_update_form_template') ?></div>
-          <p class="form-hint" style="margin-bottom:.75rem">Used by the Collective Update Membership Form embed. Controls the email-request step (Step 1) that sends a verification link. The update form (Step 2) is rendered automatically and is not customisable here.</p>
+          <p class="form-hint mb-md">Used by the Collective Update Membership Form embed. Controls the email-request step (Step 1) that sends a verification link. The update form (Step 2) is rendered automatically and is not customisable here.</p>
           <div class="field-group">
             <textarea name="collective_update_form_template" id="collective_update_form_template" class="form form-mono" spellcheck="false"><?= View::e($collectiveUpdateFormVal) ?></textarea>
           </div>
@@ -240,7 +240,7 @@ $srcBadge = static function (string $key) use ($ct): string {
         <!-- ── Latest Joined ── -->
         <div class="tpl-group-section" data-tpl-group="latest-joined" <?= $_grp('latest-joined') ?>>
           <div class="section-label">Latest Joined <?= $srcBadge('latest_joined_listing_template') ?></div>
-          <p class="form-hint" style="margin-bottom:.75rem">Used by the Latest Joined Listing embed. Styles the most recently joined active, approved listing.</p>
+          <p class="form-hint mb-md">Used by the Latest Joined Listing embed. Styles the most recently joined active, approved listing.</p>
           <div class="field-group">
             <textarea name="latest_joined_listing_template" id="latest_joined_listing_template" class="form form-mono" spellcheck="false"><?= View::e($latestJoinedVal) ?></textarea>
           </div>
@@ -253,7 +253,7 @@ $srcBadge = static function (string $key) use ($ct): string {
         <!-- ── Random Joined ── -->
         <div class="tpl-group-section" data-tpl-group="random-joined" <?= $_grp('random-joined') ?>>
           <div class="section-label">Random Joined <?= $srcBadge('random_joined_listing_template') ?></div>
-          <p class="form-hint" style="margin-bottom:.75rem">Used by the Random Joined Listing embed. Styles one joined listing chosen at random from your active, approved pool.</p>
+          <p class="form-hint mb-md">Used by the Random Joined Listing embed. Styles one joined listing chosen at random from your active, approved pool.</p>
           <div class="field-group">
             <textarea name="random_joined_listing_template" id="random_joined_listing_template" class="form form-mono" spellcheck="false"><?= View::e($randomJoinedVal) ?></textarea>
           </div>
@@ -278,7 +278,7 @@ $srcBadge = static function (string $key) use ($ct): string {
         <!-- ── Codes ── -->
         <div class="tpl-group-section" data-tpl-group="codes" <?= $_grp('codes') ?>>
           <div class="section-label">Codes <?= $srcBadge('collective_codes_template') ?></div>
-          <p class="form-hint" style="margin-bottom:.75rem">Controls how collective-wide fan codes (codes with no fanlisting assigned) are displayed. Use <code>{each_size_group}&hellip;{/each_size_group}</code> to group codes by dimensions, or a single <code>{each_code}&hellip;{/each_code}</code> loop for a flat gallery.</p>
+          <p class="form-hint mb-md">Controls how collective-wide fan codes (codes with no fanlisting assigned) are displayed. Use <code>{each_size_group}&hellip;{/each_size_group}</code> to group codes by dimensions, or a single <code>{each_code}&hellip;{/each_code}</code> loop for a flat gallery.</p>
 
           <div class="field-row" style="margin-bottom: 1em">
             <label class="field-label" for="ct-cs-style">Toggle style</label>
@@ -315,7 +315,7 @@ $srcBadge = static function (string $key) use ($ct): string {
         <!-- ── Code Donation Form ── -->
         <div class="tpl-group-section" data-tpl-group="codes-form" <?= $_grp('codes-form') ?>>
           <div class="section-label">Code Donation Form <?= $srcBadge('collective_codes_submit_form_template') ?></div>
-          <p class="form-hint" style="margin-bottom:.75rem">Controls the layout of the code donation form shown by the collective Code Donation embed. Use the tokens on the right to arrange fields. Leave blank to use the built-in form.</p>
+          <p class="form-hint mb-md">Controls the layout of the code donation form shown by the collective Code Donation embed. Use the tokens on the right to arrange fields. Leave blank to use the built-in form.</p>
           <div class="field-group">
             <textarea name="collective_codes_submit_form_template" id="collective_codes_submit_form_template" class="form form-mono" spellcheck="false"><?= View::e($collectiveCodesSubmitFormVal) ?></textarea>
           </div>
@@ -328,7 +328,7 @@ $srcBadge = static function (string $key) use ($ct): string {
         <!-- ── Affiliates ── -->
         <div class="tpl-group-section" data-tpl-group="affiliates" <?= $_grp('affiliates') ?>>
           <div class="section-label">Affiliates <?= $srcBadge('collective_affiliates_section_template') ?></div>
-          <p class="form-hint" style="margin-bottom:.75rem">Controls the full affiliates section on <code>/affiliates</code> and the collective affiliates embed. Use <code>{each_affiliate}&hellip;{/each_affiliate}</code> to design each row yourself.</p>
+          <p class="form-hint mb-md">Controls the full affiliates section on <code>/affiliates</code> and the collective affiliates embed. Use <code>{each_affiliate}&hellip;{/each_affiliate}</code> to design each row yourself.</p>
 
           <div class="field-row" style="margin-bottom: 1em">
             <label class="field-label" for="ct-aff-style">Toggle style</label>
@@ -365,7 +365,7 @@ $srcBadge = static function (string $key) use ($ct): string {
         <!-- ── Affiliate Application ── -->
         <div class="tpl-group-section" data-tpl-group="affiliate-form" <?= $_grp('affiliate-form') ?>>
           <div class="section-label">Affiliate Application <?= $srcBadge('collective_affiliate_apply_form_template') ?></div>
-          <p class="form-hint" style="margin-bottom:.75rem">Controls the layout of the collective affiliate application form. Use the tokens on the right to arrange fields. This template is used by the affiliate-apply embed in collective mode.</p>
+          <p class="form-hint mb-md">Controls the layout of the collective affiliate application form. Use the tokens on the right to arrange fields. This template is used by the affiliate-apply embed in collective mode.</p>
           <div class="field-group">
             <textarea name="collective_affiliate_apply_form_template" id="collective_affiliate_apply_form_template" class="form form-mono" spellcheck="false"><?= View::e($affApplyFormVal) ?></textarea>
           </div>
@@ -378,7 +378,7 @@ $srcBadge = static function (string $key) use ($ct): string {
         <!-- ── Contact Form ── -->
         <div class="tpl-group-section" data-tpl-group="contact" <?= $_grp('contact') ?>>
           <div class="section-label">Contact Form <?= $srcBadge('collective_contact_form_template') ?></div>
-          <p class="form-hint" style="margin-bottom:.75rem">Controls the layout of the collective contact form. Use the tokens on the right to arrange fields. Leave blank to use the built-in form.</p>
+          <p class="form-hint mb-md">Controls the layout of the collective contact form. Use the tokens on the right to arrange fields. Leave blank to use the built-in form.</p>
           <div class="field-group">
             <textarea name="collective_contact_form_template" id="collective_contact_form_template" class="form form-mono" spellcheck="false"><?= View::e($contactFormVal) ?></textarea>
           </div>
@@ -391,7 +391,7 @@ $srcBadge = static function (string $key) use ($ct): string {
         <!-- ── KIM List ── -->
         <div class="tpl-group-section" data-tpl-group="kim-overview" <?= $_grp('kim-overview') ?>>
           <div class="section-label">KIM List <?= $srcBadge('collective_kim_list_overview_template') ?></div>
-          <p class="form-hint" style="margin-bottom:.75rem">Controls the layout of the public KIM list (<code>/kim/list</code>). Use <code>{each_kim_listing}&hellip;{/each_kim_listing}</code> to design each fanlisting row.</p>
+          <p class="form-hint mb-md">Controls the layout of the public KIM list (<code>/kim/list</code>). Use <code>{each_kim_listing}&hellip;{/each_kim_listing}</code> to design each fanlisting row.</p>
           <div class="field-group">
             <textarea name="collective_kim_list_overview_template" id="collective_kim_list_overview_template" class="form form-mono" spellcheck="false"><?= View::e($kimListOverviewVal) ?></textarea>
           </div>
@@ -404,7 +404,7 @@ $srcBadge = static function (string $key) use ($ct): string {
         <!-- ── KIM Subject View ── -->
         <div class="tpl-group-section" data-tpl-group="kim-subject" <?= $_grp('kim-subject') ?>>
           <div class="section-label">KIM Subject View <?= $srcBadge('collective_kim_list_subject_template') ?></div>
-          <p class="form-hint" style="margin-bottom:.75rem">Controls the layout of the KIM member list for a single fanlisting (<code>/kim/list/{id}</code>). Use <code>{each_kim_member}&hellip;{/each_kim_member}</code> to design each member row.</p>
+          <p class="form-hint mb-md">Controls the layout of the KIM member list for a single fanlisting (<code>/kim/list/{id}</code>). Use <code>{each_kim_member}&hellip;{/each_kim_member}</code> to design each member row.</p>
           <div class="field-group">
             <textarea name="collective_kim_list_subject_template" id="collective_kim_list_subject_template" class="form form-mono" spellcheck="false"><?= View::e($kimListSubjectVal) ?></textarea>
           </div>
@@ -417,7 +417,7 @@ $srcBadge = static function (string $key) use ($ct): string {
         <!-- ── KIM Sign-Up Form ── -->
         <div class="tpl-group-section" data-tpl-group="kim-signup" <?= $_grp('kim-signup') ?>>
           <div class="section-label">KIM Sign-Up Form <?= $srcBadge('kim_signup_form_template') ?></div>
-          <p class="form-hint" style="margin-bottom:.75rem">Controls the layout of the KIM (Keep In Mind) sign-up form. Use the tokens on the right to arrange fields.</p>
+          <p class="form-hint mb-md">Controls the layout of the KIM (Keep In Mind) sign-up form. Use the tokens on the right to arrange fields.</p>
           <div class="field-group">
             <textarea name="kim_signup_form_template" id="kim_signup_form_template" class="form form-mono" spellcheck="false"><?= View::e($kimSignupFormVal) ?></textarea>
           </div>
@@ -430,7 +430,7 @@ $srcBadge = static function (string $key) use ($ct): string {
         <!-- ── KIM Update Form ── -->
         <div class="tpl-group-section" data-tpl-group="kim-update" <?= $_grp('kim-update') ?>>
           <div class="section-label">KIM Update Form <?= $srcBadge('kim_update_form_template') ?></div>
-          <p class="form-hint" style="margin-bottom:.75rem">Controls the layout of the KIM update form. Use the tokens on the right to arrange fields. Leave blank to use the built-in form.</p>
+          <p class="form-hint mb-md">Controls the layout of the KIM update form. Use the tokens on the right to arrange fields. Leave blank to use the built-in form.</p>
           <div class="field-group">
             <textarea name="kim_update_form_template" id="kim_update_form_template" class="form form-mono" spellcheck="false"><?= View::e($kimUpdateFormVal) ?></textarea>
           </div>
@@ -443,7 +443,7 @@ $srcBadge = static function (string $key) use ($ct): string {
         <!-- ── KIM Reset Form ── -->
         <div class="tpl-group-section" data-tpl-group="kim-reset" <?= $_grp('kim-reset') ?>>
           <div class="section-label">KIM Reset Form <?= $srcBadge('kim_reset_form_template') ?></div>
-          <p class="form-hint" style="margin-bottom:.75rem">Controls only the email-entry step. The step where a member actually sets their new password is fixed and cannot be customized. Leave blank to use the built-in form.</p>
+          <p class="form-hint mb-md">Controls only the email-entry step. The step where a member actually sets their new password is fixed and cannot be customized. Leave blank to use the built-in form.</p>
           <div class="field-group">
             <textarea name="kim_reset_form_template" id="kim_reset_form_template" class="form form-mono" spellcheck="false"><?= View::e($kimResetFormVal) ?></textarea>
           </div>
@@ -456,7 +456,7 @@ $srcBadge = static function (string $key) use ($ct): string {
         <!-- ── Adoption ── -->
         <div class="tpl-group-section" data-tpl-group="adoption" <?= $_grp('adoption') ?>>
           <div class="section-label">Collective Adoption Form <?= $srcBadge('collective_adoption_form_template') ?></div>
-          <p class="form-hint" style="margin-bottom:.75rem">Controls the layout of the collective adoption application form. Use the tokens on the right to arrange fields. Requires the Adoption add-on.</p>
+          <p class="form-hint mb-md">Controls the layout of the collective adoption application form. Use the tokens on the right to arrange fields. Requires the Adoption add-on.</p>
           <div class="field-group">
             <textarea name="collective_adoption_form_template" id="collective_adoption_form_template" class="form form-mono" spellcheck="false"><?= View::e($adoptionFormVal) ?></textarea>
           </div>
@@ -469,7 +469,7 @@ $srcBadge = static function (string $key) use ($ct): string {
         <!-- ── Wishlist ── -->
         <div class="tpl-group-section" data-tpl-group="wishlist" <?= $_grp('wishlist') ?>>
           <div class="section-label">Wishlist <?= $srcBadge('wishlist_template') ?></div>
-          <p class="form-hint" style="margin-bottom:.75rem">Used by the Wishlist embed. This template is self-contained &mdash; include your own wrapper element.</p>
+          <p class="form-hint mb-md">Used by the Wishlist embed. This template is self-contained &mdash; include your own wrapper element.</p>
           <div class="field-group">
             <textarea name="wishlist_template" id="wishlist_template" class="form form-mono" spellcheck="false"><?= View::e($wishlistVal) ?></textarea>
           </div>
@@ -482,7 +482,7 @@ $srcBadge = static function (string $key) use ($ct): string {
         <!-- ── News Feed ── -->
         <div class="tpl-group-section" data-tpl-group="newsfeed" <?= $_grp('newsfeed') ?>>
           <div class="section-label">News Feed <?= $srcBadge('collective_newsfeed_template') ?></div>
-          <p class="form-hint" style="margin-bottom:.75rem">Used by the collective News Feed embed. Wrap each entry in <code>{each_newsfeed_entry}&hellip;{/each_newsfeed_entry}</code> &mdash; the outer wrapper and pagination are added automatically.</p>
+          <p class="form-hint mb-md">Used by the collective News Feed embed. Wrap each entry in <code>{each_newsfeed_entry}&hellip;{/each_newsfeed_entry}</code> &mdash; the outer wrapper and pagination are added automatically.</p>
           <div class="field-group">
             <textarea name="collective_newsfeed_template" id="collective_newsfeed_template" class="form form-mono" spellcheck="false"><?= View::e($collectiveUpdatesVal) ?></textarea>
           </div>
@@ -528,7 +528,7 @@ $srcBadge = static function (string $key) use ($ct): string {
       <details class="card chevron" data-token-card data-tpl-group="owned" <?= $_grp('owned') ?>>
         <summary class="chevron-head">Owned Listings Tokens</summary>
         <div class="chevron-body">
-          <p class="form-hint" style="margin-bottom:.75rem" data-token-search-help>Use {each_listing}...{/each_listing} for a flat list. Switch to {each_current}, {each_upcoming}, and {each_pending} for separate sections.</p>
+          <p class="form-hint mb-md" data-token-search-help>Use {each_listing}...{/each_listing} for a flat list. Switch to {each_current}, {each_upcoming}, and {each_pending} for separate sections.</p>
           <table class="et-token-table et-token-table--compact"><tbody>
             <?= $tok('owned_template', '{site_name}',                      '{site_name}',                      'The collective/site name.') ?>
             <?= $tok('owned_template', '{each_listing}{/each_listing}',   '{each_listing}...{/each_listing}',   'Repeats the HTML inside it once for each owned listing shown.') ?>
@@ -593,7 +593,7 @@ $srcBadge = static function (string $key) use ($ct): string {
       <details class="card chevron" data-token-card data-tpl-group="past-owned" <?= $_grp('past-owned') ?>>
         <summary class="chevron-head">Past Fanlistings Tokens</summary>
         <div class="chevron-body">
-          <p class="form-hint" style="margin-bottom:.75rem" data-token-search-help>Use {each_past} for a single combined Closed + Adopted Out list (the default). Switch to {each_closed} and {each_adopted_out} for separate sections instead.</p>
+          <p class="form-hint mb-md" data-token-search-help>Use {each_past} for a single combined Closed + Adopted Out list (the default). Switch to {each_closed} and {each_adopted_out} for separate sections instead.</p>
           <table class="et-token-table et-token-table--compact"><tbody>
             <?= $tok('past_owned_template', '{site_name}',                      '{site_name}',                      'The collective/site name.') ?>
             <?= $tok('past_owned_template', '{each_past}{/each_past}',         '{each_past}...{/each_past}',         'Repeats the HTML inside it once for each Closed + Adopted Out listing, combined in one list. Rows still carry their own real status, so {if_status_closed}/{if_status_adopted_out} work inside it.') ?>
@@ -654,7 +654,7 @@ $srcBadge = static function (string $key) use ($ct): string {
       <details class="card chevron" data-token-card data-tpl-group="latest-owned" <?= $_grp('latest-owned') ?>>
         <summary class="chevron-head">Latest Owned Tokens</summary>
         <div class="chevron-body">
-          <p class="form-hint" style="margin-bottom:.75rem" data-token-search-help>Always renders one listing. Wrap your row design in {each_listing}...{/each_listing} — it is required for tokens to be replaced.</p>
+          <p class="form-hint mb-md" data-token-search-help>Always renders one listing. Wrap your row design in {each_listing}...{/each_listing} — it is required for tokens to be replaced.</p>
           <table class="et-token-table et-token-table--compact"><tbody>
             <?= $tok('latest_listing_template', '{site_name}',                      '{site_name}',                      'The collective/site name.') ?>
             <?= $tok('latest_listing_template', '{each_listing}{/each_listing}',   '{each_listing}...{/each_listing}',   'Wrap your row design inside this. Required for token replacement.') ?>
@@ -697,7 +697,7 @@ $srcBadge = static function (string $key) use ($ct): string {
       <details class="card chevron" data-token-card data-tpl-group="random-owned" <?= $_grp('random-owned') ?>>
         <summary class="chevron-head">Random Owned Tokens</summary>
         <div class="chevron-body">
-          <p class="form-hint" style="margin-bottom:.75rem" data-token-search-help>Always renders one listing. Wrap your row design in {each_listing}...{/each_listing} — it is required for tokens to be replaced.</p>
+          <p class="form-hint mb-md" data-token-search-help>Always renders one listing. Wrap your row design in {each_listing}...{/each_listing} — it is required for tokens to be replaced.</p>
           <table class="et-token-table et-token-table--compact"><tbody>
             <?= $tok('random_listing_template', '{site_name}',                      '{site_name}',                      'The collective/site name.') ?>
             <?= $tok('random_listing_template', '{each_listing}{/each_listing}',   '{each_listing}...{/each_listing}',   'Wrap your row design inside this. Required for token replacement.') ?>
@@ -740,7 +740,7 @@ $srcBadge = static function (string $key) use ($ct): string {
       <details class="card chevron" data-token-card data-tpl-group="collective-update-form" <?= $_grp('collective-update-form') ?>>
         <summary class="chevron-head">Collective Update Membership Form Tokens</summary>
         <div class="chevron-body">
-          <p class="form-hint" style="margin-bottom:.75rem" data-token-search-help>Controls the email-request step only. The update form (Step 2) is rendered automatically.</p>
+          <p class="form-hint mb-md" data-token-search-help>Controls the email-request step only. The update form (Step 2) is rendered automatically.</p>
           <table class="et-token-table et-token-table--compact"><tbody>
             <?= $tok('collective_update_form_template', '{site_name}',         '{site_name}',         'The collective/site name.') ?>
             <?= $tok('collective_update_form_template', '{field_email}',       '{field_email}',       'Email address field with label and input.') ?>
@@ -755,7 +755,7 @@ $srcBadge = static function (string $key) use ($ct): string {
       <details class="card chevron" data-token-card data-tpl-group="joined" <?= $_grp('joined') ?>>
         <summary class="chevron-head">Joined Listings Tokens</summary>
         <div class="chevron-body">
-          <p class="form-hint" style="margin-bottom:.75rem" data-token-search-help>Use {each_joined}...{/each_joined} for a flat list. Use {each_current_joined}...{/each_current_joined} when you want the list to follow category order.</p>
+          <p class="form-hint mb-md" data-token-search-help>Use {each_joined}...{/each_joined} for a flat list. Use {each_current_joined}...{/each_current_joined} when you want the list to follow category order.</p>
           <table class="et-token-table et-token-table--compact"><tbody>
             <?= $tok('joined_template', '{site_name}',                                  '{site_name}',                                  'The collective/site name.') ?>
             <?= $tok('joined_template', '{each_joined}{/each_joined}',                 '{each_joined}...{/each_joined}',                 'Repeats the HTML inside it once for each joined listing. Use this for a simple list.') ?>
@@ -780,7 +780,7 @@ $srcBadge = static function (string $key) use ($ct): string {
       <details class="card chevron" data-token-card data-tpl-group="latest-joined" <?= $_grp('latest-joined') ?>>
         <summary class="chevron-head">Latest Joined Tokens</summary>
         <div class="chevron-body">
-          <p class="form-hint" style="margin-bottom:.75rem" data-token-search-help>Always renders one joined listing. Wrap your row design in {each_joined}...{/each_joined} — it is required for tokens to be replaced.</p>
+          <p class="form-hint mb-md" data-token-search-help>Always renders one joined listing. Wrap your row design in {each_joined}...{/each_joined} — it is required for tokens to be replaced.</p>
           <table class="et-token-table et-token-table--compact"><tbody>
             <?= $tok('latest_joined_listing_template', '{site_name}',                  '{site_name}',                  'The collective/site name.') ?>
             <?= $tok('latest_joined_listing_template', '{each_joined}{/each_joined}', '{each_joined}...{/each_joined}', 'Wrap your row design inside this. Required for token replacement.') ?>
@@ -800,7 +800,7 @@ $srcBadge = static function (string $key) use ($ct): string {
       <details class="card chevron" data-token-card data-tpl-group="random-joined" <?= $_grp('random-joined') ?>>
         <summary class="chevron-head">Random Joined Tokens</summary>
         <div class="chevron-body">
-          <p class="form-hint" style="margin-bottom:.75rem" data-token-search-help>Always renders one joined listing. Wrap your row design in {each_joined}...{/each_joined} — it is required for tokens to be replaced.</p>
+          <p class="form-hint mb-md" data-token-search-help>Always renders one joined listing. Wrap your row design in {each_joined}...{/each_joined} — it is required for tokens to be replaced.</p>
           <table class="et-token-table et-token-table--compact"><tbody>
             <?= $tok('random_joined_listing_template', '{site_name}',                  '{site_name}',                  'The collective/site name.') ?>
             <?= $tok('random_joined_listing_template', '{each_joined}{/each_joined}', '{each_joined}...{/each_joined}', 'Wrap your row design inside this. Required for token replacement.') ?>
@@ -820,7 +820,7 @@ $srcBadge = static function (string $key) use ($ct): string {
       <details class="card chevron" data-token-card data-tpl-group="stats" <?= $_grp('stats') ?>>
         <summary class="chevron-head">Statistics Tokens</summary>
         <div class="chevron-body">
-          <p class="form-hint" style="margin-bottom:.75rem" data-token-search-help>Summary numbers for the whole collective. These are template tokens, not PHP variables for sample pages.</p>
+          <p class="form-hint mb-md" data-token-search-help>Summary numbers for the whole collective. These are template tokens, not PHP variables for sample pages.</p>
           <table class="et-token-table et-token-table--compact"><tbody>
             <?= $tok('collective_stats_template', '{site_name}',         '{site_name}',         'The collective/site name.') ?>
             <?= $tok('collective_stats_template', '{site_url}',          '{site_url}',          'Your website&rsquo;s public address (Website Public URL in Settings).') ?>
@@ -865,7 +865,7 @@ $srcBadge = static function (string $key) use ($ct): string {
       <details class="card chevron" data-token-card data-tpl-group="codes" <?= $_grp('codes') ?>>
         <summary class="chevron-head">Codes  Tokens</summary>
         <div class="chevron-body">
-          <p class="form-hint" style="margin-bottom:.75rem" data-token-search-help>Use {each_size_group}...{/each_size_group} (with an inner {each_code}...{/each_code}) to group codes by dimensions, or a single {each_code}...{/each_code} loop for a flat gallery. Renders codes with no fanlisting assigned.</p>
+          <p class="form-hint mb-md" data-token-search-help>Use {each_size_group}...{/each_size_group} (with an inner {each_code}...{/each_code}) to group codes by dimensions, or a single {each_code}...{/each_code} loop for a flat gallery. Renders codes with no fanlisting assigned.</p>
           <table class="et-token-table et-token-table--compact"><tbody>
             <?= $tok('collective_codes_template', '{site_name}',                          '{site_name}',                          'The collective/site name.') ?>
             <?= $tok('collective_codes_template', '{site_name}', '{site_name}', 'Your website&rsquo;s name (Website Name in Settings). <code>{listing_title}</code> and <code>{listing_subject_or_title}</code> show the same here, and <code>{listing_url}</code> is empty, since this page isn&rsquo;t one listing&rsquo;s.') ?>
@@ -899,7 +899,7 @@ $srcBadge = static function (string $key) use ($ct): string {
       <details class="card chevron" data-token-card data-tpl-group="codes-form" <?= $_grp('codes-form') ?>>
         <summary class="chevron-head">Code Donation Form Tokens</summary>
         <div class="chevron-body">
-          <p class="form-hint" style="margin-bottom:.75rem" data-token-search-help>Controls the layout of the collective code donation form. Leave the template blank to use the built-in form. Field tokens output the full label + input block; <code>_input</code> variants output just the raw input element.</p>
+          <p class="form-hint mb-md" data-token-search-help>Controls the layout of the collective code donation form. Leave the template blank to use the built-in form. Field tokens output the full label + input block; <code>_input</code> variants output just the raw input element.</p>
           <table class="et-token-table et-token-table--compact"><tbody>
             <?= $tok('collective_codes_submit_form_template', '{site_name}',                    '{site_name}',                    'The collective/site name.') ?>
             <?= $tok('collective_codes_submit_form_template', '{field_code_image}',             '{field_code_image}',             'Full label + input block for the code image upload field.') ?>
@@ -923,7 +923,7 @@ $srcBadge = static function (string $key) use ($ct): string {
       <details class="card chevron" data-token-card data-tpl-group="affiliates" <?= $_grp('affiliates') ?>>
         <summary class="chevron-head">Affiliates Tokens</summary>
         <div class="chevron-body">
-          <p class="form-hint" style="margin-bottom:.75rem" data-token-search-help>Use {each_affiliate}...{/each_affiliate} to design each row yourself.</p>
+          <p class="form-hint mb-md" data-token-search-help>Use {each_affiliate}...{/each_affiliate} to design each row yourself.</p>
           <table class="et-token-table et-token-table--compact"><tbody>
             <?= $tok('collective_affiliates_section_template', '{site_name}',                          '{site_name}',                          'The collective/site name.') ?>
             <?= $tok('collective_affiliates_section_template', '{each_affiliate}{/each_affiliate}', '{each_affiliate}...{/each_affiliate}', 'Repeats the HTML inside it once for each affiliate.') ?>
@@ -947,7 +947,7 @@ $srcBadge = static function (string $key) use ($ct): string {
       <details class="card chevron" data-token-card data-tpl-group="affiliate-form" <?= $_grp('affiliate-form') ?>>
         <summary class="chevron-head">Affiliate Application Tokens</summary>
         <div class="chevron-body">
-          <p class="form-hint" style="margin-bottom:.75rem" data-token-search-help>Controls the layout of the collective affiliate application form. Leave the template blank to use the built-in form. Field tokens output the full label + input block; <code>_input</code> variants output just the raw input element.</p>
+          <p class="form-hint mb-md" data-token-search-help>Controls the layout of the collective affiliate application form. Leave the template blank to use the built-in form. Field tokens output the full label + input block; <code>_input</code> variants output just the raw input element.</p>
           <table class="et-token-table et-token-table--compact"><tbody>
             <?= $tok('collective_affiliate_apply_form_template', '{site_name}',      '{site_name}',      'The collective/site name.') ?>
             <?= $tok('collective_affiliate_apply_form_template', '{listing_title}', '{listing_title}', 'The collective/site name (alias for {site_name}).') ?>
@@ -975,7 +975,7 @@ $srcBadge = static function (string $key) use ($ct): string {
       <details class="card chevron" data-token-card data-tpl-group="contact" <?= $_grp('contact') ?>>
         <summary class="chevron-head">Contact Form Tokens</summary>
         <div class="chevron-body">
-          <p class="form-hint" style="margin-bottom:.75rem" data-token-search-help>Controls the layout of the collective contact form. Field tokens output the full label + input block; <code>_input</code> variants output just the raw input.</p>
+          <p class="form-hint mb-md" data-token-search-help>Controls the layout of the collective contact form. Field tokens output the full label + input block; <code>_input</code> variants output just the raw input.</p>
           <table class="et-token-table et-token-table--compact"><tbody>
             <?= $tok('collective_contact_form_template', '{site_name}',           '{site_name}',           'The collective/site name.') ?>
             <?= $tok('collective_contact_form_template', '{field_name}',          '{field_name}',          'The Name field, with label and wrapper.') ?>
@@ -1001,7 +1001,7 @@ $srcBadge = static function (string $key) use ($ct): string {
       <details class="card chevron" data-token-card data-tpl-group="kim-overview" <?= $_grp('kim-overview') ?>>
         <summary class="chevron-head">KIM List Tokens</summary>
         <div class="chevron-body">
-          <p class="form-hint" style="margin-bottom:.75rem" data-token-search-help>Shown on the public KIM list overview. Wrap each fanlisting row in {each_kim_listing}...{/each_kim_listing}.</p>
+          <p class="form-hint mb-md" data-token-search-help>Shown on the public KIM list overview. Wrap each fanlisting row in {each_kim_listing}...{/each_kim_listing}.</p>
           <table class="et-token-table et-token-table--compact"><tbody>
             <?= $tok('collective_kim_list_overview_template', '{site_name}',                              '{site_name}',                              'The collective/site name.') ?>
             <?= $tok('collective_kim_list_overview_template', '{each_kim_listing}{/each_kim_listing}', '{each_kim_listing}...{/each_kim_listing}', 'Repeats the HTML inside it once for each fanlisting that has KIM sign-ups.') ?>
@@ -1020,7 +1020,7 @@ $srcBadge = static function (string $key) use ($ct): string {
       <details class="card chevron" data-token-card data-tpl-group="kim-subject" <?= $_grp('kim-subject') ?>>
         <summary class="chevron-head">KIM Subject View Tokens</summary>
         <div class="chevron-body">
-          <p class="form-hint" style="margin-bottom:.75rem" data-token-search-help>Shown when a visitor views KIM members for a single fanlisting. Wrap each member in {each_kim_member}...{/each_kim_member}.</p>
+          <p class="form-hint mb-md" data-token-search-help>Shown when a visitor views KIM members for a single fanlisting. Wrap each member in {each_kim_member}...{/each_kim_member}.</p>
           <table class="et-token-table et-token-table--compact"><tbody>
             <?= $tok('collective_kim_list_subject_template', '{site_name}',                    '{site_name}',                    'The collective/site name.') ?>
             <?= $tok('collective_kim_list_subject_template', '{listing_title}',                '{listing_title}',                'Fanlisting display name.') ?>
@@ -1046,7 +1046,7 @@ $srcBadge = static function (string $key) use ($ct): string {
       <details class="card chevron" data-token-card data-tpl-group="kim-signup" <?= $_grp('kim-signup') ?>>
         <summary class="chevron-head">KIM Sign-Up Form Tokens</summary>
         <div class="chevron-body">
-          <p class="form-hint" style="margin-bottom:.75rem" data-token-search-help>Controls the layout of the KIM sign-up form. Leave the template blank to use the built-in form. Field tokens output the full label + input block; <code>_input</code> variants output just the raw input element.</p>
+          <p class="form-hint mb-md" data-token-search-help>Controls the layout of the KIM sign-up form. Leave the template blank to use the built-in form. Field tokens output the full label + input block; <code>_input</code> variants output just the raw input element.</p>
           <table class="et-token-table et-token-table--compact"><tbody>
             <?= $tok('kim_signup_form_template', '{site_name}',                   '{site_name}',                   'The collective/site name.') ?>
             <?= $tok('kim_signup_form_template', '{field_name}',                  '{field_name}',                  'Full label + input block for the name field.') ?>
@@ -1082,7 +1082,7 @@ $srcBadge = static function (string $key) use ($ct): string {
       <details class="card chevron" data-token-card data-tpl-group="kim-update" <?= $_grp('kim-update') ?>>
         <summary class="chevron-head">KIM Update Form Tokens</summary>
         <div class="chevron-body">
-          <p class="form-hint" style="margin-bottom:.75rem" data-token-search-help>Controls the KIM update form layout. Field tokens output the full label + input block; <code>_input</code> variants output just the raw input.</p>
+          <p class="form-hint mb-md" data-token-search-help>Controls the KIM update form layout. Field tokens output the full label + input block; <code>_input</code> variants output just the raw input.</p>
           <table class="et-token-table et-token-table--compact"><tbody>
             <?= $tok('kim_update_form_template', '{site_name}',                       '{site_name}',                       'The collective/site name.') ?>
             <?= $tok('kim_update_form_template', '{field_email}',                     '{field_email}',                     'Full label + input for the sign-in email field.') ?>
@@ -1104,7 +1104,7 @@ $srcBadge = static function (string $key) use ($ct): string {
       <details class="card chevron" data-token-card data-tpl-group="kim-reset" <?= $_grp('kim-reset') ?>>
         <summary class="chevron-head">KIM Reset Form Tokens</summary>
         <div class="chevron-body">
-          <p class="form-hint" style="margin-bottom:.75rem" data-token-search-help>Controls only the email-entry step. The step where a member actually sets their new password is fixed and cannot be customized, so a mistake here can never lock anyone out of resetting their password.</p>
+          <p class="form-hint mb-md" data-token-search-help>Controls only the email-entry step. The step where a member actually sets their new password is fixed and cannot be customized, so a mistake here can never lock anyone out of resetting their password.</p>
           <table class="et-token-table et-token-table--compact"><tbody>
             <?= $tok('kim_reset_form_template', '{site_name}',           '{site_name}',           'The collective/site name.') ?>
             <?= $tok('kim_reset_form_template', '{field_email}',         '{field_email}',         'Full label + input for the email field.') ?>
@@ -1121,7 +1121,7 @@ $srcBadge = static function (string $key) use ($ct): string {
       <details class="card chevron" data-token-card data-tpl-group="adoption" <?= $_grp('adoption') ?>>
         <summary class="chevron-head">Adoption Form Tokens</summary>
         <div class="chevron-body">
-          <p class="form-hint" style="margin-bottom:.75rem" data-token-search-help>Controls the layout of the collective adoption application form. Each field token has a "_input" version that prints just the bare input (no label/wrapper) for custom layouts. Requires the Adoption add-on.</p>
+          <p class="form-hint mb-md" data-token-search-help>Controls the layout of the collective adoption application form. Each field token has a "_input" version that prints just the bare input (no label/wrapper) for custom layouts. Requires the Adoption add-on.</p>
           <table class="et-token-table et-token-table--compact"><tbody>
             <?= $tok('collective_adoption_form_template', '{site_name}',              '{site_name}',              'The collective / site name.') ?>
             <?= $tok('collective_adoption_form_template', '{field_listing_id}',       '{field_listing_id}',       'The Listing selector field, with label and wrapper.') ?>
@@ -1147,7 +1147,7 @@ $srcBadge = static function (string $key) use ($ct): string {
       <details class="card chevron" data-token-card data-tpl-group="wishlist" <?= $_grp('wishlist') ?>>
         <summary class="chevron-head">Wishlist Tokens</summary>
         <div class="chevron-body">
-          <p class="form-hint" style="margin-bottom:.75rem" data-token-search-help>Wrap your row design in {each_wishlist_item}...{/each_wishlist_item}. This template is self-contained — include your own wrapper element.</p>
+          <p class="form-hint mb-md" data-token-search-help>Wrap your row design in {each_wishlist_item}...{/each_wishlist_item}. This template is self-contained — include your own wrapper element.</p>
           <table class="et-token-table et-token-table--compact"><tbody>
             <?= $tok('wishlist_template', '{site_name}',                                '{site_name}',                                'The collective/site name.') ?>
             <?= $tok('wishlist_template', '{each_wishlist_item}{/each_wishlist_item}', '{each_wishlist_item}...{/each_wishlist_item}', 'Repeats the HTML inside it once for each active wishlist entry.') ?>
@@ -1181,7 +1181,7 @@ $srcBadge = static function (string $key) use ($ct): string {
       <details class="card chevron" data-token-card data-tpl-group="newsfeed" <?= $_grp('newsfeed') ?>>
         <summary class="chevron-head">News Feed Tokens</summary>
         <div class="chevron-body">
-          <p class="form-hint" style="margin-bottom:.75rem" data-token-search-help>Wrap each entry in {each_newsfeed_entry}...{/each_newsfeed_entry}. Luster repeats it once per newsfeed entry and adds the wrapper and pagination automatically.</p>
+          <p class="form-hint mb-md" data-token-search-help>Wrap each entry in {each_newsfeed_entry}...{/each_newsfeed_entry}. Luster repeats it once per newsfeed entry and adds the wrapper and pagination automatically.</p>
           <table class="et-token-table et-token-table--compact"><tbody>
             <?= $tok('collective_newsfeed_template', '{if_newsfeed}{/if_newsfeed}',       '{if_newsfeed}...{/if_newsfeed}',       'Shows only when there is at least one entry on the current page.') ?>
             <?= $tok('collective_newsfeed_template', '{if_no_newsfeed}{/if_no_newsfeed}', '{if_no_newsfeed}...{/if_no_newsfeed}', 'Shows when the current page has no entries (use for an empty state message).') ?>

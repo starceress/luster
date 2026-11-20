@@ -603,7 +603,7 @@ $dataExisting = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON_H
             </label>
             <p class="form-hint">Enables the public code submission form. The <code>{codes_submit_toggle}</code> token in your codes template shows a trigger that reveals the <code>{codes_submit_form}</code> donation form. Submissions appear in the <a href="#" class="link" data-jump-tab="codes">Codes</a> tab for review.</p>
             <?php if ($embed_settings['codes_submit_enabled'] ?? true): ?>
-            <div style="margin-top:.75rem">
+            <div class="mt-md">
               <?php
                 $_cae = $code_approval_email ?? null;
                 $_caeVal = $_cae === null ? '' : ($_cae ? '1' : '0');
@@ -1668,7 +1668,7 @@ unset($listing_id, $_rules_embedded, $defaultBody, $bodyVal, $currentGateType, $
   <div class="card">
     <div class="card-head">
       Current Fields
-      <button type="button" class="btn btn-secondary btn-xs" id="fl-scan-template-btn" style="margin-left:auto"
+      <button type="button" class="btn btn-secondary btn-xs ml-auto" id="fl-scan-template-btn"
               data-scan-endpoint="<?= $b ?>/admin/listings/<?= (int) $listing->id ?>/fields/scan-template"
               data-apply-endpoint="<?= $b ?>/admin/listings/<?= (int) $listing->id ?>/fields/apply-detected"
               data-csrf="<?= View::e($csrf_token ?? '') ?>">Detect Field Types&hellip;</button>
