@@ -200,7 +200,7 @@ $sumCell = static function (?array $ms, string $key): string {
         <span>and <?= (int) $scan_skips['more'] ?> more.</span>
       <?php endif; ?>
     </div>
-    <button type="button" class="btn btn-ghost btn-xs" data-dismiss-callout style="margin-left:auto">Dismiss</button>
+    <button type="button" class="btn btn-ghost btn-xs ml-auto" data-dismiss-callout>Dismiss</button>
   </div>
 <?php endif; ?>
 
@@ -294,7 +294,7 @@ $sumCell = static function (?array $ms, string $key): string {
   </div>
 </div>
 
-<p class="form-hint" style="margin:.5rem 0 .75rem"><strong>Note:</strong> Do not navigate away from this page while the link checker is running. Large listings may take some time to complete.</p>
+<p class="form-hint m-0 mt-sm mb-md"><strong>Note:</strong> Do not navigate away from this page while the link checker is running. Large listings may take some time to complete.</p>
 
   <!-- ── Members panel ───────────────────────────────────────────────────── -->
   <div id="tab-members" class="tabs-panel active" role="tabpanel">
@@ -339,7 +339,7 @@ $sumCell = static function (?array $ms, string $key): string {
         <?= View::icon('linkcheck') ?> Run Link Checker
       </button>
     </div>
-    <div class="lc-progress-wrap is-hidden" id="lc-scan-prog" style="margin-bottom:.75rem">
+    <div class="lc-progress-wrap is-hidden mb-md" id="lc-scan-prog">
       <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100">
         <div class="progress-bar" id="lc-scan-prog-bar" style="width:0%"></div>
       </div>
@@ -355,12 +355,12 @@ $sumCell = static function (?array $ms, string $key): string {
           <ul data-notice-list style="margin:.35rem 0 0;padding-left:1.1rem"></ul>
           <span data-notice-more></span>
         </div>
-        <button type="button" class="btn btn-ghost btn-xs" data-dismiss-callout style="margin-left:auto">Dismiss</button>
+        <button type="button" class="btn btn-ghost btn-xs ml-auto" data-dismiss-callout>Dismiss</button>
       </div>
     </template>
 
     <!-- Check-all progress bar -->
-    <div class="lc-progress-wrap is-hidden" id="lc-prog-members" style="margin-bottom:.75rem">
+    <div class="lc-progress-wrap is-hidden mb-md" id="lc-prog-members">
       <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100">
         <div class="progress-bar" id="lc-prog-bar-members" style="width:0%"></div>
       </div>
@@ -377,7 +377,7 @@ $sumCell = static function (?array $ms, string $key): string {
         <?php if ($mem_sum_total > 0): ?>
         <span class="card-head-sub">Showing <?= $_sumStart ?>&#8211;<?= $_sumEnd ?> of <?= number_format($mem_sum_total) ?> listing<?= $mem_sum_total !== 1 ? 's' : '' ?></span>
         <?php endif; ?>
-        <div class="stat-pills" style="margin-left:auto">
+        <div class="stat-pills ml-auto">
           <span class="badge badge-current"><?= (int) ($mem_stats['ok']        ?? 0) ?> Active</span>
           <span class="badge badge-error"><?= (int) ($mem_stats['dead']       ?? 0) ?> Dead</span>
           <span class="badge badge-redirect"><?= (int) ($mem_stats['redirect']   ?? 0) ?> Redirect</span>
@@ -488,7 +488,7 @@ $sumCell = static function (?array $ms, string $key): string {
     </div>
 
     <!-- Check-all progress bar -->
-    <div class="lc-progress-wrap is-hidden" id="lc-prog-members" style="margin-bottom:.75rem">
+    <div class="lc-progress-wrap is-hidden mb-md" id="lc-prog-members">
       <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100">
         <div class="progress-bar" id="lc-prog-bar-members" style="width:0%"></div>
       </div>
@@ -501,7 +501,7 @@ $sumCell = static function (?array $ms, string $key): string {
         <?php if ($mem_total > 0): ?>
         <span class="card-head-sub">Showing <?= ($mem_page - 1) * $lc_per_page + 1 ?>&#8211;<?= ($mem_page - 1) * $lc_per_page + count($members ?? []) ?> of <?= number_format($mem_total) ?> member<?= $mem_total !== 1 ? 's' : '' ?></span>
         <?php endif; ?>
-        <div class="stat-pills" style="margin-left:auto">
+        <div class="stat-pills ml-auto">
           <a href="<?= View::e($lcStatusUrl('ok', 'members')) ?>" class="badge badge-current<?= $status === 'ok' ? ' badge--active' : '' ?>"><?= (int) ($mem_stats['ok'] ?? 0) ?> Active</a>
           <a href="<?= View::e($lcStatusUrl('dead', 'members')) ?>" class="badge badge-error<?= $status === 'dead' ? ' badge--active' : '' ?>"><?= (int) ($mem_stats['dead'] ?? 0) ?> Dead</a>
           <a href="<?= View::e($lcStatusUrl('redirect', 'members')) ?>" class="badge badge-redirect<?= $status === 'redirect' ? ' badge--active' : '' ?>"><?= (int) ($mem_stats['redirect'] ?? 0) ?> Redirect</a>
@@ -595,7 +595,7 @@ $sumCell = static function (?array $ms, string $key): string {
             data-ids-url="<?= View::e($b . '/admin/link-checker/all-ids?panel=affiliates' . ($listing_id_filter !== null ? '&listing_id=' . $listing_id_filter : '')) ?>"
             data-panel="affiliates"></button>
 
-    <div class="actions-row" style="margin-bottom:.75rem">
+    <div class="actions-row mb-md">
       <button type="button" class="btn btn-primary btn-sm js-lc-run-panel" data-panel="affiliates">
         <?= View::icon('linkcheck') ?> Run Link Checker
       </button>
@@ -625,7 +625,7 @@ $sumCell = static function (?array $ms, string $key): string {
       <div class="card-head">
         <span><?= $filterLabel !== null ? View::e($filterLabel) : 'All Listings' ?></span>
         <span class="card-head-sub">Showing <?= ($aff_page - 1) * $lc_per_page + 1 ?>&#8211;<?= ($aff_page - 1) * $lc_per_page + count($affiliates) ?> of <?= number_format($aff_total) ?> affiliate<?= $aff_total !== 1 ? 's' : '' ?></span>
-        <div class="stat-pills" style="margin-left:auto">
+        <div class="stat-pills ml-auto">
           <a href="<?= View::e($lcStatusUrl('ok', 'affiliates')) ?>" class="badge badge-current<?= $status === 'ok' ? ' badge--active' : '' ?>"><?= $aff_stats['ok'] ?> Active</a>
           <a href="<?= View::e($lcStatusUrl('dead', 'affiliates')) ?>" class="badge badge-error<?= $status === 'dead' ? ' badge--active' : '' ?>"><?= $aff_stats['dead'] ?> Dead</a>
           <a href="<?= View::e($lcStatusUrl('redirect', 'affiliates')) ?>" class="badge badge-redirect<?= $status === 'redirect' ? ' badge--active' : '' ?>"><?= $aff_stats['redirect'] ?> Redirect</a>
@@ -734,7 +734,7 @@ $sumCell = static function (?array $ms, string $key): string {
             data-ids-url="<?= $b ?>/admin/link-checker/all-ids?panel=joined"
             data-panel="joined"></button>
 
-    <div class="actions-row" style="margin-bottom:.75rem">
+    <div class="actions-row mb-md">
       <button type="button" class="btn btn-primary btn-sm js-lc-run-panel" data-panel="joined">
         <?= View::icon('linkcheck') ?> Run Link Checker
       </button>
@@ -764,7 +764,7 @@ $sumCell = static function (?array $ms, string $key): string {
       <div class="card-head">
         <span>Joined Listings</span>
         <span class="card-head-sub">Showing <?= ($joined_page - 1) * $lc_per_page + 1 ?>&#8211;<?= ($joined_page - 1) * $lc_per_page + count($joined) ?> of <?= number_format($joined_total) ?> listing<?= $joined_total !== 1 ? 's' : '' ?></span>
-        <div class="stat-pills" style="margin-left:auto">
+        <div class="stat-pills ml-auto">
           <a href="<?= View::e($lcStatusUrl('ok', 'joined')) ?>" class="badge badge-current<?= $status === 'ok' ? ' badge--active' : '' ?>"><?= $joined_stats['ok'] ?> Active</a>
           <a href="<?= View::e($lcStatusUrl('dead', 'joined')) ?>" class="badge badge-error<?= $status === 'dead' ? ' badge--active' : '' ?>"><?= $joined_stats['dead'] ?> Dead</a>
           <a href="<?= View::e($lcStatusUrl('redirect', 'joined')) ?>" class="badge badge-redirect<?= $status === 'redirect' ? ' badge--active' : '' ?>"><?= $joined_stats['redirect'] ?> Redirect</a>
@@ -957,7 +957,7 @@ $sumCell = static function (?array $ms, string $key): string {
             </tr>
             <tr id="lc-tfl-result-<?= $jl->id ?>" style="display:none">
               <td colspan="6" style="padding:.5rem 1rem .75rem">
-                <div id="lc-tfl-result-inner-<?= $jl->id ?>" class="form-hint" style="margin:0"></div>
+                <div id="lc-tfl-result-inner-<?= $jl->id ?>" class="form-hint m-0"></div>
               </td>
             </tr>
             <?php endforeach; ?>
@@ -1075,7 +1075,7 @@ $sumCell = static function (?array $ms, string $key): string {
             </tr>
             <tr id="lc-tfl-result-<?= $jl->id ?>" style="display:none">
               <td colspan="5" style="padding:.5rem 1rem .75rem">
-                <div id="lc-tfl-result-inner-<?= $jl->id ?>" class="form-hint" style="margin:0"></div>
+                <div id="lc-tfl-result-inner-<?= $jl->id ?>" class="form-hint m-0"></div>
               </td>
             </tr>
             <?php endforeach; ?>

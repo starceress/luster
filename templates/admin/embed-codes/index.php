@@ -293,7 +293,7 @@ $epSafe = View::e($ep);
   </div>
 
 <!-- ──── EMBED PICKER: cascading selectors + content pane ─────────────────── -->
-  <div class="tabs-panel active" id="ec-panel-main" role="tabpanel" style="margin-bottom:1.5rem;">
+  <div class="tabs-panel active mb-2xl" id="ec-panel-main" role="tabpanel">
 
 <!-- ──── INTEGRATED WIZARD CARD ────────────────────────────────────────── -->
     <div class="card ec-wizard-card">
@@ -310,7 +310,7 @@ $epSafe = View::e($ep);
               <span class="wizard-step-label"
                     data-step-sub="Collective or for your listings">Where It Goes</span>
             </div>
-            <div class="select-wrap" style="margin-top:.5rem;">
+            <div class="select-wrap mt-sm">
               <select id="ec-sec-sel">
                 <option value="">&mdash; Choose a Location &mdash;</option>
                 <option value="c">Collective</option>
@@ -327,7 +327,7 @@ $epSafe = View::e($ep);
               <span class="wizard-step-label"
                     data-step-sub="Choose the code snippet you want to copy.">What to Embed</span>
             </div>
-            <div class="select-wrap" style="margin-top:.5rem;">
+            <div class="select-wrap mt-sm">
               <select id="ec-emb-sel" disabled>
                 <option value="">&mdash; Choose a Snippet &mdash;</option>
               </select>
@@ -342,7 +342,7 @@ $epSafe = View::e($ep);
     </div>
 
 <!-- ──── CONTENT PANE ────────────────────────────────────────────────────── -->
-    <div class="card card--gradient" id="ec-pane" style="margin-top:1.5rem;">
+    <div class="card card--gradient mt-2xl" id="ec-pane">
 
       <div id="ec-empty" class="empty">
         <div class="empty-icon"><?= View::icon('embed', ['width' => 32, 'height' => 32]) ?></div>
@@ -462,7 +462,7 @@ $epSafe = View::e($ep);
                           </tbody>
                         </table>
                         </div>
-                      <div class="section-label" style="margin-top:1.5rem">Password Reset</div>
+                      <div class="section-label mt-2xl">Password Reset</div>
                       <div class="table-wrap">
                         <table class="data-table">
                           <thead><tr><th class="actions-col">Setting</th><th>What it does</th></tr></thead>
@@ -471,7 +471,7 @@ $epSafe = View::e($ep);
                           </tbody>
                         </table>
                         </div>
-                      <div class="section-label" style="margin-top:1.5rem">Update Form</div>
+                      <div class="section-label mt-2xl">Update Form</div>
                       <div class="table-wrap">
                         <table class="data-table">
                           <thead><tr><th class="actions-col">Setting</th><th>What it does</th></tr></thead>
@@ -480,7 +480,7 @@ $epSafe = View::e($ep);
                           </tbody>
                         </table>
                         </div>
-                      <div class="section-label" style="margin-top:1.5rem">Listing Stats</div>
+                      <div class="section-label mt-2xl">Listing Stats</div>
                       <div class="table-wrap">
                         <table class="data-table">
                           <thead><tr><th class="actions-col">Setting</th><th>What it does</th></tr></thead>
@@ -488,7 +488,7 @@ $epSafe = View::e($ep);
                             <tr><td class="actions-col"><code>$luster_stats_template</code></td><td>A custom stats layout for this one snippet. Leave this out to use the stats layout saved in Luster.</td></tr>
                           </tbody>
                         </table>
-                        <p class="text-muted" style="margin-top:.5rem">Output variable available after the stats embed runs:</p>
+                        <p class="text-muted mt-sm">Output variable available after the stats embed runs:</p>
                         <div class="table-wrap">
                         <table class="data-table">
                           <thead><tr><th class="actions-col">Variable</th><th>What it contains</th></tr></thead>
@@ -498,7 +498,7 @@ $epSafe = View::e($ep);
                         </table>
                         </div>
             </div>
-                      <div class="section-label" style="margin-top:1.5rem">Affiliate List</div>
+                      <div class="section-label mt-2xl">Affiliate List</div>
                       <div class="table-wrap">
                         <table class="data-table">
                           <thead><tr><th class="actions-col">Setting</th><th>What it does</th></tr></thead>
@@ -518,7 +518,7 @@ $epSafe = View::e($ep);
                           </table>
                           </div>
                       </details>
-                      <div class="section-label" style="margin-top:1.5rem">News Feed</div>
+                      <div class="section-label mt-2xl">News Feed</div>
                       <div class="table-wrap">
                         <table class="data-table">
                           <thead><tr><th class="actions-col">Setting</th><th>What it does</th></tr></thead>
@@ -528,7 +528,7 @@ $epSafe = View::e($ep);
                           </tbody>
                         </table>
                         </div>
-                      <div class="section-label" style="margin-top:1.5rem">Contact Form</div>
+                      <div class="section-label mt-2xl">Contact Form</div>
                       <details class="form-details">
                         <summary>Advanced contact form setting</summary>
                         <div class="form-details-body table-wrap">
@@ -563,7 +563,7 @@ $epSafe = View::e($ep);
                           </tbody>
                         </table>
                         </div>
-                      <div class="section-label" style="margin-top:1.5rem">Joined Listings</div>
+                      <div class="section-label mt-2xl">Joined Listings</div>
                       <div class="table-wrap">
                         <table class="data-table">
                           <thead><tr><th class="actions-col">Setting</th><th>What it does</th></tr></thead>
@@ -574,7 +574,7 @@ $epSafe = View::e($ep);
                           </tbody>
                         </table>
                         </div>
-                      <div class="section-label" style="margin-top:1.5rem">Random Listing</div>
+                      <div class="section-label mt-2xl">Random Listing</div>
                       <div class="table-wrap">
                         <table class="data-table">
                           <thead><tr><th class="actions-col">Setting</th><th>What it does</th></tr></thead>
@@ -583,7 +583,7 @@ $epSafe = View::e($ep);
                           </tbody>
                         </table>
                         </div>
-                      <div class="section-label" style="margin-top:1.5rem">Wishlist</div>
+                      <div class="section-label mt-2xl">Wishlist</div>
                       <div class="table-wrap">
                         <table class="data-table">
                           <thead><tr><th class="actions-col">Setting</th><th>What it does</th></tr></thead>
@@ -592,7 +592,7 @@ $epSafe = View::e($ep);
                           </tbody>
                         </table>
                         </div>
-                      <div class="section-label" style="margin-top:1.5rem">KIM List</div>
+                      <div class="section-label mt-2xl">KIM List</div>
                       <div class="table-wrap">
                         <table class="data-table">
                           <thead><tr><th class="actions-col">Setting</th><th>What it does</th></tr></thead>
@@ -607,7 +607,7 @@ $epSafe = View::e($ep);
                           </tbody>
                         </table>
                         </div>
-                      <div class="section-label" style="margin-top:1.5rem">Collective Stats</div>
+                      <div class="section-label mt-2xl">Collective Stats</div>
                       <div class="table-wrap">
                         <table class="data-table">
                           <thead><tr><th class="actions-col">Setting</th><th>What it does</th></tr></thead>
@@ -755,7 +755,7 @@ $epSafe = View::e($ep);
                           </tbody>
                         </table>
                         </div>
-                      <div class="section-label" style="margin-top:1.5rem">Section Totals</div>
+                      <div class="section-label mt-2xl">Section Totals</div>
                       <p class="text-muted" style="margin-top:.875rem">Section words for sectioned owned templates. Put these near your section headings, outside the repeated row itself. Example: <code>Current ({current_owned_count})</code>. These count listings, not members.</p>
                       <div class="table-wrap">
                         <table class="data-table">
@@ -802,7 +802,7 @@ $epSafe = View::e($ep);
                           </tbody>
                         </table>
                         </div>
-                      <div class="section-label" style="margin-top:1.5rem">Section Totals</div>
+                      <div class="section-label mt-2xl">Section Totals</div>
                       <p class="text-muted" style="margin-top:.875rem">Section words for joined templates. Put these near headings or summary text, outside the repeated row itself.</p>
                       <div class="table-wrap">
                         <table class="data-table">
@@ -837,7 +837,7 @@ $epSafe = View::e($ep);
                           </tbody>
                         </table>
                         </div>
-                      <div class="section-label" style="margin-top:1.5rem">Section Totals</div>
+                      <div class="section-label mt-2xl">Section Totals</div>
                       <div class="table-wrap">
                         <table class="data-table">
                           <thead><tr><th class="actions-col">Embed Token</th><th>What it shows</th></tr></thead>
@@ -953,7 +953,7 @@ $epSafe = View::e($ep);
                           </tbody>
                         </table>
                         </div>
-                      <div class="section-label" style="margin-top:1.5rem">Named Form Fields</div>
+                      <div class="section-label mt-2xl">Named Form Fields</div>
                       <p class="text-muted" style="margin-top:.875rem">These go in whole form layout templates, such as join, code donation, affiliate application, adoption, and KIM sign-up templates. The normal <code>{field_*}</code> tokens include the saved field wrapper. Add <code>_input</code> before the closing brace, such as <code>{field_name_input}</code>, when you want the raw form control only.</p>
                       <div class="table-wrap">
                         <table class="data-table">
@@ -1077,7 +1077,7 @@ $epSafe = View::e($ep);
                           </tbody>
                         </table>
                         </div>
-                      <div class="section-label" style="margin-top:1.5rem">Section Totals</div>
+                      <div class="section-label mt-2xl">Section Totals</div>
                       <p class="text-muted" style="margin-top:.875rem">Section words for grouping your wishlist by type. Use these to add a heading like "Top Wanted" that only shows up when there's something to put under it.</p>
                       <div class="table-wrap">
                         <table class="data-table">
