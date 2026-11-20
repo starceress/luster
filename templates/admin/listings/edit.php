@@ -1790,7 +1790,7 @@ $_settingsOpen = $_hasCats || $_hasDonors;
       <form method="POST" action="<?= $b ?>/admin/listings/<?= $_fid ?>/codes/categories/add" class="codes-form-inline">
         <input type="hidden" name="_csrf" value="<?= View::e($csrf_token ?? '') ?>">
         <div class="codes-form-grow">
-          <input class="form" type="text" name="name" placeholder="Category name&hellip;" required>
+          <input class="form" type="text" name="name" placeholder="Category name&hellip;" maxlength="100" required>
         </div>
         <?php if (!empty($_topLevelCats)): ?>
         <div class="select-wrap codes-select-wrap">
@@ -1843,7 +1843,7 @@ $_settingsOpen = $_hasCats || $_hasDonors;
                 <form method="POST" action="<?= $b ?>/admin/listings/<?= $_fid ?>/codes/categories/<?= (int)$cat->id ?>/edit" class="codes-form-actions">
                   <input type="hidden" name="_csrf" value="<?= View::e($csrf_token ?? '') ?>">
                   <div class="codes-form-grow codes-form-grow--sm">
-                    <input class="form" type="text" name="name" value="<?= View::e($cat->name) ?>" required>
+                    <input class="form" type="text" name="name" value="<?= View::e($cat->name) ?>" maxlength="100" required>
                   </div>
                   <div>
                     <div class="select-wrap">
@@ -1873,9 +1873,9 @@ $_settingsOpen = $_hasCats || $_hasDonors;
       <div class="section-label codes-section-label">Donors</div>
       <form method="POST" action="<?= $b ?>/admin/listings/<?= $_fid ?>/codes/donors/add" class="codes-form-inline">
         <input type="hidden" name="_csrf" value="<?= View::e($csrf_token ?? '') ?>">
-        <div class="codes-form-grow codes-form-grow--sm"><input type="text" class="form" name="name" placeholder="Display name&hellip;" required></div>
-        <div class="codes-form-grow codes-form-grow--sm"><input type="email" class="form" name="email" placeholder="Email (optional)"></div>
-        <div class="codes-form-grow codes-form-grow--sm"><input type="url" class="form" name="url" placeholder="URL (optional)"></div>
+        <div class="codes-form-grow codes-form-grow--sm"><input type="text" class="form" name="name" placeholder="Display name&hellip;" maxlength="150" required></div>
+        <div class="codes-form-grow codes-form-grow--sm"><input type="email" class="form" name="email" placeholder="Email (optional)" maxlength="255"></div>
+        <div class="codes-form-grow codes-form-grow--sm"><input type="url" class="form" name="url" placeholder="URL (optional)" maxlength="500"></div>
         <button type="submit" class="btn btn-primary"><?= View::icon('add') ?> Add</button>
       </form>
       <?php if ($_hasDonors): ?>
@@ -1908,9 +1908,9 @@ $_settingsOpen = $_hasCats || $_hasDonors;
               <td colspan="5" class="table-edit-cell">
                 <form method="POST" action="<?= $b ?>/admin/listings/<?= $_fid ?>/codes/donors/<?= (int)$dn->id ?>/edit" class="codes-form-actions">
                   <input type="hidden" name="_csrf" value="<?= View::e($csrf_token ?? '') ?>">
-                  <div class="codes-form-grow codes-form-grow--sm"><input class="form" type="text" name="name" value="<?= View::e($dn->name) ?>" required></div>
-                  <div class="codes-form-grow codes-form-grow--sm"><input class="form" type="email" name="email" value="<?= View::e($dn->email ?? '') ?>" placeholder="Email"></div>
-                  <div class="codes-form-grow codes-form-grow--sm"><input class="form" type="url" name="url" value="<?= View::e($dn->url ?? '') ?>" placeholder="URL"></div>
+                  <div class="codes-form-grow codes-form-grow--sm"><input class="form" type="text" name="name" value="<?= View::e($dn->name) ?>" maxlength="150" required></div>
+                  <div class="codes-form-grow codes-form-grow--sm"><input class="form" type="email" name="email" value="<?= View::e($dn->email ?? '') ?>" placeholder="Email" maxlength="255"></div>
+                  <div class="codes-form-grow codes-form-grow--sm"><input class="form" type="url" name="url" value="<?= View::e($dn->url ?? '') ?>" placeholder="URL" maxlength="500"></div>
                   <button class="btn btn-primary btn-sm">Save</button>
                 </form>
               </td>

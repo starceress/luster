@@ -192,7 +192,7 @@ $_colUploads        = $uploads_url ?? ($b . '/uploads/codes');
       <div>
         <label class="field-label code-modal-label">Label <span class="text-dim">(optional)</span></label>
         <input class="form" type="text" name="name" value="<?= View::e($code->name ?? '') ?>"
-               placeholder="<?= View::e($code->filename) ?>">
+               maxlength="150" placeholder="<?= View::e($code->filename) ?>">
       </div>
       <div>
         <label class="field-label code-modal-label">Status</label>
@@ -210,17 +210,17 @@ $_colUploads        = $uploads_url ?? ($b . '/uploads/codes');
         <div>
           <label class="field-label code-modal-label">Donor Name</label>
           <input class="form" type="text" name="submitter_name"
-                 value="<?= View::e($code->submitterName ?? '') ?>" placeholder="Display name&hellip;">
+                 value="<?= View::e($code->submitterName ?? '') ?>" maxlength="150" placeholder="Display name&hellip;">
         </div>
         <div style="margin-top:.5rem">
           <label class="field-label code-modal-label">Donor Email</label>
           <input class="form" type="email" name="submitter_email"
-                 value="<?= View::e($code->submitterEmail ?? '') ?>" placeholder="Optional">
+                 value="<?= View::e($code->submitterEmail ?? '') ?>" maxlength="255" placeholder="Optional">
         </div>
         <div style="margin-top:.5rem">
           <label class="field-label code-modal-label">Donor Website</label>
           <input class="form" type="url" name="submitter_url"
-                 value="<?= View::e($code->submitterUrl ?? '') ?>" placeholder="https://&hellip;">
+                 value="<?= View::e($code->submitterUrl ?? '') ?>" maxlength="255" placeholder="https://&hellip;">
         </div>
       </details>
       <div class="composer-footer" style="margin-top:1rem">
@@ -279,15 +279,15 @@ $_colUploads        = $uploads_url ?? ($b . '/uploads/codes');
       <div id="upload-new-donor-wrap" class="is-hidden">
         <div class="panel-field">
           <label class="panel-label" for="cc-donor-name">Donor Name <span class="req">*</span></label>
-          <input class="form" type="text" id="cc-donor-name" name="new_donor_name" placeholder="Display name&hellip;">
+          <input class="form" type="text" id="cc-donor-name" name="new_donor_name" maxlength="150" placeholder="Display name&hellip;">
         </div>
         <div class="panel-field">
           <label class="panel-label" for="cc-donor-email">Email</label>
-          <input class="form" type="email" id="cc-donor-email" name="new_donor_email" placeholder="Optional">
+          <input class="form" type="email" id="cc-donor-email" name="new_donor_email" maxlength="255" placeholder="Optional">
         </div>
         <div class="panel-field">
           <label class="panel-label" for="cc-donor-url">Website</label>
-          <input class="form" type="url" id="cc-donor-url" name="new_donor_url" placeholder="https://&hellip;">
+          <input class="form" type="url" id="cc-donor-url" name="new_donor_url" maxlength="255" placeholder="https://&hellip;">
         </div>
       </div>
     </div>

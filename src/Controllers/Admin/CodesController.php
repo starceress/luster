@@ -22,6 +22,7 @@ use Luster\Repositories\CodeDonorsRepo;
 use Luster\Repositories\CodesRepo;
 use Luster\Repositories\CodeSizesRepo;
 use Luster\Repositories\ListingRepo;
+use Luster\Support\CodeTextLimits;
 /**
  * Per-listing codes management: upload with MIME/size validation, size groups,
  * code categories, donors, drag-drop reordering, bulk operations, metadata
@@ -97,6 +98,11 @@ final class CodesController extends AdminController
         if (str_starts_with($postedDonorVal, 's:')) {
             $rawName = trim(substr($postedDonorVal, 2));
             if ($rawName !== '') {
+                $problem = CodeTextLimits::problem(['A donor name' => [$rawName, CodeTextLimits::PERSON_NAME]]);
+                if ($problem !== null) {
+                    $session->set('lstr_flash_error', $problem);
+                    return $this->afterActionRedirect($request, $baseUrl, $listingId);
+                }
                 $uploadSubmitterName = $rawName;
             }
         } elseif ($postedDonorVal !== '' && (int) $postedDonorVal > 0) {
@@ -118,6 +124,15 @@ final class CodesController extends AdminController
                 }
                 if ($newDonorUrl !== '' && (!filter_var($newDonorUrl, FILTER_VALIDATE_URL) || !in_array(parse_url($newDonorUrl, PHP_URL_SCHEME), ['http', 'https'], true))) {
                     $newDonorUrl = '';
+                }
+                $problem = CodeTextLimits::problem([
+                    'A donor name'  => [$newDonorName, CodeTextLimits::PERSON_NAME],
+                    'A donor email' => [$newDonorEmail, CodeTextLimits::EMAIL],
+                    'A donor URL'   => [$newDonorUrl, CodeTextLimits::DONOR_URL],
+                ]);
+                if ($problem !== null) {
+                    $session->set('lstr_flash_error', $problem);
+                    return $this->afterActionRedirect($request, $baseUrl, $listingId);
                 }
                 $donorId = $donorsRepo->insert(
                     $listingId,
@@ -283,6 +298,11 @@ final class CodesController extends AdminController
             $session->set('lstr_flash_error', 'Size label is required.');
             return $this->afterActionRedirect($request, $baseUrl, $listingId);
         }
+        $problem = CodeTextLimits::problem(['A size label' => [$label, CodeTextLimits::SIZE]]);
+        if ($problem !== null) {
+            $session->set('lstr_flash_error', $problem);
+            return $this->afterActionRedirect($request, $baseUrl, $listingId);
+        }
 
         $sizesRepo = new CodeSizesRepo($db);
         $sortOrder = $sizesRepo->getMaxSortOrder($listingId) + 1;
@@ -339,6 +359,11 @@ final class CodesController extends AdminController
             $session->set('lstr_flash_error', 'Size label is required.');
             return $this->afterActionRedirect($request, $baseUrl, $listingId, '&edit_size=' . $sizeId);
         }
+        $problem = CodeTextLimits::problem(['A size label' => [$label, CodeTextLimits::SIZE]]);
+        if ($problem !== null) {
+            $session->set('lstr_flash_error', $problem);
+            return $this->afterActionRedirect($request, $baseUrl, $listingId, '&edit_size=' . $sizeId);
+        }
 
         $sizesRepo->update($sizeId, $label, $width, $height);
 
@@ -380,6 +405,11 @@ final class CodesController extends AdminController
 
         if ($name === '') {
             $session->set('lstr_flash_error', 'Category name is required.');
+            return $this->afterActionRedirect($request, $baseUrl, $listingId);
+        }
+        $problem = CodeTextLimits::problem(['A category name' => [$name, CodeTextLimits::CATEGORY]]);
+        if ($problem !== null) {
+            $session->set('lstr_flash_error', $problem);
             return $this->afterActionRedirect($request, $baseUrl, $listingId);
         }
 
@@ -443,6 +473,11 @@ final class CodesController extends AdminController
 
         if ($name === '') {
             $session->set('lstr_flash_error', 'Category name is required.');
+            return $this->afterActionRedirect($request, $baseUrl, $listingId, '&edit_cat=' . $categoryId);
+        }
+        $problem = CodeTextLimits::problem(['A category name' => [$name, CodeTextLimits::CATEGORY]]);
+        if ($problem !== null) {
+            $session->set('lstr_flash_error', $problem);
             return $this->afterActionRedirect($request, $baseUrl, $listingId, '&edit_cat=' . $categoryId);
         }
 
@@ -543,6 +578,15 @@ final class CodesController extends AdminController
             $session->set('lstr_flash_error', 'Donor name is required.');
             return $this->afterActionRedirect($request, $baseUrl, $listingId);
         }
+        $problem = CodeTextLimits::problem([
+            'A donor name'  => [$name, CodeTextLimits::PERSON_NAME],
+            'A donor email' => [$email, CodeTextLimits::EMAIL],
+            'A donor URL'   => [$url, CodeTextLimits::DONOR_URL],
+        ]);
+        if ($problem !== null) {
+            $session->set('lstr_flash_error', $problem);
+            return $this->afterActionRedirect($request, $baseUrl, $listingId);
+        }
 
         (new CodeDonorsRepo($db))->insert(
             $listingId,
@@ -595,6 +639,15 @@ final class CodesController extends AdminController
 
         if ($name === '') {
             $session->set('lstr_flash_error', 'Donor name is required.');
+            return $this->afterActionRedirect($request, $baseUrl, $listingId, '&edit_donor=' . $donorId);
+        }
+        $problem = CodeTextLimits::problem([
+            'A donor name'  => [$name, CodeTextLimits::PERSON_NAME],
+            'A donor email' => [$email, CodeTextLimits::EMAIL],
+            'A donor URL'   => [$url, CodeTextLimits::DONOR_URL],
+        ]);
+        if ($problem !== null) {
+            $session->set('lstr_flash_error', $problem);
             return $this->afterActionRedirect($request, $baseUrl, $listingId, '&edit_donor=' . $donorId);
         }
 
@@ -1115,6 +1168,12 @@ final class CodesController extends AdminController
         $raw  = trim((string) $request->post('name', ''));
         $name = $raw !== '' ? $raw : null;
 
+        $problem = CodeTextLimits::problem(['A label' => [$raw, CodeTextLimits::LABEL]]);
+        if ($problem !== null) {
+            $session->set('lstr_flash_error', $problem);
+            return $this->afterActionRedirect($request, $baseUrl, $listingId);
+        }
+
         $codesRepo->updateName($codeId, $name);
 
         (new ActivityRepo($db))->log(
@@ -1339,10 +1398,31 @@ final class CodesController extends AdminController
 
         $adminId = (int) $session->get('lstr_admin_id');
 
+        // The text first, all of it, so one that's too long saves nothing at all.
+        // Empty clears each one; an email or URL that isn't valid is dropped.
+        $rawName           = trim((string) $request->post('name', ''));
+        $rawSubmitterName  = trim((string) $request->post('submitter_name', ''));
+        $rawSubmitterEmail = trim((string) $request->post('submitter_email', ''));
+        if ($rawSubmitterEmail !== '' && filter_var($rawSubmitterEmail, FILTER_VALIDATE_EMAIL) === false) {
+            $rawSubmitterEmail = '';
+        }
+        $rawSubmitterUrl = trim((string) $request->post('submitter_url', ''));
+        if ($rawSubmitterUrl !== '' && (filter_var($rawSubmitterUrl, FILTER_VALIDATE_URL) === false || !in_array(parse_url($rawSubmitterUrl, PHP_URL_SCHEME), ['http', 'https'], true))) {
+            $rawSubmitterUrl = '';
+        }
+        $problem = CodeTextLimits::problem([
+            'A label'           => [$rawName, CodeTextLimits::LABEL],
+            'A submitter name'  => [$rawSubmitterName, CodeTextLimits::PERSON_NAME],
+            'A submitter email' => [$rawSubmitterEmail, CodeTextLimits::EMAIL],
+            'A submitter URL'   => [$rawSubmitterUrl, CodeTextLimits::SUBMITTER_URL],
+        ]);
+        if ($problem !== null) {
+            $session->set('lstr_flash_error', $problem);
+            return $this->afterActionRedirect($request, $baseUrl, $listingId);
+        }
+
         // Name (empty → null)
-        $rawName = trim((string) $request->post('name', ''));
-        $name    = $rawName !== '' ? $rawName : null;
-        $codesRepo->updateName($codeId, $name);
+        $codesRepo->updateName($codeId, $rawName !== '' ? $rawName : null);
 
         // Categories
         $catsRepo    = new CodeCategoriesRepo($db);
@@ -1368,22 +1448,9 @@ final class CodesController extends AdminController
         }
         $codesRepo->updateDonor($codeId, $donorId);
 
-        // Submitter name (empty string clears it)
-        $rawSubmitterName = trim((string) $request->post('submitter_name', ''));
+        // Submitter name, email and URL (empty clears each)
         $codesRepo->updateSubmitterName($codeId, $rawSubmitterName !== '' ? $rawSubmitterName : null);
-
-        // Submitter email (empty string clears it)
-        $rawSubmitterEmail = trim((string) $request->post('submitter_email', ''));
-        if ($rawSubmitterEmail !== '' && filter_var($rawSubmitterEmail, FILTER_VALIDATE_EMAIL) === false) {
-            $rawSubmitterEmail = '';
-        }
         $codesRepo->updateSubmitterEmail($codeId, $rawSubmitterEmail !== '' ? $rawSubmitterEmail : null);
-
-        // Submitter URL (empty string clears it)
-        $rawSubmitterUrl = trim((string) $request->post('submitter_url', ''));
-        if ($rawSubmitterUrl !== '' && (filter_var($rawSubmitterUrl, FILTER_VALIDATE_URL) === false || !in_array(parse_url($rawSubmitterUrl, PHP_URL_SCHEME), ['http', 'https'], true))) {
-            $rawSubmitterUrl = '';
-        }
         $codesRepo->updateSubmitterUrl($codeId, $rawSubmitterUrl !== '' ? $rawSubmitterUrl : null);
 
         // Status

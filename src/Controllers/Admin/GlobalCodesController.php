@@ -24,6 +24,7 @@ use Luster\Repositories\CodesRepo;
 use Luster\Repositories\EmailTemplateRepo;
 use Luster\Repositories\ListingRepo;
 use Luster\Repositories\ListingSettingsRepo;
+use Luster\Support\CodeTextLimits;
 
 /**
  * Cross-listing codes hub for the admin panel.
@@ -585,6 +586,15 @@ final class GlobalCodesController extends AdminController
         )) {
             $submitterUrl = '';
         }
+        $problem = CodeTextLimits::problem([
+            'A donor name'  => [$submitterName, CodeTextLimits::PERSON_NAME],
+            'A donor email' => [$submitterEmail, CodeTextLimits::EMAIL],
+            'A donor URL'   => [$submitterUrl, CodeTextLimits::SUBMITTER_URL],
+        ]);
+        if ($problem !== null) {
+            $session->set('lstr_flash_error', $problem);
+            return Response::redirect($baseUrl . '/admin/codes?collective=1');
+        }
 
         $uploadsBase = realpath(__DIR__ . '/../../../public/uploads');
         if ($uploadsBase === false) {
@@ -745,6 +755,18 @@ final class GlobalCodesController extends AdminController
             || !in_array(parse_url($submitterUrl, PHP_URL_SCHEME), ['http', 'https'], true)
         )) {
             $submitterUrl = '';
+        }
+
+        // All of it is checked before the first write, so one that's too long saves nothing.
+        $problem = CodeTextLimits::problem([
+            'A label'           => [$name, CodeTextLimits::LABEL],
+            'A submitter name'  => [$submitterName, CodeTextLimits::PERSON_NAME],
+            'A submitter email' => [$submitterEmail, CodeTextLimits::EMAIL],
+            'A submitter URL'   => [$submitterUrl, CodeTextLimits::SUBMITTER_URL],
+        ]);
+        if ($problem !== null) {
+            $session->set('lstr_flash_error', $problem);
+            return Response::redirect($baseUrl . '/admin/codes?collective=1&tab=' . urlencode(trim((string) $request->post('_tab', $code->status))));
         }
 
         $codesRepo->updateStatus($id, $status);
