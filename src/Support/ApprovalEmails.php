@@ -213,22 +213,41 @@ final class ApprovalEmails
      * The listing's own Reset page, else the site-wide one, else reset.php next to the
      * listing. '' when that isn't a whole web address. Only the address it comes to is
      * checked, so a saved full address works even when the listing's own doesn't.
+     *
+     * The settings are read strictly: a read that fails isn't "nothing saved", so it
+     * makes no link at all rather than one to reset.php when a page was saved.
      */
     private function memberResetPage(Listing $listing): string
     {
-        $settings = new ListingSettingsRepo($this->app->getDatabase());
+        try {
+            $db       = $this->app->getDatabase();
+            $override = (new ListingSettingsRepo($db))->getResetPageStrict($listing->id);
+            $global   = trim((string) (new SiteSettingsRepo($db))->getStrict('global_form_url_reset'));
+        } catch (\Throwable $e) {
+            error_log('[Luster] Approval: reading the Reset page for listing #' . $listing->id . ' failed, so no link: ' . $e->getMessage());
+            return '';
+        }
 
         return self::usable(ListingFormUrlResolver::resolve(
-            trim((string) ($settings->getEmbedSettings($listing->id)['form_url_reset'] ?? '')),
+            $override,
             $listing->url,
-            $settings->getGlobalFormUrlDefaults()['form_url_reset'],
+            $global !== '' ? $global : SiteSettingsRepo::GLOBAL_FORM_URL_KEYS['global_form_url_reset'],
         ));
     }
 
-    /** The saved KIM Reset page, else kim-reset.php, the way the sign-up email finds it. */
+    /**
+     * The saved KIM Reset page, else kim-reset.php, the way the sign-up email finds it.
+     * Read strictly for the same reason as memberResetPage(): a failed read makes no
+     * link. It doesn't undo the approval, the same as a page that isn't a whole address.
+     */
     private function kimResetPage(): string
     {
-        $saved = trim((string) (new SiteSettingsRepo($this->app->getDatabase()))->get('kim_url_reset'));
+        try {
+            $saved = trim((string) (new SiteSettingsRepo($this->app->getDatabase()))->getStrict('kim_url_reset'));
+        } catch (\Throwable $e) {
+            error_log('[Luster] Approval: reading the KIM Reset page failed, so no link: ' . $e->getMessage());
+            return '';
+        }
 
         return self::usable(KimPageLink::address($saved !== '' ? $saved : 'kim-reset.php', $this->siteUrl()));
     }

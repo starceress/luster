@@ -1913,6 +1913,22 @@ final class ListingSettingsRepo
     }
 
     /**
+     * The listing's own Password Reset page, or '' when none is saved. Unlike
+     * getEmbedSettings(), a failed read throws, for a caller that would otherwise
+     * take "couldn't read it" for "nothing saved" and send someone to the wrong page.
+     *
+     * @throws \PDOException
+     */
+    public function getResetPageStrict(int $listingId): string
+    {
+        $stmt = $this->db->prepare('SELECT form_url_reset FROM lstr_fanlisting_settings WHERE fanlisting_id = :id');
+        $stmt->execute(['id' => $listingId]);
+        $value = $stmt->fetchColumn();
+
+        return $value === false || $value === null ? '' : trim((string) $value);
+    }
+
+    /**
      * Returns embed settings with empty form URLs resolved against global
      * defaults (and built-in fallbacks). Use this for runtime URL resolution
      * and email token building — NOT for populating edit forms.

@@ -2557,7 +2557,7 @@ final class FanaticallyTemplateApplyTest extends TestCase
 
         $sentence = EmailTemplateRepo::KIM_SIGNUP_PASSWORD_SENTENCE;
         $page     = html_entity_decode($this->previewPage($controller), ENT_QUOTES);
-        self::assertStringContainsString("Luster adds this, so they can set a password: \u{201C}{$sentence}\u{201D} If there's no link to give, like for a listing with no full web address, it's left out when the email is sent.", $page);
+        self::assertStringContainsString("Luster adds this, so they can set a password: \u{201C}{$sentence}\u{201D} If Luster can't build a full reset-page address, it's left out when the email is sent.", $page);
 
         $this->submit($controller, [$this->rowOf('templates/email/approved.txt')]);
 

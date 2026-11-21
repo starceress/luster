@@ -215,6 +215,35 @@ final class ApprovalEmailsTest extends TestCase
         self::assertOneEmailWithALink($results['KIM, a full address, site address unusable'], 'https://fans.test/kim/lost.php', 'KIM, a full address');
     }
 
+    /**
+     * A settings read that fails isn't "nothing saved": no link is made, rather than one
+     * to the built-in page when the owner saved another, and a link the fan already had
+     * is left alone. The approval and its email still go out.
+     */
+    public function testAFailedReadOfTheResetPageMakesNoLink(): void
+    {
+        $settingRead = '/SELECT setting_value FROM lstr_site_settings WHERE setting_key = :key/';
+        $listingPage = ['do' => 'sql', 'sql' => "UPDATE lstr_fanlisting_settings SET form_url_reset = 'https://fans.test/moon/lost.php' WHERE fanlisting_id = 1"];
+        $kimPage     = ['do' => 'site_setting', 'key' => 'kim_url_reset', 'value' => 'https://fans.test/kim/lost.php'];
+        $results = $this->runScenarios([
+            'member, the listing\'s page' => self::memberScenario([$listingPage, ['do' => 'reset_token'], ['do' => 'fail_on', 'regex' => '/SELECT form_url_reset FROM lstr_fanlisting_settings/'], ['do' => 'member_approve'], ['do' => 'reset_confirm', 'password' => 'a-new-password-1']]),
+            'member, the site-wide page'  => self::memberScenario([self::MEMBER_RESET_SET, ['do' => 'reset_token'], ['do' => 'fail_on', 'regex' => $settingRead], ['do' => 'member_approve'], ['do' => 'reset_confirm', 'password' => 'a-new-password-1']]),
+            'KIM'                         => self::kimScenario([$kimPage, self::KIM_ENTRY, ['do' => 'kim_reset_token', 'entry' => 'one'], ['do' => 'fail_on', 'regex' => $settingRead], ['do' => 'kim_approve', 'entry' => 'one'], ['do' => 'kim_reset_confirm', 'password' => 'a-new-password-1']]),
+        ]);
+
+        foreach ($results as $label => $r) {
+            $isKim = $label === 'KIM';
+            self::assertNull($r['error'], $label);
+            self::assertSame(1, substr_count((string) $r['mail'], '--LSTR-MAIL-END--'), $label . ': the approval email still went');
+            self::assertStringNotContainsString(self::LINK_WORDS, self::mailText($r), $label);
+            self::assertStringNotContainsString('token=', self::mailText($r), $label);
+            self::assertStringNotContainsString('reset.php', self::mailText($r), $label . ': not sent to the built-in page');
+            $row = $isKim ? array_values($r['kim'])[0] : $r['members'][1][0];
+            self::assertTrue($isKim ? (int) $row['pending'] === 0 : self::isApproved($row), $label . ': approved');
+            self::assertTrue(password_verify('a-new-password-1', (string) $row['password']), $label . ': the link the fan already had still works');
+        }
+    }
+
     public function testWithNoWholeAddressTheBuiltInEmailOffersNoLink(): void
     {
         $results = $this->runScenarios([

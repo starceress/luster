@@ -244,7 +244,7 @@ foreach ($listings as $lst) {
                   <div class="form-hint"><?= View::e((string) $note) ?></div>
                 <?php endforeach; ?>
                 <?php foreach ((array) ($t['added'] ?? []) as $words): ?>
-                  <div class="form-hint">Luster adds this, so they can set a password: &ldquo;<?= View::e((string) $words) ?>&rdquo; If there's no link to give, like for a listing with no full web address, it's left out when the email is sent.</div>
+                  <div class="form-hint">Luster adds this, so they can set a password: &ldquo;<?= View::e((string) $words) ?>&rdquo; If Luster can't build a full reset-page address, it's left out when the email is sent.</div>
                 <?php endforeach; ?>
                 <?php if (!empty($t['made_of'])): ?>
                   <div class="form-hint"><?= View::e((string) $t['made_of']) ?></div>
