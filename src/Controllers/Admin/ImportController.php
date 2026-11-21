@@ -798,7 +798,7 @@ final class ImportController extends AdminController
     }
 
     // -----------------------------------------------------------------------
-    // ZIP upload (called from Scope step when image_mode=zip is selected)
+    // ZIP upload (called from the Options step's Upload File box)
     // POST /admin/import/{source}/zip-upload
     // -----------------------------------------------------------------------
 

@@ -41,11 +41,17 @@ final class ImportOptionsTest extends TestCase
         self::assertSame('', $opts->imageMode);
     }
 
-    public function testSourceWithoutOwnImageSettingsHonorsExplicitOptIn(): void
+    /**
+     * No Options page has had a "Migrate images" switch since every source that brings
+     * images over became automatic, so an old import_images value changes nothing.
+     */
+    public function testSourcesWithoutImagesIgnoreAnOldOptIn(): void
     {
-        $opts = ImportOptions::fromPost(['source' => 'fanupdate', 'import_images' => '1']);
+        foreach (['fanupdate', 'bellabuffs'] as $source) {
+            $opts = ImportOptions::fromPost(['source' => $source, 'import_images' => '1']);
 
-        self::assertSame('auto', $opts->imageMode);
+            self::assertSame('', $opts->imageMode, $source);
+        }
     }
 
     public function testZipPathTakesPrecedenceOverAutoSources(): void

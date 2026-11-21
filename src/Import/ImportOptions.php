@@ -181,16 +181,16 @@ final class ImportOptions
         };
 
         $zipPath = (string) ($post['_zip_path'] ?? '');
-        $enabled = (bool) ($post['import_images'] ?? false);
 
         // Enthusiast, Listing Admin, Fanatically, and CodeSort always attempt auto migration —
         // images come from the source DB's own settings/options table, so no user opt-in needed.
+        // FanUpdate and BellaBuffs imports don't bring images over, so nothing switches it on for them.
         $alwaysAuto = in_array($source, ['enthusiast', 'listing-admin', 'fanatically', 'codesort'], true);
 
         // ZIP takes precedence (pre-uploaded); otherwise auto mode (path → URL fallback).
         if ($zipPath !== '') {
             $imageMode = 'zip';
-        } elseif ($alwaysAuto || $enabled) {
+        } elseif ($alwaysAuto) {
             $imageMode = 'auto';
         } else {
             $imageMode = '';

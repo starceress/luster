@@ -4978,17 +4978,6 @@ function adminWireFilterPanel(btnId, panelId, htmlClass) {
     applyBellaBuffsMode();
   }
 
-  // Image options enable/disable toggle
-  var imgToggle = document.getElementById('js-images-toggle');
-  var imgOpts   = document.getElementById('js-image-options');
-  if (imgToggle && imgOpts) {
-    imgToggle.addEventListener('change', function () {
-      setVisible(imgOpts, this.checked);
-    });
-  }
-
-  // Image options fields are shown/hidden by the toggle only (no mode radio).
-
   // Connection method toggle (live DB vs SQL dump upload)
   var cfgForm    = document.getElementById('import-configure-form');
   var liveSec    = document.getElementById('js-live-db-section');

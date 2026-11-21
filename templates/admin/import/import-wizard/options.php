@@ -25,7 +25,6 @@ if (!function_exists('scopeChecked')) {
 }
 
 $conflictMode = $old['conflict_strategy'] ?? 'skip';
-$imagesOn     = !empty($old['import_images']) || empty($old);
 ?>
 
 <div class="import-wizard">
@@ -565,11 +564,14 @@ $imagesOn     = !empty($old['import_images']) || empty($old);
     <?php endif; ?>
 
   <!-- ── Image Migration ──────────────────────────────────────────── -->
+  <?php
+  // A FanUpdate import doesn't bring images over. Every other source on this page (Enthusiast, Listing Admin,
+  // Fanatically, CodeSort) finds its images from its own settings, so the section is
+  // always "Automatic". BellaBuffs has its own Options page.
+  ?>
   <?php if ($source !== 'fanupdate'): ?>
-    <?php $alwaysAuto = in_array($source, ['enthusiast', 'listing-admin', 'fanatically', 'codesort']); ?>
     <div class="card-body import-image-section">
 
-      <?php if ($alwaysAuto): ?>
         <div class="section-label">
           Image Migration
           <span class="badge badge-inactive">Automatic</span>
@@ -632,62 +634,6 @@ $imagesOn     = !empty($old['import_images']) || empty($old);
             </div>
           </div>
         </div>
-
-      <?php else: ?>
-        <div class="toolbar" style="margin-bottom:.875rem;align-items:flex-start">
-          <div>
-            <div class="section-label">
-              Image Migration
-              <span class="badge badge-inactive">Optional</span>
-            </div>
-            <p class="form-hint" style="max-width:720px;margin:0">Copy code images into Luster&rsquo;s uploads directory. Original files are never deleted.</p>
-          </div>
-          <label class="form-check" style="flex-shrink:0;white-space:nowrap">
-            <input type="checkbox" name="import_images" value="1" id="js-images-toggle"
-                   <?= $imagesOn ? 'checked' : '' ?>>
-            Migrate images
-          </label>
-        </div>
-        <div id="js-image-options"<?= $imagesOn ? '' : ' class="is-hidden"' ?>>
-          <div class="card-body mt-md">
-            <div class="field-row">
-              <label class="field-label" for="img-path">Server Path</label>
-              <div>
-                <input id="img-path" type="text" name="image_path" class="form"
-                       placeholder="e.g. /home/user/codesort/images"
-                       value="<?= scopeOld($old, 'image_path') ?>">
-                <p class="form-hint">Enter the folder that contains the CodeSort images, not the whole CodeSort install. Luster tries this first, then the URL.</p>
-              </div>
-            </div>
-            <div class="field-row">
-              <label class="field-label" for="img-url">Live Site URL</label>
-              <div>
-                <input id="img-url" type="url" name="image_url" class="form"
-                       placeholder="e.g. https://example.com/codesort/images (optional)"
-                       value="<?= scopeOld($old, 'image_url') ?>">
-                <p class="form-hint">Optional. Use this when Luster must download CodeSort images from the old public site.</p>
-              </div>
-            </div>
-            <div class="field-row">
-              <label class="field-label" for="js-zip-file-input">Upload File</label>
-              <div>
-                <label class="file-drop-zone" for="js-zip-file-input">
-                  <input id="js-zip-file-input" type="file" accept=".zip"
-                         data-upload-url="<?= View::e($zip_url) ?>"
-                         data-csrf="<?= View::e($csrf_token) ?>">
-                  <span class="file-drop-icon"><?= View::icon('import') ?></span>
-                  <strong>Drag &amp; drop or click to browse</strong>
-                  <span class="form-hint">.ZIP &mdash; max 50 MB &mdash; uploads automatically on selection</span>
-                </label>
-                <span id="js-zip-upload-result" style="font-size:var(--fs-sm);margin-top:.375rem;display:none"></span>
-                <?php if ($zip_ready): ?>
-                  <p class="form-hint" style="margin-top:.375rem;color:var(--success)"><?= View::icon('check') ?> ZIP uploaded &mdash; takes precedence over path and URL.</p>
-                <?php endif; ?>
-              </div>
-            </div>
-          </div>
-        </div>
-      <?php endif; ?>
 
     </div>
   <?php endif; ?>

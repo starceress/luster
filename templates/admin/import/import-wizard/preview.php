@@ -183,19 +183,7 @@ $src = View::e($source);
 
       <div class="field-label">Images</div>
       <div style="display:flex;align-items:center;flex-wrap:wrap;gap:.35rem;color:var(--text);font-size:var(--fs-md)">
-        <?php if ($options->imageMode === 'path'): ?>
-          Same-server path
-          <?php if ($options->imagePath !== ''): ?>
-            <span style="color:var(--text-dim)">&mdash;</span>
-            <code><?= View::e($options->imagePath) ?></code>
-          <?php endif; ?>
-        <?php elseif ($options->imageMode === 'url'): ?>
-          Remote URL
-          <?php if ($options->imageUrl !== ''): ?>
-            <span style="color:var(--text-dim)">&mdash;</span>
-            <code><?= View::e($options->imageUrl) ?></code>
-          <?php endif; ?>
-        <?php elseif ($options->imageMode === 'zip'): ?>
+        <?php if ($options->imageMode === 'zip'): ?>
           Pre-uploaded ZIP
         <?php elseif ($options->imageMode === 'auto'): ?>
           Automatic &mdash; Luster finds them from your <?= View::e($source_name) ?> settings
