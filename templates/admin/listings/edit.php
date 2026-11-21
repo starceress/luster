@@ -2036,7 +2036,7 @@ $embedBaseUrl   = rtrim((string) ($cfg['embed_base_url'] ?? ''), '/') ?: rtrim((
                  maxlength="200"
                  value="<?= View::e($embedSettings['form_url_reset']) ?>"
                  placeholder="<?= View::e(($_gfUrls['global_form_url_reset'] ?? '') ?: 'reset.php') ?>">
-          <p class="form-hint">The page on your site where members can reset their password. Luster links to this page in reset emails. Leave blank to use the default.</p>
+          <p class="form-hint">The page on your site where members can reset their password. Luster links to this page in reset and approval emails. Leave blank to use the default.</p>
         </div>
       </div>
 

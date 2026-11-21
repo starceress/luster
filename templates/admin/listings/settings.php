@@ -15,7 +15,7 @@ $_urlDefaults = SiteSettingsRepo::GLOBAL_FORM_URL_KEYS;
 $_urlFields   = [
     'global_form_url_join'            => ['Join Form',               'The page where visitors can join your listing.'],
     'global_form_url_update'          => ['Update Membership Form',  'The page where members can update their details.'],
-    'global_form_url_reset'           => ['Password Reset Form',     'The page where members can reset their password.'],
+    'global_form_url_reset'           => ['Password Reset Form',     'The page where members can reset their password. Reset and approval emails link here.'],
     'global_form_url_affiliate_apply' => ['Affiliate Application',   'The page where sites can apply to affiliate.'],
     'global_form_url_codes_submit'    => ['Code Donation Form',      'The page where fans can submit codes.'],
     'global_form_url_contact'         => ['Contact Form',            'The page with the contact form.'],
@@ -76,11 +76,12 @@ $_urlFields   = [
 
       <p>
         When someone joins a listing, resets their password, or applies to affiliate, Luster needs to know which page on your
-        site hosts that form. <strong>Most sites can leave these blank</strong> &mdash; Luster will just send fans to the listing&rsquo;s
-        own page instead, which works fine for most sites. Fill these in if you&rsquo;d rather send fans straight to a specific
-        page (like a dedicated <code>join.php</code>) instead. Set filenames here and they&rsquo;ll apply to every listing by
-        default; a specific listing can still override it from that listing&rsquo;s <strong>Embed</strong> tab.
-        <span class="ec-setup-help" data-desc="Luster checks three places, in this order: the page set on a specific listing&rsquo;s Embed tab, then the default you set here, then finally just the listing&rsquo;s own URL &mdash; whichever it finds first wins.">?</span>
+        site hosts that form. It uses these for the links in emails and on your forms, and to send fans back after they submit.
+        <strong>Most sites can leave these blank</strong> &mdash; Luster then uses the filename shown in each box, next to the
+        listing&rsquo;s own address (for a listing at <code>example.com/moon/</code>, that&rsquo;s <code>example.com/moon/join.php</code>).
+        Fill one in if your page has a different name or lives somewhere else. What you set here applies to every listing;
+        a specific listing can still use its own page from its <strong>Form URLs</strong> tab.
+        <span class="ec-setup-help" data-desc="Luster checks three places, in this order: the page set on that listing&rsquo;s Form URLs tab, then the one you set here, then the filename shown in the box, next to the listing&rsquo;s own address. Whichever it finds first wins.">?</span>
       </p>
       <?php foreach ($_urlFields as $key => [$label, $hint]): ?>
         <div class="field-row">
