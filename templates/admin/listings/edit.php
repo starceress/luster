@@ -2127,7 +2127,7 @@ $embedBaseUrl   = rtrim((string) ($cfg['embed_base_url'] ?? ''), '/') ?: rtrim((
 <p class="form-hint form-hint--spaced">Paste the setup snippet below once — ideally in your site's shared header file — then drop any of the ready-to-copy snippets underneath it into your pages. The <a href="<?= $b ?>/admin/embed-codes?listing=<?= $_snipId ?>" class="link">Full Embed Wizard</a> has more embeds and all customisation options.</p>
 
 <!-- ── One-Time Setup ─────────────────────────────────────────── -->
-<div class="card ec-wizard-card" style="margin-bottom:1em">
+<div class="card ec-wizard-card">
   <?php $setupShowHelp = false; include LUSTER_BASE . '/templates/admin/_embed-setup-snippet.php'; ?>
 </div>
 
