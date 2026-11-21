@@ -2966,7 +2966,7 @@ function lstrTodayIso() {
     if (headTitle) headTitle.textContent = item.label || key;
     if (headBadge) {
       headBadge.textContent = item.badge_label || '';
-      headBadge.className   = 'badge ' + (item.badge_cls || 'badge-info');
+      headBadge.className   = 'badge ' + (item.badge_cls || 'badge-info') + ' panel-header-badge';
     }
     if (headDesc) headDesc.textContent = item.desc || '';
     // Build options + code (also updates preview button via refreshCode)
@@ -8262,6 +8262,8 @@ document.addEventListener('click', function (e) {
 
   var detectUrl   = btn.dataset.detectUrl;
   var prefixField = btn.dataset.prefixField || '';
+  // The button's own markup (gear icon + label), put back after each try.
+  var btnHtml     = btn.innerHTML;
 
   function setResult(msg, color) {
     result.textContent = msg;
@@ -8286,7 +8288,7 @@ document.addEventListener('click', function (e) {
       .then(function (r) { return r.json(); })
       .then(function (data) {
         btn.disabled = false;
-        btn.textContent = 'Detect';
+        btn.innerHTML = btnHtml;
         if (!data.ok) {
           setResult(data.message || 'Detection failed.', 'var(--c-error, #c00)');
           return;
@@ -8323,7 +8325,7 @@ document.addEventListener('click', function (e) {
       })
       .catch(function () {
         btn.disabled = false;
-        btn.textContent = 'Detect';
+        btn.innerHTML = btnHtml;
         setResult('Request failed — check the path and try again.', 'var(--c-error, #c00)');
       });
   });

@@ -432,6 +432,26 @@ final class ApprovalEmailsTest extends TestCase
         }
     }
 
+    /** KIM's own Approve button says whether its email went, like the member one does. */
+    public function testTheKimApproveButtonSaysWhetherTheEmailWent(): void
+    {
+        $approve = [self::KIM_RESET_SET, self::KIM_ENTRY, ['do' => 'kim_approve', 'entry' => 'one']];
+        $results = $this->runScenarios([
+            'sent'   => self::kimScenario($approve),
+            'failed' => self::kimScenario($approve, ['smtp_fail' => true]),
+        ]);
+
+        $said = ['sent' => 'KIM member approved.', 'failed' => "KIM member approved, but the approval email couldn't be sent."];
+        foreach ($results as $case => $r) {
+            self::assertNull($r['error'], $case);
+            self::assertSame(0, (int) array_values($r['kim'])[0]['pending'], $case . ': approved either way');
+            $flashes = $r['flashes'];
+            self::assertSame($said[$case], (string) end($flashes)['lstr_flash_success'], $case);
+        }
+        self::assertStringContainsString('has been approved.', self::mailText($results['sent']));
+        self::assertSame(1, $results['failed']['kim_tokens'], 'the link stays, for a resend');
+    }
+
     public function testAKimLinkLastsThreeDays(): void
     {
         $r = $this->runOne(self::kimScenario([self::KIM_RESET_SET, self::KIM_ENTRY, ['do' => 'kim_approve', 'entry' => 'one']]));
