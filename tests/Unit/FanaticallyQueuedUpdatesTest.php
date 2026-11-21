@@ -345,16 +345,72 @@ final class FanaticallyQueuedUpdatesTest extends TestCase
         self::assertSomeWarningContains($row['warnings'], "1 request(s) only changed a password. Luster never queues a password change, so they weren't imported.");
         self::assertSomeWarningContains($row['warnings'], "1 request(s) couldn't be read, so they weren't imported.");
         self::assertSomeWarningContains($row['warnings'], "1 request(s) had no changes Luster can keep, so they weren't imported.");
+        self::assertSomeWarningContains($row['warnings'], '1 request(s) also asked for a new password.', 'the mixed one is queued without it');
         self::assertSame(['{"name":"Kept"}'], array_column($this->requests($tgt), 'changes'), 'The password part is left out');
         self::assertStringNotContainsString('secrethash', $result->toText() . json_encode($result->rows));
     }
 
+    /**
+     * Fanatically's form always sends the name, email, url and country, so a member who
+     * typed a new password sends a request like this one. The rest is queued, and the
+     * results say the password wasn't, so the owner can tell them.
+     */
+    public function testARequestThatAlsoAskedForANewPasswordIsQueuedWithoutItAndCounted(): void
+    {
+        $asked = ['name' => 'New Name', 'email' => 'fan@example.com', 'url' => '', 'country' => 'Canada', 'custom_field_values' => '[]'];
+        $src   = $this->source('fan@example.com', $asked + ['password_hash' => '$2y$10$secrethashvalue']);
+        // Not a new password: Fanatically only applies one that isn't null.
+        $this->addSourceMember($src, 1, 'nulled@example.com', true, null, json_encode(['name' => 'Nulled', 'password_hash' => null]));
+        $this->addSourceMember($src, 1, 'nulled-only@example.com', true, null, json_encode(['password_hash' => null]));
+        $tgt = $this->makeOwnedTarget();
+
+        $result = $this->runImport($src, $tgt, $this->options(self::SKIP));
+        $row    = $this->resultRow($result, 'Pending Member Updates');
+
+        self::assertSame(2, $row['imported']);
+        $note = '1 request(s) also asked for a new password. Luster never queues a password change, so the new password was left out, and those members keep their current one.';
+        self::assertSomeWarningContains($row['warnings'], $note);
+        self::assertSomeWarningContains($row['warnings'], "1 request(s) had no changes Luster can keep, so they weren't imported.", 'a null password is no change');
+        self::assertStringNotContainsString('only changed a password', implode("\n", $row['warnings']));
+        $changes = array_column($this->requests($tgt), 'changes', 'member_email');
+        self::assertSame(json_encode(['name' => 'New Name', 'email' => 'fan@example.com', 'url' => '', 'country' => 'Canada']), $changes['fan@example.com']);
+        self::assertStringNotContainsString('secrethash', $result->toText() . json_encode($result->rows));
+
+        // Imported again, it's still waiting in Luster without the password, so it's still said.
+        $again = $this->queue($src, $tgt);
+        self::assertSame(0, $again['imported']);
+        self::assertSomeWarningContains($again['warnings'], $note);
+    }
+
+    public function testARequestWithANewPasswordThatIsntQueuedIsntCountedAsQueuedWithoutIt(): void
+    {
+        $src = $this->source('fan@example.com', null);
+        $tgt = $this->makeOwnedTarget();
+        $this->runImport($src, $tgt, $this->options(self::SKIP));
+        $this->repo($tgt)->insert(1, 'fan@example.com', ['name' => 'From Luster']);
+        $this->ask($src, ['name' => 'New Name', 'password_hash' => '$2y$10$secrethashvalue']);
+
+        $row = $this->queue($src, $tgt);
+
+        self::assertSame([0, 1], [$row['imported'], $row['skipped']]);
+        self::assertStringContainsString('Another request for this member is already waiting', self::reasons($row));
+        self::assertStringNotContainsString('also asked for a new password', implode("\n", $row['warnings']));
+    }
+
+    public function testARequestWithoutANewPasswordSaysNothingAboutPasswords(): void
+    {
+        $row = $this->queue($this->source(), $this->makeOwnedTarget());
+
+        self::assertSame(1, $row['imported']);
+        self::assertStringNotContainsString('password', implode("\n", $row['warnings']));
+    }
+
     public function testThePreviewSaysEachRequestIsQueuedOnce(): void
     {
-        self::assertSomeWarningContains(
-            $this->previewWarnings($this->source(), $this->makeOwnedTarget(), $this->options(self::SKIP)),
-            "a request Luster already approved or rejected isn't queued again",
-        );
+        $warnings = $this->previewWarnings($this->source(), $this->makeOwnedTarget(), $this->options(self::SKIP));
+
+        self::assertSomeWarningContains($warnings, "a request Luster already approved or rejected isn't queued again");
+        self::assertSomeWarningContains($warnings, 'a new password in a request is left out (those members keep their current one)');
     }
 
     // ------------------------------------------------------------------

@@ -597,7 +597,8 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                     'skip'     => 0,
                     'warnings' => [
                         'Queued update requests will be migrated to the pending updates queue.',
-                        "Each one is queued once: a request Luster already approved or rejected isn't queued again, and one that only changes a password isn't imported, because Luster never queues a password change.",
+                        "Each one is queued once: a request Luster already approved or rejected isn't queued again.",
+                        "Luster never queues a password change, so a new password in a request is left out (those members keep their current one), and a request that only changes a password isn't imported.",
                     ],
                 ];
             }
@@ -4197,7 +4198,10 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
      * email, url and country, custom field answers as a JSON string in
      * 'custom_field_values', and a new password as 'password_hash'. Luster never
      * queues a password, so that part is left out, and a request that only changes
-     * the password isn't imported (queuedChanges()).
+     * the password isn't imported (queuedChanges()). Both are counted in the
+     * results, with no hash shown: Fanatically's form always sends the name,
+     * email, url and country, so nearly every request with a new password is the
+     * first kind, and the owner needs to know those members kept their old one.
      *
      * Two things remember a request, kept apart on purpose:
      *  - Ownership is on the request row: import_ref = 'fanatically:<key>:<member id>'
@@ -4269,7 +4273,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
 
         $records = new ImportRecordRepo($target);
         $writer  = new RecordedRowWriter($target, $records);
-        $notes   = ['handled' => 0, 'password' => 0, 'unreadable' => 0, 'empty' => 0];
+        $notes   = ['handled' => 0, 'without_password' => 0, 'password' => 0, 'unreadable' => 0, 'empty' => 0];
         $tally   = ['created' => 0, 'updated' => 0, 'unchanged' => 0];
         $skip    = static function (array &$row, string $label, string $reason): void {
             $row['skipped_items'][] = ['label' => $label, 'reason' => $reason];
@@ -4300,7 +4304,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                 continue;
             }
 
-            [$changes, $why] = $this->queuedChanges((string) $mem['pending_update'], $storage, $isOwned);
+            [$changes, $why, $askedForPassword] = $this->queuedChanges((string) $mem['pending_update'], $storage, $isOwned);
             if ($changes === null) {
                 $notes[(string) $why]++;
                 continue;
@@ -4363,13 +4367,20 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             if ($outcome['result'] === 'handled') {
                 $notes['handled']++;
             }
+            // The request is in Luster (queued now, or before and maybe already
+            // handled) without the new password it asked for. One skipped above
+            // isn't counted: it isn't in Luster, and its own reason says so.
+            if ($askedForPassword) {
+                $notes['without_password']++;
+            }
         }
 
         $notesText = [
-            'handled'    => "%d request(s) were already approved or rejected in Luster, so they weren't queued again.",
-            'password'   => "%d request(s) only changed a password. Luster never queues a password change, so they weren't imported.",
-            'unreadable' => "%d request(s) couldn't be read, so they weren't imported.",
-            'empty'      => "%d request(s) had no changes Luster can keep, so they weren't imported.",
+            'handled'          => "%d request(s) were already approved or rejected in Luster, so they weren't queued again.",
+            'without_password' => '%d request(s) also asked for a new password. Luster never queues a password change, so the new password was left out, and those members keep their current one.',
+            'password'         => "%d request(s) only changed a password. Luster never queues a password change, so they weren't imported.",
+            'unreadable'       => "%d request(s) couldn't be read, so they weren't imported.",
+            'empty'            => "%d request(s) had no changes Luster can keep, so they weren't imported.",
         ];
         foreach ($notes as $kind => $count) {
             if ($count > 0) {
@@ -4471,16 +4482,21 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
      * real columns. A field the member table doesn't have, and the password, are
      * left out.
      *
+     * A request asks for a new password when it has a 'password_hash' that isn't
+     * null, the same test Fanatically uses when it applies one (admin/members.php).
+     *
      * @param array<string,mixed> $storage From provisionMemberStorage().
-     * @return array{0: array<string,string>|null, 1: string|null} The changes, or null and why:
-     *         'unreadable', 'password' (it only changed the password) or 'empty'.
+     * @return array{0: array<string,string>|null, 1: string|null, 2: bool} The changes, or null
+     *         and why: 'unreadable', 'password' (it only changed the password) or 'empty'.
+     *         Then whether it asked for a new password, which is never in the changes.
      */
     private function queuedChanges(string $json, array $storage, bool $isOwned): array
     {
         $raw = json_decode($json, true);
         if (!is_array($raw)) {
-            return [null, 'unreadable'];
+            return [null, 'unreadable', false];
         }
+        $askedForPassword = isset($raw['password_hash']);
 
         $changes = [];
         foreach (['name', 'email', 'url', 'country'] as $field) {
@@ -4504,9 +4520,9 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         }
 
         if ($changes === []) {
-            return [null, array_key_exists('password_hash', $raw) ? 'password' : 'empty'];
+            return [null, $askedForPassword ? 'password' : 'empty', $askedForPassword];
         }
-        return [$changes, null];
+        return [$changes, null, $askedForPassword];
     }
 
     /**
