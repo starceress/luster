@@ -17,7 +17,7 @@ use PHPUnit\Framework\TestCase;
  * import may put in one (TemplateContracts) is filled when that email goes out, at
  * each scope the import offers it. And an approval email from Fanatically, which had
  * no set-password link, sends a working one with Luster's sentence (Star's S3), or
- * leaves the sentence out when there's no Reset page to link to.
+ * leaves the sentence out when there's no whole address to link to.
  *
  * Through the real controllers, with mail captured.
  */
@@ -138,11 +138,10 @@ final class ImportedEmailTokensTest extends TestCase
     }
 
     /**
-     * With no Reset page, no link can be made, so the sentence Luster added comes out
-     * of the email and the owner's words around it go out as they were: no address
-     * with nothing after it, no page without a token, and no 3 days.
+     * With no Reset page saved, the link goes to reset.php next to the listing (or
+     * kim-reset.php under the Website Public URL), the same as every other link to it.
      */
-    public function testWithNoResetPageAnImportedApprovalEmailOffersNoLink(): void
+    public function testWithNothingSavedAnImportedApprovalEmailLinksToTheBuiltInPage(): void
     {
         $emails = self::importedApprovals();
 
@@ -158,6 +157,44 @@ final class ImportedEmailTokensTest extends TestCase
             'kim' => [
                 'layout' => 'owned',
                 'steps'  => [
+                    ['do' => 'template', 'scope' => -1, 'type' => 'kim_approved', 'subject' => 'Approved', 'body' => $emails['kim']],
+                    ['do' => 'kim_entry', 'as' => 'one', 'password' => self::PASS, 'pending' => true],
+                    ['do' => 'kim_approve', 'entry' => 'one'],
+                ],
+            ],
+        ]);
+
+        $sentence = '#You can set or change your password here: %s\?token=[0-9a-f]{64} It works for 3 days\.#';
+        self::assertNull($r['member']['error']);
+        self::assertMatchesRegularExpression(sprintf($sentence, preg_quote('https://fans.test/fl_moon/reset.php', '#')), self::unwrapped((string) $r['member']['mail']));
+        self::assertNull($r['kim']['error']);
+        self::assertMatchesRegularExpression(sprintf($sentence, preg_quote(self::KIM_PAGE, '#')), self::unwrapped((string) $r['kim']['mail']));
+    }
+
+    /**
+     * With no whole address to link to (the listing's, or for KIM the Website Public
+     * URL, typed without https://), no link can be made, so the sentence Luster added
+     * comes out of the email and the owner's words around it go out as they were: no
+     * address with nothing after it, no page without a token, and no 3 days.
+     */
+    public function testWithNoWholeAddressAnImportedApprovalEmailOffersNoLink(): void
+    {
+        $emails = self::importedApprovals();
+
+        $r = $this->runScenarios([
+            'member' => [
+                'layout' => 'owned',
+                'steps'  => [
+                    ['do' => 'sql', 'sql' => "UPDATE owned SET url = 'fans.test/fl_moon/' WHERE listingid = 1"],
+                    ['do' => 'template', 'scope' => 0, 'type' => 'approve', 'subject' => 'Approved', 'body' => $emails['member']],
+                    ['do' => 'insert_member', 'member' => ['listing' => 1, 'email' => self::FAN, 'name' => 'Fan A', 'password' => self::PASS, 'status' => 'pending']],
+                    ['do' => 'member_approve'],
+                ],
+            ],
+            'kim' => [
+                'layout'   => 'owned',
+                'site_url' => 'fans.test',
+                'steps'    => [
                     ['do' => 'template', 'scope' => -1, 'type' => 'kim_approved', 'subject' => 'Approved', 'body' => $emails['kim']],
                     // Put on the list straight away, so the approval is the only email.
                     ['do' => 'kim_entry', 'as' => 'one', 'password' => self::PASS, 'pending' => true],
@@ -179,7 +216,7 @@ final class ImportedEmailTokensTest extends TestCase
         }
 
         $member = str_replace("\r\n", "\n", self::unwrapped((string) $r['member']['mail']));
-        self::assertMatchesRegularExpression('#Your membership to The Moon FL has been approved!\n\nUpdate here:\n  https://fans\.test/fl_moon/\S*\n\nThank you for joining!\n#', $member);
+        self::assertMatchesRegularExpression('#Your membership to The Moon FL has been approved!\n\nUpdate here:\n  fans\.test/fl_moon/\S*\n\nThank you for joining!\n#', $member);
 
         $kimMail = str_replace("\r\n", "\n", self::unwrapped((string) $r['kim']['mail']));
         self::assertStringContainsString("You're on the Keep in Mind list for The Moon FL!\n\nThank you!\n", $kimMail);

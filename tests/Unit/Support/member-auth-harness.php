@@ -108,7 +108,7 @@ function authFixture(string $root, array $s): array
         'enth_table_prefix' => $isOwned ? '' : 'enth_',
         'db_name'           => 'lstr_test',
         'app_url'           => $s['app_url'] ?? 'https://luster.test',
-        'site_url'          => 'https://fans.test',
+        'site_url'          => $s['site_url'] ?? 'https://fans.test',
         'site_name'         => 'Test Collective',
         'owner_name'        => 'Owner',
         'owner_email'       => $s['owner_email'] ?? 'owner@example.com',

@@ -15,8 +15,6 @@ namespace Luster\Support;
 use Luster\Core\Application;
 use Luster\Repositories\EmailTemplateRepo;
 use Luster\Repositories\ListingRepo;
-use Luster\Repositories\ListingSettingsRepo;
-use Luster\Repositories\SiteSettingsRepo;
 
 /**
  * Looks at the subject and body of every saved template, including ones that are
@@ -203,22 +201,19 @@ final class EmailPasswordReminder
     }
 
     /**
-     * Where a fan who's just been approved has no way to set a password. These are
-     * only notes, so on their own they don't bring up the reminder.
+     * Saved approval emails that leave out the link to set a password. These are only
+     * notes, so on their own they don't bring up the reminder. There's no note for a
+     * missing Reset page: a blank one means reset.php (kim-reset.php for KIM), the
+     * same as every other link to it.
      *
-     * @return list<array{kind: string, listing_id: int, type: string, where: string, has_page: bool, count: int}>
+     * @return list<array{kind: string, listing_id: int, type: string, where: string}>
      */
     public function notes(): array
     {
         try {
-            $db           = $this->app->getDatabase();
-            $site         = new SiteSettingsRepo($db);
-            $settings     = new ListingSettingsRepo($db);
-            $names        = $this->listingNames();
-            $hasKim       = $this->app->isAddonInstalled('Kim');
-            $globalReset  = trim((string) ($site->getGlobalFormUrls()['global_form_url_reset'] ?? ''));
-            $kimReset     = trim((string) $site->get('kim_url_reset'));
-            $notes        = [];
+            $names  = $this->listingNames();
+            $hasKim = $this->app->isAddonInstalled('Kim');
+            $notes  = [];
 
             foreach ($this->allRows() as $row) {
                 $isMemberEmail = $row->type === EmailTemplateRepo::TYPE_APPROVE && !self::isNeverRead($row->listingId, $row->type, $names);
@@ -230,34 +225,12 @@ final class EmailPasswordReminder
                     continue;
                 }
 
-                $hasPage = $isKimEmail ? $kimReset !== '' : $globalReset !== '';
-                if ($isMemberEmail && $row->listingId > 0 && !$hasPage) {
-                    $hasPage = trim((string) ($settings->getEmbedSettings($row->listingId)['form_url_reset'] ?? '')) !== '';
-                }
-
                 $notes[] = [
                     'kind'       => 'email_has_no_link',
                     'listing_id' => $row->listingId,
                     'type'       => $row->type,
                     'where'      => self::where($row->listingId, $names),
-                    'has_page'   => $hasPage,
-                    'count'      => 1,
                 ];
-            }
-
-            if ($globalReset === '') {
-                $missing = 0;
-                foreach (array_keys($names) as $listingId) {
-                    if (trim((string) ($settings->getEmbedSettings($listingId)['form_url_reset'] ?? '')) === '') {
-                        $missing++;
-                    }
-                }
-                if ($missing > 0) {
-                    $notes[] = ['kind' => 'members_have_no_page', 'listing_id' => 0, 'type' => EmailTemplateRepo::TYPE_APPROVE, 'where' => 'Global', 'has_page' => false, 'count' => $missing];
-                }
-            }
-            if ($hasKim && $kimReset === '') {
-                $notes[] = ['kind' => 'kim_has_no_page', 'listing_id' => EmailTemplateRepo::COLLECTIVE_ID, 'type' => EmailTemplateRepo::TYPE_KIM_APPROVED, 'where' => 'Collective', 'has_page' => false, 'count' => 1];
             }
 
             return $notes;

@@ -31,10 +31,11 @@ use Luster\Repositories\SiteSettingsRepo;
  * An email and a link only go out when someone really became approved, so a repeat
  * click sends nothing.
  *
- * A link is only made when the email will use it and there's a Reset page to send it
- * to. "A Reset page" means one the owner set: a listing's homepage or a guessed
- * filename has no reset form on it, so a link there would look fine and do nothing.
- * The address comes only from those saved settings, never from a request.
+ * A link is only made when the email will use it. It goes to the Reset page found the
+ * way every other link to it is: the listing's own, then the site-wide one, then
+ * reset.php next to the listing (kim-reset.php under the Website Public URL for KIM).
+ * The address comes only from saved settings, the listing's address and that
+ * filename, never from a request, and it has to be a whole web address.
  *
  * Members: the approval and the link happen under the address's lock, and the mail
  * goes out after it's let go, because the lock's rule is no mail inside.
@@ -208,28 +209,28 @@ final class ApprovalEmails
         return $template['subject'] !== '' && str_contains($template['subject'] . $template['body'], '{reset_url}');
     }
 
-    /** The listing's own Reset page or the site-wide one, or '' when neither was set. */
+    /**
+     * The listing's own Reset page, else the site-wide one, else reset.php next to the
+     * listing. '' when that isn't a whole web address. Only the address it comes to is
+     * checked, so a saved full address works even when the listing's own doesn't.
+     */
     private function memberResetPage(Listing $listing): string
     {
-        $db       = $this->app->getDatabase();
-        $override = trim((string) ((new ListingSettingsRepo($db))->getEmbedSettings($listing->id)['form_url_reset'] ?? ''));
-        $global   = trim((string) ((new SiteSettingsRepo($db))->getGlobalFormUrls()['global_form_url_reset'] ?? ''));
-        if ($override === '' && $global === '') {
-            return '';
-        }
+        $settings = new ListingSettingsRepo($this->app->getDatabase());
 
-        return self::usable(ListingFormUrlResolver::resolve($override, $listing->url, $global));
+        return self::usable(ListingFormUrlResolver::resolve(
+            trim((string) ($settings->getEmbedSettings($listing->id)['form_url_reset'] ?? '')),
+            $listing->url,
+            $settings->getGlobalFormUrlDefaults()['form_url_reset'],
+        ));
     }
 
-    /** The saved KIM Reset page, or '' when none was set. */
+    /** The saved KIM Reset page, else kim-reset.php, the way the sign-up email finds it. */
     private function kimResetPage(): string
     {
         $saved = trim((string) (new SiteSettingsRepo($this->app->getDatabase()))->get('kim_url_reset'));
-        if ($saved === '') {
-            return '';
-        }
 
-        return self::usable(KimPageLink::address($saved, $this->siteUrl()));
+        return self::usable(KimPageLink::address($saved !== '' ? $saved : 'kim-reset.php', $this->siteUrl()));
     }
 
     private function siteUrl(): string

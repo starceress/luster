@@ -175,7 +175,7 @@ foreach ([EmailTemplateRepo::TYPE_NOTIFY_JOIN, EmailTemplateRepo::TYPE_NOTIFY_UP
 
 $typeExtraHints = [
     EmailTemplateRepo::TYPE_JOIN  => 'Include {reset_url} so fans can reset their password later. {fan_password} still works, but it isn\'t recommended, because an emailed password stays in someone\'s inbox.',
-    EmailTemplateRepo::TYPE_APPROVE => '{reset_url} is a link the fan can use once, for 3 days, to set or change their password. It needs a Reset page set under Form URLs. Without one, it\'s just a plain address, and Luster\'s own sentence offering the link is left out of the email, even one you\'ve changed.',
+    EmailTemplateRepo::TYPE_APPROVE => '{reset_url} is a link the fan can use once, for 3 days, to set or change their password. It goes to the Password Reset page in the listing\'s Form URLs tab, or the one in Owned Settings, or reset.php next to the listing if both are blank. If the listing has no full web address, there\'s no link, and Luster\'s own sentence offering it is left out of the email, even one you\'ve changed.',
     EmailTemplateRepo::TYPE_RESET => 'This email needs {reset_url}. Without it, the fan will not have a password reset link to click.',
     EmailTemplateRepo::TYPE_AFFILIATE_APPLIED => 'Affiliate emails use {aff_*} tokens instead of {fan_*} tokens because the person is applying with a website, not joining as a member.',
     EmailTemplateRepo::TYPE_AFFILIATE_APPROVED => 'Affiliate emails use {aff_*} tokens instead of {fan_*} tokens because the person is applying with a website, not joining as a member.',
@@ -186,7 +186,7 @@ $typeExtraHints = [
     EmailTemplateRepo::TYPE_ADOPTION_REJECTED => 'Adoption emails use {applicant_*} tokens instead of {fan_*} tokens. This email is sent to the applicant when you reject their application.',
     EmailTemplateRepo::TYPE_KIM_SIGNUP   => 'KIM emails use {kim_*} tokens. This email is sent to the fan who just signed up. Include {reset_url} so they can reset their password later. {kim_password} still works, but it isn\'t recommended, because an emailed password stays in someone\'s inbox.',
     EmailTemplateRepo::TYPE_KIM_APPLIED  => 'KIM emails use {kim_*} tokens instead of {fan_*} tokens. This notification goes to the listing admin email when someone signs up to the KIM List.',
-    EmailTemplateRepo::TYPE_KIM_APPROVED => 'KIM emails use {kim_*} tokens instead of {fan_*} tokens. This email is sent to the KIM member when you approve their sign-up. {reset_url} is a link they can use once, for 3 days, to set or change their password. It needs a KIM Reset page set in Collective Settings. Without one, Luster\'s own sentence offering the link is left out of the email, even one you\'ve changed.',
+    EmailTemplateRepo::TYPE_KIM_APPROVED => 'KIM emails use {kim_*} tokens instead of {fan_*} tokens. This email is sent to the KIM member when you approve their sign-up. {reset_url} is a link they can use once, for 3 days, to set or change their password. It goes to the Password Reset page in Collective Settings (KIM Page URLs), or kim-reset.php under your Website Public URL if that\'s blank.',
     EmailTemplateRepo::TYPE_KIM_UPDATE   => 'KIM emails use {kim_*} tokens. This email is sent to the KIM member after their entry details are changed.',
     EmailTemplateRepo::TYPE_KIM_RESET    => 'KIM emails use {kim_*} tokens. This email must include {reset_url} so the KIM member can click a link to set a new password.',
     EmailTemplateRepo::TYPE_COLLECTIVE_UPDATE => 'This email needs {verify_url}. Without it, the fan will not have a link to click to update their memberships. There is no per-fan name token since one email address can match several memberships at once.',
@@ -358,23 +358,9 @@ $oldBodyE    = htmlspecialchars($old_body ?? '', ENT_QUOTES, 'UTF-8');
       <ul class="callout-list">
         <?php foreach ($password_notes as $note): ?>
           <li>
-            <?php if ($note['kind'] === 'members_have_no_page'): ?>
-              <?= $note['count'] === 1 ? '1 listing has' : (int) $note['count'] . ' listings have' ?> no Reset page, so approved fans there have no way to set a password now that Luster's own emails don't send one.
-              <a href="<?= $b ?>/admin/listings/settings" class="link">Set one in Owned Settings</a>.
-            <?php elseif ($note['kind'] === 'kim_has_no_page'): ?>
-              There's no KIM Reset page, so approved KIM members can't get a link to set a password.
-              <a href="<?= $b ?>/admin/collective/settings#collective-kim-urls" class="link">Set one in Collective Settings</a>.
-            <?php else: ?>
-              <a href="<?= $editEmailUrl($note['listing_id'], $note['type']) ?>" class="link"><?= View::e($typeLabels[$note['type']] ?? $note['type']) ?> (<?= View::e($note['where']) ?>)</a>
-              doesn't have <code>{reset_url}</code>.
-              <?php if ($note['has_page']): ?>
-                Fans can still use your Reset page once they're approved.
-              <?php elseif ($note['type'] === EmailTemplateRepo::TYPE_KIM_APPROVED): ?>
-                There's no KIM Reset page either, so <a href="<?= $b ?>/admin/collective/settings#collective-kim-urls" class="link">set one in Collective Settings</a>.
-              <?php else: ?>
-                There's no Reset page either, so <a href="<?= $b ?>/admin/listings/settings" class="link">set one in Owned Settings</a>.
-              <?php endif; ?>
-            <?php endif; ?>
+            <a href="<?= $editEmailUrl($note['listing_id'], $note['type']) ?>" class="link"><?= View::e($typeLabels[$note['type']] ?? $note['type']) ?> (<?= View::e($note['where']) ?>)</a>
+            doesn't have <code>{reset_url}</code>.
+            Fans can still use your Reset page once they're approved.
           </li>
         <?php endforeach; ?>
       </ul>

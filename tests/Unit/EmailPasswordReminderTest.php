@@ -184,47 +184,34 @@ final class EmailPasswordReminderTest extends TestCase
     // Approval emails with no password link
     // -------------------------------------------------------------------------
 
-    private function setReset(string $url = 'https://fans.test/reset.php'): void
-    {
-        $this->pdo->prepare("INSERT INTO lstr_site_settings (setting_key, setting_value) VALUES ('global_form_url_reset', ?)")->execute([$url]);
-    }
-
     /** Registers KIM the way a real install does: under KimAddon's own key ('Kim'). */
     private function installKim(): void
     {
         $this->pdo->prepare('INSERT INTO lstr_addons (addon_key) VALUES (?)')->execute([(new KimAddon())->getKey()]);
     }
 
-    /** @return list<array<string,mixed>> */
-    private function notesOfKind(string $kind): array
-    {
-        return array_values(array_filter($this->reminder()->notes(), static fn(array $n): bool => $n['kind'] === $kind));
-    }
-
-    public function testAnApprovalEmailWithNoLinkIsNotedWithAResetPage(): void
-    {
-        $this->setReset();
-        $this->seed(0, 'approve', 'Hi', 'You are in.');
-
-        $notes = $this->notesOfKind('email_has_no_link');
-
-        self::assertCount(1, $notes);
-        self::assertTrue($notes[0]['has_page']);
-    }
-
-    public function testAnApprovalEmailWithNoLinkAndNoResetPageSaysToSetOne(): void
+    public function testAnApprovalEmailWithNoLinkIsNoted(): void
     {
         $this->seed(0, 'approve', 'Hi', 'You are in.');
-
-        self::assertFalse($this->notesOfKind('email_has_no_link')[0]['has_page']);
-    }
-
-    public function testAListingsOwnResetPageCounts(): void
-    {
-        $this->pdo->quiet("INSERT INTO lstr_fanlisting_settings (fanlisting_id, form_url_reset) VALUES (" . self::LISTING . ", 'https://fans.test/moon/reset.php')");
         $this->seed(self::LISTING, 'approve', 'Hi', 'You are in.');
 
-        self::assertTrue($this->notesOfKind('email_has_no_link')[0]['has_page']);
+        $notes = $this->reminder()->notes();
+
+        self::assertSame([
+            ['kind' => 'email_has_no_link', 'listing_id' => 0, 'type' => 'approve', 'where' => 'Global'],
+            ['kind' => 'email_has_no_link', 'listing_id' => self::LISTING, 'type' => 'approve', 'where' => 'The Moon'],
+        ], $notes);
+    }
+
+    /**
+     * A blank Reset page means reset.php (kim-reset.php for KIM), the same as every other
+     * link to it, so there's nothing to tell the owner about a missing one.
+     */
+    public function testAMissingResetPageIsNoNote(): void
+    {
+        $this->installKim();
+
+        self::assertSame([], $this->reminder()->notes());
     }
 
     public function testNotesDontBringUpTheReminder(): void
@@ -248,52 +235,25 @@ final class EmailPasswordReminderTest extends TestCase
     /** @dataProvider approvalEmailsNeedingNoNote */
     public function testNoNoteWhereNothingIsWrong(string $subject, string $body, int $enabled): void
     {
-        $this->setReset();
         $this->seed(0, 'approve', $subject, $body, $enabled);
 
         self::assertSame([], $this->reminder()->notes());
     }
 
-    public function testListingsWithNoResetPageAreCounted(): void
-    {
-        self::assertSame(1, $this->notesOfKind('members_have_no_page')[0]['count']);
-    }
-
-    public function testASiteWideResetPageCoversEveryListing(): void
-    {
-        $this->setReset();
-
-        self::assertSame([], $this->notesOfKind('members_have_no_page'));
-    }
-
     public function testKimNotesOnlyAppearWithKimInstalled(): void
     {
         $this->seed(-1, 'kim_approved', 'Hi', 'You are in.');
-        self::assertSame([], $this->notesOfKind('kim_has_no_page'));
-        self::assertSame([], $this->notesOfKind('email_has_no_link'));
+        self::assertSame([], $this->reminder()->notes());
     }
 
-    public function testAKimSiteWithNoResetPageIsTold(): void
+    public function testAKimApprovalEmailWithNoLinkIsNoted(): void
     {
         $this->installKim();
         $this->seed(-1, 'kim_approved', 'Hi', 'You are in.');
 
-        self::assertCount(1, $this->notesOfKind('kim_has_no_page'));
-        self::assertFalse($this->notesOfKind('email_has_no_link')[0]['has_page']);
-    }
-
-    public function testAKimSiteWithAResetPageIsOnlyToldAboutTheMissingLink(): void
-    {
-        $this->installKim();
-        $this->pdo->quiet("INSERT INTO lstr_site_settings (setting_key, setting_value) VALUES ('kim_url_reset', 'https://fans.test/kim-reset.php')");
-        $this->seed(-1, 'kim_approved', 'Hi', 'You are in.');
-
-        $links = $this->notesOfKind('email_has_no_link');
-
-        self::assertCount(1, $links);
-        self::assertSame(EmailTemplateRepo::TYPE_KIM_APPROVED, $links[0]['type']);
-        self::assertTrue($links[0]['has_page']);
-        self::assertSame([], $this->notesOfKind('kim_has_no_page'));
+        self::assertSame([
+            ['kind' => 'email_has_no_link', 'listing_id' => EmailTemplateRepo::COLLECTIVE_ID, 'type' => EmailTemplateRepo::TYPE_KIM_APPROVED, 'where' => 'Collective'],
+        ], $this->reminder()->notes());
     }
 
     // -------------------------------------------------------------------------

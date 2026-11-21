@@ -27,6 +27,15 @@ final class ApprovalEmailsTest extends TestCase
     private const MEMBER_RESET_SET = ['do' => 'site_setting', 'key' => 'global_form_url_reset', 'value' => self::RESET_PAGE];
     private const KIM_RESET_SET    = ['do' => 'site_setting', 'key' => 'kim_url_reset', 'value' => self::KIM_PAGE];
 
+    /** With nothing saved, the link goes to reset.php next to the listing, like every other link to it. */
+    private const BUILT_IN_PAGE = 'https://fans.test/fl_moon/reset.php';
+
+    /** A listing address typed without https://, so there's no whole address to link to. */
+    private const NO_LISTING_ADDRESS = ['do' => 'sql', 'sql' => "UPDATE owned SET url = 'fans.test/fl_moon/' WHERE listingid = 1"];
+
+    /** The same for KIM, whose pages hang off the Website Public URL. */
+    private const NO_SITE_ADDRESS = ['site_url' => 'fans.test'];
+
     /** @return array<string, array<string, mixed>> */
     private static function memberPaths(): array
     {
@@ -157,35 +166,93 @@ final class ApprovalEmailsTest extends TestCase
         self::assertSame([], $results['leaves it out']['resets']);
     }
 
-    public function testWithNoResetPageTheBuiltInEmailOffersNoLink(): void
+    /**
+     * With no Reset page saved anywhere, every way of approving still sends a working
+     * link: reset.php next to the listing, or kim-reset.php under the Website Public URL.
+     */
+    public function testWithNothingSavedTheLinkGoesToTheBuiltInPage(): void
     {
-        $r = $this->runOne(self::memberScenario([['do' => 'member_approve']]));
+        $scenarios = [];
+        foreach (['owned', 'enth'] as $layout) {
+            foreach (self::memberPaths() as $path => $step) {
+                $scenarios["{$layout}, {$path}"] = self::memberScenario([$step, ['do' => 'use_mailed_link'], ['do' => 'reset_confirm', 'password' => 'a-new-password-1']], 'pending', $layout);
+            }
+        }
+        foreach (self::kimPaths() as $path => $step) {
+            $scenarios["KIM, {$path}"] = self::kimScenario([self::KIM_ENTRY, $step, ['do' => 'use_mailed_link'], ['do' => 'kim_reset_confirm', 'password' => 'a-new-password-1']]);
+        }
 
-        self::assertNull($r['error']);
-        self::assertSame([], $r['resets'], 'no link can be made');
-        self::assertStringContainsString('has been approved!', self::mailText($r));
-        self::assertStringNotContainsString(self::LINK_WORDS, self::mailText($r));
-        self::assertStringNotContainsString('token=', self::mailText($r));
+        foreach ($this->runScenarios($scenarios) as $label => $r) {
+            $isKim = str_starts_with($label, 'KIM');
+            self::assertOneEmailWithALink($r, $isKim ? self::KIM_PAGE : self::BUILT_IN_PAGE, $label);
+            $password = $isKim ? array_values($r['kim'])[0]['password'] : $r['members'][1][0]['password'];
+            self::assertTrue(password_verify('a-new-password-1', (string) $password), $label . ': the link really worked');
+        }
     }
 
-    public function testWithNoResetPageACustomEmailKeepsTheAddress(): void
+    /**
+     * The listing's own page beats the site-wide one, which beats reset.php. Only the
+     * address it comes to has to be whole, so a saved full address works even when the
+     * listing's own doesn't.
+     */
+    public function testWhichResetPageTheLinkGoesTo(): void
     {
-        $r = $this->runOne(self::memberScenario([
-            ['do' => 'template', 'scope' => 0, 'type' => 'approve', 'subject' => 'Welcome', 'body' => 'Reset here: {reset_url}'],
-            ['do' => 'member_approve'],
-        ]));
+        $listingPage = ['do' => 'sql', 'sql' => "UPDATE lstr_fanlisting_settings SET form_url_reset = 'https://fans.test/moon/lost.php' WHERE fanlisting_id = 1"];
+        $results = $this->runScenarios([
+            'the listing\'s own' => self::memberScenario([$listingPage, self::MEMBER_RESET_SET, ['do' => 'member_approve']]),
+            'the site-wide one'  => self::memberScenario([self::MEMBER_RESET_SET, ['do' => 'member_approve']]),
+            'neither'            => self::memberScenario([['do' => 'member_approve']]),
+            'a full address, listing address unusable' => self::memberScenario([self::NO_LISTING_ADDRESS, self::MEMBER_RESET_SET, ['do' => 'member_approve']]),
+            'KIM, a saved page'  => self::kimScenario([['do' => 'site_setting', 'key' => 'kim_url_reset', 'value' => 'https://fans.test/kim/lost.php'], self::KIM_ENTRY, ['do' => 'kim_approve', 'entry' => 'one']]),
+            'KIM, a full address, site address unusable' => self::kimScenario([['do' => 'site_setting', 'key' => 'kim_url_reset', 'value' => 'https://fans.test/kim/lost.php'], self::KIM_ENTRY, ['do' => 'kim_approve', 'entry' => 'one']], self::NO_SITE_ADDRESS),
+        ]);
 
-        self::assertSame([], $r['resets']);
-        self::assertStringContainsString('Reset here: https://fans.test/fl_moon/reset.php', str_replace("\n", '', self::mailText($r)));
-        self::assertStringNotContainsString('token=', self::mailText($r));
+        self::assertOneEmailWithALink($results['the listing\'s own'], 'https://fans.test/moon/lost.php', 'the listing\'s own');
+        self::assertOneEmailWithALink($results['the site-wide one'], self::RESET_PAGE, 'the site-wide one');
+        self::assertOneEmailWithALink($results['neither'], self::BUILT_IN_PAGE, 'neither');
+        self::assertOneEmailWithALink($results['a full address, listing address unusable'], self::RESET_PAGE, 'a full address');
+        self::assertOneEmailWithALink($results['KIM, a saved page'], 'https://fans.test/kim/lost.php', 'KIM, a saved page');
+        self::assertOneEmailWithALink($results['KIM, a full address, site address unusable'], 'https://fans.test/kim/lost.php', 'KIM, a full address');
     }
 
-    public function testAnEmailSavedUnchangedStillOffersNoLinkWithoutAResetPage(): void
+    public function testWithNoWholeAddressTheBuiltInEmailOffersNoLink(): void
     {
         $results = $this->runScenarios([
-            'Global' => self::memberScenario([['do' => 'save_emails_page_unchanged', 'scope' => 'global', 'type' => 'approve'], ['do' => 'member_approve']]),
-            'Listing' => self::memberScenario([['do' => 'save_emails_page_unchanged', 'scope' => '1', 'type' => 'approve'], ['do' => 'member_approve']]),
-            'Collective' => self::kimScenario([['do' => 'save_emails_page_unchanged', 'scope' => 'collective', 'type' => 'kim_approved'], self::KIM_ENTRY, ['do' => 'kim_approve', 'entry' => 'one']]),
+            'nothing saved'  => self::memberScenario([self::NO_LISTING_ADDRESS, ['do' => 'member_approve']]),
+            'a page saved without https://' => self::memberScenario([self::NO_LISTING_ADDRESS, ['do' => 'site_setting', 'key' => 'global_form_url_reset', 'value' => 'lost.php'], ['do' => 'member_approve']]),
+        ]);
+
+        foreach ($results as $label => $r) {
+            self::assertNull($r['error'], $label);
+            self::assertSame([], $r['resets'], $label . ': no link can be made');
+            self::assertStringContainsString('has been approved!', self::mailText($r), $label);
+            self::assertStringNotContainsString(self::LINK_WORDS, self::mailText($r), $label);
+            self::assertStringNotContainsString('token=', self::mailText($r), $label);
+        }
+    }
+
+    public function testACustomEmailGetsTheLinkOrKeepsTheAddress(): void
+    {
+        $custom  = ['do' => 'template', 'scope' => 0, 'type' => 'approve', 'subject' => 'Welcome', 'body' => 'Reset here: {reset_url}'];
+        $results = $this->runScenarios([
+            'nothing saved'       => self::memberScenario([$custom, ['do' => 'member_approve']]),
+            'no whole address'    => self::memberScenario([self::NO_LISTING_ADDRESS, $custom, ['do' => 'member_approve']]),
+        ]);
+
+        self::assertCount(1, $results['nothing saved']['resets']);
+        self::assertMatchesRegularExpression('#Reset here: ' . preg_quote(self::BUILT_IN_PAGE, '#') . '\?token=[0-9a-f]{64}#', str_replace("\n", '', self::mailText($results['nothing saved'])));
+
+        self::assertSame([], $results['no whole address']['resets']);
+        self::assertStringContainsString('Reset here: fans.test/fl_moon/reset.php', str_replace("\n", '', self::mailText($results['no whole address'])));
+        self::assertStringNotContainsString('token=', self::mailText($results['no whole address']));
+    }
+
+    public function testAnEmailSavedUnchangedOffersNoLinkWithoutAWholeAddress(): void
+    {
+        $results = $this->runScenarios([
+            'Global' => self::memberScenario([self::NO_LISTING_ADDRESS, ['do' => 'save_emails_page_unchanged', 'scope' => 'global', 'type' => 'approve'], ['do' => 'member_approve']]),
+            'Listing' => self::memberScenario([self::NO_LISTING_ADDRESS, ['do' => 'save_emails_page_unchanged', 'scope' => '1', 'type' => 'approve'], ['do' => 'member_approve']]),
+            'Collective' => self::kimScenario([['do' => 'save_emails_page_unchanged', 'scope' => 'collective', 'type' => 'kim_approved'], self::KIM_ENTRY, ['do' => 'kim_approve', 'entry' => 'one']], self::NO_SITE_ADDRESS),
         ]);
         $savedAt = ['Global' => 0, 'Listing' => 1, 'Collective' => -1];
 
@@ -203,15 +270,19 @@ final class ApprovalEmailsTest extends TestCase
         }
     }
 
-    public function testAnEmailSavedUnchangedStillGetsItsLinkWithAResetPage(): void
+    public function testAnEmailSavedUnchangedStillGetsItsLink(): void
     {
         $results = $this->runScenarios([
             'member' => self::memberScenario([self::MEMBER_RESET_SET, ['do' => 'save_emails_page_unchanged', 'scope' => 'global', 'type' => 'approve'], ['do' => 'member_approve']]),
             'KIM' => self::kimScenario([self::KIM_RESET_SET, ['do' => 'save_emails_page_unchanged', 'scope' => 'collective', 'type' => 'kim_approved'], self::KIM_ENTRY, ['do' => 'kim_approve', 'entry' => 'one']]),
+            'member, nothing saved' => self::memberScenario([['do' => 'save_emails_page_unchanged', 'scope' => 'global', 'type' => 'approve'], ['do' => 'member_approve']]),
+            'KIM, nothing saved' => self::kimScenario([['do' => 'save_emails_page_unchanged', 'scope' => 'collective', 'type' => 'kim_approved'], self::KIM_ENTRY, ['do' => 'kim_approve', 'entry' => 'one']]),
         ]);
 
         self::assertOneEmailWithALink($results['member'], self::RESET_PAGE, 'member');
         self::assertOneEmailWithALink($results['KIM'], self::KIM_PAGE, 'KIM');
+        self::assertOneEmailWithALink($results['member, nothing saved'], self::BUILT_IN_PAGE, 'member, nothing saved');
+        self::assertOneEmailWithALink($results['KIM, nothing saved'], self::KIM_PAGE, 'KIM, nothing saved');
     }
 
     /**
@@ -228,13 +299,13 @@ final class ApprovalEmailsTest extends TestCase
         $kimEmail    = ['do' => 'template', 'scope' => -1, 'type' => 'kim_approved', 'subject' => 'Welcome', 'body' => $kim];
 
         $results = $this->runScenarios([
-            'member, no Reset page' => self::memberScenario([$memberEmail, ['do' => 'member_approve']]),
-            'KIM, no Reset page'    => self::kimScenario([$kimEmail, self::KIM_ENTRY, ['do' => 'kim_approve', 'entry' => 'one']]),
-            'member, a Reset page'  => self::memberScenario([self::MEMBER_RESET_SET, $memberEmail, ['do' => 'member_approve']]),
-            'KIM, a Reset page'     => self::kimScenario([self::KIM_RESET_SET, $kimEmail, self::KIM_ENTRY, ['do' => 'kim_approve', 'entry' => 'one']]),
+            'member, no link'      => self::memberScenario([self::NO_LISTING_ADDRESS, $memberEmail, ['do' => 'member_approve']]),
+            'KIM, no link'         => self::kimScenario([$kimEmail, self::KIM_ENTRY, ['do' => 'kim_approve', 'entry' => 'one']], self::NO_SITE_ADDRESS),
+            'member, a Reset page' => self::memberScenario([self::MEMBER_RESET_SET, $memberEmail, ['do' => 'member_approve']]),
+            'KIM, a Reset page'    => self::kimScenario([self::KIM_RESET_SET, $kimEmail, self::KIM_ENTRY, ['do' => 'kim_approve', 'entry' => 'one']]),
         ]);
 
-        foreach (['member, no Reset page' => 'Thanks a million!', 'KIM, no Reset page' => 'We will tell you'] as $label => $words) {
+        foreach (['member, no link' => 'Thanks a million!', 'KIM, no link' => 'We will tell you'] as $label => $words) {
             $r = $results[$label];
             self::assertNull($r['error'], $label);
             self::assertSame(1, substr_count((string) $r['mail'], '--LSTR-MAIL-END--'), $label . ': one email');
@@ -254,7 +325,7 @@ final class ApprovalEmailsTest extends TestCase
 
     public function testAChangedSubjectStillDropsTheOfferWhenTheBodyIsLustersOwn(): void
     {
-        $r = $this->runOne(self::memberScenario([['do' => 'template', 'scope' => 0, 'type' => 'approve', 'subject' => 'Welcome aboard', 'body' => EmailTemplateRepo::defaultBody('approve')], ['do' => 'member_approve']]));
+        $r = $this->runOne(self::memberScenario([self::NO_LISTING_ADDRESS, ['do' => 'template', 'scope' => 0, 'type' => 'approve', 'subject' => 'Welcome aboard', 'body' => EmailTemplateRepo::defaultBody('approve')], ['do' => 'member_approve']]));
 
         self::assertStringContainsString('Welcome aboard', self::mailText($r));
         self::assertStringNotContainsString(self::LINK_WORDS, self::mailText($r));
@@ -480,9 +551,9 @@ final class ApprovalEmailsTest extends TestCase
         self::assertSame(0, $r['kim_tokens']);
     }
 
-    public function testWithNoKimResetPageTheBuiltInOffersNoLink(): void
+    public function testWithNoWholeSiteAddressTheKimBuiltInOffersNoLink(): void
     {
-        $r = $this->runOne(self::kimScenario([self::KIM_ENTRY, ['do' => 'kim_approve', 'entry' => 'one']]));
+        $r = $this->runOne(self::kimScenario([self::KIM_ENTRY, ['do' => 'kim_approve', 'entry' => 'one']], self::NO_SITE_ADDRESS));
 
         self::assertNull($r['error']);
         self::assertSame(0, $r['kim_tokens']);
