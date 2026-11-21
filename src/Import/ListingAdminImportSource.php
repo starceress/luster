@@ -604,7 +604,7 @@ final class ListingAdminImportSource implements ImportSourceInterface, WritesMem
                                 'skipped' => $listRow['image_skipped'], 'errors' => $listRow['image_errors']];
             }
 
-            // Links the Listing Admin bridge uses to find each listing from LA's $listid.
+            // Links the Listing Admin bridge uses to find each listing from LA's $fKey.
             if (!empty($listingIdMap)) {
                 $rows[] = $this->writeBridgeRefs($target, $listingIdMap, $laSource['key']);
             }
@@ -3280,7 +3280,7 @@ final class ListingAdminImportSource implements ImportSourceInterface, WritesMem
     }
 
     /**
-     * Saves the links the Listing Admin bridge uses to turn LA's $listid into a
+     * Saves the links the Listing Admin bridge uses to turn LA's $fKey into a
      * Luster listing, for every listing this import created or matched.
      *
      * Two links per listing:

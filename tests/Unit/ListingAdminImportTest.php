@@ -1446,7 +1446,7 @@ final class ListingAdminImportTest extends TestCase
     // -----------------------------------------------------------------------
     // Bridge listing links (lstr_listing_external_refs)
     //
-    // public/compat/listing-admin/luster-bridge.php turns LA's $listid into a
+    // public/compat/listing-admin/luster-bridge.php turns LA's $fKey into a
     // Luster listing through these links (ListingAdminBridgeResolver), so each
     // test checks the links the same way the bridge reads them.
     // -----------------------------------------------------------------------

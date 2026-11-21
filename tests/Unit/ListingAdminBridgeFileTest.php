@@ -13,6 +13,11 @@ use PHPUnit\Framework\TestCase;
  * Runs the real public/compat/listing-admin/luster-bridge.php and checks which
  * listing it picks.
  *
+ * Real Listing Admin pages name their listing with $fKey ($fKey = 1; before
+ * require(STPATH . "show-join.php"), 0 for the collective). $listid and
+ * $listing_id are older names Luster's guide used; the first of the three
+ * that's set decides.
+ *
  * A listing chosen by hand ($luster_fanlisting_id, then $luster_listing_id)
  * must always beat the links the Listing Admin import saves — otherwise a page
  * that was set up by hand could start showing a different listing once those
@@ -121,6 +126,55 @@ final class ListingAdminBridgeFileTest extends TestCase
         self::assertSame(0, $this->bridgePicks(listid: 8));
     }
 
+    public function testFKeyAloneFindsTheListing(): void
+    {
+        self::assertSame(12, $this->bridgePicks(listid: null, page: '$fKey = 7;'));
+    }
+
+    public function testFKeyWrittenAsTextFindsTheListing(): void
+    {
+        self::assertSame(12, $this->bridgePicks(listid: null, page: "\$fKey = '7';"));
+    }
+
+    public function testFKeyWithASourceIdUsesThatInstallsLink(): void
+    {
+        self::assertSame(40, $this->bridgePicks(listid: null, laSource: 'second-site', page: '$fKey = 7;'));
+    }
+
+    public function testFKeyBeatsTheOlderNames(): void
+    {
+        // Listing Admin listing 8 has no link, so either older name winning would give 0.
+        self::assertSame(12, $this->bridgePicks(listid: 8, page: '$fKey = 7; $listing_id = 8;'));
+    }
+
+    public function testListingIdStillWorksWhenNothingElseIsSet(): void
+    {
+        self::assertSame(12, $this->bridgePicks(listid: null, page: '$listing_id = 7;'));
+    }
+
+    public function testFKeyZeroIsTheCollectiveAndAnUnrelatedListingIdCantPickAListing(): void
+    {
+        self::assertSame(0, $this->bridgePicks(listid: null, page: '$fKey = 0; $listing_id = 7;'));
+        self::assertSame(0, $this->bridgePicks(listid: null, page: "\$fKey = '0'; \$listing_id = 7;"));
+    }
+
+    public function testListingsPickedByHandBeatFKey(): void
+    {
+        self::assertSame(30, $this->bridgePicks(listid: null, manualId: '30', page: '$fKey = 7;'));
+        self::assertSame(55, $this->bridgePicks(listid: null, fanlistingId: '55', page: '$fKey = 7;'));
+    }
+
+    /**
+     * Only a whole number names a listing. Casting would turn '7abc' into
+     * listing 7 and show it on a page that never asked for it.
+     */
+    public function testFKeyThatIsntAWholeNumberFindsNothing(): void
+    {
+        foreach (["'7abc'", "'7.0'", "' 7'", "''", '-7', '[7]', '7.0', 'true'] as $value) {
+            self::assertSame(0, $this->bridgePicks(listid: null, page: "\$fKey = {$value};"), "\$fKey = {$value}");
+        }
+    }
+
     public function testSourceIdFromBeforeProtocolRelativeAddressesWereFixedStillWorksAfterARerun(): void
     {
         // 1.0.0-3's key for an LA install at //Example.COM/fan/admin with no table prefix
@@ -183,16 +237,24 @@ final class ListingAdminBridgeFileTest extends TestCase
 
     /**
      * Includes the real bridge the way a wrapper does and returns the
-     * $luster_fanlisting_id it settles on. Manual values are PHP literals.
+     * $luster_fanlisting_id it settles on. Manual values are PHP literals;
+     * $page is more PHP the host page runs first (like '$fKey = 7;'), and a
+     * null $listid leaves $listid unset.
      */
-    private function bridgePicks(int $listid = 7, ?string $manualId = null, ?string $laSource = null, ?string $fanlistingId = null): int
-    {
+    private function bridgePicks(
+        ?int $listid = 7,
+        ?string $manualId = null,
+        ?string $laSource = null,
+        ?string $fanlistingId = null,
+        string $page = '',
+    ): int {
         $bridge = var_export(dirname(__DIR__, 2) . '/public/compat/listing-admin/luster-bridge.php', true);
 
         $script = "<?php\n"
             . 'define(' . var_export('LUSTER_PATH', true) . ', ' . var_export($this->dir, true) . ");\n"
             . ($laSource !== null ? "define('LUSTER_LA_SOURCE', " . var_export($laSource, true) . ");\n" : '')
-            . "\$listid = {$listid};\n"
+            . ($listid !== null ? "\$listid = {$listid};\n" : '')
+            . ($page !== '' ? $page . "\n" : '')
             . ($manualId !== null ? "\$luster_listing_id = {$manualId};\n" : '')
             . ($fanlistingId !== null ? "\$luster_fanlisting_id = {$fanlistingId};\n" : '')
             . "require {$bridge};\n"
