@@ -82,7 +82,7 @@ final class CollectiveFormFallbackTest extends TestCase
 
     private function save(string $key, string $value): void
     {
-        $this->pdo->prepare('INSERT INTO lstr_site_settings (setting_key, setting_value) VALUES (?, ?)')->execute([$key, $value]);
+        $this->pdo->prepare('INSERT OR REPLACE INTO lstr_site_settings (setting_key, setting_value) VALUES (?, ?)')->execute([$key, $value]);
     }
 
     private function sendTo(string $key): ?string
@@ -106,12 +106,21 @@ final class CollectiveFormFallbackTest extends TestCase
         self::assertSame(self::SITE . '/' . $file, $this->sendTo($key));
     }
 
-    /** @dataProvider forms */
+    /**
+     * Any saved page wins, "0" included: only an empty box means the filename. A
+     * box holding only spaces is empty too.
+     *
+     * @dataProvider forms
+     */
     public function testASavedPageStillWins(string $key, string $file): void
     {
-        $this->save($key, 'our-page.php');
+        foreach (['our-page.php', '0'] as $page) {
+            $this->save($key, $page);
+            self::assertSame(self::SITE . '/' . $page, $this->sendTo($key), $page);
+        }
 
-        self::assertSame(self::SITE . '/our-page.php', $this->sendTo($key));
+        $this->save($key, '   ');
+        self::assertSame(self::SITE . '/' . $file, $this->sendTo($key), 'only spaces');
     }
 
     /** @dataProvider forms */

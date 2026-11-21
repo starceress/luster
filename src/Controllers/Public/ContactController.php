@@ -227,7 +227,7 @@ final class ContactController
         $siteUrl       = (string) ($config->get('site_url', '') ?: $baseUrl);
         $contactOverride = $siteRepo->get('collective_form_url_contact');
         // A blank Host page URL means contact.php, the filename its box shows, like every other one.
-        $fallbackUrl   = CollectiveFormUrlResolver::resolve($contactOverride ?: 'contact.php', $siteUrl, $siteUrl);
+        $fallbackUrl   = CollectiveFormUrlResolver::resolve(trim((string) $contactOverride) !== '' ? $contactOverride : 'contact.php', $siteUrl, $siteUrl);
         $enabled  = (bool) ((int) ($siteRepo->get('collective_contact_enabled') ?? '1'));
 
         if (!$enabled) {
