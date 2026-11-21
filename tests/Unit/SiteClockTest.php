@@ -153,17 +153,34 @@ final class SiteClockTest extends TestCase
     // A join through an embed
     // ------------------------------------------------------------------
 
+    /**
+     * A time the harness saved has to fall between the moment its run started and the
+     * moment it ended. A wrong zone is hours off, so this still catches one, and a slow
+     * run can't fail it (a busy full suite once kept the harness going over a minute).
+     * Saved times have no fractions of a second, and neither does time(), so the bounds
+     * need no slack.
+     */
+    private static function assertSavedDuringTheRun(int $startedAt, int $endedAt, string $saved, string $zone, string $message): void
+    {
+        $savedAt = (new DateTimeImmutable($saved, new DateTimeZone($zone)))->getTimestamp();
+
+        self::assertGreaterThanOrEqual($startedAt, $savedAt, $message . ": saved before the run started ({$saved} in {$zone})");
+        self::assertLessThanOrEqual($endedAt, $savedAt, $message . ": saved after the run ended ({$saved} in {$zone})");
+    }
+
     public function testAJoinIsDatedByTheTimezoneSettingNotPhpsZone(): void
     {
         foreach (['owned', 'enth'] as $layout) {
+            $startedAt = time();
             $r = $this->runOne(['layout' => $layout, 'action' => 'join', 'member' => null, 'timezone' => 'Pacific/Kiritimati', 'php_zone' => 'Pacific/Pago_Pago']);
+            $endedAt = time();
 
             self::assertNull($r['error'], $layout);
             self::assertIsArray($r['new_row'], $layout);
             self::assertSame('Pacific/Pago_Pago', $r['php_zone_after'], $layout . ": the page's zone is left alone");
-            self::assertEqualsWithDelta(time(), (new DateTimeImmutable((string) $r['new_row']['added'], new DateTimeZone('Pacific/Kiritimati')))->getTimestamp(), 60, $layout . ': added');
+            self::assertSavedDuringTheRun($startedAt, $endedAt, (string) $r['new_row']['added'], 'Pacific/Kiritimati', $layout . ': added');
             if ($layout === 'enth') {
-                self::assertEqualsWithDelta(time(), (new DateTimeImmutable((string) $r['new_row']['updated'], new DateTimeZone('Pacific/Kiritimati')))->getTimestamp(), 60, 'updated');
+                self::assertSavedDuringTheRun($startedAt, $endedAt, (string) $r['new_row']['updated'], 'Pacific/Kiritimati', 'updated');
             }
         }
     }
@@ -171,16 +188,20 @@ final class SiteClockTest extends TestCase
     public function testAJoinFallsBackToUtcLikeEveryOtherPageOnABadSetting(): void
     {
         foreach (['', 'Nope/Nope', '+02:00'] as $setting) {
+            $startedAt = time();
             $r = $this->runOne(['layout' => 'owned', 'action' => 'join', 'member' => null, 'timezone' => $setting, 'php_zone' => 'Pacific/Kiritimati']);
+            $endedAt = time();
 
-            self::assertEqualsWithDelta(time(), (new DateTimeImmutable((string) $r['new_row']['added'], new DateTimeZone('UTC')))->getTimestamp(), 60, "'{$setting}'");
+            self::assertSavedDuringTheRun($startedAt, $endedAt, (string) $r['new_row']['added'], 'UTC', "'{$setting}'");
         }
     }
 
     public function testAddingAnApprovedMemberUsesTheSameClockForUpdated(): void
     {
+        $startedAt = time();
         $r = $this->runOne(['layout' => 'enth', 'action' => 'add', 'member' => null, 'timezone' => 'Pacific/Kiritimati', 'php_zone' => 'Pacific/Pago_Pago']);
+        $endedAt = time();
 
-        self::assertEqualsWithDelta(time(), (new DateTimeImmutable((string) $r['new_row']['updated'], new DateTimeZone('Pacific/Kiritimati')))->getTimestamp(), 60);
+        self::assertSavedDuringTheRun($startedAt, $endedAt, (string) $r['new_row']['updated'], 'Pacific/Kiritimati', 'updated');
     }
 }
