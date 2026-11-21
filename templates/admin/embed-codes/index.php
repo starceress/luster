@@ -756,7 +756,7 @@ $epSafe = View::e($ep);
                         </table>
                         </div>
                       <div class="section-label mt-2xl">Section Totals</div>
-                      <p class="text-muted" style="margin-top:.875rem">Section words for sectioned owned templates. Put these near your section headings, outside the repeated row itself. Example: <code>Current ({current_owned_count})</code>. These count listings, not members.</p>
+                      <p class="text-muted">Section words for sectioned owned templates. Put these near your section headings, outside the repeated row itself. Example: <code>Current ({current_owned_count})</code>. These count listings, not members.</p>
                       <div class="table-wrap">
                         <table class="data-table">
                           <thead><tr><th class="actions-col">Embed Token</th><th>What it shows</th></tr></thead>
@@ -803,7 +803,7 @@ $epSafe = View::e($ep);
                         </table>
                         </div>
                       <div class="section-label mt-2xl">Section Totals</div>
-                      <p class="text-muted" style="margin-top:.875rem">Section words for joined templates. Put these near headings or summary text, outside the repeated row itself.</p>
+                      <p class="text-muted">Section words for joined templates. Put these near headings or summary text, outside the repeated row itself.</p>
                       <div class="table-wrap">
                         <table class="data-table">
                           <thead><tr><th class="actions-col">Embed Token</th><th>What it shows</th></tr></thead>
@@ -954,7 +954,7 @@ $epSafe = View::e($ep);
                         </table>
                         </div>
                       <div class="section-label mt-2xl">Named Form Fields</div>
-                      <p class="text-muted" style="margin-top:.875rem">These go in whole form layout templates, such as join, code donation, affiliate application, adoption, and KIM sign-up templates. The normal <code>{field_*}</code> tokens include the saved field wrapper. Add <code>_input</code> before the closing brace, such as <code>{field_name_input}</code>, when you want the raw form control only.</p>
+                      <p class="text-muted">These go in whole form layout templates, such as join, code donation, affiliate application, adoption, and KIM sign-up templates. The normal <code>{field_*}</code> tokens include the saved field wrapper. Add <code>_input</code> before the closing brace, such as <code>{field_name_input}</code>, when you want the raw form control only.</p>
                       <div class="table-wrap">
                         <table class="data-table">
                           <thead><tr><th class="actions-col">Embed Token</th><th>What it shows</th></tr></thead>
@@ -1078,7 +1078,7 @@ $epSafe = View::e($ep);
                         </table>
                         </div>
                       <div class="section-label mt-2xl">Section Totals</div>
-                      <p class="text-muted" style="margin-top:.875rem">Section words for grouping your wishlist by type. Use these to add a heading like "Top Wanted" that only shows up when there's something to put under it.</p>
+                      <p class="text-muted">Section words for grouping your wishlist by type. Use these to add a heading like "Top Wanted" that only shows up when there's something to put under it.</p>
                       <div class="table-wrap">
                         <table class="data-table">
                           <thead><tr><th class="actions-col">Embed Token</th><th>What it shows</th></tr></thead>

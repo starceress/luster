@@ -207,7 +207,7 @@ $htmlClassAttr = $htmlClasses === [] ? '' : ' class="' . View::e(implode(' ', $h
         <span class="user-site"><?= View::e($site_name) ?></span>
       </div>
     </div>
-    <form method="POST" action="<?= $b ?>/admin/logout" style="margin-top: 12px;">
+    <form method="POST" action="<?= $b ?>/admin/logout" class="mt-md">
       <input type="hidden" name="_csrf" value="<?= View::e($csrf_token) ?>">
       <button type="submit" class="btn btn-danger btn-sm btn-block-center"><?= View::icon('signout') ?> Sign Out</button>
     </form>

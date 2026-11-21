@@ -86,7 +86,7 @@ $imagesOn     = !empty($old['import_images']) || empty($old);
       <div class="card-body">
         <input id="fu_prefix" type="text" name="fu_prefix" class="form" style="max-width:220px"
                placeholder="blog" value="<?= scopeOld($old, 'fu_prefix', 'blog') ?>">
-        <p class="form-hint" style="margin-top:.35rem">The main FanUpdate table name from <code>blog-config.php</code>. Most installs use <code>blog</code>.</p>
+        <p class="form-hint">The main FanUpdate table name from <code>blog-config.php</code>. Most installs use <code>blog</code>.</p>
       </div>
     </div>
     <?php endif; ?>
@@ -147,11 +147,11 @@ $imagesOn     = !empty($old['import_images']) || empty($old);
                  placeholder="trex_"
                  value="<?= View::e($laChosen ?? ($laFound['prefix'] ?? '')) ?>">
           <?php if ($laFound !== null && $laFound['prefix'] !== ''): ?>
-            <p class="form-hint" style="margin-top:.35rem">Found in your Listing Admin tables (<code><?= View::e($laFound['registry']) ?></code>, <code><?= View::e($laFound['prefix']) ?>members</code>, &hellip;) &mdash; <?= (int) $laFound['listings'] ?> listing<?= (int) $laFound['listings'] === 1 ? '' : 's' ?>.</p>
+            <p class="form-hint">Found in your Listing Admin tables (<code><?= View::e($laFound['registry']) ?></code>, <code><?= View::e($laFound['prefix']) ?>members</code>, &hellip;) &mdash; <?= (int) $laFound['listings'] ?> listing<?= (int) $laFound['listings'] === 1 ? '' : 's' ?>.</p>
           <?php elseif ($laFound !== null): ?>
-            <p class="form-hint" style="margin-top:.35rem">Found Listing Admin tables with no prefix (<code>main</code>, <code>members</code>, &hellip;) &mdash; <?= (int) $laFound['listings'] ?> listing<?= (int) $laFound['listings'] === 1 ? '' : 's' ?>. Leave this blank.</p>
+            <p class="form-hint">Found Listing Admin tables with no prefix (<code>main</code>, <code>members</code>, &hellip;) &mdash; <?= (int) $laFound['listings'] ?> listing<?= (int) $laFound['listings'] === 1 ? '' : 's' ?>. Leave this blank.</p>
           <?php else: ?>
-            <p class="form-hint" style="margin-top:.35rem">Luster couldn't find Listing Admin's tables automatically. Enter the start of your Listing Admin table names &mdash; for example, if you have <code>trex_members</code>, enter <code>trex_</code>. You can also find it in Listing Admin's <code>rats.inc.php</code>, on the <code>$_ST['prefix']</code> line. Leave it blank only if your tables have no prefix at all (<code>main</code>, <code>members</code>, &hellip;).</p>
+            <p class="form-hint">Luster couldn't find Listing Admin's tables automatically. Enter the start of your Listing Admin table names &mdash; for example, if you have <code>trex_members</code>, enter <code>trex_</code>. You can also find it in Listing Admin's <code>rats.inc.php</code>, on the <code>$_ST['prefix']</code> line. Leave it blank only if your tables have no prefix at all (<code>main</code>, <code>members</code>, &hellip;).</p>
           <?php endif; ?>
         <?php endif; ?>
       </div>
@@ -164,7 +164,7 @@ $imagesOn     = !empty($old['import_images']) || empty($old);
                placeholder="old-collective" maxlength="36" autocomplete="off"
                <?= !empty($la_known_sources) ? 'list="la-known-sources"' : '' ?>
                value="<?= scopeOld($old, 'la_source_id') ?>">
-        <p class="form-hint" style="margin-top:.35rem">Usually leave this blank &mdash; Luster works it out from your Listing Admin install's web address. Fill it in if that address changed since an earlier import, or if you're importing more than one Listing Admin install. Lowercase letters, numbers, and hyphens, up to 36 characters.</p>
+        <p class="form-hint">Usually leave this blank &mdash; Luster works it out from your Listing Admin install's web address. Fill it in if that address changed since an earlier import, or if you're importing more than one Listing Admin install. Lowercase letters, numbers, and hyphens, up to 36 characters.</p>
         <?php if (!empty($la_known_sources)): ?>
         <datalist id="la-known-sources">
           <?php foreach ($la_known_sources as $knownSource): ?>
@@ -199,7 +199,7 @@ $imagesOn     = !empty($old['import_images']) || empty($old);
                placeholder="old-collective" maxlength="36" autocomplete="off"
                <?= !empty($csKnownSources) ? 'list="cs-known-sources"' : '' ?>
                value="<?= scopeOld($old, 'cs_source_id') ?>">
-        <p class="form-hint" style="margin-top:.35rem">Usually leave this blank &mdash; Luster works it out from your CodeSort install's image web address. Fill it in if there isn't one, if it changed since an earlier import, or if you're importing more than one CodeSort install. Lowercase letters, numbers, and hyphens, up to 36 characters.</p>
+        <p class="form-hint">Usually leave this blank &mdash; Luster works it out from your CodeSort install's image web address. Fill it in if there isn't one, if it changed since an earlier import, or if you're importing more than one CodeSort install. Lowercase letters, numbers, and hyphens, up to 36 characters.</p>
         <?php if (!empty($csKnownSources)): ?>
         <datalist id="cs-known-sources">
           <?php foreach ($csKnownSources as $knownSource): ?>
@@ -225,7 +225,7 @@ $imagesOn     = !empty($old['import_images']) || empty($old);
                placeholder="old-collective" maxlength="36" autocomplete="off"
                <?= !empty($fnKnownSources) ? 'list="fn-known-sources"' : '' ?>
                value="<?= scopeOld($old, 'fn_source_id') ?>">
-        <p class="form-hint" style="margin-top:.35rem">Usually leave this blank &mdash; Luster works it out from your Fanatically site's Installation URL. Fill it in if there isn't one, if it changed since an earlier import, or if you're importing more than one Fanatically site. Lowercase letters, numbers, and hyphens, up to 36 characters.</p>
+        <p class="form-hint">Usually leave this blank &mdash; Luster works it out from your Fanatically site's Installation URL. Fill it in if there isn't one, if it changed since an earlier import, or if you're importing more than one Fanatically site. Lowercase letters, numbers, and hyphens, up to 36 characters.</p>
         <?php if (!empty($fnKnownSources)): ?>
         <datalist id="fn-known-sources">
           <?php foreach ($fnKnownSources as $knownSource): ?>
@@ -533,7 +533,7 @@ $imagesOn     = !empty($old['import_images']) || empty($old);
       <div class="section-label">Fanatically Options</div>
       <div class="field-group">
         <label class="field-label" for="fn_kim_status">KIM List Import Status</label>
-        <div style="display:flex;flex-direction:column;gap:8px" style="margin-top:.375rem">
+        <div style="display:flex;flex-direction:column;gap:8px">
           <?php $fnKimStatus = in_array($old['fn_kim_status'] ?? '', ['keep', 'pending', 'active'], true) ? $old['fn_kim_status'] : 'keep'; ?>
           <label class="surface import-choice-item">
             <input type="radio" name="fn_kim_status" value="keep"
@@ -649,7 +649,7 @@ $imagesOn     = !empty($old['import_images']) || empty($old);
           </label>
         </div>
         <div id="js-image-options"<?= $imagesOn ? '' : ' class="is-hidden"' ?>>
-          <div class="card-body" style="margin-top:.625rem">
+          <div class="card-body mt-md">
             <div class="field-row">
               <label class="field-label" for="img-path">Server Path</label>
               <div>

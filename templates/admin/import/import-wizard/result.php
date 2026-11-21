@@ -280,7 +280,7 @@ $hasErr  = $result->hasErrors();
     <?= View::icon('alert') ?>
     <div>
       <strong><?= count($missingImages) === 1 ? '1 code has' : number_format(count($missingImages)) . ' codes have' ?> no image yet.</strong>
-      <ul style="margin:.35rem 0 0;padding-left:1.1rem">
+      <ul class="callout-list">
         <?php foreach ($missingShown as $label): ?>
           <li><?= View::e($label) ?></li>
         <?php endforeach; ?>
@@ -316,7 +316,7 @@ $hasErr  = $result->hasErrors();
     <div>
       <strong><?= count($replaced) === 1 ? '1 picture was replaced' : number_format(count($replaced)) . ' pictures were replaced' ?> with Fanatically's.</strong>
       Overwrite gives each record Fanatically's picture when the one in Luster is different. Your old file is still in Luster's uploads folder.
-      <ul style="margin:.35rem 0 0;padding-left:1.1rem">
+      <ul class="callout-list">
         <?php foreach ($replacedShown as $label): ?>
           <li><?= View::e($label) ?></li>
         <?php endforeach; ?>
@@ -332,7 +332,7 @@ $hasErr  = $result->hasErrors();
     <?= View::icon('alert') ?>
     <div>
       <strong><?= count($notCopied) === 1 ? '1 picture wasn\'t copied.' : number_format(count($notCopied)) . ' pictures weren\'t copied.' ?></strong>
-      <ul style="margin:.35rem 0 0;padding-left:1.1rem">
+      <ul class="callout-list">
         <?php foreach ($notCopiedShown as $label): ?>
           <li><?= View::e($label) ?></li>
         <?php endforeach; ?>

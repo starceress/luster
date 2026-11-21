@@ -191,7 +191,7 @@ $sumCell = static function (?array $ms, string $key): string {
     <?= View::icon('alert') ?>
     <div>
       <strong><?= $_scanSkipCount ?> member<?= $_scanSkipCount === 1 ? ' was' : 's were' ?> skipped in this scan.</strong>
-      <ul style="margin:.35rem 0 0;padding-left:1.1rem">
+      <ul class="callout-list">
         <?php foreach ($scan_skips['members'] as $_skip): ?>
           <li><?= (string) $_skip['email'] !== '' ? View::e((string) $_skip['email']) : '(no email)' ?> &mdash; <?= View::e((string) $_skip['reason']) ?></li>
         <?php endforeach; ?>
@@ -352,7 +352,7 @@ $sumCell = static function (?array $ms, string $key): string {
         <?= View::icon('alert') ?>
         <div>
           <strong data-notice-title></strong>
-          <ul data-notice-list style="margin:.35rem 0 0;padding-left:1.1rem"></ul>
+          <ul data-notice-list class="callout-list"></ul>
           <span data-notice-more></span>
         </div>
         <button type="button" class="btn btn-ghost btn-xs ml-auto" data-dismiss-callout>Dismiss</button>

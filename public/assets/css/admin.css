@@ -462,6 +462,9 @@ a.badge.badge--active { outline: 2px solid currentColor; outline-offset: 2px; }
 .callout-err strong { color: var(--danger); }
 .callout-info strong { color: var(--highlight); }
 
+/* A bulleted list under a callout's bold first line (skipped members, missing images ...) */
+.callout-list { margin: .35rem 0 0; padding-left: 1.1rem; }
+
 /* ---- MODALS ------------------------------------------- */
 
 .modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: 1000; display: flex; justify-content: center; align-items: center; padding: 1rem; }
@@ -945,8 +948,6 @@ code { display: inline; background: color-mix(in srgb, var(--accent3) 10%, trans
 
 .choice-inline-group { margin-top: .1rem; flex-wrap: wrap; }
 
-.field-group-preview-gap { margin-bottom: .875rem; }
-
 .field-group--compact { margin-bottom: 0; }
 
 /* ---- UPLOADS AND FILE FIELDS -------------------------- */
@@ -997,6 +998,9 @@ code { display: inline; background: color-mix(in srgb, var(--accent3) 10%, trans
 
 .field-row { display: grid; grid-template-columns: 160px 1fr; align-items: flex-start; gap: .75rem; padding: .6rem 0; }
 .field-row > div { min-width: 0; }
+
+/* The settings rows above a template box on the template pages (Members Per Page, Toggle style ...) */
+.field-row--spaced { margin-bottom: 1em; }
 
 .field-label { font-size: var(--fs-base); font-weight: 600; line-height: 1.4; align-self: start; padding-top: .45rem; }
 
@@ -1633,8 +1637,6 @@ details.chevron:not([open]) > summary { border-bottom: none; border-radius: calc
 .code-modal-label { font-size: .8rem; }
 
 .codes-select-wrap { min-width: 130px; }
-
-.codes-section-label { margin-bottom: .875rem; }
 
 .code-tile-img { max-width: 100%; object-fit: contain; }
 

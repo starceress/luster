@@ -828,7 +828,7 @@ $_tplCsrf = View::e($csrf_token ?? '');
         <div class="tpl-group-section" data-tpl-group="members" <?= $_grp('members') ?>>
           <div class="section-label">Members List <?= $srcBadge('members_template') ?></div>
           <p class="form-hint form-hint--spaced">Wrap your row design in <code>{each_member}&hellip;{/each_member}</code>.</p>
-          <div class="field-row" style="margin-bottom: 1em">
+          <div class="field-row field-row--spaced">
             <label class="field-label" for="fl-members-per-page">Members Per Page</label>
             <div>
               <input id="fl-members-per-page" type="number" name="members_per_page" class="form form--compact"
@@ -836,7 +836,7 @@ $_tplCsrf = View::e($csrf_token ?? '');
               <p class="form-hint">Leave blank to use the global default (25 unless changed in Collective &rarr; Templates). Choose 10&ndash;100 to override for this listing only.</p>
             </div>
           </div>
-          <div class="field-row" style="margin-bottom: 1em">
+          <div class="field-row field-row--spaced">
             <label class="field-label">Display style</label>
             <div>
               <button type="button" class="btn btn-quaternary btn-xs" data-textarea="members_template" data-layout-preset="members_template__list">List</button>
@@ -905,7 +905,7 @@ $_tplCsrf = View::e($csrf_token ?? '');
           <div class="section-label">Statistics <?= $srcBadge('stats_template') ?></div>
 
           <?php $_nmlVal = ($stat_newmembers_limit ?? null) !== null && ($stat_newmembers_limit ?? '') !== '' ? (int) $stat_newmembers_limit : null; ?>
-          <div class="field-row" style="margin-bottom: 1em">
+          <div class="field-row field-row--spaced">
             <label class="field-label" for="fl-newmembers-limit">Newest member names</label>
             <div>
               <div class="select-wrap select-auto">
@@ -933,7 +933,7 @@ $_tplCsrf = View::e($csrf_token ?? '');
           <p class="form-hint form-hint--spaced">Controls how this listing's approved fan codes are displayed. Use <code>{each_size_group}&hellip;{/each_size_group}</code> to group codes by dimensions, or a single <code>{each_code}&hellip;{/each_code}</code> loop for a flat gallery.</p>
 
           <?php if ($embed_settings['codes_submit_enabled'] ?? true): ?>
-          <div class="field-row" style="margin-bottom: 1em">
+          <div class="field-row field-row--spaced">
             <label class="field-label" for="fl-cs-toggle-style">Toggle style</label>
             <div>
               <div class="select-wrap select-auto">
@@ -947,7 +947,7 @@ $_tplCsrf = View::e($csrf_token ?? '');
             </div>
           </div>
 
-          <div class="field-row" style="margin-bottom: 1em">
+          <div class="field-row field-row--spaced">
             <label class="field-label" for="fl-cs-toggle-label">Toggle label</label>
             <div>
               <input id="fl-cs-toggle-label" type="text" name="codes_submit_toggle_label" class="form" maxlength="200"
@@ -988,7 +988,7 @@ $_tplCsrf = View::e($csrf_token ?? '');
           <p class="form-hint form-hint--spaced">Controls the full affiliates block for this listing. Use <code>{each_affiliate}&hellip;{/each_affiliate}</code> to design each row.</p>
 
           <?php if ($affiliate_apply_enabled ?? false): ?>
-          <div class="field-row" style="margin-bottom: 1em">
+          <div class="field-row field-row--spaced">
             <label class="field-label" for="fl-aff-apply-style">Toggle style</label>
             <div>
               <div class="select-wrap select-auto">
@@ -1002,7 +1002,7 @@ $_tplCsrf = View::e($csrf_token ?? '');
             </div>
           </div>
 
-          <div class="field-row" style="margin-bottom: 1em">
+          <div class="field-row field-row--spaced">
             <label class="field-label" for="fl-aff-toggle-label">Toggle label</label>
             <div>
               <input id="fl-aff-toggle-label" type="text" name="affiliate_apply_toggle_label" class="form" maxlength="200"
@@ -1870,7 +1870,7 @@ $_settingsOpen = $_hasCats || $_hasDonors;
     </div>
 
     <div class="settings-band-col">
-      <div class="section-label codes-section-label">Donors</div>
+      <div class="section-label">Donors</div>
       <form method="POST" action="<?= $b ?>/admin/listings/<?= $_fid ?>/codes/donors/add" class="codes-form-inline">
         <input type="hidden" name="_csrf" value="<?= View::e($csrf_token ?? '') ?>">
         <div class="codes-form-grow codes-form-grow--sm"><input type="text" class="form" name="name" placeholder="Display name&hellip;" maxlength="150" required></div>

@@ -355,7 +355,7 @@ $oldBodyE    = htmlspecialchars($old_body ?? '', ENT_QUOTES, 'UTF-8');
     <?= View::icon('notes') ?>
     <div>
       <strong>Setting a password after approval</strong>
-      <ul style="margin:.35rem 0 0;padding-left:1.1rem">
+      <ul class="callout-list">
         <?php foreach ($password_notes as $note): ?>
           <li>
             <?php if ($note['kind'] === 'members_have_no_page'): ?>
@@ -568,7 +568,7 @@ $oldBodyE    = htmlspecialchars($old_body ?? '', ENT_QUOTES, 'UTF-8');
 
             <!-- Fields -->
             <div class="card-body">
-              <div class="field-group field-group-preview-gap">
+              <div class="field-group">
                 <label class="field-label" for="et-subject-<?= View::e($type) ?>">Subject</label>
                 <input class="form et-subject"
                        type="text"
