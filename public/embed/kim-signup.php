@@ -146,7 +146,8 @@ $_lusterLinkUpdate = $luster_kim_update_url ?? KimPageLink::to($_lusterKimUrls['
 // from the saved kim_url_reset setting — not from this per-page override. Design intent:
 // per-page overrides control visible links; the emailed URL must be a single canonical
 // address (the configured setting) valid for all users across all host pages.
-$_lusterLinkReset  = $luster_kim_reset_url  ?? KimPageLink::to($_lusterKimUrls['kim_url_reset'] ?? null, $_lusterKimSiteUrl);
+// With nothing saved it's kim-reset.php, the same page the KIM Update form and every KIM email use.
+$_lusterLinkReset  = $luster_kim_reset_url  ?? KimPageLink::to($_lusterKimUrls['kim_url_reset'] ?? null, $_lusterKimSiteUrl, 'kim-reset.php');
 $_lusterLinkList   = $luster_kim_list_url   ?? KimPageLink::to($_lusterKimUrls['kim_url_list'] ?? null, $_lusterKimSiteUrl);
 
 // ---------------------------------------------------------------------------
