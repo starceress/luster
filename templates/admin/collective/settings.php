@@ -71,7 +71,7 @@ $_affiliateOn = ($site_settings['collective_affiliate_apply_enabled'] ?? '1') ==
           <input id="s-form-url-contact" type="text" name="collective_form_url_contact" class="form" maxlength="200"
                  value="<?= View::e($site_settings['collective_form_url_contact'] ?? '') ?>"
                  placeholder="contact.php">
-          <p class="form-hint">The public page on your site hosting the collective contact form.</p>
+          <p class="form-hint">The public page on your site hosting the collective contact form. Leave blank to use <code>contact.php</code> under your Website Public URL.</p>
         </div>
       </div>
     </div>
@@ -98,7 +98,7 @@ $_affiliateOn = ($site_settings['collective_affiliate_apply_enabled'] ?? '1') ==
           <input id="s-form-url-affiliate-apply" type="text" name="collective_form_url_affiliate_apply" class="form" maxlength="200"
                  value="<?= View::e($site_settings['collective_form_url_affiliate_apply'] ?? '') ?>"
                  placeholder="affiliates.php">
-          <p class="form-hint">The public page on your site where other sites can apply to affiliate with your collective.</p>
+          <p class="form-hint">The public page on your site where other sites can apply to affiliate with your collective. Leave blank to use <code>affiliates.php</code> under your Website Public URL.</p>
         </div>
       </div>
 
@@ -130,7 +130,7 @@ $_affiliateOn = ($site_settings['collective_affiliate_apply_enabled'] ?? '1') ==
           <input id="s-form-url-codes-submit" type="text" name="collective_form_url_codes_submit" class="form" maxlength="200"
                  value="<?= View::e($site_settings['collective_form_url_codes_submit'] ?? '') ?>"
                  placeholder="codes-submit.php">
-          <p class="form-hint">The public page on your site where visitors can donate codes to your collective.</p>
+          <p class="form-hint">The public page on your site where visitors can donate codes to your collective. Leave blank to use <code>codes-submit.php</code> under your Website Public URL.</p>
         </div>
       </div>
 
@@ -146,7 +146,7 @@ $_affiliateOn = ($site_settings['collective_affiliate_apply_enabled'] ?? '1') ==
           <input id="s-form-url-adopt" type="text" name="collective_form_url_adopt" class="form" maxlength="200"
                  value="<?= View::e($site_settings['collective_form_url_adopt'] ?? '') ?>"
                  placeholder="adopt.php">
-          <p class="form-hint">The public page on your site hosting the collective adoption application form.</p>
+          <p class="form-hint">The public page on your site hosting the collective adoption application form. Leave blank to use <code>adopt.php</code> under your Website Public URL.</p>
         </div>
       </div>
     </div>

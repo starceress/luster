@@ -248,7 +248,8 @@ final class AdoptPublicController
         $marker        = 'adopt_collective';
         $siteUrl       = (string) ($config->get('site_url', '') ?: $baseUrl);
         $adoptOverride = (new SiteSettingsRepo($this->app->getDatabase()))->get('collective_form_url_adopt');
-        $fallbackUrl   = CollectiveFormUrlResolver::resolve($adoptOverride, $siteUrl, $siteUrl);
+        // A blank Host page URL means adopt.php, the filename its box shows.
+        $fallbackUrl   = CollectiveFormUrlResolver::resolve($adoptOverride ?: 'adopt.php', $siteUrl, $siteUrl);
 
         // Rate limiting
         $rateLimit = $this->app->getRateLimit();

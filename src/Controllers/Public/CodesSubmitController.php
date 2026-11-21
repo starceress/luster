@@ -81,7 +81,8 @@ final class CodesSubmitController
             $listing  = null;
             $siteUrl  = (string) ($config->get('site_url', '') ?: $baseUrl);
             $override = $siteRepo->get('collective_form_url_codes_submit');
-            $submitUrl = CollectiveFormUrlResolver::resolve($override, $siteUrl, $siteUrl);
+            // A blank Host page URL means codes-submit.php, the filename its box shows.
+            $submitUrl = CollectiveFormUrlResolver::resolve($override ?: 'codes-submit.php', $siteUrl, $siteUrl);
         } else {
             $listingRepo  = new ListingRepo($db, $config);
             $settingsRepo = new ListingSettingsRepo($db);
