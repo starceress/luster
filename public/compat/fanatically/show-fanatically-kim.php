@@ -19,18 +19,8 @@
  specific listing's page. Not broken, just a manual pick instead of a default.
 */
 
-require_once __DIR__ . '/luster-bridge.php';
+require __DIR__ . '/luster-bridge.php';
 
-if (!isset($luster_fanlisting_id) || (int) $luster_fanlisting_id === 0) {
-    echo '<!-- Luster compat: listing not found. Set $fanatically_listing_id or $luster_listing_id. -->';
-    return;
+if ($luster_bridge_ready) {
+    echo \Luster\Support\CompatBridge::show('fanatically', 'kim', get_defined_vars());
 }
-
-$luster_kim_subject_id = (int) $luster_fanlisting_id;
-$luster_return          = true;
-$_lusterKimListHtml     = (string) require LUSTER_PATH . '/public/embed/kim-list.php';
-
-$luster_return          = true;
-$_lusterKimSignupHtml   = (string) require LUSTER_PATH . '/public/embed/kim-signup.php';
-
-echo $_lusterKimListHtml . $_lusterKimSignupHtml;

@@ -27,6 +27,7 @@ declare(strict_types=1);
 
 use Luster\Tests\RealDatabase\AddonsSwitchedOffCheck;
 use Luster\Tests\RealDatabase\CapitalsCheck;
+use Luster\Tests\RealDatabase\CompatBridgesCheck;
 use Luster\Tests\RealDatabase\DatabaseServer;
 use Luster\Tests\RealDatabase\DatesCheck;
 use Luster\Tests\RealDatabase\EmailChangesCheck;
@@ -71,6 +72,7 @@ try {
     ScheduledChecksCheck::run($report, $server, $main, $ids);
     AddonsSwitchedOffCheck::run($report, $main, $ids);
     TemplateContractsCheck::run($report, $main, $ids);
+    CompatBridgesCheck::run($report, $main, $ids);
     ImportCheck::run($report, $server, $newSite('imports'));
 
     foreach (UpgradeCheck::STARTING_POINTS as $label => $gitRef) {

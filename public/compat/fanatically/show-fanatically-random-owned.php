@@ -9,12 +9,8 @@
  is rendered by Luster's random-listing embed.
 */
 
-require_once __DIR__ . '/luster-bridge.php';
+require __DIR__ . '/luster-bridge.php';
 
-if (!is_file(LUSTER_PATH . '/bootstrap.php')) {
-    echo '<!-- Luster compat: LUSTER_PATH is not set correctly. -->';
-    return;
+if ($luster_bridge_ready) {
+    echo \Luster\Support\CompatBridge::show('fanatically', 'random-owned', get_defined_vars());
 }
-
-$luster_return = false;
-require LUSTER_PATH . '/public/embed/random-listing.php';

@@ -9,12 +9,8 @@
  $fanatically_listing_id variable and rendered by Luster's members embed.
 */
 
-require_once __DIR__ . '/luster-bridge.php';
+require __DIR__ . '/luster-bridge.php';
 
-if (!isset($luster_fanlisting_id) || (int) $luster_fanlisting_id === 0) {
-    echo '<!-- Luster compat: listing not found. Set $fanatically_listing_id or $luster_listing_id. -->';
-    return;
+if ($luster_bridge_ready) {
+    echo \Luster\Support\CompatBridge::show('fanatically', 'members', get_defined_vars());
 }
-
-$luster_return = false;
-require LUSTER_PATH . '/public/embed/members.php';

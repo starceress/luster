@@ -4,8 +4,8 @@
  Copyright (c) 2026 Star (https://dreamesque.net)
 
  Turns a Fanatically listing ID into a Luster listing ID for the Fanatically
- compatibility bridge (public/compat/fanatically/luster-bridge.php), using the
- listing records the Fanatically import saves.
+ compatibility bridge (public/compat/fanatically/), using the listing records
+ the Fanatically import saves.
 */
 
 declare(strict_types=1);
@@ -29,23 +29,41 @@ use PDO;
  *  - Without one: every Fanatically record for that listing number, from any
  *    site, plus the shared ones. If they all point at one Luster listing,
  *    that's the answer; none, or more than one, is no answer.
+ *
+ * A failed database read is never "no answer": PDO throws, and the bridge shows
+ * an error instead of guessing (CompatBridge).
  */
 final class FanaticallyBridgeResolver
 {
     /**
      * @param string $sourceKey '' for no setting, or one site's Source ID.
      * @return int|null The Luster listing ID, or null when there's no single
-     *                  answer (the bridge then shows "listing not found").
+     *                  answer.
      */
     public static function resolve(PDO $db, int $fnListingId, string $sourceKey): ?int
     {
+        $ids = self::matches($db, $fnListingId, $sourceKey);
+
+        return count($ids) === 1 ? $ids[0] : null;
+    }
+
+    /**
+     * Every Luster listing the records point at for this listing number, each
+     * once. One is the answer; none means no link; more than one means the
+     * number belongs to more than one site, and LUSTER_FN_SOURCE has to say
+     * which. A source key that isn't a valid Source ID matches nothing.
+     *
+     * @return list<int>
+     */
+    public static function matches(PDO $db, int $fnListingId, string $sourceKey): array
+    {
         if ($fnListingId <= 0) {
-            return null;
+            return [];
         }
 
         if ($sourceKey !== '') {
             if (!ListingAdminSourceKey::isValid($sourceKey)) {
-                return null;
+                return [];
             }
             $stmt = $db->prepare(
                 'SELECT DISTINCT listing_id FROM lstr_listing_external_refs
@@ -68,7 +86,8 @@ final class FanaticallyBridgeResolver
         }
 
         $ids = array_values(array_unique(array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN))));
+        sort($ids);
 
-        return count($ids) === 1 ? $ids[0] : null;
+        return $ids;
     }
 }

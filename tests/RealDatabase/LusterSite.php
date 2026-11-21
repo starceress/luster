@@ -149,11 +149,22 @@ final class LusterSite
     // The web server
     // -----------------------------------------------------------------------
 
-    public function startWebServer(): void
+    /**
+     * @param list<string> $extraSettings More php.ini settings for this server, like
+     *                                    'output_buffering=0' (CompatBridgesCheck).
+     */
+    public function startWebServer(array $extraSettings = []): void
     {
+        $extra = [];
+        foreach ($extraSettings as $setting) {
+            $extra[] = '-d';
+            $extra[] = $setting;
+        }
+
         $command = array_merge(
             [PHP_BINARY],
             $this->phpSettings(),
+            $extra,
             ['-d', 'session.save_path=' . $this->root . '/storage/sessions'],
             ['-S', '127.0.0.1:' . $this->port, '-t', $this->root, __DIR__ . '/router.php'],
         );

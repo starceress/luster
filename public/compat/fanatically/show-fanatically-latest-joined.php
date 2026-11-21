@@ -18,12 +18,8 @@
  later.
 */
 
-require_once __DIR__ . '/luster-bridge.php';
+require __DIR__ . '/luster-bridge.php';
 
-if (!is_file(LUSTER_PATH . '/bootstrap.php')) {
-    echo '<!-- Luster compat: LUSTER_PATH is not set correctly. -->';
-    return;
+if ($luster_bridge_ready) {
+    echo \Luster\Support\CompatBridge::show('fanatically', 'latest-joined', get_defined_vars());
 }
-
-$luster_return = false;
-require LUSTER_PATH . '/public/embed/latest-joined-listing.php';
