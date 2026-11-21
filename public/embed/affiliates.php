@@ -270,8 +270,9 @@ if ($_lusterSectionTemplate !== null) {
     } else {
         $_lusterSiteUrl  = (string) ($_lusterApp->getConfig()->get('site_url', '') ?: $_lusterBaseUrl);
         $_lusterAffOverride = (new SiteSettingsRepo($_lusterApp->getDatabase()))->get('collective_form_url_affiliate_apply');
+        // Only an empty box means affiliates.php, the filename it shows: a saved "0" is a page like any other.
         $_lusterAffApplyUrl = CollectiveFormUrlResolver::resolve(
-            $_lusterAffOverride ?: 'affiliates.php',
+            trim((string) $_lusterAffOverride) !== '' ? $_lusterAffOverride : 'affiliates.php',
             $_lusterSiteUrl,
             $_lusterSiteUrl,
         );

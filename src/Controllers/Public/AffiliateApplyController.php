@@ -355,20 +355,19 @@ final class AffiliateApplyController
     // -----------------------------------------------------------------------
 
     /**
-     * Resolves the POST target for the collective affiliate application form.
-     *
-     * Reads `collective_form_url_affiliate_apply` from lstr_site_settings, then
-     * delegates to CollectiveFormUrlResolver which prefers the override if set,
-     * otherwise the site URL, otherwise the Luster embed base URL.
+     * Where the collective affiliate application form sends the fan back to when
+     * Luster has lost track of the page they came from: the Host page URL saved in
+     * Collective Settings (`collective_form_url_affiliate_apply`), or with that box
+     * blank, affiliates.php, the filename it shows. Either is under the Website
+     * Public URL, unless a full address was saved.
      */
     private function collectiveFormUrl(object $config, string $baseUrl): string
     {
-        $embedBase = (string) ($config->get('embed_base_url', '') ?: $baseUrl);
-        $siteUrl   = (string) ($config->get('site_url', '') ?: $baseUrl);
-
+        $siteUrl  = (string) ($config->get('site_url', '') ?: $baseUrl);
         $override = (new SiteSettingsRepo($this->app->getDatabase()))->get('collective_form_url_affiliate_apply');
 
-        return CollectiveFormUrlResolver::resolve($override ?: 'affiliates.php', $siteUrl, $siteUrl);
+        // Only an empty box means affiliates.php: a saved "0" is a page like any other.
+        return CollectiveFormUrlResolver::resolve(trim((string) $override) !== '' ? $override : 'affiliates.php', $siteUrl, $siteUrl);
     }
 
     /**

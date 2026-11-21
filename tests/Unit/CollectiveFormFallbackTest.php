@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Luster\Tests\Unit;
 
 use Luster\Addons\Adoption\Controllers\AdoptPublicController;
+use Luster\Controllers\Public\AffiliateApplyController;
 use Luster\Controllers\Public\CodesSubmitController;
 use Luster\Controllers\Public\ContactController;
 use Luster\Core\Application;
@@ -16,11 +17,13 @@ use Luster\Tests\Unit\Support\TracingPdo;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Where the collective Contact, Code Donation and Adoption forms send a visitor when
- * Luster has lost track of the page they came from (an expired session, say): the Host
- * page URL saved in Collective Settings, or with that box blank, the filename it shows,
- * under the Website Public URL. The same as the collective Affiliates box and every box
- * in Owned Settings. These used to go to the Website Public URL itself.
+ * Where the collective Contact, Code Donation, Adoption and Affiliate application forms
+ * send a visitor when Luster has lost track of the page they came from (an expired
+ * session, say): the Host page URL saved in Collective Settings, or with that box blank,
+ * the filename it shows, under the Website Public URL. The same as every box in Owned
+ * Settings. Contact, Code Donations and Adoptions used to go to the Website Public URL
+ * itself. Affiliates took a saved "0" for a blank box, and a box of only spaces went to
+ * the Website Public URL.
  *
  * A filled-in trap field is the quickest way to that redirect: each form answers it
  * before anything else it would need.
@@ -77,6 +80,7 @@ final class CollectiveFormFallbackTest extends TestCase
             'Contact'        => ['collective_form_url_contact', 'contact.php'],
             'Code Donations' => ['collective_form_url_codes_submit', 'codes-submit.php'],
             'Adoptions'      => ['collective_form_url_adopt', 'adopt.php'],
+            'Affiliates'     => ['collective_form_url_affiliate_apply', 'affiliates.php'],
         ];
     }
 
@@ -91,9 +95,10 @@ final class CollectiveFormFallbackTest extends TestCase
 
         /** @var Response $response */
         $response = match ($key) {
-            'collective_form_url_contact'      => (new ContactController($this->app))->collectiveSubmit($request, []),
-            'collective_form_url_codes_submit' => (new CodesSubmitController($this->app))->submit($request, ['id' => '0']),
-            'collective_form_url_adopt'        => (new AdoptPublicController($this->app))->collectiveSubmit($request, []),
+            'collective_form_url_contact'         => (new ContactController($this->app))->collectiveSubmit($request, []),
+            'collective_form_url_codes_submit'    => (new CodesSubmitController($this->app))->submit($request, ['id' => '0']),
+            'collective_form_url_adopt'           => (new AdoptPublicController($this->app))->collectiveSubmit($request, []),
+            'collective_form_url_affiliate_apply' => (new AffiliateApplyController($this->app))->collectiveSubmit($request, []),
         };
         self::assertTrue($response->isRedirect(), $key . ': a redirect');
 
@@ -108,19 +113,21 @@ final class CollectiveFormFallbackTest extends TestCase
 
     /**
      * Any saved page wins, "0" included: only an empty box means the filename. A
-     * box holding only spaces is empty too.
+     * box saved empty, or holding only spaces, is empty too.
      *
      * @dataProvider forms
      */
     public function testASavedPageStillWins(string $key, string $file): void
     {
-        foreach (['our-page.php', '0'] as $page) {
-            $this->save($key, $page);
-            self::assertSame(self::SITE . '/' . $page, $this->sendTo($key), $page);
+        foreach (['our-page.php' => 'our-page.php', '/our-page.php' => 'our-page.php', '0' => '0'] as $page => $address) {
+            $this->save($key, (string) $page);
+            self::assertSame(self::SITE . '/' . $address, $this->sendTo($key), (string) $page);
         }
 
-        $this->save($key, '   ');
-        self::assertSame(self::SITE . '/' . $file, $this->sendTo($key), 'only spaces');
+        foreach (['' => 'saved empty', '   ' => 'only spaces'] as $blank => $label) {
+            $this->save($key, (string) $blank);
+            self::assertSame(self::SITE . '/' . $file, $this->sendTo($key), $label);
+        }
     }
 
     /** @dataProvider forms */

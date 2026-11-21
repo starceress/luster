@@ -13,9 +13,11 @@ use PHPUnit\Framework\TestCase;
  * Tests for the collective Form Page URL settings:
  *  - SiteSettingsRepo::get/set('collective_form_url_codes_submit')
  *  - SiteSettingsRepo::get/set('collective_form_url_affiliate_apply')
- *  - CollectiveFormUrlResolver::resolve(), used by CodesSubmitController::submit()
- *    (collective branch), AffiliateApplyController::collectiveFormUrl(), and the
- *    affiliates embed to resolve overrides relative to the collective's site URL
+ *  - CollectiveFormUrlResolver::resolve(), which puts a saved page under the
+ *    collective's site URL
+ *
+ * What the forms and the Affiliates embed do with a blank box is tested on the real
+ * code, in CollectiveFormFallbackTest and CollectiveAffiliatesApplyUrlTest.
  */
 final class CollectiveFormUrlSettingsTest extends TestCase
 {
@@ -116,93 +118,5 @@ SQL;
             'https://mysite.com/javascript:alert(1)',
             CollectiveFormUrlResolver::resolve('javascript:alert(1)', 'https://mysite.com', 'https://example.com/fallback'),
         );
-    }
-
-    // -----------------------------------------------------------------------
-    // CodesSubmitController::submit() collective $submitUrl logic
-    // -----------------------------------------------------------------------
-
-    public function testCodesSubmitUrlFallsBackToLusterRouteWhenUnset(): void
-    {
-        self::assertSame(
-            'https://example.com/luster/public/codes/submit/0',
-            $this->codesSubmitUrl('https://mysite.com', 'https://example.com/luster/public', null),
-        );
-    }
-
-    public function testCodesSubmitUrlUsesOverrideRelativeToSiteUrl(): void
-    {
-        self::assertSame(
-            'https://mysite.com/donate-a-code.php',
-            $this->codesSubmitUrl('https://mysite.com', 'https://example.com/luster/public', 'donate-a-code.php'),
-        );
-    }
-
-    public function testCodesSubmitUrlStripsLeadingSlashFromOverride(): void
-    {
-        self::assertSame(
-            'https://mysite.com/donate-a-code.php',
-            $this->codesSubmitUrl('https://mysite.com', 'https://example.com/luster/public', '/donate-a-code.php'),
-        );
-    }
-
-    public function testCodesSubmitUrlTreatsBlankOverrideAsUnset(): void
-    {
-        self::assertSame(
-            'https://example.com/luster/public/codes/submit/0',
-            $this->codesSubmitUrl('https://mysite.com', 'https://example.com/luster/public', '   '),
-        );
-    }
-
-    // -----------------------------------------------------------------------
-    // AffiliateApplyController::collectiveFormUrl() logic
-    // -----------------------------------------------------------------------
-
-    public function testAffiliateApplyCollectiveUrlFallsBackToLusterRouteWhenUnset(): void
-    {
-        self::assertSame(
-            'https://example.com/affiliate-apply/collective',
-            $this->affiliateApplyCollectiveUrl('https://mysite.com', 'https://example.com', null),
-        );
-    }
-
-    public function testAffiliateApplyCollectiveUrlUsesOverrideRelativeToSiteUrl(): void
-    {
-        self::assertSame(
-            'https://mysite.com/become-an-affiliate.php',
-            $this->affiliateApplyCollectiveUrl('https://mysite.com', 'https://example.com', 'become-an-affiliate.php'),
-        );
-    }
-
-    public function testAffiliateApplyCollectiveUrlStripsLeadingSlashFromOverride(): void
-    {
-        self::assertSame(
-            'https://mysite.com/become-an-affiliate.php',
-            $this->affiliateApplyCollectiveUrl('https://mysite.com', 'https://example.com', '/become-an-affiliate.php'),
-        );
-    }
-
-    public function testAffiliateApplyCollectiveUrlTreatsBlankOverrideAsUnset(): void
-    {
-        self::assertSame(
-            'https://example.com/affiliate-apply/collective',
-            $this->affiliateApplyCollectiveUrl('https://mysite.com', 'https://example.com', '   '),
-        );
-    }
-
-    // -----------------------------------------------------------------------
-    // Helpers — mirror controller composition of CollectiveFormUrlResolver
-    // -----------------------------------------------------------------------
-
-    /** Mirrors CodesSubmitController::submit() collective branch. */
-    private function codesSubmitUrl(string $siteUrl, string $baseUrl, ?string $override): string
-    {
-        return CollectiveFormUrlResolver::resolve($override, $siteUrl, rtrim($baseUrl, '/') . '/codes/submit/0');
-    }
-
-    /** Mirrors AffiliateApplyController::collectiveFormUrl(). */
-    private function affiliateApplyCollectiveUrl(string $siteUrl, string $embedBase, ?string $override): string
-    {
-        return CollectiveFormUrlResolver::resolve($override, $siteUrl, rtrim($embedBase, '/') . '/affiliate-apply/collective');
     }
 }

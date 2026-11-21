@@ -696,7 +696,8 @@ final class SettingsController extends AdminController
         $siteUrl    = (string) ($this->app->getConfig()->get('site_url', '') ?: $baseUrl);
         $siteRepo   = new SiteSettingsRepo($db);
         $affOverride = $siteRepo->get('collective_form_url_affiliate_apply');
-        $affiliateApplyUrl = CollectiveFormUrlResolver::resolve($affOverride ?: 'affiliates.php', $siteUrl, $siteUrl);
+        // The same address the Affiliates embed gives {affiliate_apply_url}: a saved "0" is a page, only an empty box means affiliates.php.
+        $affiliateApplyUrl = CollectiveFormUrlResolver::resolve(trim((string) $affOverride) !== '' ? $affOverride : 'affiliates.php', $siteUrl, $siteUrl);
 
         $applyEnabled = ($siteRepo->get('collective_affiliate_apply_enabled') ?? '1') === '1';
 
