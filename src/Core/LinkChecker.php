@@ -24,12 +24,48 @@ namespace Luster\Core;
  * All outbound connections are routed through NetworkAddressGuard to prevent
  * SSRF — any host that resolves to a private/loopback IP is rejected before
  * the TCP connection is opened.
+ *
+ * checkReciprocal(), checkReciprocalDeep() and safeGet() take an optional
+ * deadline (a moment from now(), in seconds). Without one they behave exactly
+ * as they always have. With one, nothing new is fetched once it has passed,
+ * each fetch waits no longer than the time left, and a backlink search that
+ * runs out of time says OUT_OF_TIME rather than 'missing'. The automatic link
+ * check uses this so one slow site can't use up its whole request.
  */
 final class LinkChecker
 {
     private const TIMEOUT        = 10;
     private const MAX_BODY_BYTES = 262144; // 256 KB — enough for a typical HTML page
     private const MAX_HOPS       = 5;
+
+    /**
+     * What checkReciprocal() and checkReciprocalDeep() return when their
+     * deadline passed before they found the backlink. It never means
+     * "missing": the search was stopped, not finished. Only a caller that
+     * passes a deadline can get it.
+     */
+    public const OUT_OF_TIME = 'out_of_time';
+
+    /**
+     * Tests only: a stand-in for the curl transfer at the very end of
+     * singleGet(). Everything before it still runs for real: the host checks,
+     * the DNS lookup, the deadline checks and the timeout worked out from the
+     * time left. It gets the URL, the resolved IPs and that timeout in
+     * milliseconds, and returns [http code, body, Location header, timed out]
+     * like the real transfer. Null means the real one. Set with
+     * useTransferForTests().
+     *
+     * @var (\Closure(string, list<string>, int): array{int, string, ?string, bool})|null
+     */
+    private static ?\Closure $testTransfer = null;
+
+    /**
+     * Tests only: a stand-in for now()'s clock, returning seconds. Null means
+     * the real one, hrtime().
+     *
+     * @var (\Closure(): float)|null
+     */
+    private static ?\Closure $testClock = null;
 
     /** Common sub-paths tried after a 'missing' reciprocal result (Step 4.2). */
     private const RECIPROCAL_SUB_PATHS = ['/fanlistings/', '/affiliates/', '/links/'];
@@ -120,11 +156,13 @@ final class LinkChecker
      * an $ownerUrl of `https://example.com/path`.
      *
      * Returns:
-     *   'found'     — back-link detected in the response body
-     *   'missing'   — fetch succeeded but no back-link found
-     *   'unchecked' — fetch failed or host is private (result indeterminate)
+     *   'found'       — back-link detected in the response body
+     *   'missing'     — fetch succeeded but no back-link found
+     *   'unchecked'   — fetch failed or host is private (result indeterminate)
+     *   OUT_OF_TIME   — only with a $deadline: it stopped the page being read to
+     *                   the end (or at all) before a back-link turned up
      */
-    public static function checkReciprocal(string $affiliateUrl, string $ownerUrl): string
+    public static function checkReciprocal(string $affiliateUrl, string $ownerUrl, ?float $deadline = null): string
     {
         $needle = UrlNormalizer::normalizeUrlForSearch($ownerUrl);
         if ($needle === '') {
@@ -134,19 +172,34 @@ final class LinkChecker
         $url = $affiliateUrl;
 
         for ($hop = 0; $hop <= self::MAX_HOPS; $hop++) {
+            if (self::deadlinePassed($deadline)) {
+                return self::OUT_OF_TIME;
+            }
+
             $host = parse_url($url, PHP_URL_HOST);
             if (!is_string($host) || $host === '' || NetworkAddressGuard::validatePublicHost($host) !== null) {
                 return 'unchecked';
             }
 
-            [$code, $body, $location] = self::singleGet($url);
+            [$code, $body, $location, $outOfTime] = self::singleGet($url, $deadline);
+
+            // The part of a page that did arrive still counts when it has the back-link.
+            if ($code >= 200 && $code < 300 && $body !== '' && stripos($body, $needle) !== false) {
+                return 'found';
+            }
+
+            // The deadline stopped this fetch, so the page wasn't read to the end
+            // (or at all): it says nothing about whether the back-link is there.
+            if ($outOfTime) {
+                return self::OUT_OF_TIME;
+            }
 
             if ($code === 0) {
                 return 'unchecked';
             }
 
             if ($code >= 200 && $code < 300) {
-                return $body !== '' && stripos($body, $needle) !== false ? 'found' : 'missing';
+                return 'missing';
             }
 
             if ($code >= 300 && $code < 400) {
@@ -185,11 +238,18 @@ final class LinkChecker
      * Cross-origin redirect targets of $affiliateUrl are not tried for
      * sub-paths (the sub-paths are always on the original host).
      *
-     * Returns 'found', 'missing', or 'unchecked' (same contract as checkReciprocal).
+     * $deadline covers the whole search: the homepage and its redirects, the
+     * three sub-paths and theirs, and the crawl. Once it passes, nothing more
+     * is fetched and the answer is OUT_OF_TIME. The crawl's own limits are a
+     * different thing: reaching them means the search finished without a
+     * match, so the answer is still 'missing', as it is without a deadline.
+     *
+     * Returns 'found', 'missing', or 'unchecked' (same contract as checkReciprocal),
+     * or OUT_OF_TIME when a $deadline passed first.
      */
-    public static function checkReciprocalDeep(string $affiliateUrl, string $ownerUrl): string
+    public static function checkReciprocalDeep(string $affiliateUrl, string $ownerUrl, ?float $deadline = null): string
     {
-        $result = self::checkReciprocal($affiliateUrl, $ownerUrl);
+        $result = self::checkReciprocal($affiliateUrl, $ownerUrl, $deadline);
         if ($result !== 'missing') {
             return $result;
         }
@@ -206,14 +266,21 @@ final class LinkChecker
             return 'missing';
         }
 
+        // The host check below looks the host up again, and a DNS lookup has
+        // no timeout of its own, so it mustn't start once the time is gone.
+        if (self::deadlinePassed($deadline)) {
+            return self::OUT_OF_TIME;
+        }
+
         if (NetworkAddressGuard::validatePublicHost($host) !== null) {
             return 'unchecked';
         }
 
         foreach (self::RECIPROCAL_SUB_PATHS as $path) {
             $candidate = $scheme . '://' . $host . $path;
-            if (self::checkReciprocal($candidate, $ownerUrl) === 'found') {
-                return 'found';
+            $subResult = self::checkReciprocal($candidate, $ownerUrl, $deadline);
+            if ($subResult === 'found' || $subResult === self::OUT_OF_TIME) {
+                return $subResult;
             }
         }
 
@@ -222,23 +289,32 @@ final class LinkChecker
             return 'unchecked';
         }
 
-        $visited  = [$affiliateUrl];
-        $queue    = [$affiliateUrl];
-        $deadline = microtime(true) + self::RECIPROCAL_CRAWL_MAX_SECONDS;
-        $budget   = self::RECIPROCAL_CRAWL_MAX_REQUESTS;
+        $visited       = [$affiliateUrl];
+        $queue         = [$affiliateUrl];
+        $crawlDeadline = self::now() + self::RECIPROCAL_CRAWL_MAX_SECONDS;
+        $budget        = self::RECIPROCAL_CRAWL_MAX_REQUESTS;
 
-        while ($queue !== [] && $budget > 0 && microtime(true) < $deadline) {
+        while ($queue !== [] && $budget > 0 && self::now() < $crawlDeadline) {
+            if (self::deadlinePassed($deadline)) {
+                return self::OUT_OF_TIME;
+            }
+
             $current = array_shift($queue);
             $budget--;
 
-            $body = self::safeGet($current);
-            if ($body === null) {
-                continue;
-            }
+            [$body, $outOfTime] = self::fetchFollowingRedirects($current, $deadline);
 
             // The homepage itself was already covered by checkReciprocal() above.
-            if ($current !== $affiliateUrl && stripos($body, $needle) !== false) {
+            if ($body !== null && $current !== $affiliateUrl && stripos($body, $needle) !== false) {
                 return 'found';
+            }
+
+            if ($outOfTime) {
+                return self::OUT_OF_TIME;
+            }
+
+            if ($body === null) {
+                continue;
             }
 
             // Query-string variants first — a page that's already a category
@@ -542,23 +618,48 @@ final class LinkChecker
      *
      * Uses the same NetworkAddressGuard-validated, 256 KB-capped transport as
      * check() and checkReciprocal(). Safe for fetching TFL/TAFL category pages.
+     *
+     * With a $deadline, it also returns null when the deadline stopped the
+     * fetch, since a page cut short isn't the whole page.
      */
-    public static function safeGet(string $url): ?string
+    public static function safeGet(string $url, ?float $deadline = null): ?string
+    {
+        [$body, $outOfTime] = self::fetchFollowingRedirects($url, $deadline);
+
+        return $outOfTime ? null : $body;
+    }
+
+    /**
+     * What safeGet() does, plus whether the deadline stopped it. The body is
+     * a 2xx page's body, or null; when the deadline stopped a 2xx page partway,
+     * it's the part that arrived, so a caller can still find a back-link in it.
+     *
+     * @return array{0: ?string, 1: bool}  [body, out_of_time]
+     */
+    private static function fetchFollowingRedirects(string $url, ?float $deadline): array
     {
         for ($hop = 0; $hop <= self::MAX_HOPS; $hop++) {
+            if (self::deadlinePassed($deadline)) {
+                return [null, true];
+            }
+
             $host = parse_url($url, PHP_URL_HOST);
             if (!is_string($host) || $host === '' || NetworkAddressGuard::validatePublicHost($host) !== null) {
-                return null;
+                return [null, false];
             }
 
-            [$code, $body, $location] = self::singleGet($url);
-
-            if ($code === 0) {
-                return null;
-            }
+            [$code, $body, $location, $outOfTime] = self::singleGet($url, $deadline);
 
             if ($code >= 200 && $code < 300) {
-                return $body;
+                return [$body, $outOfTime];
+            }
+
+            if ($outOfTime) {
+                return [null, true];
+            }
+
+            if ($code === 0) {
+                return [null, false];
             }
 
             if ($code >= 300 && $code < 400 && $location !== null) {
@@ -566,10 +667,10 @@ final class LinkChecker
                 continue;
             }
 
-            return null;
+            return [null, false];
         }
 
-        return null;
+        return [null, false];
     }
 
     // -----------------------------------------------------------------------
@@ -577,30 +678,135 @@ final class LinkChecker
     // -----------------------------------------------------------------------
 
     /**
+     * The time now, in seconds, from hrtime(): a clock that only ever moves
+     * forward, whatever the server's date and time zone. A deadline for
+     * checkReciprocal(), checkReciprocalDeep() or safeGet() is now() plus the
+     * seconds allowed.
+     */
+    public static function now(): float
+    {
+        if (self::$testClock !== null) {
+            return (float) (self::$testClock)();
+        }
+
+        return hrtime(true) / 1_000_000_000;
+    }
+
+    /**
+     * Tests only. Swaps the curl transfer at the end of singleGet(), and the
+     * clock behind now(), for fakes; null puts the real ones back. Only the
+     * transfer itself is replaced, so a test still goes through every check
+     * before it. A test must put both back in a finally block or tearDown(),
+     * or every later test in the run would use them.
+     *
+     * @param (\Closure(string, list<string>, int): array{int, string, ?string, bool})|null $transfer
+     * @param (\Closure(): float)|null $clock
+     */
+    public static function useTransferForTests(?\Closure $transfer, ?\Closure $clock = null): void
+    {
+        self::$testTransfer = $transfer;
+        self::$testClock    = $clock;
+    }
+
+    /** True only when there is a deadline and it has passed. */
+    public static function deadlinePassed(?float $deadline): bool
+    {
+        return $deadline !== null && self::now() >= $deadline;
+    }
+
+    /**
+     * How long one transfer may take, in milliseconds, and whether the
+     * deadline is what set it. That's the usual TIMEOUT, unless the time left
+     * before $deadline is shorter: then it's the time left, rounded down so
+     * the transfer never runs past the deadline. 0 means no time is left, and
+     * then no transfer may start: curl reads a timeout of 0 as "no limit at
+     * all".
+     *
+     * @return array{0: int, 1: bool}  [milliseconds, set by the deadline]
+     */
+    private static function transferTimeout(?float $deadline): array
+    {
+        $usual = self::TIMEOUT * 1000;
+        if ($deadline === null) {
+            return [$usual, false];
+        }
+
+        $leftMs = ($deadline - self::now()) * 1000;
+        if ($leftMs >= $usual) {
+            return [$usual, false];
+        }
+
+        return [max(0, (int) floor($leftMs)), true];
+    }
+
+    /**
      * Makes a single non-redirecting GET request with TLS verification and
      * DNS-pinned connection via CURLOPT_RESOLVE to prevent rebinding.
      *
-     * @return array{int, string, ?string}  [http_code, body, location_header_value]
+     * With a $deadline, nothing starts once it has passed. The time left is
+     * worked out again after the DNS lookup, which has no timeout of its own,
+     * and the transfer may take no longer than that.
+     *
+     * The fourth value says the deadline stopped this fetch: it had passed
+     * before the fetch began, no time was left after the lookup, or the
+     * transfer ran out of the time left that it was given. That's decided
+     * here, from what happened, never guessed later from the clock. A site
+     * that uses up a full TIMEOUT is just slow, with or without a deadline,
+     * so that isn't out of time.
+     *
+     * @return array{int, string, ?string, bool}  [http_code, body, location_header_value, out_of_time]
      */
-    private static function singleGet(string $url): array
+    private static function singleGet(string $url, ?float $deadline = null): array
     {
-        if (!function_exists('curl_init')) {
-            return [0, '', null];
+        if (self::deadlinePassed($deadline)) {
+            return [0, '', null, true];
         }
 
         $host = parse_url($url, PHP_URL_HOST);
         if (!is_string($host) || $host === '') {
-            return [0, '', null];
+            return [0, '', null, false];
         }
 
         $result = NetworkAddressGuard::validateAndResolve($host);
         if ($result['error'] !== null || $result['ips'] === []) {
-            return [0, '', null];
+            return [0, '', null, false];
+        }
+
+        // After the lookup, so a slow DNS answer counts against the time left.
+        [$timeoutMs, $setByDeadline] = self::transferTimeout($deadline);
+        if ($timeoutMs === 0) {
+            return [0, '', null, true];
+        }
+
+        [$code, $body, $location, $timedOut] = self::$testTransfer !== null
+            ? (self::$testTransfer)($url, $result['ips'], $timeoutMs)
+            : self::curlTransfer($url, $host, $result['ips'], $timeoutMs);
+
+        return [$code, $body, $location, $timedOut && $setByDeadline];
+    }
+
+    /**
+     * The real transfer behind singleGet(): one GET, pinned to the IPs the
+     * guard already checked, no redirects followed, body capped at
+     * MAX_BODY_BYTES, waiting at most $timeoutMs.
+     *
+     * The fourth value says curl stopped because $timeoutMs ran out. The code
+     * and body can still be there then (a server that sent its headers and part
+     * of the page, then stalled), and they're returned as they arrived. Stopping
+     * at the body cap is not a timeout.
+     *
+     * @param list<string> $ips
+     * @return array{int, string, ?string, bool}  [http_code, body, location_header_value, timed_out]
+     */
+    private static function curlTransfer(string $url, string $host, array $ips, int $timeoutMs): array
+    {
+        if (!function_exists('curl_init')) {
+            return [0, '', null, false];
         }
 
         $ch = curl_init($url);
         if ($ch === false) {
-            return [0, '', null];
+            return [0, '', null, false];
         }
 
         $responseHeaders = [];
@@ -609,19 +815,19 @@ final class LinkChecker
         $maxBody         = self::MAX_BODY_BYTES;
 
         curl_setopt_array($ch, [
-            CURLOPT_RETURNTRANSFER => false,
-            CURLOPT_FOLLOWLOCATION => false,
-            CURLOPT_TIMEOUT        => self::TIMEOUT,
-            CURLOPT_CONNECTTIMEOUT => self::TIMEOUT,
-            CURLOPT_MAXREDIRS      => 0,
-            CURLOPT_USERAGENT      => 'Mozilla/5.0 (compatible; LusterLinkChecker/1.0)',
-            CURLOPT_SSL_VERIFYPEER => true,
-            CURLOPT_SSL_VERIFYHOST => 2,
-            CURLOPT_HEADERFUNCTION => static function ($ch, string $header) use (&$responseHeaders): int {
+            CURLOPT_RETURNTRANSFER    => false,
+            CURLOPT_FOLLOWLOCATION    => false,
+            CURLOPT_TIMEOUT_MS        => $timeoutMs,
+            CURLOPT_CONNECTTIMEOUT_MS => $timeoutMs,
+            CURLOPT_MAXREDIRS         => 0,
+            CURLOPT_USERAGENT         => 'Mozilla/5.0 (compatible; LusterLinkChecker/1.0)',
+            CURLOPT_SSL_VERIFYPEER    => true,
+            CURLOPT_SSL_VERIFYHOST    => 2,
+            CURLOPT_HEADERFUNCTION    => static function ($ch, string $header) use (&$responseHeaders): int {
                 $responseHeaders[] = $header;
                 return strlen($header);
             },
-            CURLOPT_WRITEFUNCTION  => static function ($ch, string $chunk) use (&$bodyParts, &$bodyLen, $maxBody): int {
+            CURLOPT_WRITEFUNCTION     => static function ($ch, string $chunk) use (&$bodyParts, &$bodyLen, $maxBody): int {
                 $len = strlen($chunk);
                 if ($bodyLen + $len > $maxBody) {
                     $bodyParts[] = substr($chunk, 0, $maxBody - $bodyLen);
@@ -635,20 +841,21 @@ final class LinkChecker
         ]);
 
         $port = (int) (parse_url($url, PHP_URL_PORT) ?: (parse_url($url, PHP_URL_SCHEME) === 'https' ? 443 : 80));
-        curl_setopt($ch, CURLOPT_RESOLVE, [NetworkAddressGuard::buildCurlResolveEntry($host, $port, $result['ips'])]);
+        curl_setopt($ch, CURLOPT_RESOLVE, [NetworkAddressGuard::buildCurlResolveEntry($host, $port, $ips)]);
 
         curl_exec($ch);
-        $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $code     = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $timedOut = curl_errno($ch) === CURLE_OPERATION_TIMEDOUT;
         curl_close($ch);
 
         $body = implode('', $bodyParts);
 
         if ($code === 0) {
-            return [0, '', null];
+            return [0, '', null, $timedOut];
         }
 
         $location = self::parseLocation($responseHeaders);
-        return [$code, $body, $location];
+        return [$code, $body, $location, $timedOut];
     }
 
     /**

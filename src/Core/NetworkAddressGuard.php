@@ -30,6 +30,28 @@ namespace Luster\Core;
 final class NetworkAddressGuard
 {
     /**
+     * Tests only: a stand-in for the DNS lookup inside resolveHost(). It gets
+     * the host and returns its IPs. Every check around the lookup still runs
+     * for real on what it returns, so a fake private address is refused like
+     * a real one. Null means the real lookup. Set with useResolverForTests().
+     *
+     * @var (\Closure(string): list<string>)|null
+     */
+    private static ?\Closure $testResolver = null;
+
+    /**
+     * Tests only. Swaps the DNS lookup for a fake; null puts the real one back.
+     * A test must put it back in a finally block or tearDown(), or every later
+     * test in the run would use it.
+     *
+     * @param (\Closure(string): list<string>)|null $resolver
+     */
+    public static function useResolverForTests(?\Closure $resolver): void
+    {
+        self::$testResolver = $resolver;
+    }
+
+    /**
      * Returns null when a host is acceptable for outbound connections, or an
      * error message when it resolves to a private/reserved destination.
      */
@@ -118,6 +140,16 @@ final class NetworkAddressGuard
     private static function resolveHost(string $host): array
     {
         $ips = [];
+
+        if (self::$testResolver !== null) {
+            foreach ((self::$testResolver)($host) as $candidate) {
+                if (is_string($candidate) && self::isIpAddress($candidate)) {
+                    $ips[] = $candidate;
+                }
+            }
+
+            return array_values(array_unique($ips));
+        }
 
         if (function_exists('dns_get_record')) {
             $records = @dns_get_record($host, DNS_A + DNS_AAAA);
