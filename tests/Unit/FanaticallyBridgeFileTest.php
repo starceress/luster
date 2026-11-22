@@ -4,84 +4,31 @@ declare(strict_types=1);
 
 namespace Luster\Tests\Unit;
 
-use PDO;
+use Luster\Tests\Unit\Support\RunsCompatBridgePages;
 use PHPUnit\Framework\TestCase;
 
 /**
  * Runs the real public/compat/fanatically/ wrappers from a stand-in host page
- * and checks what each include draws (Luster\Support\CompatBridge).
- *
- * Each case runs in its own PHP process, since the bridge defines constants.
- * LUSTER_PATH points at a temporary folder with:
- *  - a bootstrap.php that hands the bridge a SQLite database holding these
- *    records (or, with TEST_BROKEN_DB defined, a database with no table):
- *      Fanatically listing 7: 'fanatically:site-a' → 12, 'fanatically:site-b' → 40
- *      Fanatically listing 8: 'fanatically:site-a' → 15
- *  - stand-in embeds that print EMBED[name] and every $luster_* variable they can
- *    see, so a test sees exactly what reached the embed. The stats stand-in sets
- *    its page values except for listing 40 (as the real one does for a listing
- *    with no stats); members throws for listing 66.
+ * and checks what each include draws (Luster\Support\CompatBridge). The host
+ * page, stand-in Luster and stand-in embeds are RunsCompatBridgePages's, with
+ * these Fanatically links:
+ *   Fanatically listing 7: 'fanatically:site-a' → 12, 'fanatically:site-b' → 40
+ *   Fanatically listing 8: 'fanatically:site-a' → 15
  */
 final class FanaticallyBridgeFileTest extends TestCase
 {
-    private const ERROR_LINE = '<p class="fl-errors">Luster embed error: this part of the page couldn&#039;t be shown.</p>';
-
-    private const EMBEDS = [
-        'stats', 'join', 'members', 'update', 'reset', 'rules-gate', 'kim-list', 'kim-signup', 'affiliates',
-        'codes', 'owned', 'joined', 'wishlist', 'adopt', 'collective-stats', 'latest-listing',
-        'latest-joined-listing', 'random-listing', 'random-joined-listing',
-    ];
-
-    private string $dir;
+    use RunsCompatBridgePages;
 
     protected function setUp(): void
     {
-        $this->dir = sys_get_temp_dir() . '/luster_fn_bridge_test_' . bin2hex(random_bytes(4));
-        mkdir($this->dir . '/public/embed', 0777, true);
-        mkdir($this->dir . '/vendor');
-
-        $db = new PDO('sqlite:' . $this->dir . '/refs.sqlite');
-        $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-        $db->exec(
-            'CREATE TABLE lstr_listing_external_refs (
-                id INTEGER PRIMARY KEY AUTOINCREMENT, listing_id INTEGER NOT NULL,
-                source TEXT NOT NULL, external_id TEXT NOT NULL,
-                external_slug_or_url TEXT NOT NULL DEFAULT \'\', UNIQUE (source, external_id)
-            )'
-        );
-        $db->exec("INSERT INTO lstr_listing_external_refs (listing_id, source, external_id) VALUES
-            (12, 'fanatically:site-a', '7'), (40, 'fanatically:site-b', '7'), (15, 'fanatically:site-a', '8')");
-        $db = null;
-
-        $autoload = var_export(dirname(__DIR__, 2) . '/vendor/autoload.php', true);
-        file_put_contents($this->dir . '/vendor/autoload.php', "<?php\nrequire_once {$autoload};\n");
-
-        $dbFile = var_export($this->dir . '/refs.sqlite', true);
-        file_put_contents($this->dir . '/bootstrap.php', <<<PHP
-            <?php
-            \$pdo = defined('TEST_BROKEN_DB') ? new PDO('sqlite::memory:') : new PDO('sqlite:' . {$dbFile});
-            \$pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-            // Stands in for Luster\Core\Application: the bridge only calls getDatabase()->pdo().
-            return new class (\$pdo) {
-                public function __construct(private PDO \$pdo) {}
-                public function getDatabase(): object
-                {
-                    return new class (\$this->pdo) {
-                        public function __construct(private PDO \$pdo) {}
-                        public function pdo(): PDO { return \$this->pdo; }
-                    };
-                }
-            };
-            PHP);
-
-        foreach (self::EMBEDS as $embed) {
-            file_put_contents($this->dir . '/public/embed/' . $embed . '.php', $this->stubEmbed($embed));
-        }
+        $this->setUpBridgeFolder([
+            [12, 'fanatically:site-a', '7'], [40, 'fanatically:site-b', '7'], [15, 'fanatically:site-a', '8'],
+        ]);
     }
 
     protected function tearDown(): void
     {
-        $this->removeFolder($this->dir);
+        $this->tearDownBridgeFolder();
     }
 
     // -----------------------------------------------------------------------
@@ -238,7 +185,7 @@ final class FanaticallyBridgeFileTest extends TestCase
         $out = $this->page($lines);
 
         self::assertCount(8, $this->drawn($out), 'A shared number is no problem where no listing is needed');
-        self::assertStringNotContainsString(self::ERROR_LINE, $out);
+        self::assertStringNotContainsString(self::bridgeErrorLine(), $out);
         self::assertArrayNotHasKey('luster_fanlisting_id', $this->seen($out, 'owned'));
     }
 
@@ -319,12 +266,12 @@ final class FanaticallyBridgeFileTest extends TestCase
 
     public function testTheBridgeSaysSoWhenLusterIsntThere(): void
     {
-        $out = $this->page(['$fanatically_listing_id = 8;', $this->inc('join'), "echo 'PAGE-CARRIED-ON';"], null, [], $this->dir . '/nowhere');
+        $out = $this->page(['$fanatically_listing_id = 8;', $this->inc('join'), "echo 'PAGE-CARRIED-ON';"], null, [], $this->bridgeDir . '/nowhere');
 
-        self::assertStringContainsString(self::ERROR_LINE, $out);
+        self::assertStringContainsString(self::bridgeErrorLine(), $out);
         self::assertStringContainsString('LUSTER_PATH in luster-bridge.php does not point at a Luster folder', $out);
         self::assertStringContainsString('PAGE-CARRIED-ON', $out);
-        self::assertStringNotContainsString($this->dir, $out, 'No server path on the page');
+        self::assertStringNotContainsString($this->bridgeDir, $out, 'No server path on the page');
     }
 
     // -----------------------------------------------------------------------
@@ -333,109 +280,15 @@ final class FanaticallyBridgeFileTest extends TestCase
 
     private function inc(string $file): string
     {
-        return 'require ' . var_export(dirname(__DIR__, 2) . '/public/compat/fanatically/show-fanatically-' . $file . '.php', true) . ';';
+        return $this->bridgeInclude('fanatically', $file);
     }
 
     /**
-     * Runs a stand-in host page and returns everything it printed. Fails on any
-     * PHP warning or notice.
-     *
-     * @param list<string> $lines PHP statements, in order.
+     * @param list<string> $lines  PHP statements, in order.
      * @param list<string> $before PHP statements before LUSTER_PATH is defined.
      */
     private function page(array $lines, ?string $fnSource = null, array $before = [], ?string $lusterPath = null): string
     {
-        $script = "<?php\n"
-            . implode("\n", $before) . "\n"
-            . "define('LUSTER_PATH', " . var_export($lusterPath ?? $this->dir, true) . ");\n"
-            . ($fnSource !== null ? "define('LUSTER_FN_SOURCE', " . var_export($fnSource, true) . ");\n" : '')
-            . implode("\n", $lines) . "\n";
-
-        $file = $this->dir . '/page.php';
-        file_put_contents($file, $script);
-
-        $command = escapeshellarg(PHP_BINARY)
-            . ' -d display_errors=1 -d error_reporting=-1 -d log_errors=1 -d error_log=' . escapeshellarg($this->dir . '/php.log')
-            . ' ' . escapeshellarg($file) . ' 2>&1';
-        $out = (string) shell_exec($command);
-
-        self::assertDoesNotMatchRegularExpression('/(Warning|Notice|Deprecated|Fatal error|Parse error):/', $out, "The page had PHP errors:\n{$out}");
-
-        return $out;
-    }
-
-    /**
-     * Every embed that drew, in order, with the listing it got (null: none given).
-     *
-     * @return list<array{0: string, 1: int|null}>
-     */
-    private function drawn(string $out): array
-    {
-        preg_match_all('/^EMBED\[([a-z-]+)\](\{.*\})$/m', $out, $m, PREG_SET_ORDER);
-
-        return array_map(static function (array $hit): array {
-            $vars = json_decode($hit[2], true);
-
-            return [$hit[1], $vars['luster_fanlisting_id'] ?? null];
-        }, $m);
-    }
-
-    /** @return array<string, mixed> The $luster_* variables the first draw of $embed could see. */
-    private function seen(string $out, string $embed): array
-    {
-        self::assertMatchesRegularExpression('/^EMBED\[' . preg_quote($embed, '/') . '\](\{.*\})$/m', $out, "{$embed} never drew:\n{$out}");
-        preg_match('/^EMBED\[' . preg_quote($embed, '/') . '\](\{.*\})$/m', $out, $m);
-
-        return json_decode($m[1], true);
-    }
-
-    private function assertError(string $out, string $detail): void
-    {
-        self::assertStringContainsString(self::ERROR_LINE, $out);
-        self::assertStringContainsString(htmlspecialchars($detail, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'), $out);
-    }
-
-    private function phpLog(): string
-    {
-        return is_file($this->dir . '/php.log') ? (string) file_get_contents($this->dir . '/php.log') : '';
-    }
-
-    /** A stand-in embed: prints what it can see, the way a real one is included. */
-    private function stubEmbed(string $embed): string
-    {
-        $name  = var_export($embed, true);
-        $extra = match ($embed) {
-            'stats' => "if (\$luster_fanlisting_id !== 40) {\n"
-                . "    \$luster_page_title = 'Listing ' . \$luster_fanlisting_id;\n"
-                . "    \$luster_listing_title = \$luster_page_title;\n"
-                . "    \$luster_description = 'About ' . \$luster_fanlisting_id;\n"
-                . "    \$luster_meta_description = \$luster_description;\n"
-                . "}\n",
-            'collective-stats' => "\$luster_owned = 5;\n\$owned = 5;\n\$luster_categories = ['a', 'b'];\n",
-            'members' => "if (\$luster_fanlisting_id === 66) {\n    throw new RuntimeException('stub failure at C:\\\\secret\\\\path');\n}\n",
-            default => '',
-        };
-
-        return "<?php\n"
-            . "\$stubSeen = [];\n"
-            . "foreach (get_defined_vars() as \$stubName => \$stubValue) {\n"
-            . "    if (strncmp(\$stubName, 'luster_', 7) === 0) {\n"
-            . "        \$stubSeen[\$stubName] = \$stubValue;\n"
-            . "    }\n"
-            . "}\n"
-            . "ksort(\$stubSeen);\n"
-            . $extra
-            . "return 'EMBED[' . {$name} . ']' . json_encode(\$stubSeen) . \"\\n\";\n";
-    }
-
-    private function removeFolder(string $folder): void
-    {
-        foreach (glob($folder . '/{,.}*', GLOB_BRACE) ?: [] as $item) {
-            if (in_array(basename($item), ['.', '..'], true)) {
-                continue;
-            }
-            is_dir($item) ? $this->removeFolder($item) : unlink($item);
-        }
-        rmdir($folder);
+        return $this->bridgePage($lines, $fnSource !== null ? ['LUSTER_FN_SOURCE' => $fnSource] : [], $before, $lusterPath);
     }
 }

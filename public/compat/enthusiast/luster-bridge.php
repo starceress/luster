@@ -5,53 +5,38 @@
 
  Compatibility bridge for Enthusiast (https://github.com/DudeThatsErin/enth).
  Place this file alongside the Enthusiast show_*.php compatibility wrappers.
- It reads Enthusiast's $listing variable (a dbtable name or numeric listing ID
- set by the fanlisting page's config.php) and resolves it to a Luster listing ID.
  LUSTER_PATH must be set to the absolute server path of your Luster installation.
+
+ This file only gets things ready. Every wrapper loads it again, then asks
+ Luster to draw that one include (Luster\Support\CompatBridge), which works out
+ the listing from the page's $listing each time: the listing's number set by
+ the fanlisting page's config.php (the same number in Luster, which the import
+ keeps unless it was already taken), or its member table name (like 'huntrix').
+ A listing picked by hand with
+ $luster_listing_id always wins. So two includes on one page each show their
+ own listing.
+
+ It's written so even very old PHP can read it: on anything older than PHP 8.1
+ it shows a short message instead of an error, and Luster itself never loads.
 */
 
 if (!defined('LUSTER_PATH')) {
     define('LUSTER_PATH', '%%LUSTER_PATH%%');
 }
 
-// Auto-detect listing ID from Enthusiast's $listing variable.
-// In unprefixed Enthusiast, $listing is a numeric listingid (e.g. 10).
-// In some setups, $listing is a dbtable string (e.g. 'huntrix').
-// The bridge handles both.
-if (!isset($luster_fanlisting_id) || (int) $luster_fanlisting_id === 0) {
-    $_lbRaw = $listing ?? '';
+$luster_bridge_ready = false;
 
-    if ($_lbRaw !== '' && is_file(LUSTER_PATH . '/bootstrap.php')) {
-        defined('LUSTER_BASE') || define('LUSTER_BASE', LUSTER_PATH);
-
-        /** @var \Luster\Core\Application $_lbApp */
-        $_lbApp = require LUSTER_PATH . '/bootstrap.php';
-
-        if (is_numeric($_lbRaw) && (int) $_lbRaw > 0) {
-            // Numeric: treat as a direct listing ID
-            $luster_fanlisting_id = (int) $_lbRaw;
-        } else {
-            // String: look up by dbtable name
-            try {
-                $_lbDb   = $_lbApp->getDatabase();
-                $_lbStmt = $_lbDb->prepare(
-                    'SELECT listingid FROM `' . $_lbDb->validatePrefix('owned') . '` WHERE dbtable = :tbl LIMIT 1'
-                );
-                $_lbStmt->execute(['tbl' => (string) $_lbRaw]);
-                $_lbRow = $_lbStmt->fetch(\PDO::FETCH_ASSOC);
-
-                if ($_lbRow !== false) {
-                    $luster_fanlisting_id = (int) $_lbRow['listingid'];
-                }
-            } catch (\Throwable) {
-            }
-        }
-
-        unset($_lbApp, $_lbDb, $_lbStmt, $_lbRow, $_lbRaw);
+if (PHP_VERSION_ID < 80100) {
+    echo '<p class="fl-errors">This part of the page needs PHP 8.1 or newer. '
+        . 'Your host&#039;s control panel can switch this folder&#039;s PHP version.</p>';
+} elseif (!is_file(LUSTER_PATH . '/bootstrap.php') || !is_file(LUSTER_PATH . '/vendor/autoload.php')) {
+    echo '<p class="fl-errors">Luster embed error: this part of the page couldn&#039;t be shown.</p>'
+        . '<!-- Luster compat: LUSTER_PATH in luster-bridge.php does not point at a Luster folder. '
+        . 'Download the bridge again from Admin, Collective, Migration & Bridges. -->';
+} else {
+    if (!defined('LUSTER_BASE')) {
+        define('LUSTER_BASE', LUSTER_PATH);
     }
-}
-
-// Manual override fallbacks (when $listing is not available)
-if (!isset($luster_fanlisting_id) || (int) $luster_fanlisting_id === 0) {
-    $luster_fanlisting_id = (int) ($luster_listing_id ?? $listing_id_number ?? $listing_id ?? 0);
+    require_once LUSTER_PATH . '/vendor/autoload.php';
+    $luster_bridge_ready = true;
 }

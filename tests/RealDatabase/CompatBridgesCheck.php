@@ -24,12 +24,27 @@ use ZipArchive;
  *     collective's;
  *   - the stats values a page prints are emptied when the next include finds nothing;
  *   - a collective file looks nothing up.
+ *
+ * The Listing Admin, Enthusiast and CodeSort sets (unit 6-1b), the same way:
+ *   - two includes on one page; Listing Admin's $fKey = 0 is the collective's codes;
+ *   - Enthusiast's $listing as a number and as a member table name, and a listing
+ *     picked by hand beating it;
+ *   - CodeSort's donation form for a linked listing, and an error for one with no link;
+ *   - one page with Fanatically, Listing Admin and Enthusiast includes on it.
  */
 final class CompatBridgesCheck
 {
     private const ERROR_LINE = '<p class="fl-errors">Luster embed error: this part of the page couldn&#039;t be shown.</p>';
 
     private const SOURCE = 'fanatically:bridge-check';
+
+    /** Each set's bridge ZIP, and the folder of old pages it's unpacked into. */
+    private const FOLDERS = [
+        'fanatically'   => 'old-fanatically',
+        'listing-admin' => 'old-listing-admin',
+        'enthusiast'    => 'old-enthusiast',
+        'codesort'      => 'old-codesort',
+    ];
 
     /** @param array<string, int|string> $ids */
     public static function run(Report $report, LusterSite $site, array $ids): void
@@ -42,25 +57,156 @@ final class CompatBridgesCheck
             return;
         }
 
-        $site->pdo()->prepare('INSERT INTO lstr_listing_external_refs (listing_id, source, external_id) VALUES (?, ?, ?), (?, ?, ?)')
-            ->execute([$cats, self::SOURCE, '7', $dogs, self::SOURCE, '8']);
+        $site->pdo()->prepare(
+            'INSERT INTO lstr_listing_external_refs (listing_id, source, external_id) VALUES (?, ?, ?), (?, ?, ?), (?, ?, ?), (?, ?, ?), (?, ?, ?)'
+        )->execute([
+            $cats, self::SOURCE, '7', $dogs, self::SOURCE, '8',
+            $cats, 'listing-admin', '3', $dogs, 'listing-admin', '4',
+            $dogs, 'codesort', '5',
+        ]);
 
-        $folder = self::unpack($report, $site, 'fanatically', 'old-fanatically');
-        if ($folder === null) {
-            return;
+        $folders = [];
+        foreach (self::FOLDERS as $set => $name) {
+            $folder = self::unpack($report, $site, $set, $name);
+            if ($folder === null) {
+                return;
+            }
+            $folders[$set] = $folder;
         }
-        self::writeFanaticallyPages($site, $folder, $dogs);
+        self::writeFanaticallyPages($site, $folders['fanatically'], $dogs);
+        self::writeOtherPages($site, $folders, $cats, $dogs);
 
         $site->stopWebServer();
         $site->startWebServer(['output_buffering=0']);
         try {
             self::checkFanatically($report, $site);
+            self::checkOthers($report, $site);
         } finally {
             $site->stopWebServer();
             $site->startWebServer();
         }
 
         FreshInstallCheck::checkNothingWasLogged($report, $site);
+    }
+
+    private static function checkOthers(Report $report, LusterSite $site): void
+    {
+        $get = static fn(string $page): Page => $site->browser->get('/' . $page);
+
+        $page = $get('old-listing-admin/two-listings.php');
+        $report->check(
+            'Listing Admin: two stats includes on one page show their own listing each',
+            $page->contains('[FIRST=Cats]') && $page->contains('[SECOND=Dogs]'),
+            $page->excerpt(600),
+        );
+
+        $page = $get('old-listing-admin/codes.php');
+        $report->check(
+            "Listing Admin: \$fKey = 0 shows the collective's codes, and a number with no link is an error",
+            $page->contains('fl-embed--codes')
+                && substr_count($page->body, self::ERROR_LINE) === 1
+                && $page->contains('Listing Admin listing 99 has no link in Luster')
+                && $page->contains('[PAGE-END]'),
+            $page->excerpt(600),
+        );
+
+        $page = $get('old-enthusiast/two-listings.php');
+        $report->check(
+            "Enthusiast: \$listing as a number, then as a member table name, each finds its listing",
+            $page->contains('[FIRST=Cats]') && $page->contains('[SECOND=Dogs]'),
+            $page->excerpt(600),
+        );
+
+        $page = $get('old-enthusiast/by-hand.php');
+        $report->check(
+            "Enthusiast: a listing picked by hand beats the page's \$listing",
+            $page->contains('[FIRST=Dogs]'),
+            $page->excerpt(600),
+        );
+
+        $page = $get('old-codesort/codes.php');
+        $report->check(
+            'CodeSort: the donation form shows for a linked listing, and a number with no link is an error',
+            $page->contains('fl-embed--codes-submit')
+                && substr_count($page->body, self::ERROR_LINE) === 1
+                && $page->contains('CodeSort listing 6 has no link in Luster')
+                && $page->contains('[PAGE-END]'),
+            $page->excerpt(600),
+        );
+
+        $page = $get('old-fanatically/mixed.php');
+        $report->check(
+            'Fanatically, Listing Admin and Enthusiast includes on one page each find their own listing',
+            $page->contains('[FIRST=Cats]') && $page->contains('[SECOND=Dogs]') && $page->contains('[THIRD=Cats]'),
+            $page->excerpt(600),
+        );
+
+        foreach (['listing-admin' => 'Listing Admin', 'enthusiast' => 'Enthusiast'] as $set => $name) {
+            $page = $get(self::FOLDERS[$set] . '/setup-line.php');
+            $report->check(
+                "{$name}: with buffering off and the setup line at the top, the join form shows",
+                $page->contains('_luster_embed_form') && !$page->contains('sent some of its HTML'),
+                $page->excerpt(600),
+            );
+        }
+    }
+
+    /**
+     * The old Listing Admin, Enthusiast and CodeSort pages, and one page that mixes
+     * includes from three folders.
+     *
+     * @param array<string, string> $folders
+     */
+    private static function writeOtherPages(LusterSite $site, array $folders, int $cats, int $dogs): void
+    {
+        $dogsTable = (string) $site->value('SELECT dbtable FROM owned WHERE listingid = ?', [$dogs]);
+        $title     = "echo '[%s=' . \$luster_listing_title . ']';\n";
+        $join      = static fn(string $setLine, string $file): string => self::setupLine($site) . "<!doctype html><title>An old page</title>\n"
+            . "<?php {$setLine} require __DIR__ . '/{$file}'; ?>\n";
+
+        $pages = [
+            'listing-admin' => [
+                'two-listings.php' => "<?php\n"
+                    . "\$fKey = 3;\nrequire __DIR__ . '/show-stats.php';\n" . sprintf($title, 'FIRST')
+                    . "\$fKey = 4;\nrequire __DIR__ . '/show-stats.php';\n" . sprintf($title, 'SECOND'),
+                'codes.php' => "<?php ob_start();\n"
+                    . "\$fKey = 0;\nrequire __DIR__ . '/show-codes.php';\n"
+                    . "\$fKey = 99;\nrequire __DIR__ . '/show-codes.php';\necho '[PAGE-END]';\n",
+                'setup-line.php' => $join('$fKey = 3;', 'show-join.php'),
+            ],
+            'enthusiast' => [
+                'two-listings.php' => "<?php\n"
+                    . "\$listing = {$cats};\nrequire __DIR__ . '/show_stats.php';\n" . sprintf($title, 'FIRST')
+                    . '$listing = ' . var_export($dogsTable, true) . ";\nrequire __DIR__ . '/show_stats.php';\n" . sprintf($title, 'SECOND'),
+                'by-hand.php' => "<?php\n"
+                    . "\$listing = {$cats};\n\$luster_listing_id = {$dogs};\nrequire __DIR__ . '/show_stats.php';\n" . sprintf($title, 'FIRST'),
+                'setup-line.php' => $join("\$listing = {$cats};", 'show_join.php'),
+            ],
+            'codesort' => [
+                'codes.php' => "<?php ob_start();\n"
+                    . "\$listing = 5;\nrequire __DIR__ . '/show-donate.php';\n"
+                    . "\$listing = 6;\nrequire __DIR__ . '/show-codes.php';\necho '[PAGE-END]';\n",
+            ],
+            'fanatically' => [
+                'mixed.php' => "<?php\n"
+                    . "\$fanatically_listing_id = 7;\nrequire __DIR__ . '/show-fanatically-stats.php';\n" . sprintf($title, 'FIRST')
+                    . "\$fKey = 4;\nrequire __DIR__ . '/../old-listing-admin/show-stats.php';\n" . sprintf($title, 'SECOND')
+                    . "\$listing = {$cats};\nrequire __DIR__ . '/../old-enthusiast/show_stats.php';\n" . sprintf($title, 'THIRD'),
+            ],
+        ];
+
+        foreach ($pages as $set => $files) {
+            foreach ($files as $name => $php) {
+                file_put_contents($folders[$set] . '/' . $name, $php);
+            }
+        }
+    }
+
+    /** Luster's one-time setup line, as the admin's Embed Codes page gives it. */
+    private static function setupLine(LusterSite $site): string
+    {
+        return "<?php defined('LUSTER_EMBED') || define('LUSTER_EMBED', " . var_export($site->root . '/public/embed', true)
+            . "); require_once dirname(LUSTER_EMBED) . '/../vendor/autoload.php'; Luster\\Core\\View::serveEmbedAsset(); ?>\n";
     }
 
     private static function checkFanatically(Report $report, LusterSite $site): void
@@ -129,9 +275,8 @@ final class CompatBridgesCheck
     /** The old Fanatically pages, each next to the bridge files it includes. */
     private static function writeFanaticallyPages(LusterSite $site, string $folder, int $dogs): void
     {
-        $setupLine = "<?php defined('LUSTER_EMBED') || define('LUSTER_EMBED', " . var_export($site->root . '/public/embed', true)
-            . "); require_once dirname(LUSTER_EMBED) . '/../vendor/autoload.php'; Luster\\Core\\View::serveEmbedAsset(); ?>\n";
-        $title = "echo '[%s=' . \$luster_listing_title . ']';\n";
+        $setupLine = self::setupLine($site);
+        $title     = "echo '[%s=' . \$luster_listing_title . ']';\n";
 
         $pages = [
             'two-listings.php' => "<?php\n"

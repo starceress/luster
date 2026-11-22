@@ -6,15 +6,13 @@
  Compatibility shim for Listing Admin's show-codes.php. Drop this file and
  luster-bridge.php into your Listing Admin folder to replace the original
  fan codes gallery. The listing is auto-detected from Listing Admin's $fKey
- variable and the codes are rendered by Luster's codes embed.
+ variable and the codes are rendered by Luster's codes embed. $fKey = 0 (or
+ no number at all) shows the collective's codes; a number with no link in
+ Luster shows an error, never the collective's.
 */
 
-require_once __DIR__ . '/luster-bridge.php';
+require __DIR__ . '/luster-bridge.php';
 
-if (!isset($luster_fanlisting_id) || (int) $luster_fanlisting_id === 0) {
-    echo '<!-- Luster compat: listing not found. Set $fKey or $luster_listing_id. -->';
-    return;
+if ($luster_bridge_ready) {
+    echo \Luster\Support\CompatBridge::show('listing-admin', 'codes', get_defined_vars());
 }
-
-$luster_return = false;
-require LUSTER_PATH . '/public/embed/codes.php';

@@ -5,15 +5,21 @@
 
  Compatibility bridge for Listing Admin (https://github.com/DudeThatsErin/listingadmin).
  Place this file alongside the Listing Admin show-*.php compatibility wrappers.
- It reads Listing Admin's $fKey variable (the listing number every Listing Admin
- page sets, like $fKey = 1;) and resolves it to a Luster listing ID via the
- lstr_listing_external_refs table. LUSTER_PATH must be set to the absolute
- server path of your Luster installation.
+ LUSTER_PATH must be set to the absolute server path of your Luster installation.
 
  LUSTER_LA_SOURCE is only needed if you imported more than one Listing Admin
  install into the same Luster. Set it to this install's Source ID (shown on
  the import's results page) so the bridge only uses this install's listing
  links. Leave it blank otherwise.
+
+ This file only gets things ready. Every wrapper loads it again, then asks
+ Luster to draw that one include (Luster\Support\CompatBridge), which works out
+ the listing from the page's $fKey (the listing number every Listing Admin page
+ sets, like $fKey = 1;) each time, through the links the Listing Admin import
+ saved. So two includes on one page each show their own listing.
+
+ It's written so even very old PHP can read it: on anything older than PHP 8.1
+ it shows a short message instead of an error, and Luster itself never loads.
 */
 
 if (!defined('LUSTER_PATH')) {
@@ -24,53 +30,19 @@ if (!defined('LUSTER_LA_SOURCE')) {
     define('LUSTER_LA_SOURCE', '');
 }
 
-// A listing ID set by hand always wins over auto-detection: $luster_fanlisting_id
-// first, then the documented $luster_listing_id override. Checked before the
-// lookup below, so a page that picked its listing by hand keeps it even when the
-// import has saved a link for its $fKey.
-if ((!isset($luster_fanlisting_id) || (int) $luster_fanlisting_id === 0) && (int) ($luster_listing_id ?? 0) > 0) {
-    $luster_fanlisting_id = (int) $luster_listing_id;
-}
+$luster_bridge_ready = false;
 
-// Auto-detect the listing from Listing Admin's $fKey. $listid and $listing_id are
-// older names Luster's own guide used, still read for pages set up with them.
-// The first one that is set decides, even when it's 0 (Listing Admin's number for
-// the collective), so an unrelated $listing_id elsewhere on the page can't pick a
-// listing. Only a whole number counts: 7 or '7', never '7abc', a list or -7.
-if (!isset($luster_fanlisting_id) || (int) $luster_fanlisting_id === 0) {
-    if (isset($fKey)) {
-        $_lbRaw = $fKey;
-    } elseif (isset($listid)) {
-        $_lbRaw = $listid;
-    } else {
-        $_lbRaw = $listing_id ?? null;
+if (PHP_VERSION_ID < 80100) {
+    echo '<p class="fl-errors">This part of the page needs PHP 8.1 or newer. '
+        . 'Your host&#039;s control panel can switch this folder&#039;s PHP version.</p>';
+} elseif (!is_file(LUSTER_PATH . '/bootstrap.php') || !is_file(LUSTER_PATH . '/vendor/autoload.php')) {
+    echo '<p class="fl-errors">Luster embed error: this part of the page couldn&#039;t be shown.</p>'
+        . '<!-- Luster compat: LUSTER_PATH in luster-bridge.php does not point at a Luster folder. '
+        . 'Download the bridge again from Admin, Collective, Migration & Bridges. -->';
+} else {
+    if (!defined('LUSTER_BASE')) {
+        define('LUSTER_BASE', LUSTER_PATH);
     }
-
-    $_lbId = (is_int($_lbRaw) || (is_string($_lbRaw) && ctype_digit($_lbRaw))) ? (int) $_lbRaw : 0;
-    unset($_lbRaw);
-
-    if ($_lbId > 0 && is_file(LUSTER_PATH . '/bootstrap.php')) {
-        defined('LUSTER_BASE') || define('LUSTER_BASE', LUSTER_PATH);
-
-        /** @var \Luster\Core\Application $_lbApp */
-        $_lbApp = require LUSTER_PATH . '/bootstrap.php';
-
-        try {
-            $_lbFound = \Luster\Support\ListingAdminBridgeResolver::resolve(
-                $_lbApp->getDatabase()->pdo(),
-                $_lbId,
-                (string) LUSTER_LA_SOURCE,
-            );
-
-            if ($_lbFound !== null) {
-                $luster_fanlisting_id = $_lbFound;
-            }
-        } catch (\Throwable) {
-        }
-
-        unset($_lbApp, $_lbFound, $_lbId);
-    }
+    require_once LUSTER_PATH . '/vendor/autoload.php';
+    $luster_bridge_ready = true;
 }
-
-// Nothing found: the wrappers check for 0 and show "listing not found".
-$luster_fanlisting_id = (int) ($luster_fanlisting_id ?? 0);

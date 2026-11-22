@@ -7,14 +7,12 @@
  and luster-bridge.php into your Listing Admin folder to replace the original
  fan code submission form. The listing is auto-detected from Listing Admin's
  $fKey variable and the form is rendered by Luster's codes-submit embed.
+ $fKey = 0 (or no number at all) shows the collective's form; a number with
+ no link in Luster shows an error, never the collective's.
 */
 
-require_once __DIR__ . '/luster-bridge.php';
+require __DIR__ . '/luster-bridge.php';
 
-if (!isset($luster_fanlisting_id) || (int) $luster_fanlisting_id === 0) {
-    echo '<!-- Luster compat: listing not found. Set $fKey or $luster_listing_id. -->';
-    return;
+if ($luster_bridge_ready) {
+    echo \Luster\Support\CompatBridge::show('listing-admin', 'codes-form', get_defined_vars());
 }
-
-$luster_return = false;
-require LUSTER_PATH . '/public/embed/codes-submit.php';

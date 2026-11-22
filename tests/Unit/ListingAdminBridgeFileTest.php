@@ -6,12 +6,13 @@ namespace Luster\Tests\Unit;
 
 use Luster\Import\ImportOptions;
 use Luster\Import\ListingAdminImportSource;
+use Luster\Tests\Unit\Support\RunsCompatBridgePages;
 use PDO;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Runs the real public/compat/listing-admin/luster-bridge.php and checks which
- * listing it picks.
+ * Runs the real public/compat/listing-admin/ wrappers from a stand-in host page
+ * (RunsCompatBridgePages) and checks which listing each include gets.
  *
  * Real Listing Admin pages name their listing with $fKey ($fKey = 1; before
  * require(STPATH . "show-join.php"), 0 for the collective). $listid and
@@ -19,160 +20,176 @@ use PHPUnit\Framework\TestCase;
  * that's set decides.
  *
  * A listing chosen by hand ($luster_fanlisting_id, then $luster_listing_id)
- * must always beat the links the Listing Admin import saves — otherwise a page
+ * must always beat the links the Listing Admin import saves. Otherwise a page
  * that was set up by hand could start showing a different listing once those
  * links exist.
  *
- * Each case runs in its own PHP process, since the bridge defines constants.
- * LUSTER_PATH points at a temporary folder whose bootstrap.php hands the bridge
- * a SQLite database holding these links for Listing Admin listing 7:
+ * The links for Listing Admin listing 7:
  *   shared 'listing-admin'           → Luster listing 12
  *   'listing-admin:second-site'      → Luster listing 40
  */
 final class ListingAdminBridgeFileTest extends TestCase
 {
-    private string $dir;
+    use RunsCompatBridgePages;
 
     protected function setUp(): void
     {
-        $this->dir = sys_get_temp_dir() . '/luster_la_bridge_test_' . bin2hex(random_bytes(4));
-        mkdir($this->dir);
-
-        $db = new PDO('sqlite:' . $this->dir . '/refs.sqlite');
-        $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-        $db->exec(
-            'CREATE TABLE lstr_listing_external_refs (
-                id INTEGER PRIMARY KEY AUTOINCREMENT, listing_id INTEGER NOT NULL,
-                source TEXT NOT NULL, external_id TEXT NOT NULL,
-                external_slug_or_url TEXT NOT NULL DEFAULT \'\', UNIQUE (source, external_id)
-            )'
-        );
-        $db->exec("INSERT INTO lstr_listing_external_refs (listing_id, source, external_id) VALUES
-            (12, 'listing-admin', '7'), (40, 'listing-admin:second-site', '7')");
-        $db = null;
-
-        $autoload = var_export(dirname(__DIR__, 2) . '/vendor/autoload.php', true);
-        $dbFile   = var_export($this->dir . '/refs.sqlite', true);
-        file_put_contents($this->dir . '/bootstrap.php', <<<PHP
-            <?php
-            require_once {$autoload};
-            \$pdo = new PDO('sqlite:' . {$dbFile});
-            \$pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-            // Stands in for Luster\Core\Application: the bridge only calls getDatabase()->pdo().
-            return new class (\$pdo) {
-                public function __construct(private PDO \$pdo) {}
-                public function getDatabase(): object
-                {
-                    return new class (\$this->pdo) {
-                        public function __construct(private PDO \$pdo) {}
-                        public function pdo(): PDO { return \$this->pdo; }
-                    };
-                }
-            };
-            PHP);
+        $this->setUpBridgeFolder([[12, 'listing-admin', '7'], [40, 'listing-admin:second-site', '7']]);
     }
 
     protected function tearDown(): void
     {
-        foreach (glob($this->dir . '/*') ?: [] as $file) {
-            unlink($file);
-        }
-        rmdir($this->dir);
+        $this->tearDownBridgeFolder();
     }
 
     public function testAutoDetectsFromSharedLink(): void
     {
-        self::assertSame(12, $this->bridgePicks());
+        self::assertSame(12, $this->joinGets(['$listid = 7;']));
     }
 
     public function testManualListingIdBeatsSharedLink(): void
     {
-        self::assertSame(30, $this->bridgePicks(manualId: '30'));
+        self::assertSame(30, $this->joinGets(['$listid = 7;', '$luster_listing_id = 30;']));
     }
 
     public function testManualListingIdBeatsKeyedLink(): void
     {
-        self::assertSame(30, $this->bridgePicks(manualId: '30', laSource: 'second-site'));
+        self::assertSame(30, $this->joinGets(['$listid = 7;', '$luster_listing_id = 30;'], 'second-site'));
     }
 
     public function testSourceIdUsesThatInstallsLink(): void
     {
-        self::assertSame(40, $this->bridgePicks(laSource: 'second-site'));
+        self::assertSame(40, $this->joinGets(['$listid = 7;'], 'second-site'));
     }
 
     public function testSourceIdWithoutItsOwnLinkNeverFallsBackToTheSharedOne(): void
     {
-        self::assertSame(0, $this->bridgePicks(laSource: 'third-site'));
+        $out = $this->page(['$fKey = 7;', $this->inc('join')], 'third-site');
+
+        self::assertSame([], $this->drawn($out));
+        $this->assertError($out, 'listing not found: Listing Admin listing 7 has no link in Luster for Source ID third-site.');
     }
 
     public function testManualListingIdStillWorksWhenSourceIdHasNoLink(): void
     {
-        self::assertSame(30, $this->bridgePicks(manualId: '30', laSource: 'third-site'));
+        self::assertSame(30, $this->joinGets(['$listid = 7;', '$luster_listing_id = 30;'], 'third-site'));
     }
 
     public function testFanlistingIdSetByThePageBeatsEverything(): void
     {
-        self::assertSame(55, $this->bridgePicks(manualId: '30', fanlistingId: '55'));
+        self::assertSame(55, $this->joinGets(['$listid = 7;', '$luster_listing_id = 30;', '$luster_fanlisting_id = 55;']));
     }
 
-    public function testZeroOrNegativeManualIdIsIgnored(): void
+    public function testAZeroSetByHandIsIgnoredAndANegativeOneIsAnError(): void
     {
-        self::assertSame(12, $this->bridgePicks(manualId: '0'));
-        self::assertSame(12, $this->bridgePicks(manualId: '-3'));
+        self::assertSame(12, $this->joinGets(['$fKey = 7;', '$luster_listing_id = 0;']));
+
+        $out = $this->page(['$fKey = 7;', '$luster_listing_id = -3;', $this->inc('join')]);
+        self::assertSame([], $this->drawn($out), 'A bad hand-picked number never falls through to $fKey');
+        $this->assertError($out, "\$luster_listing_id isn't a whole number (-3).");
     }
 
-    public function testNoLinkAndNoManualIdLeavesZero(): void
+    public function testANumberWithNoLinkIsAnError(): void
     {
-        self::assertSame(0, $this->bridgePicks(listid: 8));
+        $out = $this->page(['$listid = 8;', $this->inc('join')]);
+
+        self::assertSame([], $this->drawn($out));
+        $this->assertError($out, 'listing not found: Listing Admin listing 8 has no link in Luster. Run the Listing Admin import');
     }
 
     public function testFKeyAloneFindsTheListing(): void
     {
-        self::assertSame(12, $this->bridgePicks(listid: null, page: '$fKey = 7;'));
-    }
-
-    public function testFKeyWrittenAsTextFindsTheListing(): void
-    {
-        self::assertSame(12, $this->bridgePicks(listid: null, page: "\$fKey = '7';"));
-    }
-
-    public function testFKeyWithASourceIdUsesThatInstallsLink(): void
-    {
-        self::assertSame(40, $this->bridgePicks(listid: null, laSource: 'second-site', page: '$fKey = 7;'));
+        self::assertSame(12, $this->joinGets(['$fKey = 7;']));
+        self::assertSame(12, $this->joinGets(["\$fKey = '7';"]));
+        self::assertSame(40, $this->joinGets(['$fKey = 7;'], 'second-site'));
     }
 
     public function testFKeyBeatsTheOlderNames(): void
     {
-        // Listing Admin listing 8 has no link, so either older name winning would give 0.
-        self::assertSame(12, $this->bridgePicks(listid: 8, page: '$fKey = 7; $listing_id = 8;'));
+        // Listing Admin listing 8 has no link, so either older name winning would be an error.
+        self::assertSame(12, $this->joinGets(['$listid = 8;', '$fKey = 7;', '$listing_id = 8;']));
     }
 
     public function testListingIdStillWorksWhenNothingElseIsSet(): void
     {
-        self::assertSame(12, $this->bridgePicks(listid: null, page: '$listing_id = 7;'));
+        self::assertSame(12, $this->joinGets(['$listing_id = 7;']));
     }
 
     public function testFKeyZeroIsTheCollectiveAndAnUnrelatedListingIdCantPickAListing(): void
     {
-        self::assertSame(0, $this->bridgePicks(listid: null, page: '$fKey = 0; $listing_id = 7;'));
-        self::assertSame(0, $this->bridgePicks(listid: null, page: "\$fKey = '0'; \$listing_id = 7;"));
+        foreach (['$fKey = 0;', "\$fKey = '0';"] as $fKey) {
+            $out = $this->page([$fKey, '$listing_id = 7;', $this->inc('codes'), $this->inc('codes-form'), $this->inc('join')]);
+
+            self::assertSame([['codes', 0], ['codes-submit', 0]], $this->drawn($out), "{$fKey} on Codes is the collective's codes");
+            $this->assertError($out, 'this include shows one listing, and the page names none (0 means the collective). Set $fKey or $luster_listing_id');
+        }
     }
 
     public function testListingsPickedByHandBeatFKey(): void
     {
-        self::assertSame(30, $this->bridgePicks(listid: null, manualId: '30', page: '$fKey = 7;'));
-        self::assertSame(55, $this->bridgePicks(listid: null, fanlistingId: '55', page: '$fKey = 7;'));
+        self::assertSame(30, $this->joinGets(['$fKey = 7;', '$luster_listing_id = 30;']));
+        self::assertSame(55, $this->joinGets(['$fKey = 7;', '$luster_fanlisting_id = 55;']));
     }
 
     /**
      * Only a whole number names a listing. Casting would turn '7abc' into
      * listing 7 and show it on a page that never asked for it.
      */
-    public function testFKeyThatIsntAWholeNumberFindsNothing(): void
+    public function testFKeyThatIsntAWholeNumberIsAnError(): void
     {
         foreach (["'7abc'", "'7.0'", "' 7'", "''", '-7', '[7]', '7.0', 'true'] as $value) {
-            self::assertSame(0, $this->bridgePicks(listid: null, page: "\$fKey = {$value};"), "\$fKey = {$value}");
+            $out = $this->page(["\$fKey = {$value};", $this->inc('join')]);
+            self::assertSame([], $this->drawn($out), "\$fKey = {$value} drew something");
+            $this->assertError($out, "\$fKey isn't a whole number");
         }
+    }
+
+    public function testASourceIdThatIsntValidIsAnError(): void
+    {
+        $out = $this->page(['$fKey = 7;', $this->inc('join')], 'Second Site');
+
+        self::assertSame([], $this->drawn($out));
+        $this->assertError($out, "LUSTER_LA_SOURCE in luster-bridge.php isn't a valid Source ID.");
+    }
+
+    public function testAFailedReadIsAnErrorNotTheCollective(): void
+    {
+        $out = $this->page(['$fKey = 7;', $this->inc('codes')], null, ["define('TEST_BROKEN_DB', true);"]);
+
+        self::assertSame([], $this->drawn($out));
+        $this->assertError($out, "Luster couldn't read its listing links, so it can't tell which listing Listing Admin listing 7 is.");
+        self::assertStringContainsString('no such table', $this->phpLog());
+    }
+
+    public function testTwoIncludesOnOnePageEachShowTheirOwnListing(): void
+    {
+        $out = $this->page([
+            '$fKey = 7;', $this->inc('stats'),
+            "echo 'TITLE=[', \$luster_page_title, \"]\\n\";",
+            '$fKey = 8;', $this->inc('stats'),
+            "echo 'TITLE=[', \$luster_page_title, \"]\\n\";",
+            '$fKey = 0;', $this->inc('codes'),
+        ]);
+
+        self::assertSame([['stats', 12], ['codes', 0]], $this->drawn($out));
+        self::assertStringContainsString("TITLE=[Listing 12]\n", $out);
+        self::assertStringContainsString("TITLE=[]\n", $out, "Listing 8 wasn't found, so listing 12's title can't stay");
+    }
+
+    public function testEveryFileDrawsItsOwnEmbed(): void
+    {
+        $out = $this->page(array_merge(['$fKey = 7;'], array_map(
+            fn(string $file): string => $this->inc($file),
+            ['join', 'members', 'update', 'reset', 'stats', 'real-stats', 'affiliates', 'codes', 'codes-form', 'updates',
+                'kim-join', 'kim-update', 'kim-reset', 'kim-members', 'owned', 'joined', 'wishlist'],
+        )));
+
+        self::assertSame([
+            ['join', 12], ['members', 12], ['update', 12], ['reset', 12], ['stats', 12], ['stats', 12], ['affiliates', 12],
+            ['codes', 12], ['codes-submit', 12], ['newsfeed', 12], ['kim-signup', 12], ['kim-update', 12], ['kim-reset', 12],
+            ['kim-list', 12], ['owned', null], ['joined', null], ['wishlist', null],
+        ], $this->drawn($out));
+        self::assertSame(12, $this->seen($out, 'kim-list')['luster_kim_subject_id']);
     }
 
     public function testSourceIdFromBeforeProtocolRelativeAddressesWereFixedStillWorksAfterARerun(): void
@@ -182,16 +199,9 @@ final class ListingAdminBridgeFileTest extends TestCase
         // address is different, so this is what a bridge page set up back then still uses.
         $oldKey = '34d05aee870f';
 
-        $tgt = new PDO('sqlite:' . $this->dir . '/refs.sqlite');
+        $tgt = new PDO('sqlite:' . $this->bridgeDir . '/luster.sqlite');
         $tgt->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
         $tgt->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
-        $tgt->exec("CREATE TABLE owned (
-            listingid INTEGER PRIMARY KEY AUTOINCREMENT, dbtable TEXT NOT NULL DEFAULT '', title TEXT NOT NULL DEFAULT '',
-            subject TEXT NOT NULL DEFAULT '', email TEXT NOT NULL DEFAULT '', url TEXT NOT NULL DEFAULT '',
-            catid TEXT NOT NULL DEFAULT '', category_id INTEGER NULL, opened TEXT NULL, status INTEGER NOT NULL DEFAULT 2,
-            imagefile TEXT NOT NULL DEFAULT '', additional TEXT NOT NULL DEFAULT '', dbserver TEXT NOT NULL DEFAULT '',
-            dbuser TEXT NOT NULL DEFAULT '', dbpassword TEXT NOT NULL DEFAULT '', dbdatabase TEXT NOT NULL DEFAULT ''
-        )");
         $tgt->exec("CREATE TABLE lstr_categories (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL DEFAULT '',
             slug TEXT NOT NULL DEFAULT '', parent_id INTEGER NULL, source TEXT NOT NULL DEFAULT 'custom')");
         $tgt->exec("CREATE TABLE lstr_fanlisting_settings (
@@ -230,43 +240,42 @@ final class ListingAdminBridgeFileTest extends TestCase
         $idB = (int) $tgt->query("SELECT listingid FROM owned WHERE url = 'http://b.example.com'")->fetchColumn();
         $tgt = null;
 
-        self::assertSame($idA, $this->bridgePicks(listid: 8, laSource: $oldKey));
-        self::assertSame($idB, $this->bridgePicks(listid: 9, laSource: $oldKey));
+        self::assertSame($idA, $this->joinGets(['$fKey = 8;'], $oldKey));
+        self::assertSame($idB, $this->joinGets(['$fKey = 9;'], $oldKey));
         self::assertNotSame(0, $idB);
     }
 
+    // -----------------------------------------------------------------------
+    // Helpers
+    // -----------------------------------------------------------------------
+
+    private function inc(string $file): string
+    {
+        return $this->bridgeInclude('listing-admin', $file);
+    }
+
     /**
-     * Includes the real bridge the way a wrapper does and returns the
-     * $luster_fanlisting_id it settles on. Manual values are PHP literals;
-     * $page is more PHP the host page runs first (like '$fKey = 7;'), and a
-     * null $listid leaves $listid unset.
+     * @param list<string> $lines  PHP statements, in order.
+     * @param list<string> $before PHP statements before LUSTER_PATH is defined.
      */
-    private function bridgePicks(
-        ?int $listid = 7,
-        ?string $manualId = null,
-        ?string $laSource = null,
-        ?string $fanlistingId = null,
-        string $page = '',
-    ): int {
-        $bridge = var_export(dirname(__DIR__, 2) . '/public/compat/listing-admin/luster-bridge.php', true);
+    private function page(array $lines, ?string $laSource = null, array $before = []): string
+    {
+        return $this->bridgePage($lines, $laSource !== null ? ['LUSTER_LA_SOURCE' => $laSource] : [], $before);
+    }
 
-        $script = "<?php\n"
-            . 'define(' . var_export('LUSTER_PATH', true) . ', ' . var_export($this->dir, true) . ");\n"
-            . ($laSource !== null ? "define('LUSTER_LA_SOURCE', " . var_export($laSource, true) . ");\n" : '')
-            . ($listid !== null ? "\$listid = {$listid};\n" : '')
-            . ($page !== '' ? $page . "\n" : '')
-            . ($manualId !== null ? "\$luster_listing_id = {$manualId};\n" : '')
-            . ($fanlistingId !== null ? "\$luster_fanlisting_id = {$fanlistingId};\n" : '')
-            . "require {$bridge};\n"
-            . "echo 'PICKED=', var_export(\$luster_fanlisting_id, true);\n";
+    /**
+     * The listing show-join.php hands the join embed after $lines run.
+     *
+     * @param list<string> $lines
+     */
+    private function joinGets(array $lines, ?string $laSource = null): int
+    {
+        $out   = $this->page(array_merge($lines, [$this->inc('join')]), $laSource);
+        $drawn = $this->drawn($out);
 
-        $file = $this->dir . '/page.php';
-        file_put_contents($file, $script);
+        self::assertCount(1, $drawn, "The join form didn't draw:\n{$out}");
+        self::assertSame('join', $drawn[0][0]);
 
-        $out = (string) shell_exec(escapeshellarg(PHP_BINARY) . ' -d display_errors=1 ' . escapeshellarg($file) . ' 2>&1');
-        self::assertMatchesRegularExpression('/PICKED=(-?\d+)$/', trim($out), "Bridge run failed:\n{$out}");
-        preg_match('/PICKED=(-?\d+)$/', trim($out), $m);
-
-        return (int) $m[1];
+        return (int) $drawn[0][1];
     }
 }

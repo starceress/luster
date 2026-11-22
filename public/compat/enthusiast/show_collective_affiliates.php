@@ -7,16 +7,11 @@
  file and luster-bridge.php into your Enthusiast folder to replace the original
  collective affiliates page. No listing ID is needed because this shows
  site-wide affiliates. The output is rendered by Luster's affiliates embed
- with a zeroed listing ID.
+ for the collective.
 */
 
-require_once __DIR__ . '/luster-bridge.php';
+require __DIR__ . '/luster-bridge.php';
 
-if (!is_file(LUSTER_PATH . '/bootstrap.php')) {
-    echo '<!-- Luster compat: LUSTER_PATH is not set correctly. -->';
-    return;
+if ($luster_bridge_ready) {
+    echo \Luster\Support\CompatBridge::show('enthusiast', 'collective_affiliates', get_defined_vars());
 }
-
-$luster_fanlisting_id = 0;
-$luster_return = false;
-require LUSTER_PATH . '/public/embed/affiliates.php';

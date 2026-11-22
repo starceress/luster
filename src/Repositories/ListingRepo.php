@@ -142,6 +142,39 @@ final class ListingRepo
     }
 
     /**
+     * True when there's a listing with this ID, whatever its status. A failed read
+     * throws: it's never taken to mean the listing isn't there.
+     */
+    public function exists(int $id): bool
+    {
+        $stmt = $this->db->prepare(
+            "SELECT 1 FROM {$this->table} WHERE {$this->pkCol} = :id"
+        );
+        $stmt->execute(['id' => $id]);
+
+        return $stmt->fetchColumn() !== false;
+    }
+
+    /**
+     * The listings whose member-table name is $name: owned.dbtable, or
+     * enth_fanlistings.dbprefix on the standard schema. Compared the way the
+     * database compares them, so the column's collation decides whether case
+     * counts. A failed read throws.
+     *
+     * @return list<int>
+     */
+    public function idsWithMemberTableName(string $name): array
+    {
+        $dbCol = $this->isOwnedSchema ? 'dbtable' : 'dbprefix';
+        $stmt  = $this->db->prepare(
+            "SELECT {$this->pkCol} FROM {$this->table} WHERE `{$dbCol}` = :name ORDER BY {$this->pkCol}"
+        );
+        $stmt->execute(['name' => $name]);
+
+        return array_map('intval', $stmt->fetchAll(\PDO::FETCH_COLUMN));
+    }
+
+    /**
      * Returns aggregate status counts across all listings.
      *
      * @return array{total: int, upcoming: int, trouble: int}

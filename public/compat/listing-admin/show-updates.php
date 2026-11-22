@@ -9,12 +9,8 @@
  variable and the updates are rendered by Luster's updates embed.
 */
 
-require_once __DIR__ . '/luster-bridge.php';
+require __DIR__ . '/luster-bridge.php';
 
-if (!isset($luster_fanlisting_id) || (int) $luster_fanlisting_id === 0) {
-    echo '<!-- Luster compat: listing not found. Set $fKey or $luster_listing_id. -->';
-    return;
+if ($luster_bridge_ready) {
+    echo \Luster\Support\CompatBridge::show('listing-admin', 'updates', get_defined_vars());
 }
-
-$luster_return = false;
-require LUSTER_PATH . '/public/embed/newsfeed.php';
