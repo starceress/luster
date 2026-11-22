@@ -2862,7 +2862,12 @@ final class SettingsController extends AdminController
     /**
      * Generates and streams a ZIP file containing the Enthusiast, Listing Admin,
      * CodeSort, or Fanatically compatibility bridge shims for the requested
-     * legacy-script set.
+     * legacy-script set: luster-bridge.php with this Luster's folder filled in,
+     * then every other .php file in public/compat/<set>/, all at the top level.
+     *
+     * Anything that goes wrong stops the download with an error page. A ZIP with
+     * a file missing, or a bridge that still says %%LUSTER_PATH%%, is never sent.
+     * The temporary file is always removed, whatever happened.
      */
     public function compatBridgeDownload(Request $request, array $params): Response
     {
@@ -2885,44 +2890,70 @@ final class SettingsController extends AdminController
             return Response::notFound('Bridge template not found.');
         }
 
-        $zip = new \ZipArchive();
+        $bridgeSource = file_get_contents($bridgeTemplate);
+        if ($bridgeSource === false) {
+            return Response::serverError('Could not read the bridge template.');
+        }
+
+        $bridgeSource = str_replace(
+            "'%%LUSTER_PATH%%'",
+            var_export(str_replace('\\', '/', $lusterBase), true),
+            $bridgeSource,
+            $filledIn,
+        );
+        if ($filledIn !== 1) {
+            return Response::serverError('The bridge template has no LUSTER_PATH line to fill in.');
+        }
+
         $tmp = sys_get_temp_dir() . '/luster_compat_bridge_' . $set . '_' . bin2hex(random_bytes(4)) . '.zip';
 
-        if ($zip->open($tmp, \ZipArchive::CREATE | \ZipArchive::OVERWRITE) !== true) {
-            return Response::plain('Could not create ZIP archive.', 500);
-        }
-
-        $bridgeSource = file_get_contents($bridgeTemplate);
-        if ($bridgeSource !== false) {
-            $safePath     = str_replace('\\', '/', $lusterBase);
-            $bridgeSource = str_replace(
-                "'%%LUSTER_PATH%%'",
-                var_export($safePath, true),
-                $bridgeSource,
-            );
-            $zip->addFromString('luster-bridge.php', $bridgeSource);
-        }
-
-        foreach (new \DirectoryIterator($sourceDir) as $file) {
-            if (!$file->isFile() || $file->getExtension() !== 'php') {
-                continue;
+        try {
+            $zipContents = $this->buildCompatBridgeZip($tmp, $sourceDir, $bridgeSource);
+        } finally {
+            if (is_file($tmp) && !unlink($tmp)) {
+                error_log('[Luster] Bridge download: could not remove the temporary file ' . basename($tmp));
             }
-            if ($file->getFilename() === 'luster-bridge.php') {
-                continue;
-            }
-            $zip->addFile($file->getPathname(), $file->getFilename());
         }
 
-        $zip->close();
-
-        $zipContents = file_get_contents($tmp);
-        @unlink($tmp);
-
-        if ($zipContents === false) {
-            return Response::plain('Could not read generated ZIP.', 500);
+        if ($zipContents === null) {
+            return Response::serverError('Could not build the bridge ZIP.');
         }
 
         return Response::download($zipContents, 'luster-' . $set . '-bridge.zip', 'application/zip');
+    }
+
+    /**
+     * Writes the bridge ZIP to $tmp and returns its bytes, or null when any step
+     * failed. ZipArchive only reads the added files when the ZIP is closed, so
+     * close() is checked too.
+     */
+    private function buildCompatBridgeZip(string $tmp, string $sourceDir, string $bridgeSource): ?string
+    {
+        $zip = new \ZipArchive();
+        if ($zip->open($tmp, \ZipArchive::CREATE | \ZipArchive::OVERWRITE) !== true) {
+            return null;
+        }
+
+        $added = $zip->addFromString('luster-bridge.php', $bridgeSource);
+
+        foreach (new \DirectoryIterator($sourceDir) as $file) {
+            if (!$added) {
+                break;
+            }
+            if (!$file->isFile() || $file->getExtension() !== 'php' || $file->getFilename() === 'luster-bridge.php') {
+                continue;
+            }
+            $added = $zip->addFile($file->getPathname(), $file->getFilename());
+        }
+
+        $closed = $zip->close();
+        if (!$added || !$closed) {
+            return null;
+        }
+
+        $contents = file_get_contents($tmp);
+
+        return $contents === false ? null : $contents;
     }
 
 }

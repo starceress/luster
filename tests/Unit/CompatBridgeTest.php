@@ -20,16 +20,19 @@ final class CompatBridgeTest extends TestCase
     /** Set by a wrapper itself (CompatBridge::FILES), so the page's value never counts. */
     private const WRAPPER_FIXED = ['luster_kim_subject_id'];
 
-    /** How each set's wrapper files are named: <prefix><key>.php. */
-    private const PREFIXES = [
+    /** How each set's wrapper files are named: <prefix><key>.php. CompatBridgeZipTest reads it too. */
+    public const PREFIXES = [
         'fanatically'   => 'show-fanatically-',
         'listing-admin' => 'show-',
         'enthusiast'    => 'show_',
         'codesort'      => 'show-',
     ];
 
-    /** Wrappers that don't go through CompatBridge yet (unit 6-5 moves them). */
-    private const NOT_YET = ['fanatically' => ['head', 'whatis']];
+    /**
+     * Wrappers that don't go through CompatBridge yet (unit 6-5 moves them).
+     * CompatBridgeZipTest and tests/OldPhp/run.php know about them too.
+     */
+    public const NOT_YET = ['fanatically' => ['head', 'whatis']];
 
     public function testEveryEmbedAWrapperDrawsHasItsOptionsListed(): void
     {
@@ -132,6 +135,45 @@ final class CompatBridgeTest extends TestCase
 
         self::assertStringContainsString('<p class="fl-errors">', $html);
         self::assertStringContainsString('no fanatically file called nothing-here', $html);
+    }
+
+    /**
+     * A quick early warning, not proof: the bridge files go into old fanlisting
+     * folders that may run PHP as old as 5.6, so every piece of syntax in them
+     * has to be on this short list of things PHP 5.6 reads the same way. The
+     * proof is GitHub's old-php job (tests/OldPhp/run.php), which lints and runs
+     * every file on a real PHP 5.6.
+     */
+    public function testTheBridgeFilesOnlyUseSyntaxOldPhpReads(): void
+    {
+        $allowed = [
+            T_OPEN_TAG, T_COMMENT, T_DOC_COMMENT, T_WHITESPACE,
+            T_IF, T_ELSEIF, T_ELSE, T_ECHO, T_ISSET, T_UNSET, T_REQUIRE, T_REQUIRE_ONCE, T_DIR,
+            T_STRING, T_CONSTANT_ENCAPSED_STRING, T_VARIABLE, T_LNUMBER,
+            T_BOOLEAN_OR, T_BOOLEAN_AND, T_DOUBLE_COLON,
+            // \Luster\Support\CompatBridge, which PHP 5.6 reads as names and backslashes.
+            T_NAME_FULLY_QUALIFIED,
+        ];
+        $allowedCharacters = ['(', ')', '{', '}', '[', ']', ';', ',', '.', '=', '!', '<'];
+
+        $files = glob(dirname(__DIR__, 2) . '/public/compat/*/*.php') ?: [];
+        self::assertGreaterThan(50, count($files));
+
+        foreach ($files as $path) {
+            $name = basename(dirname($path)) . '/' . basename($path);
+            foreach (token_get_all((string) file_get_contents($path)) as $token) {
+                if (is_string($token)) {
+                    self::assertContains($token, $allowedCharacters, "{$name} uses '{$token}', which isn't on the list PHP 5.6 is known to read");
+                    continue;
+                }
+                self::assertContains(
+                    $token[0],
+                    $allowed,
+                    "{$name} line {$token[2]} uses " . token_name($token[0]) . " ('{$token[1]}'), which isn't on the list PHP 5.6 is known to read. "
+                    . "If it really does, add it here; GitHub's old-php job is what proves it."
+                );
+            }
+        }
     }
 
     /** @return list<string> */
