@@ -755,15 +755,19 @@ final class MemberControllerAddTest extends TestCase
         fclose($pipes[2]);
         $exitCode = proc_close($process);
 
+        // A child's PHP errors go to its error log, so a fatal error's reason is only
+        // there. Read it before the log is deleted.
+        $errorLog = is_file($logFile) ? substr((string) file_get_contents($logFile), -4000) : '';
+
         foreach ([$scenarioFile, $mailFile, $logFile] as $file) {
             if (is_file($file)) {
                 unlink($file);
             }
         }
 
-        self::assertSame(0, $exitCode, "Harness failed:\n" . $stderr);
+        self::assertSame(0, $exitCode, "Harness failed (exit {$exitCode}):\n" . $stderr . "\n" . substr($stdout, 0, 2000) . "\nPHP error log:\n" . $errorLog);
         $results = json_decode($stdout, true);
-        self::assertIsArray($results, "Harness output was not JSON:\n" . $stdout . "\n" . $stderr);
+        self::assertIsArray($results, "Harness output was not JSON:\n" . $stdout . "\n" . $stderr . "\nPHP error log:\n" . $errorLog);
         self::assertCount(count($scenarios), $results);
 
         $keyed = array_combine(array_keys($scenarios), $results);

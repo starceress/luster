@@ -57,15 +57,19 @@ trait RunsMemberSaveHarness
         fclose($pipes[2]);
         $exitCode = proc_close($process);
 
+        // display_errors is off, so a child that dies on a fatal error prints nothing:
+        // the reason is only in its error log. Read it before the log is deleted.
+        $errorLog = is_file($logFile) ? substr((string) file_get_contents($logFile), -4000) : '';
+
         foreach ([$scenarioFile, $mailFile, $logFile] as $file) {
             if (is_file($file)) {
                 unlink($file);
             }
         }
 
-        self::assertSame(0, $exitCode, "Harness failed:\n" . $stderr . "\n" . substr($stdout, 0, 2000));
+        self::assertSame(0, $exitCode, "Harness failed (exit {$exitCode}):\n" . $stderr . "\n" . substr($stdout, 0, 2000) . "\nPHP error log:\n" . $errorLog);
         $results = json_decode($stdout, true);
-        self::assertIsArray($results, "Harness output was not JSON:\n" . substr($stdout, 0, 2000) . "\n" . $stderr);
+        self::assertIsArray($results, "Harness output was not JSON:\n" . substr($stdout, 0, 2000) . "\n" . $stderr . "\nPHP error log:\n" . $errorLog);
         self::assertCount(count($scenarios), $results);
 
         return array_combine(array_keys($scenarios), $results);

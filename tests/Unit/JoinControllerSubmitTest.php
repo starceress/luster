@@ -105,6 +105,7 @@ final class JoinControllerSubmitTest extends TestCase
 
         $support  = __DIR__ . DIRECTORY_SEPARATOR . 'Support' . DIRECTORY_SEPARATOR;
         $mailFile = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'lstr_join_mail_' . uniqid('', true) . '.txt';
+        $logFile  = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'lstr_join_log_' . uniqid('', true) . '.txt';
 
         // mail() runs this through the shell. On Windows, cmd.exe strips the
         // outer pair of quotes, so the whole command gets one extra pair.
@@ -115,7 +116,8 @@ final class JoinControllerSubmitTest extends TestCase
         }
 
         $process = proc_open(
-            [PHP_BINARY, '-d', 'sendmail_path=' . $sendmail, $support . 'join-controller-harness.php', $schema, $passwordMode, $ownersTemplate ? 'owners_template' : ''],
+            [PHP_BINARY, '-d', 'sendmail_path=' . $sendmail, '-d', 'log_errors=1', '-d', 'error_log=' . $logFile,
+                $support . 'join-controller-harness.php', $schema, $passwordMode, $ownersTemplate ? 'owners_template' : ''],
             [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
             $pipes,
         );
@@ -127,13 +129,18 @@ final class JoinControllerSubmitTest extends TestCase
         $exitCode = proc_close($process);
 
         $raw = is_file($mailFile) ? (string) file_get_contents($mailFile) : '';
-        if (is_file($mailFile)) {
-            unlink($mailFile);
+        // A fatal error is always written to the child's own error log, and also to
+        // stdout when php.ini has display_errors on. Read the log before deleting it.
+        $errorLog = is_file($logFile) ? substr((string) file_get_contents($logFile), -4000) : '';
+        foreach ([$mailFile, $logFile] as $file) {
+            if (is_file($file)) {
+                unlink($file);
+            }
         }
 
-        self::assertSame(0, $exitCode, "Harness failed:\n" . $stderr);
+        self::assertSame(0, $exitCode, "Harness failed (exit {$exitCode}):\n" . $stderr . "\n" . substr($stdout, 0, 2000) . "\nPHP error log:\n" . $errorLog);
         $result = json_decode($stdout, true);
-        self::assertIsArray($result, "Harness output was not JSON:\n" . $stdout . "\n" . $stderr);
+        self::assertIsArray($result, "Harness output was not JSON:\n" . $stdout . "\n" . $stderr . "\nPHP error log:\n" . $errorLog);
 
         $mails = array_values(array_filter(
             array_map('trim', explode(self::MAIL_SEPARATOR, $raw)),
