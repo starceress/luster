@@ -2728,7 +2728,7 @@ final class SettingsController extends AdminController
         );
 
         $session->set('lstr_flash_success', $newLink
-            ? 'Notification settings saved. Your checking link is new: give the new one to your scheduling site, because the old one no longer works.'
+            ? 'Notification settings saved. Your checking link is new (under Advanced): give the new one to your scheduling site, because the old one no longer works.'
             : 'Notification settings saved.');
         return Response::redirect($baseUrl . '/admin/settings#panel-notifications');
     }
