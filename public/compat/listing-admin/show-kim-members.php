@@ -5,9 +5,11 @@
 
  Compatibility shim for Listing Admin's show-kim-members.php. Drop this file
  and luster-bridge.php into your Listing Admin folder to replace the original
- KIM (Keep In Mind) member list. The listing is auto-detected from Listing
- Admin's $fKey variable and passed as the subject ID so Luster's kim-list
- embed renders the per-listing KIM member view.
+ KIM (Keep In Mind) member list. Like Listing Admin's own KIM page, it needs no
+ listing and doesn't read $fKey: it shows Luster's KIM overview, or one
+ listing's sign-ups when the address has ?sort=<Listing Admin listing number>
+ (Listing Admin's own links) or ?id=<Luster listing ID> (the links on Luster's
+ KIM list). A listing picked by hand with $luster_listing_id always wins.
 */
 
 require __DIR__ . '/luster-bridge.php';

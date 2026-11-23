@@ -5,9 +5,9 @@
 
  Compatibility shim for Listing Admin's show-kim-reset.php. Drop this file
  and luster-bridge.php into your Listing Admin folder to replace the original
- KIM (Keep In Mind) password reset form. The listing is auto-detected from
- Listing Admin's $fKey variable and the form is rendered by Luster's
- kim-reset embed.
+ KIM (Keep In Mind) password reset form. Like Listing Admin's own KIM page,
+ it's for the whole collective, so it needs no listing and doesn't read $fKey.
+ The form is drawn by Luster's kim-reset embed.
 */
 
 require __DIR__ . '/luster-bridge.php';

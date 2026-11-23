@@ -20,11 +20,18 @@ use PDO;
  *  - in that database, the listing links the test gives, plus:
  *      owned: 10 'huntrix', 12 'other', 13 and 14 both 'shared'
  *      enth_fanlistings: 5 'abc_'
+ *      lstr_kim_members: 3 approved sign-ups (two for 10, one for 12) and 1 pending
+ *  - an app whose add-ons are all switched on, or all off with TEST_ADDONS_OFF;
  *  - stand-in embeds that print EMBED[name] and every $luster_* variable they can
  *    see, so a test sees exactly what reached the embed. The stats stand-in sets
  *    its page values except for listing 40 (as the real one does for a listing
  *    with no stats); members throws for listing 66; collective-stats sets
- *    $owned and $luster_owned to 5 and two categories.
+ *    $owned and $luster_owned to 5, two categories and the other counts
+ *    stubEmbed() lists, or stops with an error line when TEST_STATS_FAIL is
+ *    defined. Like the real one, it ends with VisitorChecks' script tag, which
+ *    only a page that sets $_SERVER['REQUEST_METHOD'] = 'GET' gets (the
+ *    database's empty lstr_site_settings means the check is due), and the
+ *    page's one "Powered by Luster" line (View::attribution()).
  */
 trait RunsCompatBridgePages
 {
@@ -66,6 +73,12 @@ trait RunsCompatBridgePages
             (13, 'shared', 'Shared one', 'http://shared1.example.com'), (14, 'shared', 'Shared two', 'http://shared2.example.com')");
         $db->exec("CREATE TABLE enth_fanlistings (id INTEGER PRIMARY KEY AUTOINCREMENT, dbprefix TEXT NOT NULL DEFAULT '')");
         $db->exec("INSERT INTO enth_fanlistings (id, dbprefix) VALUES (5, 'abc_')");
+        $db->exec('CREATE TABLE lstr_kim_members (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, fanlisting_id INTEGER NOT NULL, pending INTEGER NOT NULL DEFAULT 1
+        )');
+        $db->exec('INSERT INTO lstr_kim_members (fanlisting_id, pending) VALUES (10, 0), (10, 0), (12, 0), (12, 1)');
+        // Empty: the check for due emails is due (VisitorChecks::due()).
+        $db->exec('CREATE TABLE lstr_site_settings (setting_key TEXT PRIMARY KEY, setting_value TEXT NULL)');
 
         $insert = $db->prepare('INSERT INTO lstr_listing_external_refs (listing_id, source, external_id) VALUES (?, ?, ?)');
         foreach ($links as $link) {
@@ -87,11 +100,12 @@ trait RunsCompatBridgePages
             \$config = new Luster\Core\Config(__DIR__ . (defined('TEST_ENTH_SCHEMA') ? '/config-enth.php' : '/config-owned.php'));
             \$db     = new Luster\Core\Database(\$config);
             (new ReflectionProperty(Luster\Core\Database::class, 'pdo'))->setValue(\$db, \$pdo);
-            // Stands in for Luster\Core\Application: the bridge only asks it for these two.
+            // Stands in for Luster\Core\Application: the bridge only asks it for these three.
             return new class (\$db, \$config) {
                 public function __construct(private Luster\Core\Database \$db, private Luster\Core\Config \$config) {}
                 public function getDatabase(): Luster\Core\Database { return \$this->db; }
                 public function getConfig(): Luster\Core\Config { return \$this->config; }
+                public function isAddonInstalled(string \$key): bool { return !defined('TEST_ADDONS_OFF'); }
             };
             PHP);
 
@@ -203,7 +217,30 @@ trait RunsCompatBridgePages
                 . "    \$luster_description = 'About ' . \$luster_fanlisting_id;\n"
                 . "    \$luster_meta_description = \$luster_description;\n"
                 . "}\n",
-            'collective-stats' => "\$luster_owned = 5;\n\$owned = 5;\n\$luster_categories = ['a', 'b'];\n",
+            'collective-stats' => <<<'PHP'
+                if (defined('TEST_STATS_FAIL')) {
+                    return "<p class=\"fl-errors\">STATS-STUB-STOPPED</p>\n";
+                }
+                $luster_owned = 5;
+                $owned = 5;
+                $luster_owned_active = 3;
+                $luster_owned_upcoming = 1;
+                $luster_owned_pending = 1;
+                $luster_joined = 7;
+                $luster_affiliates_total = 9;
+                $luster_affiliates_sitewide = 4;
+                $luster_members_approved = 20;
+                $luster_members_pending = 2;
+                $luster_categories = [['id' => 1, 'name' => 'A', 'source' => 'custom', 'count' => 2], ['id' => 2, 'name' => 'B', 'source' => 'custom', 'count' => 3]];
+                $luster_owned_newest = [Luster\Models\Listing::fromRow([
+                    'listingid' => 3, 'title' => 'Moon & Stars', 'subject' => 'Moons <3', 'url' => 'http://moons.example.com/?a=1&b=2', 'status' => 2,
+                ])];
+                $stubApp    = require LUSTER_PATH . '/bootstrap.php';
+                $stubTag    = Luster\Support\VisitorChecks::tagFor($stubApp->getDatabase(), 'https://luster.test');
+                // With a line break after it, so the page's next line starts on a line of its own.
+                $stubCredit = Luster\Core\View::attribution() . "\n";
+
+                PHP,
             'members' => "if (\$luster_fanlisting_id === 66) {\n    throw new RuntimeException('stub failure at C:\\\\secret\\\\path');\n}\n",
             default => '',
         };
@@ -217,7 +254,7 @@ trait RunsCompatBridgePages
             . "}\n"
             . "ksort(\$stubSeen);\n"
             . $extra
-            . "return 'EMBED[' . {$name} . ']' . json_encode(\$stubSeen) . \"\\n\";\n";
+            . "return 'EMBED[' . {$name} . ']' . json_encode(\$stubSeen) . \"\\n\" . (\$stubTag ?? '') . (\$stubCredit ?? '');\n";
     }
 
     private function removeBridgeFolder(string $folder): void

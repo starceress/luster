@@ -33,9 +33,10 @@
   4. Checks which files the host page loaded (get_included_files()): only the
      host page, the wrapper and luster-bridge.php. So no Luster file ran.
 
- The Fanatically head and whatis files don't load the bridge yet (unit 6-5
- moves them, see CompatBridgeTest::NOT_YET). They have to show only their own
- comment and load nothing but themselves.
+ A few files don't load the bridge (CompatBridgeTest::WITHOUT_BRIDGE):
+ Fanatically's head and whatis until unit 6-5 moves them, and Listing Admin's
+ lyrics and quotes, which only leave a comment. They have to show only their
+ own comment and load nothing but themselves.
 
  This file has to run on PHP 5.6 too, so unlike Luster's other PHP files it has
  no declare(strict_types=1) (PHP 5.6 warns about it), no type declarations and
@@ -57,10 +58,12 @@ $ownVariable = array(
     'codesort'      => '$listing = 1;',
 );
 
-// Not through the bridge yet (CompatBridgeTest::NOT_YET).
+// Files that don't load the bridge (CompatBridgeTest::WITHOUT_BRIDGE).
 $notYet = array(
     'fanatically/show-fanatically-head.php',
     'fanatically/show-fanatically-whatis.php',
+    'listing-admin/show-lyrics.php',
+    'listing-admin/show-quotes.php',
 );
 
 if ($isOldPhp) {

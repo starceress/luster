@@ -177,6 +177,34 @@ final class VisitorChecksTest extends TestCase
         self::assertCount(1, $this->pdo->statements);
     }
 
+    /**
+     * HTML drawn only to be thrown away (the bridge's counts-only draw) doesn't use
+     * up the page's tag, and asks nothing: the next embed gets it.
+     */
+    public function testADrawInsideWithoutTagLeavesTheTagForTheNextEmbed(): void
+    {
+        $held = VisitorChecks::withoutTag(fn(): array => [$this->tag(), VisitorChecks::withoutTag(fn(): string => $this->tag()), $this->tag()]);
+
+        self::assertSame(['', '', ''], $held);
+        self::assertCount(0, $this->pdo->statements, 'Nothing was read while held back');
+        self::assertNotSame('', $this->tag());
+        self::assertSame('', $this->tag());
+    }
+
+    public function testWithoutTagStopsHoldingBackWhenTheDrawThrows(): void
+    {
+        try {
+            VisitorChecks::withoutTag(static function (): never {
+                throw new \RuntimeException('the draw failed');
+            });
+            self::fail('The exception should reach the caller.');
+        } catch (\RuntimeException $e) {
+            self::assertSame('the draw failed', $e->getMessage());
+        }
+
+        self::assertNotSame('', $this->tag());
+    }
+
     public function testOnlyTheFirstEmbedAsksWhenNothingIsDueEither(): void
     {
         $this->setting('scheduled_checks_next_due', (self::NOW + 60) . ' 1');

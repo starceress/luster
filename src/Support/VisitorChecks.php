@@ -50,6 +50,9 @@ final class VisitorChecks
     /** Whether this request has already had its answer from tag(). */
     private static bool $tagDecided = false;
 
+    /** Above 0 while withoutTag() runs: tag() answers '' and leaves the page's one tag for later. */
+    private static int $holding = 0;
+
     /** @var \Closure(): int the time now, as a Unix timestamp */
     private readonly \Closure $now;
 
@@ -79,7 +82,7 @@ final class VisitorChecks
     /** tag() without the Application, for the tests. */
     public static function tagFor(Database $db, string $baseUrl, ?\Closure $now = null): string
     {
-        if (self::$tagDecided || !self::isPageView()) {
+        if (self::$holding > 0 || self::$tagDecided || !self::isPageView()) {
             return '';
         }
         self::$tagDecided = true;
@@ -91,6 +94,27 @@ final class VisitorChecks
         }
 
         return $due ? self::scriptTag($baseUrl) : '';
+    }
+
+    /**
+     * Runs $draw with tag() answering '' and without using up the page's one tag,
+     * for HTML that's thrown away rather than printed: the compatibility bridge
+     * draws the collective stats embed only for its counts
+     * (CompatBridge::drawForValues()). An embed drawn later on the same page
+     * still gets the tag.
+     *
+     * @template T
+     * @param \Closure(): T $draw
+     * @return T
+     */
+    public static function withoutTag(\Closure $draw): mixed
+    {
+        self::$holding++;
+        try {
+            return $draw();
+        } finally {
+            self::$holding--;
+        }
     }
 
     /**

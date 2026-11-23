@@ -61,7 +61,7 @@ final class CompatBridgeZipTest extends TestCase
             $entries = $this->entries($response->getBody());
 
             $expected = ['luster-bridge.php'];
-            foreach (array_merge(array_keys(CompatBridge::FILES[$set]), CompatBridgeTest::NOT_YET[$set] ?? []) as $key) {
+            foreach (array_merge(array_keys(CompatBridge::FILES[$set]), CompatBridgeTest::WITHOUT_BRIDGE[$set] ?? []) as $key) {
                 $expected[] = $prefix . $key . '.php';
             }
             $names = array_keys($entries);

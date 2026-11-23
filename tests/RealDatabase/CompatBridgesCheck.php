@@ -31,6 +31,17 @@ use ZipArchive;
  *     picked by hand beating it;
  *   - CodeSort's donation form for a linked listing, and an error for one with no link;
  *   - one page with Fanatically, Listing Admin and Enthusiast includes on it.
+ *
+ * Listing Admin's collective files (unit 6-2a), on pages copied from Listing
+ * Admin's own samplecollective/ and samplefl/ pages:
+ *   - kim.php's sign-up count, kim-list.php's overview, its ?sort= and ?id=
+ *     links, and kim-join.php's form, with no listing on any of them;
+ *   - updates.php's $fKey = 0 is the collective's own news;
+ *   - upcoming.php's $status = 'upcoming';
+ *   - real-stats sets the same counts the collective stats embed works out, and
+ *     draws nothing, and leaves the page's check-for-due-emails script and
+ *     "Powered by Luster" line for the include after it;
+ *   - index.php (collective stats and random) and delete.php draw without errors.
  */
 final class CompatBridgesCheck
 {
@@ -64,6 +75,16 @@ final class CompatBridgesCheck
             $cats, 'listing-admin', '3', $dogs, 'listing-admin', '4',
             $dogs, 'codesort', '5',
         ]);
+
+        // For Listing Admin's KIM and news pages: two approved sign-ups for Cats, a
+        // pending one for Dogs, and one news post each for the collective and Cats.
+        $kim = $site->pdo()->prepare('INSERT INTO lstr_kim_members (fanlisting_id, name, email, password, pending) VALUES (?, ?, ?, ?, ?)');
+        $kim->execute([$cats, 'Bridge Kim One', 'bridge-kim-1@example.com', 'not-a-real-hash', 0]);
+        $kim->execute([$cats, 'Bridge Kim Two', 'bridge-kim-2@example.com', 'not-a-real-hash', 0]);
+        $kim->execute([$dogs, 'Bridge Kim Waiting', 'bridge-kim-3@example.com', 'not-a-real-hash', 1]);
+        $news = $site->pdo()->prepare('INSERT INTO lstr_newsfeed (fanlisting_id, title, body, posted_at) VALUES (?, ?, ?, ?)');
+        $news->execute([null, 'Bridge collective news', 'For everyone.', '2024-06-01 12:00:00']);
+        $news->execute([$cats, 'Bridge listing news', 'For Cats.', '2024-06-02 12:00:00']);
 
         $folders = [];
         foreach (self::FOLDERS as $set => $name) {
@@ -149,6 +170,101 @@ final class CompatBridgesCheck
                 $page->excerpt(600),
             );
         }
+
+        self::checkListingAdminCollectivePages($report, $site);
+    }
+
+    /** Listing Admin's collective pages, copied from its own samples (unit 6-2a). */
+    private static function checkListingAdminCollectivePages(Report $report, LusterSite $site): void
+    {
+        $get  = static fn(string $page): Page => $site->browser->get('/old-listing-admin/' . $page);
+        $cats = (int) $site->value("SELECT fanlisting_id FROM lstr_kim_members WHERE email = 'bridge-kim-1@example.com'");
+        $dogs = (int) $site->value("SELECT fanlisting_id FROM lstr_kim_members WHERE email = 'bridge-kim-3@example.com'");
+
+        $approved = (int) $site->value('SELECT COUNT(*) FROM lstr_kim_members WHERE pending = 0');
+        $page     = $get('kim.php');
+        $report->check(
+            'Listing Admin: kim.php counts the approved KIM sign-ups, with no listing on the page',
+            $page->contains('<p class="fl-kim-stats">' . $approved . ' approved sign-up' . ($approved === 1 ? '' : 's') . '</p>')
+                && !$page->contains(self::ERROR_LINE),
+            $page->excerpt(600),
+        );
+
+        $overview = $get('kim-list.php');
+        $sorted   = $get('kim-list.php?sort=3');
+        $byId     = $get('kim-list.php?id=' . $cats);
+        $other    = $get('kim-list.php?id=' . $dogs);
+        $unlinked = $get('kim-list.php?sort=99');
+        $report->check(
+            "Listing Admin: kim-list.php is the overview, and ?sort= (Listing Admin's links) or ?id= (Luster's) shows one listing's sign-ups",
+            $overview->contains('fl-embed--kim-list') && !$overview->contains('Bridge Kim One')
+                && $sorted->contains('Bridge Kim One') && $sorted->contains('Bridge Kim Two')
+                && $byId->contains('Bridge Kim One')
+                && $other->contains('fl-embed--kim-list') && !$other->contains('Bridge Kim One') && !$other->contains('Bridge Kim Waiting')
+                && $unlinked->contains(self::ERROR_LINE) && $unlinked->contains('Listing Admin listing 99 has no link in Luster'),
+            $sorted->excerpt(600) . "\n---\n" . $overview->excerpt(400) . "\n---\n" . $unlinked->excerpt(400),
+        );
+
+        $page = $get('kim-join.php');
+        $report->check(
+            'Listing Admin: kim-join.php shows the KIM sign-up form, with no listing on the page',
+            $page->contains('fl-embed--kim-signup') && $page->contains('_luster_embed_form') && !$page->contains(self::ERROR_LINE),
+            $page->excerpt(600),
+        );
+
+        $collective = $get('updates.php');
+        $listing    = $get('listing-updates.php');
+        $report->check(
+            "Listing Admin: updates.php's \$fKey = 0 is the collective's own news, and \$fKey = 3 is that listing's",
+            $collective->contains('Bridge collective news') && !$collective->contains('Bridge listing news') && !$collective->contains(self::ERROR_LINE)
+                && $listing->contains('Bridge listing news') && !$listing->contains('Bridge collective news'),
+            $collective->excerpt(600) . "\n---\n" . $listing->excerpt(400),
+        );
+
+        $upcoming = $get('upcoming.php');
+        $current  = $get('current.php');
+        $report->check(
+            "Listing Admin: upcoming.php's \$status = 'upcoming' leaves out the current listings",
+            $upcoming->contains('fl-embed--owned') && !$upcoming->contains('Bridge Check Dogs') && $current->contains('Bridge Check Dogs'),
+            $upcoming->excerpt(600),
+        );
+
+        $page = $get('real-stats.php');
+        $report->check(
+            "Listing Admin: real-stats sets the collective's counts under Listing Admin's names, and draws nothing",
+            $page->contains('[A][B]') && $page->contains('[MATCH]'),
+            $page->excerpt(800),
+        );
+
+        // With the check for due emails due, the page's one script and its one
+        // "Powered by Luster" line still come, with c-stats: real-stats throws its
+        // embed's HTML away and mustn't take either along.
+        $saved = $site->value("SELECT setting_value FROM lstr_site_settings WHERE setting_key = 'scheduled_checks_next_due'");
+        $site->pdo()->exec("DELETE FROM lstr_site_settings WHERE setting_key = 'scheduled_checks_next_due'");
+        try {
+            $page = $get('stats-script.php');
+        } finally {
+            if ($saved !== false) {
+                $site->pdo()->prepare("INSERT INTO lstr_site_settings (setting_key, setting_value) VALUES ('scheduled_checks_next_due', ?)")
+                    ->execute([$saved]);
+            }
+        }
+        $report->check(
+            'Listing Admin: real-stats leaves the check-for-due-emails script and the "Powered by Luster" line for the include after it',
+            substr_count($page->body, 'luster-checks.js') === 1 && substr_count($page->body, 'class="fl-powered-by"') === 1
+                && !$page->contains(self::ERROR_LINE),
+            $page->excerpt(800),
+        );
+
+        foreach (['index.php' => 'index.php (collective stats and random)', 'delete.php' => 'delete.php'] as $file => $name) {
+            $page = $get($file);
+            $report->check(
+                "Listing Admin: {$name} draws without an error",
+                $page->status === 200 && !$page->contains(self::ERROR_LINE) && !$page->contains('sent some of its HTML')
+                    && ($file !== 'delete.php' || ($page->contains('fl-embed--update') && $page->contains('_luster_embed_form'))),
+                $page->excerpt(600),
+            );
+        }
     }
 
     /**
@@ -164,6 +280,10 @@ final class CompatBridgesCheck
         $join      = static fn(string $setLine, string $file): string => self::setupLine($site) . "<!doctype html><title>An old page</title>\n"
             . "<?php {$setLine} require __DIR__ . '/{$file}'; ?>\n";
 
+        // Listing Admin's pages find their include files through STPATH, which its
+        // jac.inc.php defines as the folder the files are in.
+        $la = static fn(string $lines): string => "<?php\ndefine('STPATH', __DIR__ . '/');\n" . $lines;
+
         $pages = [
             'listing-admin' => [
                 'two-listings.php' => "<?php\n"
@@ -173,6 +293,39 @@ final class CompatBridgesCheck
                     . "\$fKey = 0;\nrequire __DIR__ . '/show-codes.php';\n"
                     . "\$fKey = 99;\nrequire __DIR__ . '/show-codes.php';\necho '[PAGE-END]';\n",
                 'setup-line.php' => $join('$fKey = 3;', 'show-join.php'),
+                // Copied from Listing Admin's samplecollective/ and samplefl/ pages. The ones
+                // with a form have Luster's setup line at the top, as the guide says.
+                'kim.php' => $la("require(STPATH . \"show-kim-stats.php\");\n?>\n<ol><li><a href=\"kim-list.php\">List</a></li></ol>\n"),
+                'kim-list.php' => self::setupLine($site) . $la("require(STPATH . \"show-kim-members.php\");\n"),
+                'kim-join.php' => self::setupLine($site) . "<h3>Join</h3>\n" . $la("require(STPATH . \"show-kim-join.php\");\n"),
+                'updates.php' => $la("\$fKey = 0;\n\$pagination = 3;\n\$show_all = 'y';\nrequire(STPATH . \"show-updates.php\");\n"),
+                'listing-updates.php' => $la("\$fKey = 3;\nrequire(STPATH . \"show-updates.php\");\n"),
+                'upcoming.php' => $la("\$list = 'n';\n\$status = 'upcoming';\nrequire(STPATH . \"show-owned.php\");\n"),
+                'current.php' => $la("\$list = 'n';\n\$status = 'current';\nrequire(STPATH . \"show-owned.php\");\n"),
+                'index.php' => "<h3>Welcome!</h3>\n" . $la(
+                    "require(STPATH . \"show-c-stats.php\");\n"
+                    . "\$show_joined = 'y';\n\$show_joined_number = 1;\n\$show_joined_rotate = 'y';\n"
+                    . "\$show_owned = 'y';\n\$show_owned_number = 1;\n\$show_owned_rotate = 'y';\n"
+                    . "require(STPATH . \"show-random.php\");\n"
+                ),
+                'delete.php' => self::setupLine($site) . "<h3>Delete</h3>\n" . $la("\$fKey = 3;\nrequire(STPATH . \"show-delete.php\");\n"),
+                'stats-script.php' => $la("require(STPATH . \"show-real-stats.php\");\nrequire(STPATH . \"show-c-stats.php\");\n"),
+                // real-stats next to the counts Luster's own collective stats hand back
+                // (through the Enthusiast file, which keeps Luster's names).
+                'real-stats.php' => $la(
+                    "echo '[A]';\nrequire(STPATH . \"show-real-stats.php\");\necho '[B]';\n"
+                    . "\$la = compact('current', 'upcoming', 'pending', 'listings', 'approved', 'unapproved', 'members', 'affiliates', 'affiliates_collective', 'joined', 'categories', 'newest');\n"
+                    . "ob_start();\nrequire __DIR__ . '/../old-enthusiast/show_collective_stats.php';\nob_end_clean();\n"
+                    . "\$same = \$la['current'] === \$luster_owned_active && \$la['upcoming'] === \$luster_owned_upcoming\n"
+                    . "    && \$la['pending'] === \$luster_owned_pending && \$la['listings'] === \$luster_owned_active + \$luster_owned_upcoming + \$luster_owned_pending\n"
+                    . "    && \$la['approved'] === \$luster_members_approved && \$la['unapproved'] === \$luster_members_pending\n"
+                    . "    && \$la['members'] === \$luster_members_approved + \$luster_members_pending\n"
+                    . "    && \$la['affiliates'] === \$luster_affiliates_total && \$la['affiliates_collective'] === \$luster_affiliates_sitewide\n"
+                    . "    && \$la['joined'] === \$luster_joined && \$la['categories'] === count(\$luster_categories)\n"
+                    . "    && \$la['current'] >= 2\n"
+                    . "    && str_contains(\$la['newest'], '>' . htmlspecialchars(\$luster_owned_newest[0]->subject, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . ' &#187;</a>');\n"
+                    . "echo \$same ? '[MATCH]' : '[MISMATCH ' . json_encode(\$la) . ']';\n"
+                ),
             ],
             'enthusiast' => [
                 'two-listings.php' => "<?php\n"

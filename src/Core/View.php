@@ -37,6 +37,9 @@ final class View
     /** Variables automatically merged into every renderPhp() call. */
     private array $shared = [];
 
+    /** Above 0 while withoutAttribution() runs: attribution() returns '' and leaves the line for later. */
+    private static int $holdingAttribution = 0;
+
     /**
      * Sets variables that are injected into every PHP template render.
      * Useful for values that every admin template needs (e.g. admin_date_format).
@@ -255,15 +258,37 @@ final class View
     /**
      * Returns the "Powered by Luster" attribution line appended to every embed fragment.
      * Deduplicates across nested embeds (e.g. affiliates + affiliate-apply on one page)
-     * using a request-scoped constant — only the first call emits the line.
+     * using a request-scoped constant — only the first call emits the line. While
+     * withoutAttribution() runs it returns '' and leaves the line for later.
      */
     public static function attribution(): string
     {
-        if (defined('FL_ATTRIBUTION_LOADED')) {
+        if (self::$holdingAttribution > 0 || defined('FL_ATTRIBUTION_LOADED')) {
             return '';
         }
         define('FL_ATTRIBUTION_LOADED', true);
         return "\n" . '<p class="fl-powered-by">Powered by <a href="https://luster.nu/" rel="noopener noreferrer" target="_blank" title="Luster ✦ Fanlisting Management Script">Luster</a></p>';
+    }
+
+    /**
+     * Runs $draw with attribution() returning '' and without using up the page's
+     * one "Powered by Luster" line, for HTML that's thrown away rather than
+     * printed: the compatibility bridge draws the collective stats embed only for
+     * its counts (CompatBridge::drawForValues()). An embed drawn later on the same
+     * page still prints the line.
+     *
+     * @template T
+     * @param \Closure(): T $draw
+     * @return T
+     */
+    public static function withoutAttribution(\Closure $draw): mixed
+    {
+        self::$holdingAttribution++;
+        try {
+            return $draw();
+        } finally {
+            self::$holdingAttribution--;
+        }
     }
 
     /**

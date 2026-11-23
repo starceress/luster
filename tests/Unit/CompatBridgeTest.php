@@ -29,10 +29,12 @@ final class CompatBridgeTest extends TestCase
     ];
 
     /**
-     * Wrappers that don't go through CompatBridge yet (unit 6-5 moves them).
-     * CompatBridgeZipTest and tests/OldPhp/run.php know about them too.
+     * Files that don't go through CompatBridge: Fanatically's head and whatis
+     * until unit 6-5 moves them, and Listing Admin's lyrics and quotes, add-ons
+     * Luster doesn't have, which only leave a comment. CompatBridgeZipTest and
+     * tests/OldPhp/run.php know about them too.
      */
-    public const NOT_YET = ['fanatically' => ['head', 'whatis']];
+    public const WITHOUT_BRIDGE = ['fanatically' => ['head', 'whatis'], 'listing-admin' => ['lyrics', 'quotes']];
 
     public function testEveryEmbedAWrapperDrawsHasItsOptionsListed(): void
     {
@@ -58,7 +60,7 @@ final class CompatBridgeTest extends TestCase
             $found = [];
             foreach (glob(dirname(__DIR__, 2) . '/public/compat/' . $set . '/' . self::PREFIXES[$set] . '*.php') ?: [] as $path) {
                 $key = substr(basename($path, '.php'), strlen(self::PREFIXES[$set]));
-                if (in_array($key, self::NOT_YET[$set] ?? [], true)) {
+                if (in_array($key, self::WITHOUT_BRIDGE[$set] ?? [], true)) {
                     continue;
                 }
                 $name   = $set . '/' . basename($path);
@@ -69,11 +71,7 @@ final class CompatBridgeTest extends TestCase
                 self::assertStringContainsString("require __DIR__ . '/luster-bridge.php';", $source, $name);
                 self::assertArrayHasKey($key, $files, "{$name} has no entry in CompatBridge::FILES");
 
-                $exports = false;
-                foreach ($files[$key][1] as [$embed]) {
-                    $exports = $exports || isset(CompatBridge::EXPORTS[$embed]);
-                }
-                if ($exports) {
+                if (CompatBridge::exportsFor($set, $key) !== []) {
                     self::assertSame('run', $m[1][0], "{$name} hands values back, so it has to use run()");
                     self::assertStringContainsString("extract(\$luster_bridge_result['exports']);", $source, $name);
                 } else {
@@ -86,6 +84,21 @@ final class CompatBridgeTest extends TestCase
             sort($expected);
             sort($found);
             self::assertSame($expected, $found, "public/compat/{$set} and CompatBridge::FILES don't match");
+        }
+    }
+
+    /** A step for one case only (a listing, or the collective) only makes sense where a file can show either. */
+    public function testOnlyListingOrCollectiveFilesHaveStepsForOneCase(): void
+    {
+        foreach (CompatBridge::FILES as $set => $files) {
+            foreach ($files as $file => [$needs, $steps]) {
+                foreach ($steps as $step) {
+                    if (isset($step[2])) {
+                        self::assertContains($step[2], ['when-listing', 'when-collective'], "{$set}/{$file}");
+                        self::assertSame('listing-or-collective', $needs, "{$set}/{$file} has a step for one case only");
+                    }
+                }
+            }
         }
     }
 

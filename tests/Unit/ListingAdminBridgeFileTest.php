@@ -24,6 +24,9 @@ use PHPUnit\Framework\TestCase;
  * that was set up by hand could start showing a different listing once those
  * links exist.
  *
+ * The collective files and the ones with work of their own (KIM, real-stats,
+ * random, the news page's collective case) are in ListingAdminCollectiveFilesTest.
+ *
  * The links for Listing Admin listing 7:
  *   shared 'listing-admin'           → Luster listing 12
  *   'listing-admin:second-site'      → Luster listing 40
@@ -176,20 +179,40 @@ final class ListingAdminBridgeFileTest extends TestCase
         self::assertStringContainsString("TITLE=[]\n", $out, "Listing 8 wasn't found, so listing 12's title can't stay");
     }
 
+    /**
+     * Every file on one page that sets $fKey = 7. The KIM files, random, the two
+     * collective stats files and the lists never read it; real-stats and
+     * kim-stats draw no embed; lyrics and quotes only leave a comment.
+     */
     public function testEveryFileDrawsItsOwnEmbed(): void
     {
+        // Each include on a line of its own: kim-stats' line has no line break after it.
         $out = $this->page(array_merge(['$fKey = 7;'], array_map(
-            fn(string $file): string => $this->inc($file),
-            ['join', 'members', 'update', 'reset', 'stats', 'real-stats', 'affiliates', 'codes', 'codes-form', 'updates',
-                'kim-join', 'kim-update', 'kim-reset', 'kim-members', 'owned', 'joined', 'wishlist'],
+            fn(string $file): string => $this->inc($file) . ' echo "\n";',
+            ['join', 'members', 'update', 'delete', 'reset', 'stats', 'real-stats', 'c-stats', 'affiliates', 'codes',
+                'codes-form', 'donate', 'updates', 'random', 'kim-join', 'kim-update', 'kim-reset', 'kim-members',
+                'kim-stats', 'owned', 'joined', 'wishlist', 'lyrics', 'quotes'],
         )));
 
         self::assertSame([
-            ['join', 12], ['members', 12], ['update', 12], ['reset', 12], ['stats', 12], ['stats', 12], ['affiliates', 12],
-            ['codes', 12], ['codes-submit', 12], ['newsfeed', 12], ['kim-signup', 12], ['kim-update', 12], ['kim-reset', 12],
-            ['kim-list', 12], ['owned', null], ['joined', null], ['wishlist', null],
-        ], $this->drawn($out));
-        self::assertSame(12, $this->seen($out, 'kim-list')['luster_kim_subject_id']);
+            ['join', 12], ['members', 12], ['update', 12], ['update', 12], ['reset', 12], ['stats', 12],
+            ['collective-stats', null], ['affiliates', 12], ['codes', 12], ['codes-submit', 12], ['codes', 12], ['newsfeed', 12],
+            ['latest-joined-listing', null], ['kim-signup', null], ['kim-update', null], ['kim-reset', null], ['kim-list', 0],
+            ['owned', null], ['joined', null], ['wishlist', null],
+        ], $this->drawn($out), $out);
+        self::assertSame(0, $this->seen($out, 'kim-list')['luster_kim_subject_id'], 'KIM members never reads $fKey');
+        self::assertStringContainsString('<p class="fl-kim-stats">3 approved sign-ups</p>', $out);
+        self::assertStringContainsString("<!-- Luster compat: show-lyrics.php is part of Listing Admin's Lyrics add-on", $out);
+        self::assertStringContainsString("<!-- Luster compat: show-quotes.php is part of Listing Admin's Quotes add-on", $out);
+        self::assertStringNotContainsString(self::bridgeErrorLine(), $out);
+    }
+
+    public function testDonateDrawsTheCodesWithTheDonationFormAndZeroIsTheCollective(): void
+    {
+        $out = $this->page(['$fKey = 7;', $this->inc('donate'), '$fKey = 0;', $this->inc('donate')]);
+
+        self::assertSame([['codes', 12], ['codes', 0]], $this->drawn($out));
+        self::assertTrue($this->seen($out, 'codes')['luster_append_submit']);
     }
 
     public function testSourceIdFromBeforeProtocolRelativeAddressesWereFixedStillWorksAfterARerun(): void

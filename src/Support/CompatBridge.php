@@ -13,8 +13,11 @@ declare(strict_types=1);
 
 namespace Luster\Support;
 
+use Luster\Addons\Kim\KimMemberRepo;
 use Luster\Core\Application;
+use Luster\Core\View;
 use Luster\Import\ListingAdminSourceKey;
+use Luster\Models\Listing;
 use Luster\Repositories\ErrorLogRepo;
 use Luster\Repositories\ListingRepo;
 use Throwable;
@@ -45,8 +48,14 @@ use Throwable;
  *     that embed takes (OPTIONS) and the listing it found, as the Compat Test
  *     does (EmbedCodesController::runEmbedAsVisit());
  *  3. returns the HTML, plus the values a few embeds hand back to the page
- *     (EXPORTS). When the lookup or the draw fails, every one of those comes
- *     back empty, so the previous include's values never stay on the page.
+ *     (EXPORTS, or a file's own list in FILE_EXPORTS). When the lookup or the
+ *     draw fails, every one of those comes back empty, so the previous include's
+ *     values never stay on the page.
+ *
+ * A few Listing Admin files do something of their own, each in a method named
+ * after it: random picks its embeds from the page's $show_* settings, real-stats
+ * sets Listing Admin's 13 counts and draws nothing, kim-stats prints one short
+ * line, and kim-members finds its listing in the address (?sort=, ?id=).
  *
  * Errors are one short line in the embeds' own style, the same for every case,
  * with the details in an HTML comment (escaped, no '--', never a server path).
@@ -63,6 +72,19 @@ final class CompatBridge
     /** A collective file. No listing is looked up. */
     private const COLLECTIVE = 'collective';
 
+    /**
+     * Listing Admin's KIM members file: one listing's sign-ups when a listing is
+     * picked by hand or named in the address (kimSubject()), otherwise the
+     * overview. Like Listing Admin's own file, it never reads $fKey.
+     */
+    private const KIM_SUBJECT = 'kim-subject';
+
+    /** A step that only draws when a listing was found. */
+    private const WHEN_LISTING = 'when-listing';
+
+    /** A step that only draws for the collective (0, or no number at all). */
+    private const WHEN_COLLECTIVE = 'when-collective';
+
     /** Stands for the listing that was found, in a file's own fixed options. */
     private const FOUND_LISTING = "\0found-listing";
 
@@ -72,10 +94,12 @@ final class CompatBridge
     /**
      * Every file a set's folder has: what it needs, and the embeds it draws, in
      * order, each with the options the wrapper sets itself (these beat the page's).
-     * The key is the wrapper's own name: show-fanatically-<key>.php, show-<key>.php
-     * (Listing Admin, CodeSort) or show_<key>.php (Enthusiast).
+     * A step can end with WHEN_LISTING or WHEN_COLLECTIVE when it only draws in
+     * one of the two cases. The key is the wrapper's own name:
+     * show-fanatically-<key>.php, show-<key>.php (Listing Admin, CodeSort) or
+     * show_<key>.php (Enthusiast).
      *
-     * @var array<string, array<string, array{0: string, 1: list<array{0: string, 1: array<string, mixed>}>}>>
+     * @var array<string, array<string, array{0: string, 1: list<array{0: string, 1: array<string, mixed>, 2?: string}>}>>
      */
     public const FILES = [
         'fanatically' => [
@@ -106,18 +130,35 @@ final class CompatBridge
             'join'        => [self::LISTING, [['join', []]]],
             'members'     => [self::LISTING, [['members', []]]],
             'update'      => [self::LISTING, [['update', []]]],
+            // Listing Admin's self-removal: Luster's update form signs in, then removes.
+            'delete'      => [self::LISTING, [['update', []]]],
             'reset'       => [self::LISTING, [['reset', []]]],
             'stats'       => [self::LISTING, [['stats', []]]],
-            'real-stats'  => [self::LISTING, [['stats', []]]],
+            // Draws nothing: sets Listing Admin's 13 counts (listingAdminRealStats()).
+            'real-stats'  => [self::COLLECTIVE, [['collective-stats', []]]],
+            'c-stats'     => [self::COLLECTIVE, [['collective-stats', []]]],
             'affiliates'  => [self::LISTING, [['affiliates', []]]],
             'codes'       => [self::LISTING_OR_COLLECTIVE, [['codes', []]]],
             'codes-form'  => [self::LISTING_OR_COLLECTIVE, [['codes-submit', []]]],
-            // Luster's news feed has no collective version, so 0 can't mean one here.
-            'updates'     => [self::LISTING, [['newsfeed', []]]],
-            'kim-join'    => [self::LISTING, [['kim-signup', []]]],
-            'kim-update'  => [self::LISTING, [['kim-update', []]]],
-            'kim-reset'   => [self::LISTING, [['kim-reset', []]]],
-            'kim-members' => [self::LISTING, [['kim-list', ['luster_kim_subject_id' => self::FOUND_LISTING]]]],
+            // Fanatically's alias for a page that went through it: codes plus the donation form.
+            'donate'      => [self::LISTING_OR_COLLECTIVE, [['codes', ['luster_append_submit' => true]]]],
+            // A listing's news, or for 0 the collective's own news.
+            'updates'     => [self::LISTING_OR_COLLECTIVE, [
+                ['newsfeed', [], self::WHEN_LISTING],
+                ['collective-newsfeed', [], self::WHEN_COLLECTIVE],
+            ]],
+            // Owned and joined, each newest or random, picked by listingAdminRandom().
+            'random'      => [self::COLLECTIVE, [
+                ['latest-listing', []], ['random-listing', []],
+                ['latest-joined-listing', []], ['random-joined-listing', []],
+            ]],
+            // Listing Admin's KIM pages are for the whole collective, so they need no listing.
+            'kim-join'    => [self::COLLECTIVE, [['kim-signup', []]]],
+            'kim-update'  => [self::COLLECTIVE, [['kim-update', []]]],
+            'kim-reset'   => [self::COLLECTIVE, [['kim-reset', []]]],
+            'kim-members' => [self::KIM_SUBJECT, [['kim-list', ['luster_kim_subject_id' => self::FOUND_LISTING]]]],
+            // One short line, no embed (kimStatsLine()).
+            'kim-stats'   => [self::COLLECTIVE, []],
             'owned'       => [self::COLLECTIVE, [['owned', []]]],
             'joined'      => [self::COLLECTIVE, [['joined', []]]],
             'wishlist'    => [self::COLLECTIVE, [['wishlist', []]]],
@@ -182,6 +223,7 @@ final class CompatBridge
         'affiliates'            => ['luster_page', 'luster_per_page'],
         'codes'                 => ['luster_per_page', 'luster_append_submit'],
         'codes-submit'          => ['luster_redirect_url'],
+        'collective-newsfeed'   => ['luster_per_page', 'luster_show_cats'],
         'collective-stats'      => ['luster_count', 'luster_cache_ttl'],
         'join'                  => ['luster_redirect_url'],
         'joined'                => [
@@ -292,6 +334,46 @@ final class CompatBridge
         ],
     ];
 
+    /**
+     * Files that hand back something other than what their embeds set
+     * (EXPORTS), each with what it is when the include didn't set it.
+     *
+     * @var array<string, array<string, array<string, mixed>>>
+     */
+    private const FILE_EXPORTS = [
+        'listing-admin' => [
+            // Listing Admin's show-c-stats.php only prints its template.
+            'c-stats'    => [],
+            // show-real-stats.php:24-56, worked out by listingAdminRealStats().
+            'real-stats' => [
+                'affiliates'            => 0,
+                'affiliates_collective' => 0,
+                'categories'            => 0,
+                'categories_listed'     => 0,
+                'current'               => 0,
+                'upcoming'              => 0,
+                'pending'               => 0,
+                'listings'              => 0,
+                'joined'                => 0,
+                'approved'              => 0,
+                'unapproved'            => 0,
+                'members'               => 0,
+                'newest'                => '',
+            ],
+        ],
+    ];
+
+    /**
+     * A page variable an old script reads that Luster's embed takes under its own
+     * name. The page's own $luster_* value wins when it set one.
+     *
+     * @var array<string, array<string, array<string, string>>>
+     */
+    private const RENAMED = [
+        // Listing Admin's owned pages set $status = 'current', 'upcoming' or 'pending'.
+        'listing-admin' => ['owned' => ['status' => 'luster_status']],
+    ];
+
     /** Longer than this, a string of digits can't be a listing number (and wouldn't fit an int). */
     private const MAX_DIGITS = 18;
 
@@ -322,12 +404,12 @@ final class CompatBridge
         }
 
         [$needs, $steps] = $spec;
-        $exports         = self::emptyExports($steps);
+        $exports         = self::exportsFor($set, $file);
 
         try {
             $listingId = 0;
             if ($needs !== self::COLLECTIVE) {
-                $choice = self::chooseListing($set, $page);
+                $choice = $needs === self::KIM_SUBJECT ? self::kimSubject($page) : self::chooseListing($set, $page);
                 if (is_string($choice)) {
                     return ['html' => self::error($choice), 'exports' => $exports];
                 }
@@ -337,22 +419,48 @@ final class CompatBridge
                 $listingId = $choice;
             }
 
-            $html = '';
-            foreach ($steps as [$embed, $fixed]) {
-                [$part, $seen] = self::draw($embed, self::options($embed, $page, $fixed, $needs === self::COLLECTIVE ? null : $listingId));
-                $html   .= $part;
-                $exports = array_replace($exports, $seen);
-            }
+            $page = self::renamed($set, $file, $page);
 
-            return ['html' => $html, 'exports' => $exports];
+            return match ($set . '/' . $file) {
+                'listing-admin/real-stats' => self::listingAdminRealStats($page, $steps, $exports),
+                'listing-admin/kim-stats'  => ['html' => self::kimStatsLine(), 'exports' => $exports],
+                'listing-admin/random'     => self::drawSteps(self::listingAdminRandom($page, $steps), $page, null, $exports),
+                default                    => self::drawSteps(
+                    self::stepsFor($steps, $listingId),
+                    $page,
+                    $needs === self::COLLECTIVE ? null : $listingId,
+                    $exports,
+                ),
+            };
         } catch (Throwable $e) {
             self::log($set . '/' . $file, $e);
 
             return [
                 'html'    => self::error('the ' . $set . ' ' . $file . " include stopped with an error. The Error Log in Luster's admin has the details."),
-                'exports' => self::emptyExports($steps),
+                'exports' => self::exportsFor($set, $file),
             ];
         }
+    }
+
+    /**
+     * The values a file hands back to the page, each as it is when the include
+     * didn't set it: its own list in FILE_EXPORTS, or else what its embeds hand
+     * back (EXPORTS). A wrapper for a file with any uses run() and extract().
+     *
+     * @return array<string, mixed>
+     */
+    public static function exportsFor(string $set, string $file): array
+    {
+        if (isset(self::FILE_EXPORTS[$set]) && array_key_exists($file, self::FILE_EXPORTS[$set])) {
+            return self::FILE_EXPORTS[$set][$file];
+        }
+
+        $exports = [];
+        foreach (self::FILES[$set][$file][1] ?? [] as [$embed]) {
+            $exports += self::EXPORTS[$embed] ?? [];
+        }
+
+        return $exports;
     }
 
     /**
@@ -379,8 +487,31 @@ final class CompatBridge
      */
     private static function chooseListing(string $set, array $page): int|string
     {
-        // 1. Picked by hand. A 0 here means "not picked", as it always has, so
-        //    the old script's own variable still counts.
+        // 1. Picked by hand.
+        $picked = self::pickedByHand($page);
+        if ($picked !== 0) {
+            return $picked;
+        }
+
+        // 2. The old script's own variable: the first one that's set decides.
+        foreach (self::OWN_VARIABLES[$set] ?? [] as $name) {
+            if (isset($page[$name])) {
+                return self::fromOwnVariable($set, $name, $page[$name]);
+            }
+        }
+
+        return 0;
+    }
+
+    /**
+     * A listing picked by hand ($luster_fanlisting_id, then $luster_listing_id):
+     * its ID, 0 when none was, or an error message. A 0 there means "not picked",
+     * as it always has, so the old script's own variable still counts.
+     *
+     * @param array<string, mixed> $page
+     */
+    private static function pickedByHand(array $page): int|string
+    {
         foreach (['luster_fanlisting_id', 'luster_listing_id'] as $name) {
             if (!isset($page[$name])) {
                 continue;
@@ -394,14 +525,35 @@ final class CompatBridge
             }
         }
 
-        // 2. The old script's own variable: the first one that's set decides.
-        foreach (self::OWN_VARIABLES[$set] ?? [] as $name) {
-            if (isset($page[$name])) {
-                return self::fromOwnVariable($set, $name, $page[$name]);
-            }
+        return 0;
+    }
+
+    /**
+     * Listing Admin's KIM members page: the listing whose sign-ups it shows, 0
+     * for the overview, or an error message. In this order:
+     *  1. a listing picked by hand, as everywhere;
+     *  2. ?sort=<Listing Admin listing number>, Listing Admin's own links, through
+     *     the import's links (show-kim-members.php:60-68);
+     *  3. ?id=<Luster listing ID>, the links Luster's KIM list makes itself (the
+     *     overview's links and the page numbers).
+     * An address value that isn't a whole number is left alone, as Listing Admin
+     * did, so the page shows the overview.
+     *
+     * @param array<string, mixed> $page
+     */
+    private static function kimSubject(array $page): int|string
+    {
+        $picked = self::pickedByHand($page);
+        if ($picked !== 0) {
+            return $picked;
         }
 
-        return 0;
+        $sort = self::wholeNumber($_GET['sort'] ?? null);
+        if ($sort !== null && $sort > 0) {
+            return self::lookUpListingAdmin($sort);
+        }
+
+        return self::wholeNumber($_GET['id'] ?? null) ?? 0;
     }
 
     /** The listing an old script's own variable names: an ID, 0, or an error message. */
@@ -668,17 +820,181 @@ final class CompatBridge
     }
 
     /**
-     * @param list<array{0: string, 1: array<string, mixed>}> $steps
-     * @return array<string, mixed>
+     * draw() for an embed whose HTML is thrown away, wanted only for the values
+     * it sets. A page has one check-for-due-emails script (VisitorChecks::tag())
+     * and one "Powered by Luster" line (View::attribution()), each going to the
+     * first embed that asks. Both are held back here, so an include that really
+     * prints still gets them.
+     *
+     * @param array<string, mixed> $vars
+     * @return array{0: string, 1: array<string, mixed>}
      */
-    private static function emptyExports(array $steps): array
+    private static function drawForValues(string $embed, array $vars): array
     {
-        $exports = [];
-        foreach ($steps as [$embed]) {
-            $exports += self::EXPORTS[$embed] ?? [];
+        return VisitorChecks::withoutTag(
+            static fn(): array => View::withoutAttribution(static fn(): array => self::draw($embed, $vars)),
+        );
+    }
+
+    /**
+     * Draws the steps in order: their HTML, plus the file's exports that the
+     * embeds set (only the names in $exports, so an embed can't hand back more
+     * than its file does).
+     *
+     * @param list<array{0: string, 1: array<string, mixed>, 2?: string}> $steps
+     * @param array<string, mixed>                                         $page
+     * @param array<string, mixed>                                         $exports
+     * @return array{html: string, exports: array<string, mixed>}
+     */
+    private static function drawSteps(array $steps, array $page, ?int $listingId, array $exports): array
+    {
+        $html = '';
+        foreach ($steps as [$embed, $fixed]) {
+            [$part, $seen] = self::draw($embed, self::options($embed, $page, $fixed, $listingId));
+            $html   .= $part;
+            $exports = array_replace($exports, array_intersect_key($seen, $exports));
         }
 
-        return $exports;
+        return ['html' => $html, 'exports' => $exports];
+    }
+
+    /**
+     * The steps that draw: every step without a WHEN_ marker, and a marked one
+     * only in its own case (a listing found, or the collective).
+     *
+     * @param list<array{0: string, 1: array<string, mixed>, 2?: string}> $steps
+     * @return list<array{0: string, 1: array<string, mixed>, 2?: string}>
+     */
+    private static function stepsFor(array $steps, int $listingId): array
+    {
+        $case = $listingId === 0 ? self::WHEN_COLLECTIVE : self::WHEN_LISTING;
+
+        return array_values(array_filter($steps, static fn(array $step): bool => ($step[2] ?? $case) === $case));
+    }
+
+    /**
+     * The page's variables with an old script's names copied to Luster's (RENAMED),
+     * unless the page set Luster's name itself.
+     *
+     * @param array<string, mixed> $page
+     * @return array<string, mixed>
+     */
+    private static function renamed(string $set, string $file, array $page): array
+    {
+        foreach (self::RENAMED[$set][$file] ?? [] as $old => $new) {
+            if (!isset($page[$new]) && isset($page[$old])) {
+                $page[$new] = $page[$old];
+            }
+        }
+
+        return $page;
+    }
+
+    // -----------------------------------------------------------------------
+    // Listing Admin files with work of their own
+    // -----------------------------------------------------------------------
+
+    /**
+     * Listing Admin's show-random.php (show-random.php:19-131): owned listings
+     * only when $show_owned = 'y', joined ones unless $show_joined = 'n', as its
+     * defaults were. Each is the newest one, or a random one when its
+     * $show_owned_rotate / $show_joined_rotate is 'y'. Luster draws one of each,
+     * where Listing Admin drew $show_*_number (2 unless the page said otherwise).
+     *
+     * @param array<string, mixed>                             $page
+     * @param list<array{0: string, 1: array<string, mixed>}>  $steps
+     * @return list<array{0: string, 1: array<string, mixed>}>
+     */
+    private static function listingAdminRandom(array $page, array $steps): array
+    {
+        $wanted = [];
+        if (($page['show_owned'] ?? null) === 'y') {
+            $wanted[] = ($page['show_owned_rotate'] ?? null) === 'y' ? 'random-listing' : 'latest-listing';
+        }
+        if (($page['show_joined'] ?? null) !== 'n') {
+            $wanted[] = ($page['show_joined_rotate'] ?? null) === 'y' ? 'random-joined-listing' : 'latest-joined-listing';
+        }
+
+        return array_values(array_filter($steps, static fn(array $step): bool => in_array($step[0], $wanted, true)));
+    }
+
+    /**
+     * Listing Admin's show-real-stats.php draws nothing: it sets 13 counts for
+     * the page to print (show-real-stats.php:24-56). Luster's collective stats
+     * embed works them out, with Luster's own rules for what counts, and what it
+     * drew is left out (drawForValues()). When the embed stopped before its
+     * counts, its message shows instead and every count stays empty.
+     *
+     * @param array<string, mixed>                             $page
+     * @param list<array{0: string, 1: array<string, mixed>}>  $steps
+     * @param array<string, mixed>                             $exports
+     * @return array{html: string, exports: array<string, mixed>}
+     */
+    private static function listingAdminRealStats(array $page, array $steps, array $exports): array
+    {
+        [$embed, $fixed] = $steps[0];
+        [$drawn, $seen]  = self::drawForValues($embed, self::options($embed, $page, $fixed, null));
+        if (!array_key_exists('luster_owned', $seen)) {
+            return ['html' => $drawn, 'exports' => $exports];
+        }
+
+        $stats      = $seen + self::EXPORTS['collective-stats'];
+        $categories = is_array($stats['luster_categories']) ? $stats['luster_categories'] : [];
+        $newest     = is_array($stats['luster_owned_newest']) ? ($stats['luster_owned_newest'][0] ?? null) : null;
+        $current    = (int) $stats['luster_owned_active'];
+        $upcoming   = (int) $stats['luster_owned_upcoming'];
+        $pending    = (int) $stats['luster_owned_pending'];
+        $approved   = (int) $stats['luster_members_approved'];
+        $unapproved = (int) $stats['luster_members_pending'];
+
+        $listed = 0;
+        foreach ($categories as $category) {
+            $listed += is_array($category) ? (int) ($category['count'] ?? 0) : 0;
+        }
+
+        return ['html' => '', 'exports' => [
+            'affiliates'            => (int) $stats['luster_affiliates_total'],
+            'affiliates_collective' => (int) $stats['luster_affiliates_sitewide'],
+            'categories'            => count($categories),
+            'categories_listed'     => $listed,
+            'current'               => $current,
+            'upcoming'              => $upcoming,
+            'pending'               => $pending,
+            'listings'              => $current + $upcoming + $pending,
+            'joined'                => (int) $stats['luster_joined'],
+            'approved'              => $approved,
+            'unapproved'            => $unapproved,
+            'members'               => $approved + $unapproved,
+            'newest'                => $newest instanceof Listing ? self::newestLink($newest) : '',
+        ]];
+    }
+
+    /**
+     * Listing Admin's $newest: a link to the newest current listing, worded the
+     * way its getNewest() wrote it (fun-listings.inc.php:229), but escaped.
+     */
+    private static function newestLink(Listing $listing): string
+    {
+        return '<a href="' . View::e($listing->url) . '" title="' . View::e($listing->title . ', the ' . $listing->subject . ' listing') . '">'
+            . View::e($listing->subject) . ' &#187;</a>';
+    }
+
+    /**
+     * Listing Admin's show-kim-stats.php: "12 approved sign-ups". Sign-ups, not
+     * people, since one person can sign up for several listings. Listing Admin's
+     * pending count and last-updated date are left out. With the KIM add-on
+     * switched off it prints nothing, as the KIM embeds do.
+     */
+    private static function kimStatsLine(): string
+    {
+        $app = self::app();
+        if (!$app->isAddonInstalled('Kim')) {
+            return '';
+        }
+
+        $count = (int) array_sum((new KimMemberRepo($app->getDatabase()))->getApprovedCountsAll());
+
+        return '<p class="fl-kim-stats">' . $count . ' approved sign-up' . ($count === 1 ? '' : 's') . '</p>';
     }
 
     // -----------------------------------------------------------------------
