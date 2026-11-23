@@ -189,6 +189,75 @@ final class CompatBridgesCheck
 
         self::checkListingAdminCollectivePages($report, $site);
         self::checkListingAdminFormPages($report, $site);
+        self::checkEnthusiastPages($report, $site);
+    }
+
+    /**
+     * Enthusiast's members page and its other files (unit 6-3), on pages shaped like
+     * Enthusiast's own samplefl/list.php and install.txt snippets.
+     */
+    private static function checkEnthusiastPages(Report $report, LusterSite $site): void
+    {
+        $get   = static fn(string $page): Page => $site->browser->get('/old-enthusiast/' . $page);
+        $lists = static fn(Page $page): int => substr_count($page->body, '<div class="fl-embed fl-embed--members">');
+        $clean = static fn(Page $page): bool => !$page->contains(self::ERROR_LINE) && !$page->contains('sent some of its HTML');
+
+        foreach ([
+            'list.php'            => "Enthusiast's sample list.php (show_sort.php, then show_members.php)",
+            'list-sort-field.php' => 'the install notes\' snippet with $show_sort_field between the two',
+        ] as $file => $name) {
+            $page = $get($file);
+            $report->check(
+                "Enthusiast: {$name} shows one member list, not two",
+                $lists($page) === 1 && $page->contains('show_sort.php above already shows this member list') && $clean($page),
+                $page->excerpt(600),
+            );
+        }
+
+        $page   = $get('list-twice.php');
+        $second = strpos($page->body, '[SECOND]');
+        $report->check(
+            'Enthusiast: a second show_members.php after the pair shows a second list',
+            $lists($page) === 2 && $second !== false && $second < (int) strrpos($page->body, 'fl-embed--members') && $clean($page),
+            $page->excerpt(600),
+        );
+
+        $page = $get('list-options.php');
+        $report->check(
+            'Enthusiast: show_members.php with other Luster settings than show_sort.php shows its own list',
+            $lists($page) === 2 && !$page->contains('show_sort.php above already') && $clean($page),
+            $page->excerpt(600),
+        );
+
+        $page = $get('countries.php');
+        $report->check(
+            'Enthusiast: a page with only show_sort.php shows the member list with its sort links',
+            $lists($page) === 1 && $page->contains('fl-member-sort') && $clean($page),
+            $page->excerpt(600),
+        );
+
+        $page = $get('delete.php');
+        $report->check(
+            "Enthusiast: show_delete.php shows Luster's update form, which does the removing",
+            $page->contains('fl-embed--update') && $page->contains('_luster_embed_form') && $clean($page),
+            $page->excerpt(600),
+        );
+
+        $page = $get('codes.php');
+        $report->check(
+            "Enthusiast: show_codes.php (Fanatically's) shows the listing's codes and the donation form",
+            $page->contains('bridge-dogs-codes') && substr_count($page->body, 'fl-embed--codes-submit') === 1 && $clean($page),
+            $page->excerpt(600),
+        );
+
+        $page = $get('credits.php');
+        $report->check(
+            "Enthusiast: show_credits.php only leaves a comment, and Luster's own credit line is there once",
+            preg_match('/\[CREDITS\]<!-- Luster compat: show_credits\.php [^\n]*? -->\[END\]/', $page->body) === 1
+                && substr_count($page->body, 'class="fl-powered-by"') === 1
+                && $page->contains('fl-embed--join') && $clean($page),
+            $page->excerpt(600),
+        );
     }
 
     /**
@@ -409,6 +478,16 @@ final class CompatBridgesCheck
     private static function writeOtherPages(LusterSite $site, array $folders, int $cats, int $dogs): void
     {
         $dogsTable = (string) $site->value('SELECT dbtable FROM owned WHERE listingid = ?', [$dogs]);
+
+        // Dogs is this check's own listing, so its codes template can stay changed. Without
+        // {codes_submit_toggle} the codes embed only adds the donation form when the page
+        // asks for it ($luster_append_submit), which is what Enthusiast's show_codes.php does.
+        $codesTemplate = '<p class="bridge-dogs-codes">Dogs codes</p>{if_codes}<ul>{each_code}<li>{code_name}</li>{/each_code}</ul>{/if_codes}';
+        if ($site->value('SELECT COUNT(*) FROM lstr_fanlisting_settings WHERE fanlisting_id = ?', [$dogs]) > 0) {
+            $site->pdo()->prepare('UPDATE lstr_fanlisting_settings SET codes_template = ? WHERE fanlisting_id = ?')->execute([$codesTemplate, $dogs]);
+        } else {
+            $site->pdo()->prepare('INSERT INTO lstr_fanlisting_settings (fanlisting_id, codes_template) VALUES (?, ?)')->execute([$dogs, $codesTemplate]);
+        }
         $title     = "echo '[%s=' . \$luster_listing_title . ']';\n";
         $join      = static fn(string $setLine, string $file): string => self::setupLine($site) . "<!doctype html><title>An old page</title>\n"
             . "<?php {$setLine} require __DIR__ . '/{$file}'; ?>\n";
@@ -416,6 +495,11 @@ final class CompatBridgesCheck
         // Listing Admin's pages find their include files through STPATH, which its
         // jac.inc.php defines as the folder the files are in.
         $la = static fn(string $lines): string => "<?php\ndefine('STPATH', __DIR__ . '/');\n" . $lines;
+
+        // Enthusiast's pages find them through ENTH_PATH, and get $listing, both from the
+        // listing's config.php. These have the setup line at the top, as the guide says.
+        $enth = static fn(string $lines): string => self::setupLine($site) . "<h1>Listed Fans</h1>\n<?php\n"
+            . "define('ENTH_PATH', __DIR__ . '/');\n\$listing = {$cats};\n" . $lines;
 
         $pages = [
             'listing-admin' => [
@@ -487,6 +571,28 @@ final class CompatBridgesCheck
                 'by-hand.php' => "<?php\n"
                     . "\$listing = {$cats};\n\$luster_listing_id = {$dogs};\nrequire __DIR__ . '/show_stats.php';\n" . sprintf($title, 'FIRST'),
                 'setup-line.php' => $join("\$listing = {$cats};", 'show_join.php'),
+                // Unit 6-3. Enthusiast's samplefl/list.php and install.txt's two members
+                // snippets: show_sort.php, then show_members.php (one list, not two).
+                'list.php' => $enth("//\$hide_members_until_final = true;\ninclude ENTH_PATH . 'show_sort.php';\ninclude ENTH_PATH . 'show_members.php';\n"),
+                'list-sort-field.php' => $enth(
+                    "include ENTH_PATH . 'show_sort.php';\n\$show_sort_field = true;\ninclude ENTH_PATH . 'show_members.php';\n"
+                ),
+                // A second show_members.php after the pair, and Luster settings changed between
+                // the two, are lists the page asked for.
+                'list-twice.php' => $enth(
+                    "include ENTH_PATH . 'show_sort.php';\ninclude ENTH_PATH . 'show_members.php';\n"
+                    . "echo '[SECOND]';\ninclude ENTH_PATH . 'show_members.php';\n"
+                ),
+                'list-options.php' => $enth(
+                    "include ENTH_PATH . 'show_sort.php';\n\$luster_per_page = 1;\ninclude ENTH_PATH . 'show_members.php';\n"
+                ),
+                // A sort-only page (like a "fans by country" page) still shows the list.
+                'countries.php' => $enth("include ENTH_PATH . 'show_sort.php';\n"),
+                'delete.php' => $enth("include ENTH_PATH . 'show_delete.php';\n"),
+                // Fanatically's addition to Enthusiast folders. Dogs' codes template has no
+                // donation toggle, so the form under the codes is the one the bridge asks for.
+                'codes.php' => $enth("\$listing = {$dogs};\ninclude ENTH_PATH . 'show_codes.php';\n"),
+                'credits.php' => $enth("include ENTH_PATH . 'show_join.php';\necho '[CREDITS]';\ninclude ENTH_PATH . 'show_credits.php';\necho '[END]';\n"),
             ],
             'codesort' => [
                 'codes.php' => "<?php ob_start();\n"

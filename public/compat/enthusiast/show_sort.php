@@ -5,8 +5,10 @@
 
  Compatibility shim for Enthusiast's show_sort.php. Drop this file and
  luster-bridge.php into your Enthusiast folder to replace the original member
- sort controls. Luster combines sorting and the member list into a single
- embed, so this wrapper routes to the same members embed as show_members.php.
+ sort controls. Luster's member list has its sort links built in, so this
+ draws the whole list. Enthusiast's members snippet includes show_members.php
+ right after this file: that one then shows nothing, so the page still has
+ one list. Luster settings like $luster_per_page go above this file.
 */
 
 require __DIR__ . '/luster-bridge.php';

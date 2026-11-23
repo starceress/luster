@@ -30,11 +30,16 @@ final class CompatBridgeTest extends TestCase
 
     /**
      * Files that don't go through CompatBridge: Fanatically's head and whatis
-     * until unit 6-5 moves them, and Listing Admin's lyrics and quotes, add-ons
-     * Luster doesn't have, which only leave a comment. CompatBridgeZipTest and
+     * until unit 6-5 moves them, Listing Admin's lyrics and quotes, add-ons
+     * Luster doesn't have, and Enthusiast's credits, whose line Luster's embeds
+     * already have. The last three only leave a comment. CompatBridgeZipTest and
      * tests/OldPhp/run.php know about them too.
      */
-    public const WITHOUT_BRIDGE = ['fanatically' => ['head', 'whatis'], 'listing-admin' => ['lyrics', 'quotes']];
+    public const WITHOUT_BRIDGE = [
+        'fanatically'   => ['head', 'whatis'],
+        'listing-admin' => ['lyrics', 'quotes'],
+        'enthusiast'    => ['credits'],
+    ];
 
     public function testEveryEmbedAWrapperDrawsHasItsOptionsListed(): void
     {

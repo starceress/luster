@@ -58,7 +58,8 @@ use Throwable;
  * after it: random picks its embeds from the page's $show_* settings, real-stats
  * sets Listing Admin's 13 counts and draws nothing, kim-stats prints one short
  * line, kim-members finds its listing in the address (?sort=, ?id=), and form
- * picks the list and forms from $fWhich, $fClose, $turnCon and $turnAff.
+ * picks the list and forms from $fWhich, $fClose, $turnCon and $turnAff. So do
+ * Enthusiast's sort and members, which share one list (enthusiastMembers()).
  *
  * Errors are one short line in the embeds' own style, the same for every case,
  * with the details in an HTML comment (escaped, no '--', never a server path).
@@ -96,6 +97,10 @@ final class CompatBridge
 
     /** What Listing Admin's show-form.php shows instead of its forms for $fClose = 'y' (show-form.php:579). */
     private const FORMS_CLOSED_LINE = '<p class="fl-empty fl-forms-closed">The contact and affiliation forms are currently closed.</p>';
+
+    /** The comment an Enthusiast show_members.php leaves when show_sort.php already drew its list. */
+    private const ALREADY_SORTED = 'show_members.php: show_sort.php above already shows this member list, '
+        . 'with its sort links, so it isn\'t shown twice.';
 
     /**
      * Every file a set's folder has: what it needs, and the embeds it draws, in
@@ -179,12 +184,18 @@ final class CompatBridge
         ],
         'enthusiast' => [
             'join'                  => [self::LISTING, [['join', []]]],
+            // Luster's list has its own sort links, so sort draws the list too, and the
+            // members file right after it leaves that list out (enthusiastMembers()).
             'members'               => [self::LISTING, [['members', []]]],
             'sort'                  => [self::LISTING, [['members', []]]],
             'update'                => [self::LISTING, [['update', []]]],
+            // Enthusiast's self-removal: Luster's update form signs in, then removes.
+            'delete'                => [self::LISTING, [['update', []]]],
             'lostpass'              => [self::LISTING, [['reset', []]]],
             'stats'                 => [self::LISTING, [['stats', []]]],
             'affiliates'            => [self::LISTING, [['affiliates', []]]],
+            // Fanatically's addition to Enthusiast folders: codes plus the donation form.
+            'codes'                 => [self::LISTING, [['codes', ['luster_append_submit' => true]]]],
             'collective_affiliates' => [self::COLLECTIVE, [['affiliates', []]]],
             'collective_stats'      => [self::COLLECTIVE, [['collective-stats', []]]],
             'owned'                 => [self::COLLECTIVE, [['owned', []]]],
@@ -398,6 +409,15 @@ final class CompatBridge
     private static ?object $app = null;
 
     /**
+     * The member list an Enthusiast show_sort.php drew last (the variables its
+     * embed got), until a show_members.php that would draw the same list uses it
+     * up. Null when there's none waiting.
+     *
+     * @var array<string, mixed>|null
+     */
+    private static ?array $sortedList = null;
+
+    /**
      * Draws one old include and returns its HTML.
      *
      * @param array<string, mixed> $page The old page's variables (get_defined_vars()).
@@ -443,6 +463,8 @@ final class CompatBridge
                 'listing-admin/kim-stats'  => ['html' => self::kimStatsLine(), 'exports' => $exports],
                 'listing-admin/random'     => self::drawSteps(self::listingAdminRandom($page, $steps), $page, null, $exports),
                 'listing-admin/form'       => self::listingAdminForm($page, self::stepsFor($steps, $listingId), $listingId),
+                'enthusiast/sort',
+                'enthusiast/members'       => self::enthusiastMembers($file, $page, $steps, $listingId),
                 default                    => self::drawSteps(
                     self::stepsFor($steps, $listingId),
                     $page,
@@ -1097,6 +1119,54 @@ final class CompatBridge
         $count = (int) array_sum((new KimMemberRepo($app->getDatabase()))->getApprovedCountsAll());
 
         return '<p class="fl-kim-stats">' . $count . ' approved sign-up' . ($count === 1 ? '' : 's') . '</p>';
+    }
+
+    // -----------------------------------------------------------------------
+    // Enthusiast files with work of their own
+    // -----------------------------------------------------------------------
+
+    /**
+     * Enthusiast's show_sort.php and show_members.php. Enthusiast's own members
+     * snippet includes both, sort first (install.txt, step 3, and its sample
+     * list.php): show_sort.php drew the sort links, show_members.php the list, and
+     * show_members.php's own copy of the sort links was skipped (require_once).
+     *
+     * Luster's member list has its sort links in it, so show_sort.php draws the
+     * whole list (a page with only show_sort.php still shows one), and leaves a
+     * mark saying what it drew: the listing and every Luster setting the list got.
+     * The next show_members.php that would draw exactly that list draws nothing
+     * but a comment, and uses the mark up. So:
+     *  - the old pair shows one list, not two, whatever Enthusiast settings like
+     *    $show_sort_field sit between them;
+     *  - a second show_members.php after the pair draws again, as the page asked;
+     *  - a show_members.php for another listing, or with other Luster settings
+     *    ($luster_per_page and so on) set between the two, is a different list,
+     *    and draws. The mark waits for one that matches;
+     *  - a show_sort.php that showed the bridge's error instead (its listing
+     *    wasn't found, or the embed threw) leaves no mark of its own. One that
+     *    drew replaces any earlier mark.
+     *
+     * @param array<string, mixed>                             $page
+     * @param list<array{0: string, 1: array<string, mixed>}>  $steps
+     * @return array{html: string, exports: array<string, mixed>}
+     */
+    private static function enthusiastMembers(string $file, array $page, array $steps, int $listingId): array
+    {
+        [$embed, $fixed] = $steps[0];
+        $list            = self::options($embed, $page, $fixed, $listingId);
+
+        if ($file === 'members' && self::$sortedList === $list) {
+            self::$sortedList = null;
+
+            return ['html' => self::comment(self::ALREADY_SORTED), 'exports' => []];
+        }
+
+        $drawn = self::drawSteps($steps, $page, $listingId, []);
+        if ($file === 'sort') {
+            self::$sortedList = $list;
+        }
+
+        return $drawn;
     }
 
     // -----------------------------------------------------------------------
