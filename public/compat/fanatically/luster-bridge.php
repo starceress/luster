@@ -14,8 +14,9 @@
 
  This file only gets things ready. Every wrapper loads it again, then asks
  Luster to draw that one include (Luster\Support\CompatBridge), which works out
- the listing from the page's $fanatically_listing_id each time. So two includes
- on one page each show their own listing.
+ the listing from the page's $fanatically_listing_id each time (or $listing_id,
+ when the page doesn't set $fanatically_listing_id). So two includes on one
+ page each show their own listing.
 
  It's written so even very old PHP can read it: on anything older than PHP 8.1
  it shows a short message instead of an error, and Luster itself never loads.

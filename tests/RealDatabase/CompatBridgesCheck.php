@@ -80,7 +80,9 @@ final class CompatBridgesCheck
 
         $cats = (int) $ids['listing'];
         $dogs = self::addListing($report, $site);
-        if ($dogs === null) {
+        // For Fanatically's owned page and its status views (unit 6-4a).
+        $birds = self::addListing($report, $site, 'Birds', 'upcoming');
+        if ($dogs === null || $birds === null) {
             return;
         }
 
@@ -682,6 +684,31 @@ final class CompatBridgesCheck
             $page->contains('_luster_embed_form') && !$page->contains('sent some of its HTML'),
             $page->excerpt(600),
         );
+
+        $page = $get('listing-id.php');
+        $report->check(
+            'Fanatically: $listing_id finds its Fanatically listing, and $fanatically_listing_id beats it',
+            $page->contains('[FIRST=Dogs]') && $page->contains('[SECOND=Cats]'),
+            $page->excerpt(600),
+        );
+
+        $current  = $get('owned.php');
+        $upcoming = $get('owned.php?status=upcoming');
+        $byPage   = $get('owned-upcoming.php');
+        $report->check(
+            "Fanatically: the owned page's ?status=upcoming and \$fanatically_status = 'upcoming' show the upcoming listings",
+            $current->contains('Bridge Check Dogs') && !$current->contains('Bridge Check Birds')
+                && $upcoming->contains('Bridge Check Birds') && !$upcoming->contains('Bridge Check Dogs')
+                && $byPage->contains('Bridge Check Birds') && !$byPage->contains('Bridge Check Dogs'),
+            $upcoming->excerpt(600),
+        );
+
+        $page = $get('stats-extended.php');
+        $report->check(
+            "Fanatically: show-fanatically-stats-extended.php only leaves a comment",
+            preg_match('/\[A\]<!-- Luster compat: show-fanatically-stats-extended\.php [^\n]*? -->\[B\]/', $page->body) === 1,
+            $page->excerpt(600),
+        );
     }
 
     /** The old Fanatically pages, each next to the bridge files it includes. */
@@ -711,6 +738,14 @@ final class CompatBridgesCheck
                 . "<?php \$fanatically_listing_id = 7; require __DIR__ . '/show-fanatically-join.php'; ?>\n",
             'buffered.php' => "<?php ob_start(); ?><!doctype html><title>An old page</title>\n"
                 . "<?php \$fanatically_listing_id = 7; require __DIR__ . '/show-fanatically-join.php'; ?>\n",
+            // Unit 6-4a: $listing_id when $fanatically_listing_id isn't set, the owned
+            // page's status views, and the extended stats file.
+            'listing-id.php' => "<?php\n"
+                . "\$listing_id = 8;\nrequire __DIR__ . '/show-fanatically-stats.php';\n" . sprintf($title, 'FIRST')
+                . "\$fanatically_listing_id = 7;\nrequire __DIR__ . '/show-fanatically-stats.php';\n" . sprintf($title, 'SECOND'),
+            'owned.php' => "<?php\nrequire __DIR__ . '/show-fanatically-owned.php';\n",
+            'owned-upcoming.php' => "<?php\n\$fanatically_status = 'upcoming';\nrequire __DIR__ . '/show-fanatically-owned.php';\n",
+            'stats-extended.php' => "<?php\n\$fanatically_listing_id = 7;\necho '[A]';\nrequire __DIR__ . '/show-fanatically-stats-extended.php';\necho '[B]';\n",
         ];
 
         foreach ($pages as $name => $php) {
@@ -747,22 +782,23 @@ final class CompatBridgesCheck
         return $folder;
     }
 
-    private static function addListing(Report $report, LusterSite $site): ?int
+    private static function addListing(Report $report, LusterSite $site, string $title = 'Dogs', string $status = 'current'): ?int
     {
+        $subject = 'Bridge Check ' . $title;
         $site->browser->get('/public/admin/listings/add');
         $page = $site->browser->post('/public/admin/listings/add', [
-            'subject'      => 'Bridge Check Dogs',
-            'title'        => 'Dogs',
-            'url'          => 'https://example.com/dogs/',
+            'subject'      => $subject,
+            'title'        => $title,
+            'url'          => 'https://example.com/' . strtolower($title) . '/',
             'email'        => 'owner@example.com',
-            'status'       => 'current',
+            'status'       => $status,
             'listing_type' => 'listing',
             'opened'       => '2024-04-06',
-            'description'  => 'A second listing for the bridge check.',
+            'description'  => 'Another listing for the bridge check.',
         ]);
 
-        $id = $site->value('SELECT listingid FROM owned WHERE subject = ?', ['Bridge Check Dogs']);
-        if (!$report->check('A second listing for the bridge pages', $id !== false, $page->excerpt())) {
+        $id = $site->value('SELECT listingid FROM owned WHERE subject = ?', [$subject]);
+        if (!$report->check("A listing for the bridge pages: {$title}, {$status}", $id !== false, $page->excerpt())) {
             return null;
         }
 

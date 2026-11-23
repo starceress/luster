@@ -59,7 +59,8 @@ use Throwable;
  * sets Listing Admin's 13 counts and draws nothing, kim-stats prints one short
  * line, kim-members finds its listing in the address (?sort=, ?id=), and form
  * picks the list and forms from $fWhich, $fClose, $turnCon and $turnAff. So do
- * Enthusiast's sort and members, which share one list (enthusiastMembers()).
+ * Enthusiast's sort and members, which share one list (enthusiastMembers()), and
+ * Fanatically's owned page, which reads its status view (fanaticallyOwnedStatus()).
  *
  * Errors are one short line in the embeds' own style, the same for every case,
  * with the details in an HTML comment (escaped, no '--', never a server path).
@@ -211,12 +212,16 @@ final class CompatBridge
      * The old script's own listing variables, in the order they're read. The
      * first is the one messages suggest. Listing Admin pages set $fKey; $listid
      * and $listing_id are names Luster's own guide used before, still read for
-     * pages set up with them.
+     * pages set up with them. Fanatically's includes take $listing_id as well as
+     * $fanatically_listing_id (show-fanatically-stats.php:23). Luster reads it
+     * only when $fanatically_listing_id isn't set, since a host page can use that
+     * name for something else, and an explicit $fanatically_listing_id = 0 keeps
+     * it out. Like the other, it's a Fanatically number, never a Luster ID.
      *
      * @var array<string, list<string>>
      */
     private const OWN_VARIABLES = [
-        'fanatically'   => ['fanatically_listing_id'],
+        'fanatically'   => ['fanatically_listing_id', 'listing_id'],
         'listing-admin' => ['fKey', 'listid', 'listing_id'],
         'enthusiast'    => ['listing'],
         'codesort'      => ['listing'],
@@ -402,6 +407,9 @@ final class CompatBridge
         'listing-admin' => ['owned' => ['status' => 'luster_status']],
     ];
 
+    /** The status views Fanatically's owned page takes (show-fanatically-owned.php:203), each one of Luster's too. */
+    private const FANATICALLY_OWNED_STATUSES = ['pending', 'upcoming', 'closed', 'adopted_out', 'past'];
+
     /** Longer than this, a string of digits can't be a listing number (and wouldn't fit an int). */
     private const MAX_DIGITS = 18;
 
@@ -457,6 +465,9 @@ final class CompatBridge
             }
 
             $page = self::renamed($set, $file, $page);
+            if ($set === 'fanatically' && $file === 'owned') {
+                $page = self::fanaticallyOwnedStatus($page);
+            }
 
             return match ($set . '/' . $file) {
                 'listing-admin/real-stats' => self::listingAdminRealStats($page, $steps, $exports),
@@ -925,6 +936,34 @@ final class CompatBridge
             if (!isset($page[$new]) && isset($page[$old])) {
                 $page[$new] = $page[$old];
             }
+        }
+
+        return $page;
+    }
+
+    /**
+     * Fanatically's owned page shows a status view, read as Fanatically read it
+     * (show-fanatically-owned.php:202-205): ?status= in the address when it's
+     * there, or else the page's $fanatically_status. Only pending, upcoming,
+     * closed, adopted_out and past count; anything else, an address value
+     * included, means the current listings. Luster's owned embed takes the same
+     * names as $luster_status, so that's what the page gets, unless it set
+     * $luster_status itself. Once Luster's own ?cat= is in the address (a visitor
+     * clicked one of the embed's own category or status links), ?status= no
+     * longer counts.
+     *
+     * @param array<string, mixed> $page
+     * @return array<string, mixed>
+     */
+    private static function fanaticallyOwnedStatus(array $page): array
+    {
+        if (isset($page['luster_status'])) {
+            return $page;
+        }
+
+        $status = isset($_GET['status']) && !isset($_GET['cat']) ? $_GET['status'] : ($page['fanatically_status'] ?? null);
+        if (is_string($status) && in_array($status, self::FANATICALLY_OWNED_STATUSES, true)) {
+            $page['luster_status'] = $status;
         }
 
         return $page;

@@ -6,7 +6,9 @@
  Compatibility shim for Fanatically's show-fanatically-owned.php. Drop this
  file and luster-bridge.php into your Fanatically folder to replace the
  original owned listings display. No listing ID is needed because this shows
- all owned listings. The output is rendered by Luster's owned embed.
+ all owned listings. The output is rendered by Luster's owned embed. Like
+ Fanatically's, it shows the pending, upcoming, closed, adopted-out or past
+ listings when the address has ?status= or the page sets $fanatically_status.
 */
 
 require __DIR__ . '/luster-bridge.php';

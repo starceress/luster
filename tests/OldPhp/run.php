@@ -34,9 +34,10 @@
      host page, the wrapper and luster-bridge.php. So no Luster file ran.
 
  A few files don't load the bridge (CompatBridgeTest::WITHOUT_BRIDGE):
- Fanatically's head and whatis until unit 6-5 moves them, and Listing Admin's
- lyrics and quotes and Enthusiast's credits, which only leave a comment. They
- have to show only their own comment and load nothing but themselves.
+ Fanatically's head and whatis until unit 6-5 moves them, and Fanatically's
+ extended stats, Listing Admin's lyrics and quotes and Enthusiast's credits,
+ which only leave a comment. They have to show only their own comment and load
+ nothing but themselves.
 
  This file has to run on PHP 5.6 too, so unlike Luster's other PHP files it has
  no declare(strict_types=1) (PHP 5.6 warns about it), no type declarations and
@@ -62,6 +63,7 @@ $ownVariable = array(
 $notYet = array(
     'fanatically/show-fanatically-head.php',
     'fanatically/show-fanatically-whatis.php',
+    'fanatically/show-fanatically-stats-extended.php',
     'listing-admin/show-lyrics.php',
     'listing-admin/show-quotes.php',
     'enthusiast/show_credits.php',

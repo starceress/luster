@@ -149,6 +149,94 @@ final class FanaticallyBridgeFileTest extends TestCase
         self::assertSame([['codes', 15], ['codes', 0]], $this->drawn($listingFirst));
     }
 
+    /**
+     * Fanatically's includes take $listing_id too. Luster reads it only when the page
+     * doesn't set $fanatically_listing_id (a host page can use the name for something
+     * else), and always as a Fanatically listing number, never as a Luster ID.
+     */
+    public function testListingIdIsAFanaticallyNumberWhenFanaticallyListingIdIsntSet(): void
+    {
+        self::assertSame([['join', 15]], $this->drawn($this->page(['$listing_id = 8;', $this->inc('join')])));
+        self::assertSame([['join', 15]], $this->drawn($this->page(["\$listing_id = '8';", $this->inc('join')])));
+        self::assertSame([['affiliates', 15]], $this->drawn($this->page(['$listing_id = 8;', $this->inc('affiliates')])), 'Not the collective');
+
+        // 12 is a Luster listing, but there's no Fanatically listing 12.
+        $out = $this->page(['$listing_id = 12;', $this->inc('join')]);
+        self::assertSame([], $this->drawn($out), 'Never read as a Luster ID');
+        $this->assertError($out, 'listing not found: Fanatically listing 12 has no link in Luster.');
+    }
+
+    public function testFanaticallyListingIdBeatsListingId(): void
+    {
+        self::assertSame([['join', 15]], $this->drawn($this->page(['$listing_id = 7;', '$fanatically_listing_id = 8;', $this->inc('join')])));
+
+        // A collective page sets $fanatically_listing_id = 0, so an unrelated $listing_id can't pick a listing.
+        $out = $this->page(['$listing_id = 8;', '$fanatically_listing_id = 0;', $this->inc('affiliates'), $this->inc('codes')]);
+        self::assertSame([['affiliates', 0], ['codes', 0]], $this->drawn($out));
+
+        self::assertSame(
+            [['join', 30]],
+            $this->drawn($this->page(['$listing_id = 8;', '$fanatically_listing_id = 7;', '$luster_listing_id = 30;', $this->inc('join')])),
+            'A listing picked by hand beats both',
+        );
+    }
+
+    public function testAListingIdThatIsntAWholeNumberIsAnError(): void
+    {
+        $out = $this->page(["\$listing_id = 'eight';", $this->inc('affiliates')]);
+
+        self::assertSame([], $this->drawn($out), "Not the collective's either");
+        $this->assertError($out, "\$listing_id isn't a whole number ('eight').");
+    }
+
+    /**
+     * Fanatically's owned page shows a status view from ?status= in the address, or
+     * else from the page's $fanatically_status (show-fanatically-owned.php:202-205).
+     * The bridge hands the same names to Luster's owned embed as $luster_status.
+     */
+    public function testTheOwnedPagesStatusComesFromTheAddressThenThePage(): void
+    {
+        $statusOf = fn(array $lines): mixed => $this->seen($this->page(array_merge($lines, [$this->inc('owned')])), 'owned')['luster_status'] ?? null;
+
+        foreach (['pending', 'upcoming', 'closed', 'adopted_out', 'past'] as $status) {
+            self::assertSame($status, $statusOf(["\$fanatically_status = '{$status}';"]), "\$fanatically_status = '{$status}'");
+            self::assertSame($status, $statusOf(["\$_GET['status'] = '{$status}';"]), "?status={$status}");
+        }
+
+        self::assertNull($statusOf([]), 'Nothing set: the current listings, as before');
+        self::assertSame('upcoming', $statusOf(["\$_GET['status'] = 'upcoming';", "\$fanatically_status = 'past';"]), 'The address comes first');
+        self::assertNull(
+            $statusOf(["\$_GET['status'] = 'current';", "\$fanatically_status = 'past';"]),
+            "An address value Fanatically doesn't know shows the current listings, as it did in Fanatically",
+        );
+        self::assertNull($statusOf(["\$_GET['status'] = ['past'];", "\$fanatically_status = 'past';"]));
+        self::assertSame(
+            'past',
+            $statusOf(["\$_GET['status'] = 'upcoming';", "\$_GET['cat'] = '3';", "\$fanatically_status = 'past';"]),
+            "Once Luster's own ?cat= is in the address, ?status= doesn't count",
+        );
+        self::assertSame(
+            'all',
+            $statusOf(["\$_GET['status'] = 'upcoming';", "\$fanatically_status = 'past';", "\$luster_status = 'all';"]),
+            "The page's own Luster setting wins",
+        );
+        foreach (["'current'", "'Past'", "''", "['past']", '1'] as $value) {
+            self::assertNull($statusOf(["\$fanatically_status = {$value};"]), "\$fanatically_status = {$value}");
+        }
+
+        $out = $this->page(["\$fanatically_status = 'past';", "\$_GET['status'] = 'past';", $this->inc('joined')]);
+        self::assertArrayNotHasKey('luster_status', $this->seen($out, 'joined'), 'Only the owned page');
+    }
+
+    /** Fanatically's extended stats are a Pro feature that Luster doesn't have, so the file only leaves a comment. */
+    public function testStatsExtendedOnlyLeavesAComment(): void
+    {
+        $out = $this->page(['$fanatically_listing_id = 8;', "echo '[A]';", $this->inc('stats-extended'), "echo '[B]';"]);
+
+        self::assertSame([], $this->drawn($out));
+        self::assertMatchesRegularExpression('/\[A\]<!-- Luster compat: show-fanatically-stats-extended\.php [^\n]*? -->\[B\]/', $out);
+    }
+
     public function testNoNumberAtAllIsTheCollectiveOnAffiliatesAndCodes(): void
     {
         $out = $this->page([$this->inc('affiliates'), $this->inc('codes')]);
