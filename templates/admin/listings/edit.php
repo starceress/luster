@@ -352,7 +352,7 @@ $dataExisting = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON_H
         </div>
 
         <div class="field-row<?= !empty($fe['email']) ? ' has-error' : '' ?>">
-          <label class="field-label" for="fl-email">Email</label>
+          <label class="field-label" for="fl-email">Email <span class="req">*</span></label>
           <div>
             <input id="fl-email" type="email" name="email" class="form"
                    value="<?= View::e((string) $oldEmail) ?>"

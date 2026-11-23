@@ -150,10 +150,12 @@ final class JoinController
         // some rejection paths and double-counted others.
         $rateLimit->hitDefault($ip, RateLimit::ACTION_PUBLIC_JOIN);
 
-        // Rules gate enforcement — catches direct POSTs that bypass the embed gate.
-        if ($this->app->isAddonInstalled('Rules') && !$this->rulesAgreed($listingId)) {
-            $session->set('lstr_embed_return_to', $embedReturnTo !== '' ? $embedReturnTo : $formUrl);
-            return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $formUrl);
+        // Rules gate enforcement — catches a join sent before the fan agreed to the
+        // rules (the gate is its own form, so filling in the join form under it isn't
+        // enough). The fan gets the form back with a message and what they typed.
+        if ($this->needsRulesAgreement($listingId)) {
+            $session->set('lstr_embed_return_to', $backTo);
+            return $this->refuse($marker, 'Please read and agree to the rules first, then send the form again.', $old, $backTo);
         }
 
         // The time check (FormGuard), then the question. Either way the fan gets
@@ -386,6 +388,17 @@ final class JoinController
         $session->set('lstr_flash_old:' . $marker, $old);
 
         return Response::redirect($backTo);
+    }
+
+    /**
+     * True while this listing's rules gate still stands between the fan and joining:
+     * the Rules add-on is on, the listing has rules, and this session hasn't agreed to
+     * the current version. submit() refuses a join then, and the join snippet asks too,
+     * so it can keep what a refused fan typed until they've agreed.
+     */
+    public function needsRulesAgreement(int $listingId): bool
+    {
+        return $this->app->isAddonInstalled('Rules') && !$this->rulesAgreed($listingId);
     }
 
     /**

@@ -135,7 +135,13 @@ $_lusterError   = (string) $_lusterSession->get('lstr_flash_error:' . $_lusterMa
 $_lusterOld     = (array)  $_lusterSession->get('lstr_flash_old:' . $_lusterMarker,          []);
 $_lusterSession->remove('lstr_flash_success_html:' . $_lusterMarker);
 $_lusterSession->remove('lstr_flash_error:' . $_lusterMarker);
-$_lusterSession->remove('lstr_flash_old:' . $_lusterMarker);
+// What a refused fan typed is used up by this draw, except while the rules gate still
+// stands. A join sent before agreeing comes back here with the fan's answers, and then
+// the fan agrees in the gate's own form, which brings the page back a second time:
+// the answers have to still be there for that draw.
+if (!(new \Luster\Controllers\Public\JoinController($_lusterApp))->needsRulesAgreement($_lusterListingId)) {
+    $_lusterSession->remove('lstr_flash_old:' . $_lusterMarker);
+}
 
 if ($_lusterSuccess !== '') {
     $_lusterSuccess .= \Luster\Support\VisitorChecks::tag($_lusterApp);
