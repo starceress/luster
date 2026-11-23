@@ -42,10 +42,26 @@ use ZipArchive;
  *     draws nothing, and leaves the page's check-for-due-emails script and
  *     "Powered by Luster" line for the include after it;
  *   - index.php (collective stats and random) and delete.php draw without errors.
+ *
+ * Listing Admin's show-form.php (unit 6-2b), on pages copied from the same samples:
+ *   - site.php's two includes: the affiliates list with no apply form of its own,
+ *     then Luster's contact form, then its application form; the collective's
+ *     affiliates.php and contact.php the same way;
+ *   - $fClose = 'y' (the closed line), $turnCon = 0 and $turnAff = 0;
+ *   - applications closed in Luster, for a listing and the collective: no
+ *     application form, whatever $turnAff says;
+ *   - a template with the apply tokens: the list keeps only the apply link, and
+ *     a show-affiliates include after it still has its form.
  */
 final class CompatBridgesCheck
 {
     private const ERROR_LINE = '<p class="fl-errors">Luster embed error: this part of the page couldn&#039;t be shown.</p>';
+
+    /** The line Listing Admin's show-form.php shows for $fClose = 'y'. */
+    private const FORMS_CLOSED = '<p class="fl-empty fl-forms-closed">The contact and affiliation forms are currently closed.</p>';
+
+    /** What only the affiliates list's own apply toggle has in it. */
+    private const APPLY_TOGGLE = 'fl-affiliate-apply-toggle';
 
     private const SOURCE = 'fanatically:bridge-check';
 
@@ -172,6 +188,123 @@ final class CompatBridgesCheck
         }
 
         self::checkListingAdminCollectivePages($report, $site);
+        self::checkListingAdminFormPages($report, $site);
+    }
+
+    /**
+     * Listing Admin's show-form.php (unit 6-2b): Luster's affiliates list, contact form
+     * and application form, on pages copied from Listing Admin's own samples.
+     */
+    private static function checkListingAdminFormPages(Report $report, LusterSite $site): void
+    {
+        $get     = static fn(string $page): Page => $site->browser->get('/old-listing-admin/' . $page);
+        $cats    = (int) $site->value("SELECT listing_id FROM lstr_listing_external_refs WHERE source = 'listing-admin' AND external_id = '3'");
+        $contact = 'value="contact:' . $cats . '"';
+        $apply   = 'value="affiliate_apply:' . $cats . '"';
+        $list    = 'fl-embed--affiliates';
+        $clean   = static fn(Page $page): bool => $page->status === 200 && !$page->contains(self::ERROR_LINE) && !$page->contains('sent some of its HTML');
+
+        $page = $get('site.php');
+        $report->check(
+            "Listing Admin: site.php's two show-form includes show the affiliates with no apply form, then Luster's contact form, then its application form",
+            $clean($page)
+                && substr_count($page->body, $list) === 1 && !$page->contains(self::APPLY_TOGGLE)
+                && substr_count($page->body, $contact) === 1 && substr_count($page->body, $apply) === 1
+                && strpos($page->body, $list) < strpos($page->body, $contact) && strpos($page->body, $contact) < strpos($page->body, $apply)
+                && substr_count($page->body, 'class="fl-powered-by"') === 1
+                && !$page->contains('fl-forms-closed'),
+            $page->excerpt(800),
+        );
+
+        $listPage  = $get('affiliates.php');
+        $formsPage = $get('contact.php');
+        $report->check(
+            "Listing Admin: the collective's affiliates.php is only the list, and contact.php is the collective contact form, then the collective application form",
+            $clean($listPage) && $clean($formsPage)
+                && $listPage->contains($list) && !$listPage->contains('_luster_embed_form') && !$listPage->contains(self::APPLY_TOGGLE)
+                && !$formsPage->contains($list) && $formsPage->contains('value="contact_collective"') && $formsPage->contains('value="affiliate_apply:0"')
+                && strpos($formsPage->body, 'value="contact_collective"') < strpos($formsPage->body, 'value="affiliate_apply:0"'),
+            $formsPage->excerpt(600) . "\n---\n" . $listPage->excerpt(400),
+        );
+
+        $page = $get('form-closed.php');
+        $report->check(
+            "Listing Admin: \$fClose = 'y' shows the affiliates and the closed line, and no form",
+            $clean($page) && $page->contains($list) && $page->contains(self::FORMS_CLOSED) && !$page->contains('_luster_embed_form'),
+            $page->excerpt(600),
+        );
+
+        $page = $get('form-switches.php');
+        [$first, $second] = explode('[NEXT]', $page->body, 2) + ['', ''];
+        $report->check(
+            'Listing Admin: $turnCon = 0 leaves the contact form out, and $turnAff = 0 the application form',
+            $clean($page)
+                && str_contains($first, $list) && !str_contains($first, $contact) && str_contains($first, $apply)
+                && !str_contains($second, $list) && str_contains($second, $contact) && !str_contains($second, $apply),
+            $page->excerpt(800),
+        );
+
+        // Applications closed in Luster, for Cats and for the collective: $turnAff = 1
+        // never opens them again.
+        $pdo           = $site->pdo();
+        $wasListing    = $site->value('SELECT affiliate_apply_enabled FROM lstr_fanlisting_settings WHERE fanlisting_id = ?', [$cats]);
+        $wasCollective = $site->value("SELECT setting_value FROM lstr_site_settings WHERE setting_key = 'collective_affiliate_apply_enabled'");
+        $pdo->prepare('INSERT INTO lstr_fanlisting_settings (fanlisting_id, affiliate_apply_enabled) VALUES (?, 0) ON DUPLICATE KEY UPDATE affiliate_apply_enabled = 0')
+            ->execute([$cats]);
+        self::putSiteSetting($site, 'collective_affiliate_apply_enabled', '0');
+        try {
+            $listingPage    = $get('site.php');
+            $collectivePage = $get('contact.php');
+        } finally {
+            if ($wasListing === false) {
+                $pdo->prepare('DELETE FROM lstr_fanlisting_settings WHERE fanlisting_id = ?')->execute([$cats]);
+            } else {
+                $pdo->prepare('UPDATE lstr_fanlisting_settings SET affiliate_apply_enabled = ? WHERE fanlisting_id = ?')->execute([$wasListing, $cats]);
+            }
+            self::putSiteSetting($site, 'collective_affiliate_apply_enabled', $wasCollective === false ? null : (string) $wasCollective);
+        }
+        $report->check(
+            "Listing Admin: with applications closed in Luster, show-form leaves the application form out, for a listing and for the collective",
+            $clean($listingPage) && $clean($collectivePage)
+                && $listingPage->contains($contact) && !$listingPage->contains('affiliate_apply:') && !$listingPage->contains('not open')
+                && $collectivePage->contains('value="contact_collective"') && !$collectivePage->contains('affiliate_apply:') && !$collectivePage->contains('not open'),
+            $listingPage->excerpt(600) . "\n---\n" . $collectivePage->excerpt(400),
+        );
+
+        // Cats's own affiliates template with every apply token: show-form's list leaves
+        // the toggle and form out but keeps the link, and the show-affiliates include
+        // after it still draws its own.
+        $template = '<div class="bridge-tpl">[{affiliate_apply_toggle}][{affiliate_apply_form}]<a class="bridge-apply" href="{affiliate_apply_url}">Apply</a></div>';
+        $wasTpl   = $site->value('SELECT affiliates_section_template FROM lstr_fanlisting_settings WHERE fanlisting_id = ?', [$cats]);
+        $pdo->prepare('INSERT INTO lstr_fanlisting_settings (fanlisting_id, affiliates_section_template) VALUES (?, ?) ON DUPLICATE KEY UPDATE affiliates_section_template = ?')
+            ->execute([$cats, $template, $template]);
+        try {
+            $page = $get('form-template.php');
+        } finally {
+            if ($wasTpl === false) {
+                $pdo->prepare('DELETE FROM lstr_fanlisting_settings WHERE fanlisting_id = ?')->execute([$cats]);
+            } else {
+                $pdo->prepare('UPDATE lstr_fanlisting_settings SET affiliates_section_template = ? WHERE fanlisting_id = ?')->execute([$wasTpl, $cats]);
+            }
+        }
+        [$first, $second] = explode('[NEXT]', $page->body, 2) + ['', ''];
+        $report->check(
+            "Listing Admin: with a template that has the apply tokens, show-form's list keeps only the apply link, and a show-affiliates include after it still has its form",
+            $clean($page)
+                && str_contains($first, '<div class="bridge-tpl">[][]') && preg_match('#<a class="bridge-apply" href="https?://[^"]+">Apply</a>#', $first) === 1
+                && !str_contains($first, 'affiliate_apply:')
+                && str_contains($second, '<div class="bridge-tpl">[<') && str_contains($second, self::APPLY_TOGGLE) && str_contains($second, $apply),
+            $page->excerpt(1000),
+        );
+    }
+
+    /** Saves a site setting, or with null removes it. */
+    private static function putSiteSetting(LusterSite $site, string $key, ?string $value): void
+    {
+        $site->pdo()->prepare('DELETE FROM lstr_site_settings WHERE setting_key = ?')->execute([$key]);
+        if ($value !== null) {
+            $site->pdo()->prepare('INSERT INTO lstr_site_settings (setting_key, setting_value) VALUES (?, ?)')->execute([$key, $value]);
+        }
     }
 
     /** Listing Admin's collective pages, copied from its own samples (unit 6-2a). */
@@ -309,6 +442,26 @@ final class CompatBridgesCheck
                     . "require(STPATH . \"show-random.php\");\n"
                 ),
                 'delete.php' => self::setupLine($site) . "<h3>Delete</h3>\n" . $la("\$fKey = 3;\nrequire(STPATH . \"show-delete.php\");\n"),
+                // show-form.php (unit 6-2b). samplefl's site.php has the list and the forms as
+                // two includes on one page; samplecollective's affiliates.php and contact.php
+                // are the collective's.
+                'site.php' => self::setupLine($site) . "<h4>Affiliate</h4>\n" . $la(
+                    "\$fKey = 3;\n\$fWhich = 'list';\nrequire(STPATH . \"show-form.php\");\n"
+                    . "?>\n<h4>Contact</h4>\n<?php\n"
+                    . "\$fKey = 3;\n\$fClose = 'n';\n\$fWhich = 'form';\n\$turnAff = 1;\n\$turnCon = 1;\nrequire(STPATH . \"show-form.php\");\n"
+                ),
+                'affiliates.php' => self::setupLine($site) . $la("\$fKey = 0;\n\$fClose = 'n';\n\$fWhich = 'list';\nrequire(STPATH . \"show-form.php\");\n"),
+                'contact.php' => self::setupLine($site) . $la(
+                    "\$fKey = 0;\n\$fClose = 'n';\n\$fWhich = 'form';\n\$turnAff = 1;\n\$turnCon = 1;\nrequire(STPATH . \"show-form.php\");\n"
+                ),
+                'form-closed.php' => self::setupLine($site) . $la("\$fKey = 3;\n\$fClose = 'y';\nrequire(STPATH . \"show-form.php\");\n"),
+                'form-switches.php' => self::setupLine($site) . $la(
+                    "\$fKey = 3;\n\$turnCon = 0;\nrequire(STPATH . \"show-form.php\");\necho '[NEXT]';\n"
+                    . "\$turnCon = 1;\n\$turnAff = 0;\n\$fWhich = 'form';\nrequire(STPATH . \"show-form.php\");\n"
+                ),
+                'form-template.php' => self::setupLine($site) . $la(
+                    "\$fKey = 3;\n\$fWhich = 'list';\nrequire(STPATH . \"show-form.php\");\necho '[NEXT]';\nrequire(STPATH . \"show-affiliates.php\");\n"
+                ),
                 'stats-script.php' => $la("require(STPATH . \"show-real-stats.php\");\nrequire(STPATH . \"show-c-stats.php\");\n"),
                 // real-stats next to the counts Luster's own collective stats hand back
                 // (through the Enthusiast file, which keeps Luster's names).

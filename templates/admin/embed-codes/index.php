@@ -508,12 +508,13 @@ $epSafe = View::e($ep);
                         </table>
                         </div>
                       <details class="form-details">
-                        <summary>Advanced affiliate setting</summary>
+                        <summary>Advanced affiliate settings</summary>
                         <div class="form-details-body table-wrap">
                           <table class="data-table">
                             <thead><tr><th class="actions-col">Setting</th><th>What it does</th></tr></thead>
                             <tbody>
                               <tr><td class="actions-col"><code>$luster_page</code></td><td>Chooses which page number to show first. Most users should leave this alone.</td></tr>
+                              <tr><td class="actions-col"><code>$luster_affiliates_apply_form</code></td><td>Set it to <code>'never'</code> when the same page has its own affiliate application form. The list then shows no Apply button or form of its own, even if your affiliates template has <code>{affiliate_apply_toggle}</code> or <code>{affiliate_apply_form}</code>, so the message after someone applies shows in that form. <code>{affiliate_apply_url}</code> still works.</td></tr>
                             </tbody>
                           </table>
                           </div>

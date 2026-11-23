@@ -7,7 +7,8 @@
  fanlisting (when $luster_fanlisting_id is set) or the collective/site-wide
  affiliates (when set to 0). Supports pagination, an admin-editable section
  template with per-affiliate row rendering, and an optional link to the
- affiliate application form.
+ affiliate application form ($luster_affiliates_apply_form = 'never' leaves
+ the form out).
 */
 
 declare(strict_types=1);
@@ -228,7 +229,15 @@ $_lusterWillUseInlineApplyForm = $_lusterSectionTemplate === null
     || ($_lusterSectionHtml !== null
         && (str_contains($_lusterSectionHtml, '{affiliate_apply_toggle}') || str_contains($_lusterSectionHtml, '{affiliate_apply_form}')));
 
-if ($_lusterApplyEnabled && $_lusterWillUseInlineApplyForm) {
+// $luster_affiliates_apply_form = 'never': no apply form and no toggle at all, even
+// where the template has {affiliate_apply_toggle} or {affiliate_apply_form} (both come
+// out empty), and the built-in layout shows none either. affiliate-apply.php never
+// runs, so its messages wait for a separate apply form on the page, like the one the
+// Listing Admin bridge's show-form.php draws after this list. {affiliate_apply_url}
+// still works. Any other value leaves it to the template, as without the option.
+$_lusterApplyFormNever = ($luster_affiliates_apply_form ?? null) === 'never';
+
+if ($_lusterApplyEnabled && $_lusterWillUseInlineApplyForm && !$_lusterApplyFormNever) {
     $_lusterAffApplyMarker = 'affiliate_apply:' . $_lusterListingId;
     $_lusterAffHasFeedback = $_lusterApp->getSession()->get('lstr_flash_success_html:' . $_lusterAffApplyMarker) !== null
                           || $_lusterApp->getSession()->get('lstr_flash_error:' . $_lusterAffApplyMarker) !== null;

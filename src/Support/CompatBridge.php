@@ -20,6 +20,8 @@ use Luster\Import\ListingAdminSourceKey;
 use Luster\Models\Listing;
 use Luster\Repositories\ErrorLogRepo;
 use Luster\Repositories\ListingRepo;
+use Luster\Repositories\ListingSettingsRepo;
+use Luster\Repositories\SiteSettingsRepo;
 use Throwable;
 
 /**
@@ -55,7 +57,8 @@ use Throwable;
  * A few Listing Admin files do something of their own, each in a method named
  * after it: random picks its embeds from the page's $show_* settings, real-stats
  * sets Listing Admin's 13 counts and draws nothing, kim-stats prints one short
- * line, and kim-members finds its listing in the address (?sort=, ?id=).
+ * line, kim-members finds its listing in the address (?sort=, ?id=), and form
+ * picks the list and forms from $fWhich, $fClose, $turnCon and $turnAff.
  *
  * Errors are one short line in the embeds' own style, the same for every case,
  * with the details in an HTML comment (escaped, no '--', never a server path).
@@ -90,6 +93,9 @@ final class CompatBridge
 
     /** The visible line every error shows. The details go in a comment after it. */
     private const ERROR_LINE = '<p class="fl-errors">Luster embed error: this part of the page couldn&#039;t be shown.</p>';
+
+    /** What Listing Admin's show-form.php shows instead of its forms for $fClose = 'y' (show-form.php:579). */
+    private const FORMS_CLOSED_LINE = '<p class="fl-empty fl-forms-closed">The contact and affiliation forms are currently closed.</p>';
 
     /**
      * Every file a set's folder has: what it needs, and the embeds it draws, in
@@ -138,6 +144,14 @@ final class CompatBridge
             'real-stats'  => [self::COLLECTIVE, [['collective-stats', []]]],
             'c-stats'     => [self::COLLECTIVE, [['collective-stats', []]]],
             'affiliates'  => [self::LISTING, [['affiliates', []]]],
+            // Listing Admin's one form with a reason menu is Luster's two forms: the list,
+            // then the contact form, then the application form, picked by listingAdminForm().
+            'form'        => [self::LISTING_OR_COLLECTIVE, [
+                ['affiliates', ['luster_affiliates_apply_form' => 'never']],
+                ['contact', [], self::WHEN_LISTING],
+                ['collective-contact', [], self::WHEN_COLLECTIVE],
+                ['affiliate-apply', []],
+            ]],
             'codes'       => [self::LISTING_OR_COLLECTIVE, [['codes', []]]],
             'codes-form'  => [self::LISTING_OR_COLLECTIVE, [['codes-submit', []]]],
             // Fanatically's alias for a page that went through it: codes plus the donation form.
@@ -220,11 +234,14 @@ final class CompatBridge
      */
     public const OPTIONS = [
         'adopt'                 => ['luster_redirect_url'],
-        'affiliates'            => ['luster_page', 'luster_per_page'],
+        'affiliate-apply'       => ['luster_redirect_url'],
+        'affiliates'            => ['luster_affiliates_apply_form', 'luster_page', 'luster_per_page'],
         'codes'                 => ['luster_per_page', 'luster_append_submit'],
         'codes-submit'          => ['luster_redirect_url'],
+        'collective-contact'    => ['luster_contact_action', 'luster_redirect_url'],
         'collective-newsfeed'   => ['luster_per_page', 'luster_show_cats'],
         'collective-stats'      => ['luster_count', 'luster_cache_ttl'],
+        'contact'               => ['luster_contact_action', 'luster_redirect_url'],
         'join'                  => ['luster_redirect_url'],
         'joined'                => [
             'luster_browse_by_category', 'luster_category', 'luster_date_format',
@@ -425,6 +442,7 @@ final class CompatBridge
                 'listing-admin/real-stats' => self::listingAdminRealStats($page, $steps, $exports),
                 'listing-admin/kim-stats'  => ['html' => self::kimStatsLine(), 'exports' => $exports],
                 'listing-admin/random'     => self::drawSteps(self::listingAdminRandom($page, $steps), $page, null, $exports),
+                'listing-admin/form'       => self::listingAdminForm($page, self::stepsFor($steps, $listingId), $listingId),
                 default                    => self::drawSteps(
                     self::stepsFor($steps, $listingId),
                     $page,
@@ -916,6 +934,90 @@ final class CompatBridge
         }
 
         return array_values(array_filter($steps, static fn(array $step): bool => in_array($step[0], $wanted, true)));
+    }
+
+    /**
+     * Listing Admin's show-form.php (show-form.php:35-93, 327-584): the affiliates
+     * list, then one form for contact and affiliation with a reason menu. Luster has
+     * a form for each, so this draws the list, then the contact form, then the
+     * affiliate application form, from the page's settings, read as Listing Admin
+     * read them:
+     *  - $fWhich: 'list' (only the list), 'form' (only the forms) or 'both', the
+     *    default. Anything else counts as 'both';
+     *  - $fClose = 'y': one line saying the forms are closed, instead of them. The
+     *    list still shows;
+     *  - $turnCon = 0 leaves the contact form out, $turnAff = 0 the application
+     *    form ('0' and false count as 0 too, as in Listing Admin's loose check).
+     *
+     * Luster's own settings still decide: the application form only draws while
+     * Luster takes applications for that listing or the collective, and a contact
+     * embed draws nothing while its form is switched off. So with everything off,
+     * nothing shows where the forms were. Only $fClose = 'y' shows the closed line.
+     *
+     * The list never draws an apply form of its own ($luster_affiliates_apply_form
+     * = 'never'), even when its template asks for one. So the message the
+     * application form leaves after it's sent waits for that form, instead of being
+     * used up by the list.
+     *
+     * @param array<string, mixed>                                         $page
+     * @param list<array{0: string, 1: array<string, mixed>, 2?: string}> $steps This listing's or the collective's steps (stepsFor()).
+     * @return array{html: string, exports: array<string, mixed>}
+     */
+    private static function listingAdminForm(array $page, array $steps, int $listingId): array
+    {
+        $which = $page['fWhich'] ?? null;
+        if (!in_array($which, ['list', 'form'], true)) {
+            $which = 'both';
+        }
+        $closed = $which !== 'list' && ($page['fClose'] ?? null) === 'y';
+
+        $wanted = [];
+        if ($which !== 'form') {
+            $wanted[] = 'affiliates';
+        }
+        if ($which !== 'list' && !$closed) {
+            if (self::switchedOn($page, 'turnCon')) {
+                array_push($wanted, 'contact', 'collective-contact');
+            }
+            if (self::switchedOn($page, 'turnAff') && self::takesAffiliateApplications($listingId)) {
+                $wanted[] = 'affiliate-apply';
+            }
+        }
+
+        $drawn = self::drawSteps(
+            array_values(array_filter($steps, static fn(array $step): bool => in_array($step[0], $wanted, true))),
+            $page,
+            $listingId,
+            [],
+        );
+
+        return ['html' => $drawn['html'] . ($closed ? self::FORMS_CLOSED_LINE : ''), 'exports' => []];
+    }
+
+    /**
+     * Listing Admin's $turnAff and $turnCon: on unless the page sets 0.
+     *
+     * @param array<string, mixed> $page
+     */
+    private static function switchedOn(array $page, string $name): bool
+    {
+        return !in_array($page[$name] ?? 1, [0, '0', false], true);
+    }
+
+    /**
+     * Whether Luster takes affiliate applications for the listing (for 0, the
+     * collective), read the way affiliate-apply.php reads it: Allow Affiliate
+     * Applications on the listing's page, or Collective Settings. A setting that
+     * can't be read counts as on there too, and the form then shows what's wrong.
+     */
+    private static function takesAffiliateApplications(int $listingId): bool
+    {
+        $db = self::app()->getDatabase();
+        if ($listingId === 0) {
+            return ((new SiteSettingsRepo($db))->get('collective_affiliate_apply_enabled') ?? '1') === '1';
+        }
+
+        return (new ListingSettingsRepo($db))->getAffiliateApplySettings($listingId)['enabled'];
     }
 
     /**

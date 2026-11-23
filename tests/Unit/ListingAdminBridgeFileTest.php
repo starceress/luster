@@ -189,14 +189,15 @@ final class ListingAdminBridgeFileTest extends TestCase
         // Each include on a line of its own: kim-stats' line has no line break after it.
         $out = $this->page(array_merge(['$fKey = 7;'], array_map(
             fn(string $file): string => $this->inc($file) . ' echo "\n";',
-            ['join', 'members', 'update', 'delete', 'reset', 'stats', 'real-stats', 'c-stats', 'affiliates', 'codes',
+            ['join', 'members', 'update', 'delete', 'reset', 'stats', 'real-stats', 'c-stats', 'affiliates', 'form', 'codes',
                 'codes-form', 'donate', 'updates', 'random', 'kim-join', 'kim-update', 'kim-reset', 'kim-members',
                 'kim-stats', 'owned', 'joined', 'wishlist', 'lyrics', 'quotes'],
         )));
 
         self::assertSame([
             ['join', 12], ['members', 12], ['update', 12], ['update', 12], ['reset', 12], ['stats', 12],
-            ['collective-stats', null], ['affiliates', 12], ['codes', 12], ['codes-submit', 12], ['codes', 12], ['newsfeed', 12],
+            ['collective-stats', null], ['affiliates', 12], ['affiliates', 12], ['contact', 12], ['affiliate-apply', 12],
+            ['codes', 12], ['codes-submit', 12], ['codes', 12], ['newsfeed', 12],
             ['latest-joined-listing', null], ['kim-signup', null], ['kim-update', null], ['kim-reset', null], ['kim-list', 0],
             ['owned', null], ['joined', null], ['wishlist', null],
         ], $this->drawn($out), $out);
