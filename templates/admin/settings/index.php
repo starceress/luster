@@ -40,9 +40,9 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
       <a href="#panel-admin" class="mini-nav-item"><?= View::icon('account') ?> Account Details</a>
       <a href="#panel-accounts" class="mini-nav-item"><?= View::icon('admins') ?> Admin Accounts</a>
       <a href="#panel-devices" class="mini-nav-item"><?= View::icon('devices') ?> Remembered Devices</a>
-      <a href="#panel-notifications" class="mini-nav-item"><?= View::icon('email') ?> Notifications</a>
+      <a href="#panel-notifications" class="mini-nav-item"><?= View::icon('bell') ?> Notifications</a>
       <a href="#panel-smtp" class="mini-nav-item"><?= View::icon('email') ?> SMTP & Email</a>
-      <a href="#panel-blacklist" class="mini-nav-item"><?= View::icon('blacklist') ?> Spam Filtering</a>
+      <a href="#panel-blacklist" class="mini-nav-item"><?= View::icon('spam') ?> Spam Filtering</a>
       <a href="#panel-system" class="mini-nav-item"><?= View::icon('wrench') ?> System & Updates</a>
       <div class="select-wrap settings-nav-select-wrap">
         <select id="settings-nav-select">
@@ -707,7 +707,7 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
       <div class="card card--gradient">
         <div class="panel-header">
           <div class="panel-header-icon">
-            <?= View::icon('email') ?>
+            <?= View::icon('bell') ?>
           </div>
           <div class="panel-header-meta">
             <div class="panel-header-title">Notifications</div>
@@ -917,7 +917,7 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
       <div class="card card--gradient" id="spam-questions">
         <div class="panel-header">
           <div class="panel-header-icon">
-            <?= View::icon('form') ?>
+            <?= View::icon('spamq') ?>
           </div>
           <div class="panel-header-meta">
             <div class="panel-header-title">Spam Questions</div>
@@ -947,7 +947,8 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
 
             <div class="card-body">
               <?php if ($fq['saved'] === 0): ?>
-                <p class="form-hint">Your forms ask these 10 built-in questions. Change them and save to use your own instead.</p>
+                <p>Your forms ask these 10 built-in questions to prevent spam submissions. You can customize them to your needs.</p>
+                <p>A listing can ask its own specific questions as well; turn them on under Edit Listing &rarr; Forms tab &rarr; Security Questions.</p>
               <?php endif; ?>
               <?php if ($fq['error'] !== null): ?><p class="field-error"><?= View::e($fq['error']) ?></p><?php endif; ?>
 
@@ -956,9 +957,7 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
                 require LUSTER_BASE . '/templates/admin/_form-question-rows.php';
               ?>
 
-              <p class="form-hint">Separate accepted answers with commas. Capitals don't matter, and neither do quote marks, a <code>.</code> <code>!</code> or <code>?</code> at the end, or a leading "a", "an" or "the", so "A cow." matches <code>cow</code>. Numbers count as typed, so list <code>4, four</code> if both should pass.</p>
-              <p class="form-hint">The built-in questions are the same on every Luster site, so a spam bot made for Luster could know them. Questions about your own site are stronger.</p>
-              <p class="form-hint">A listing can ask its own questions instead: turn them on in its <strong>Security Questions</strong> tab.</p>
+              <p class="form-hint">Separate answers with commas. Capitals, quote marks around the answer, a <code>.</code> <code>!</code> or <code>?</code> at the end, and a starting "a", "an" or "the" are ignored, so "A cow." matches <code>cow</code>. Numbers must match as typed: list <code>4, four</code> to accept both.</p>
             </div>
 
             <div class="composer-footer">
@@ -977,7 +976,7 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
       <div class="card card--gradient" id="spam-rules">
         <div class="panel-header">
           <div class="panel-header-icon">
-            <?= View::icon('link') ?>
+            <?= View::icon('blacklist') ?>
           </div>
           <div class="panel-header-meta">
             <div class="panel-header-title">Blocked Words and Links</div>
