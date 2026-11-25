@@ -1046,6 +1046,23 @@ final class AffiliateRepo
     }
 
     /**
+     * The approved affiliate with the lowest id above $afterId, or null when
+     * there's none. For the automatic link check (Support\AutoLinkCheck), which
+     * goes through the affiliates in id order and saves its place between calls.
+     * Pending applications are left out, as they are on the Link Checker page.
+     */
+    public function nextForAutoCheck(int $afterId): ?Affiliate
+    {
+        $stmt = $this->db->prepare(
+            'SELECT * FROM lstr_affiliates WHERE pending = 0 AND id > :after ORDER BY id ASC LIMIT 1'
+        );
+        $stmt->execute(['after' => $afterId]);
+        $row = $stmt->fetch();
+
+        return $row === false ? null : Affiliate::fromRow($row);
+    }
+
+    /**
      * @param string  $orderBy      Pre-validated "col DIR[, col DIR]" fragment.
      * @param ?string $statusFilter 'ok'|'redirect'|'dead'|'unchecked'|null (null = all)
      * @param ?string $search       Name substring filter (null = all)
@@ -1225,8 +1242,9 @@ final class AffiliateRepo
      * Records the outcome of a reciprocal-link check for an affiliate row.
      *
      * A reciprocal link check fetches the affiliate's page and looks for a
-     * back-link to this collective. The status is 'ok' when found, 'not_found'
-     * when the page loaded but had no back-link, or 'dead' on HTTP failure.
+     * back-link to this collective. The status is 'found' when there is one,
+     * 'missing' when the page loaded but had none, or 'unchecked' when the
+     * page couldn't be read (LinkChecker::checkReciprocal()).
      */
     public function updateReciprocalStatus(int $id, string $status, ?string $now = null): void
     {

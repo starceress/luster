@@ -26,6 +26,7 @@ declare(strict_types=1);
 */
 
 use Luster\Tests\RealDatabase\AddonsSwitchedOffCheck;
+use Luster\Tests\RealDatabase\AutoLinkCheckCheck;
 use Luster\Tests\RealDatabase\CapitalsCheck;
 use Luster\Tests\RealDatabase\CompatBridgesCheck;
 use Luster\Tests\RealDatabase\DatabaseServer;
@@ -70,6 +71,7 @@ try {
     $ids = CapitalsCheck::run($report, $server, $main, $ids);
     PagesCheck::run($report, $main, $ids);
     ScheduledChecksCheck::run($report, $server, $main, $ids);
+    AutoLinkCheckCheck::run($report, $server, $main);
     AddonsSwitchedOffCheck::run($report, $main, $ids);
     TemplateContractsCheck::run($report, $main, $ids);
     CompatBridgesCheck::run($report, $main, $ids);

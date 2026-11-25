@@ -501,7 +501,7 @@ final class LinkCheckerController extends AdminController
      *
      * Performs a live HTTP check via LinkChecker::check(), stores the result in
      * lstr_affiliates, then — unless the link is dead — performs a reciprocal
-     * check via LinkChecker::checkReciprocal() and stores that result too.
+     * check via LinkChecker::checkReciprocalDeep() and stores that result too.
      * Returns JSON with the new statuses and a human-readable checked_at timestamp.
      * Returns 503 if the cURL extension is not available.
      */

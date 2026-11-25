@@ -780,6 +780,22 @@ final class JoinedListingRepo
     }
 
     /**
+     * The joined listing with the lowest id above $afterId, or null when there's
+     * none. For the automatic link check (Support\AutoLinkCheck), which goes
+     * through them in id order and saves its place between calls.
+     */
+    public function nextForAutoCheck(int $afterId): ?JoinedListing
+    {
+        $stmt = $this->db->prepare(
+            'SELECT * FROM lstr_joined WHERE id > :after ORDER BY id ASC LIMIT 1'
+        );
+        $stmt->execute(['after' => $afterId]);
+        $row = $stmt->fetch();
+
+        return $row === false ? null : JoinedListing::fromRow($row);
+    }
+
+    /**
      * @param string  $orderBy      Pre-validated "col DIR[, col DIR]" fragment.
      * @param ?string $statusFilter 'ok'|'redirect'|'dead'|'unchecked'|null (null = all)
      * @param ?string $search       Name substring filter (null = all)
