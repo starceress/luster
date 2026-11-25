@@ -54,10 +54,11 @@
   --text: #1c1d4a;
   --text-muted: #4a5d8a;
   --text-dim: #7a8ab5;
+  --text-hint: #4d639c; /* field descriptions in Sailor blue; it borrowed Velvet Geode's lilac, 3.8:1 on the page */
   --text-sidebar: #e0e0f5;
   --accent: #ae0057;
   --accent-glow: rgb(from var(--accent) r g b / 0.1);
-  --accent2: #4266d4;
+  --accent2: #3c5dc2; /* #4266d4 was 4.0:1 on the page background */
   --accent3: #866407;
   --success: #205837;
   --success-bg: rgb(46 125 79 / 0.08);
@@ -192,10 +193,10 @@
 }
 
 /* Every badge in this mode has its own color; TFL, TAFL and Redirect step outside the palette where they have to */
-[data-skin="prism-power"][data-theme="dark"] .badge-info2 { background: rgb(239 143 224 / 0.12); color: #ef8fe0; border-color: rgb(239 143 224 / 0.3); }
-[data-skin="prism-power"][data-theme="dark"] .badge-tfl { background: rgb(207 164 255 / 0.12); color: #cfa4ff; border-color: rgb(207 164 255 / 0.3); }
-[data-skin="prism-power"][data-theme="dark"] .badge-tafl { background: rgb(163 230 53 / 0.12); color: #a3e635; border-color: rgb(163 230 53 / 0.3); }
-[data-skin="prism-power"][data-theme="dark"] .badge-redirect { background: rgb(203 213 225 / 0.12); color: #cbd5e1; border-color: rgb(203 213 225 / 0.3); }
+[data-skin="prism-power"][data-theme="dark"] .badge-info2 { background: color-mix(in srgb, rgb(239 143 224) 12%, var(--tint-base)); color: #ef8fe0; border-color: rgb(239 143 224 / 0.3); }
+[data-skin="prism-power"][data-theme="dark"] .badge-tfl { background: color-mix(in srgb, rgb(207 164 255) 12%, var(--tint-base)); color: #cfa4ff; border-color: rgb(207 164 255 / 0.3); }
+[data-skin="prism-power"][data-theme="dark"] .badge-tafl { background: color-mix(in srgb, rgb(163 230 53) 12%, var(--tint-base)); color: #a3e635; border-color: rgb(163 230 53 / 0.3); }
+[data-skin="prism-power"][data-theme="dark"] .badge-redirect { background: color-mix(in srgb, rgb(203 213 225) 12%, var(--tint-base)); color: #cbd5e1; border-color: rgb(203 213 225 / 0.3); }
 
 [data-skin="prism-power"][data-theme="dark"] .pg-link.active {
   background:   var(--btn-secondary-bg);
@@ -205,6 +206,9 @@
 [data-skin="prism-power"][data-theme="dark"] .user-site {
   color: var(--brand-sub-color);
 }
+
+/* The bold counts in the welcome card are Sailor gold, not the cyan accent */
+[data-skin="prism-power"][data-theme="dark"] .welcome-block strong { color: #fbd30b; }
 
 [data-skin="prism-power"][data-theme="dark"] .sidebar-footer .btn-danger {
   background:   #a51d1d;
@@ -226,9 +230,12 @@
 
 [data-skin="prism-power"][data-theme="light"] .section-label::before { color: #d4a514; }
 
+/* Code in a fold-out card title keeps its see-through tint, the way it looked before code chips went solid */
+[data-skin="prism-power"][data-theme="light"] .chevron-head code { background: color-mix(in srgb, var(--accent3) 10%, transparent); }
+
 /* TFL and TAFL badges in Sailor blue and pink, instead of the default teal and magenta */
-[data-skin="prism-power"][data-theme="light"] .badge-tfl  { background: rgb(44 79 184 / 0.12); color: #2c4fb8; border-color: rgb(44 79 184 / 0.25); }
-[data-skin="prism-power"][data-theme="light"] .badge-tafl { background: rgb(184 51 111 / 0.12); color: #b8336f; border-color: rgb(184 51 111 / 0.25); }
+[data-skin="prism-power"][data-theme="light"] .badge-tfl  { background: color-mix(in srgb, rgb(44 79 184) 12%, var(--tint-base)); color: #2c4fb8; border-color: rgb(44 79 184 / 0.25); }
+[data-skin="prism-power"][data-theme="light"] .badge-tafl { background: color-mix(in srgb, rgb(184 51 111) 12%, var(--tint-base)); color: #b8336f; border-color: rgb(184 51 111 / 0.25); }
 
 [data-skin="prism-power"][data-theme="light"] .todo-toggle-sigil,
 [data-skin="prism-power"][data-theme="light"] .todo-toggle-title {
@@ -268,6 +275,7 @@
 }
 
 [data-skin="prism-power"][data-theme="dark"] .sidebar {
+  --text-dim: #b0c0e8; /* "No pages found"; #98abd9 was 4.2:1 on the crimson */
   --accent: #4a6dd6;
   --accent3: var(--brand-primary);
   --sidebar-active-rail: linear-gradient(180deg, #fbd30b 0%, #24cbf7 55%, #4a6dd6 100%);
@@ -300,16 +308,16 @@
   --hairline: rgba(0, 0, 0, 0.05);
   --text: #161d2b;
   --text-muted: #495b7a;
-  --text-hint: #5f6f8a; /* field descriptions; without this they fell back to Velvet Geode lilac */
-  --text-dim: #7b8ea8;
+  --text-hint: #57667f; /* field descriptions; #5f6f8a was 4.3:1 on the page background */
+  --text-dim: #566376; /* #7b8ea8 was 3.4:1 even on white */
   --text-sidebar: #ffffff;
-  --accent: #2a75bb;
+  --accent: #2568a6; /* #2a75bb was 4.1:1 on the open tab */
   --accent-glow: rgb(from var(--accent) r g b / 0.14);
-  --accent2: var(--brand-secondary);
+  --accent2: #177a2e; /* text green; the bright brand green #22cc44 was 1.8:1. Gradients keep it */
   --accent3: var(--brand-tertiary);
-  --success: #228c39;
+  --success: #177a2e; /* #228c39 was 3.9:1 on its own tint, #187f30 4.3:1 on the grey page */
   --success-bg: rgb(34 140 57 / 0.08);
-  --danger: #df0000;
+  --danger: #c60000; /* #df0000 was 3.8:1 on error callouts */
   --danger-bg: rgb(196 48 48 / 0.08);
   --warn: #b04a00;
   --warn-bg: rgb(232 96 0 / 0.12);
@@ -344,7 +352,7 @@
   --scrollbar-thumb: rgb(255 203 5 / .6);
   --scrollbar-thumb-hover: rgb(255 203 5 / .9);
   --scrollbar-arrow: rgb(227 53 13 / .75);
-  --brand-sub-color: rgba(255, 203, 5, 0.8);
+  --brand-sub-color: #ffcb05; /* was 80% yellow, 4.1:1 on the red sidebar */
   --brand-muted: #ffcb05;
 }
 
@@ -400,12 +408,13 @@
 [data-skin="victory-road"][data-theme="light"] textarea.form { background: var(--bg-subtle); }
 [data-skin="victory-road"][data-theme="light"] select { background: #ffffff; }
 [data-skin="victory-road"][data-theme="light"] { --filter-input-bg: #ffffff; }
-[data-skin="victory-road"][data-theme="light"] .link { color: #2a75bb; }
+[data-skin="victory-road"][data-theme="light"] .link { color: #2568a6; }
 [data-skin="victory-road"][data-theme="light"] .link:hover { color: #b71c1c; }
 [data-skin="victory-road"][data-theme="light"] .pg-link.active { background: #2a75bb; border-color: #2a75bb; }
 [data-skin="victory-road"][data-theme="light"] .todo-toggle { background: #3a3a3a; color: #ffcb05; border-bottom-color: #505050; }
 [data-skin="victory-road"][data-theme="light"] .todo-toggle-sigil,
-[data-skin="victory-road"][data-theme="light"] .todo-toggle-title { color: #ffcb05; }
+[data-skin="victory-road"][data-theme="light"] .todo-toggle-title,
+[data-skin="victory-road"][data-theme="light"] .todo-chev { color: #ffcb05; }
 [data-skin="victory-road"][data-theme="light"] .btn-ghost { background: #ffffff; border-color: var(--border); color: var(--text-muted); }
 [data-skin="victory-road"][data-theme="light"] .btn-secondary       { background: #2b2b2b; color: #ffffff; }
 [data-skin="victory-road"][data-theme="light"] .btn-secondary:hover { background: #454545; }
@@ -432,14 +441,22 @@
 
 [data-skin="victory-road"][data-theme="light"] .panel-header { background: #b71c1c; border-bottom: 3px solid #2b2b2b; }
 [data-skin="victory-road"][data-theme="light"] .bulk { background: #3a3a3a; color: #ffffff; border-color: #555555; }
+[data-skin="victory-road"][data-theme="light"] .bulk > span,
+[data-skin="victory-road"][data-theme="light"] .bulk .bulk-to,
+[data-skin="victory-road"][data-theme="light"] .bulk .form-check { color: #ffffff; }
 [data-skin="victory-road"][data-theme="light"] .card-head { border-bottom: 3px solid #2b2b2b; }
 [data-skin="victory-road"][data-theme="light"] .panel-header .panel-header-title { color: #fff; }
 [data-skin="victory-road"][data-theme="light"] .panel-header .panel-header-sub   { color: #ffdf6b; }
+[data-skin="victory-road"][data-theme="light"] .panel-header .link,
+[data-skin="victory-road"][data-theme="light"] .panel-header .toggle-label { color: #ffffff; }
+[data-skin="victory-road"][data-theme="light"] .panel-header .link:hover { color: #ffcb05; }
 [data-skin="victory-road"][data-theme="light"] .panel-header .panel-header-icon {
   background: #fff;
   color: var(--brand-primary);
 }
-[data-skin="victory-road"][data-theme="light"] .chevron-head { background: #8c8c8c; color: #ffffff; border-bottom-color: #787878; }
+[data-skin="victory-road"][data-theme="light"] .chevron-head { background: #8c8c8c; color: #161d2b; border-bottom-color: #787878; } /* dark text like its titles; white was 3.4:1 */
+[data-skin="victory-road"][data-theme="light"] .chevron-head-sub { color: #1f2530; }
+[data-skin="victory-road"][data-theme="light"] .chevron-head code { color: #161d2b; background: rgb(255 255 255 / 0.35); }
 
 [data-skin="victory-road"][data-theme="light"] .data-table th .sort-th.sort-active,
 [data-skin="victory-road"][data-theme="light"] .data-table th .sort-th:hover { color: #ffffff; }
@@ -458,9 +475,9 @@
   --text-hint: #8593a8;
   --text-dim: #5f728f;
   --text-sidebar: #cbd6e6;
-  --accent: #f15532;
+  --accent: #f26646; /* #f15532 was 4.3:1 on the open tab inside a card */
   --accent-glow: rgb(from var(--accent) r g b / 0.22);
-  --accent2: #316cd9;
+  --accent2: #6792e3; /* links; #316cd9 was 3.4:1. The active page number keeps #316cd9 */
   --accent3: #ffcb05;
   --success: #4dad5b;
   --success-bg: rgb(77 173 91 / 0.1);
@@ -499,18 +516,19 @@
   --stat-hover-shadow: 0 16px 56px rgba(0, 0, 0, 0.7), 0 0 32px rgb(227 53 13 / 0.2), 0 0 48px rgb(49 108 217 / 0.1);
   --filter-input-bg: #414752;
   --filter-input-color: var(--text);
-  --brand-sub-color: #5f728f;
+  --brand-sub-color: #6b7d97; /* #5f728f was 4.0:1 */
 }
 
 [data-skin="victory-road"][data-theme="dark"] .btn-secondary:hover { background: #b0280a; }
 [data-skin="victory-road"][data-theme="dark"] .sidebar { --sidebar-label-color: #f15532; }
+[data-skin="victory-road"][data-theme="dark"] .pg-link.active { background: #316cd9; border-color: #316cd9; }
 
 /* Every badge in this mode has its own color; TFL, TAFL and Redirect step outside the palette where they have to */
-[data-skin="victory-road"][data-theme="dark"] .badge-info2 { background: rgb(255 155 74 / 0.12); color: #ff9b4a; border-color: rgb(255 155 74 / 0.3); }
-[data-skin="victory-road"][data-theme="dark"] .badge-info3 { background: rgb(34 211 238 / 0.12); color: #22d3ee; border-color: rgb(34 211 238 / 0.3); }
-[data-skin="victory-road"][data-theme="dark"] .badge-tfl { background: rgb(192 132 252 / 0.12); color: #c084fc; border-color: rgb(192 132 252 / 0.3); }
-[data-skin="victory-road"][data-theme="dark"] .badge-tafl { background: rgb(249 168 212 / 0.12); color: #f9a8d4; border-color: rgb(249 168 212 / 0.3); }
-[data-skin="victory-road"][data-theme="dark"] .badge-redirect { background: rgb(226 232 240 / 0.12); color: #e2e8f0; border-color: rgb(226 232 240 / 0.3); }
+[data-skin="victory-road"][data-theme="dark"] .badge-info2 { background: color-mix(in srgb, rgb(255 155 74) 12%, var(--tint-base)); color: #ff9b4a; border-color: rgb(255 155 74 / 0.3); }
+[data-skin="victory-road"][data-theme="dark"] .badge-info3 { background: color-mix(in srgb, rgb(34 211 238) 12%, var(--tint-base)); color: #22d3ee; border-color: rgb(34 211 238 / 0.3); }
+[data-skin="victory-road"][data-theme="dark"] .badge-tfl { background: color-mix(in srgb, rgb(192 132 252) 12%, var(--tint-base)); color: #c084fc; border-color: rgb(192 132 252 / 0.3); }
+[data-skin="victory-road"][data-theme="dark"] .badge-tafl { background: color-mix(in srgb, rgb(249 168 212) 12%, var(--tint-base)); color: #f9a8d4; border-color: rgb(249 168 212 / 0.3); }
+[data-skin="victory-road"][data-theme="dark"] .badge-redirect { background: color-mix(in srgb, rgb(226 232 240) 12%, var(--tint-base)); color: #e2e8f0; border-color: rgb(226 232 240 / 0.3); }
 /* The warning button and alert edge came from the cyan brand color; yellow like the warning text */
 [data-skin="victory-road"][data-theme="dark"] .btn-warning { border-color: rgb(255 203 5 / 0.35); }
 [data-skin="victory-road"][data-theme="dark"] .btn-warning:hover { background: rgb(255 203 5 / 0.2); }
@@ -551,21 +569,21 @@
   --hairline: rgba(74, 52, 38, 0.06);
   --text: #2b2521;
   --text-muted: #61554c;
-  --text-hint: #7a6a5c; /* field descriptions; without this they fell back to Velvet Geode lilac */
+  --text-hint: #736457; /* field descriptions; #7a6a5c was 4.2:1 on the page background */
   --text-dim: #6b5440;
   --text-sidebar: #e0dcd9;
-  --accent: var(--brand-primary);
+  --accent: #0058de; /* the brand blue #0066ff was 3.9:1 on the open tab; gradients keep it */
   --accent-glow: rgb(from var(--accent) r g b / 0.22);
-  --accent2: #9a6a1f;
+  --accent2: #7b5519; /* #9a6a1f was 3.8:1 on the page background */
   --accent3: #8f5f1a;
   --section-label-color: #8f5f1a;
-  --success: #228c39;
+  --success: #1b6f2d; /* #228c39 was 3.8:1 on its own tint, #1e7a32 4.4:1 on the page */
   --success-bg: rgb(34 140 57 / 0.08);
-  --danger: #c43030;
+  --danger: #b32c2c; /* #c43030 was 4.0:1 on error callouts */
   --danger-bg: rgb(196 48 48 / 0.08);
   --warn: #8a5a12;
   --warn-bg: rgb(224 168 67 / 0.12);
-  --upcoming: #a85d06;
+  --upcoming: #9b5606; /* the Upcoming pill; #a85d06 was 4.1:1. The solid Upcoming badge keeps #a85d06 */
   --shadow: 0 4px 24px rgba(43, 37, 33, 0.1), 0 1px 4px rgba(43, 37, 33, 0.06);
   --shadow-lg: 0 16px 56px rgba(43, 37, 33, 0.14), 0 4px 12px rgba(43, 37, 33, 0.08);
   --glow: 0 0 0 2px rgb(61 139 255 / 0.45), 0 0 16px rgb(0 102 255 / 0.28);
@@ -595,6 +613,7 @@
 }
 
 [data-skin="the-force"][data-theme="light"] .sidebar {
+  --brand-sub-color: #e6bcb3; /* the site name; 4.0:1 at the bottom of the sidebar */
   --accent: #4d94ff;
   --accent3: var(--brand-tertiary);
   --sidebar-label-color: #e0a843;
@@ -669,7 +688,7 @@
   --text-sidebar: #e0d7d3;
   --accent: #ef5b5b;
   --accent-glow: rgb(from var(--accent) r g b / 0.2);
-  --accent2: #c2410c;
+  --accent2: #cd6439; /* links; #c2410c was 3.6:1. Buttons and the active page number keep #c2410c */
   --accent3: #ffffff;
   --section-label-color: #ff7a3d;
   --success: #5dd599;
@@ -694,7 +713,7 @@
   --card-head-bg: linear-gradient(100deg, #4a1212 0%, #5a1c0e 55%, #6b2a0c 100%);
   --card-head-color: #fff1ea;
   --card-head-sub-color: #ffc9a8;
-  --table-head-bg: #4a1712;
+  --table-head-bg: #000000; /* Vader black, set apart from the red card head and the table body; was #4a1712 */
   --table-head-color: #ffd9c4;
   --welcome-bg: linear-gradient(135deg, #1a1516 0%, #151112 100%);
   --welcome-border: #321a16;
@@ -706,9 +725,9 @@
   --badge-info-bg: rgb(192 132 252 / 0.12);
   --badge-info-color: #c084fc;
   --badge-info-border: rgb(192 132 252 / 0.3);
-  --filter-input-bg: #1f1919;
+  --filter-input-bg: #000000; /* black search and filter boxes; was #1f1919 */
   --filter-input-color: var(--text);
-  --btn-secondary-bg: var(--accent2);
+  --btn-secondary-bg: #c2410c; /* was var(--accent2); the lighter link orange would leave white text at 3.8:1 */
   --btn-tertiary-bg: var(--text-dim);
   --btn-tertiary-color: var(--bg);
   --saber: #ff2a2a;
@@ -718,6 +737,7 @@
 }
 
 [data-skin="the-force"][data-theme="dark"] .sidebar {
+  --brand-sub-color: #f0b0a8; /* the site name; 3.7:1 over the lava glow */
   --sidebar-label-color: #ff7a3d;
   --danger: #ff9e9e;
   background:
@@ -726,6 +746,7 @@
     #050506;
 }
 [data-skin="the-force"][data-theme="dark"] .mig-topbar { background: #050506; }
+[data-skin="the-force"][data-theme="dark"] .pg-link.active { background: #c2410c; border-color: #c2410c; }
 [data-skin="the-force"][data-theme="dark"] .sidebar .sidebar-label::after { background: linear-gradient(to right, rgb(255 122 61 / 0.4), transparent); }
 
 [data-skin="the-force"][data-theme="dark"] .sidebar .badge-pending { background: rgb(255 42 42 / 0.14); color: #ff8a8a; border-color: rgb(255 42 42 / 0.5); box-shadow: 0 0 8px rgb(255 42 42 / 0.3); }
@@ -735,6 +756,7 @@
 [data-skin="the-force"][data-theme="dark"] .panel-header { background: linear-gradient(100deg, #4a1212 0%, #5a1c0e 55%, #6b2a0c 100%); box-shadow: inset 0 1px 0 rgb(255 160 110 / 0.16); border-bottom-color: rgb(255 90 31 / 0.6); }
 [data-skin="the-force"][data-theme="dark"] .panel-header .panel-header-sub { color: #ffc9a8; }
 [data-skin="the-force"][data-theme="dark"] .data-table th { border-bottom-color: rgb(255 90 31 / 0.5); }
+[data-skin="the-force"][data-theme="dark"] .bulk { background: #000000; } /* black like the table head row */
 
 [data-skin="the-force"][data-theme="dark"] .data-table th .sort-th.sort-active,
 [data-skin="the-force"][data-theme="dark"] .data-table th .sort-th:hover { color: #ff9a66; }
@@ -744,11 +766,11 @@
 [data-skin="the-force"][data-theme="dark"] .stat-card:nth-child(2)::before { box-shadow: 0 2px 14px rgb(255 90 31 / 0.55); }
 [data-skin="the-force"][data-theme="dark"] .stat-card:nth-child(3)::before { box-shadow: 0 2px 14px rgb(255 140 26 / 0.5); }
 /* Every badge in this mode has its own color; TFL, TAFL and Redirect step outside the palette where they have to */
-[data-skin="the-force"][data-theme="dark"] .badge-info2 { background: rgb(250 204 21 / 0.12); color: #facc15; border-color: rgb(250 204 21 / 0.3); }
-[data-skin="the-force"][data-theme="dark"] .badge-info3 { background: rgb(233 207 158 / 0.12); color: #e9cf9e; border-color: rgb(233 207 158 / 0.3); }
-[data-skin="the-force"][data-theme="dark"] .badge-tfl { background: rgb(125 211 252 / 0.12); color: #7dd3fc; border-color: rgb(125 211 252 / 0.3); }
-[data-skin="the-force"][data-theme="dark"] .badge-tafl { background: rgb(244 114 182 / 0.12); color: #f472b6; border-color: rgb(244 114 182 / 0.3); }
-[data-skin="the-force"][data-theme="dark"] .badge-redirect { background: rgb(163 230 53 / 0.12); color: #a3e635; border-color: rgb(163 230 53 / 0.3); }
+[data-skin="the-force"][data-theme="dark"] .badge-info2 { background: color-mix(in srgb, rgb(250 204 21) 12%, var(--tint-base)); color: #facc15; border-color: rgb(250 204 21 / 0.3); }
+[data-skin="the-force"][data-theme="dark"] .badge-info3 { background: color-mix(in srgb, rgb(233 207 158) 12%, var(--tint-base)); color: #e9cf9e; border-color: rgb(233 207 158 / 0.3); }
+[data-skin="the-force"][data-theme="dark"] .badge-tfl { background: color-mix(in srgb, rgb(125 211 252) 12%, var(--tint-base)); color: #7dd3fc; border-color: rgb(125 211 252 / 0.3); }
+[data-skin="the-force"][data-theme="dark"] .badge-tafl { background: color-mix(in srgb, rgb(244 114 182) 12%, var(--tint-base)); color: #f472b6; border-color: rgb(244 114 182 / 0.3); }
+[data-skin="the-force"][data-theme="dark"] .badge-redirect { background: color-mix(in srgb, rgb(163 230 53) 12%, var(--tint-base)); color: #a3e635; border-color: rgb(163 230 53 / 0.3); }
 /* The To Do count is filled with the danger color, which is lighter now; keep it on the deep Sith red */
 [data-skin="the-force"][data-theme="dark"] #todo-total-badge { background: #c42020; border-color: #c42020; }
 /* The warning button and alert edge came from the grey brand color; lava orange like the warning text */
@@ -802,19 +824,19 @@
   --text-muted: #63476e;
   --text-dim: #9472a0;
   --text-sidebar: #f0e0ff;
-  --accent: #c03a7c;
+  --accent: #b83877; /* #c03a7c was 4.3:1 on the sorted table header */
   --accent-glow: rgb(from var(--accent) r g b / 0.13);
   --accent2: #8a3b9e;
   --accent3: #2a7a33;
-  --success: #228c39;
+  --success: #1a7431; /* the Current badge's green; #228c39 was 3.9:1 on its own tint */
   --success-bg: rgb(34 140 57 / 0.08);
-  --danger: #c43030;
+  --danger: #af2b2b; /* text only: #c43030 was 3.9:1 on its 22% tint; backgrounds keep #c43030 */
   --danger-bg: rgb(196 48 48 / 0.08);
   --warn: #b03d08;
   --warn-bg: rgb(234 88 12 / 0.14);
   --table-head-color: #7a4aa0;
   --upcoming: #3f3fc2;
-  --pending: #8a5a00;
+  --pending: #b04500; /* sunset orange: the mustard #8a5a00 passed but looked washed out */
   --shadow: 0 4px 24px rgba(214, 71, 138, 0.09), 0 1px 8px rgba(180, 130, 8, 0.05);
   --shadow-lg: 0 16px 56px rgba(214, 71, 138, 0.12), 0 4px 16px rgba(180, 130, 8, 0.06);
   --glow: 0 0 0 3px rgb(214 71 138 / 0.14);
@@ -828,46 +850,59 @@
   --topbar-bg: linear-gradient(180deg, #fffef9 0%, #fdf5fb 100%);
   --topbar-shadow: 0 4px 16px rgba(30, 10, 46, 0.07), 0 1px 0 rgba(214, 71, 138, 0.2), 0 2px 12px rgba(180, 130, 8, 0.05);
   --card-head-bg: linear-gradient(135deg, #e4d0ff 0%, #ffd4ea 60%, #fff4d8 100%);
+  --card-head-color: #7b3fa0; /* the panel headers' purple; the muted lilac was 3.7:1 at the lilac end */
   --welcome-bg: linear-gradient(135deg, #fffef0 0%, #fef4ff 55%, #fef0f8 100%);
   --welcome-border: #e8c8da;
   --welcome-blush: radial-gradient(circle at top right, rgb(252 163 17 / 0.15) 0%, rgb(214 71 138 / 0.1) 45%, rgb(138 59 158 / 0.05) 75%, transparent 90%);
   --brand-gradient: linear-gradient(135deg, #f6c95c 0%, #ff9abc 50%, #e0c2ff 100%);
   --link-hover-color: #2e8b3a;
-  --text-muted: #9060b8;
+  --text-muted: #8155a6; /* #9060b8 was 4.1:1 on the pink outline buttons, pills, panels and code boxes */
+  --filter-input-bg: #fffafd;    /* a lighter blush for search and filter boxes */
+  --filter-input-color: #8e5fb6; /* close to the original #9060b8, just enough to pass on the lighter box */
   --btn-primary-bg: var(--accent);
   --btn-tertiary-bg: #ffbc7f;
-  --btn-secondary-bg: #c48add;
+  --btn-secondary-bg: #8f65a1; /* a deeper lilac: white on #c48add was 2.6:1 */
   --scrollbar-thumb: rgb(214 71 138 / .35);
   --scrollbar-thumb-hover: rgb(214 71 138 / .58);
   --scrollbar-arrow: rgb(214 71 138 / .6);
 }
 
-[data-skin="floating-lights"][data-theme="light"] .panel-header { background: linear-gradient(135deg, #7b3fa0 0%, #a66cc9 100%); border-bottom-color: transparent; }
+[data-skin="floating-lights"][data-theme="light"] .panel-header { background: linear-gradient(135deg, #7b3fa0 0%, #9150b5 100%); border-bottom-color: transparent; } /* end was #a66cc9: white text there was 4.0:1 */
+[data-skin="floating-lights"][data-theme="light"] .panel-header .toggle-label { color: #ffffff; }
+[data-skin="floating-lights"][data-theme="light"] .panel-header .link { color: #ffffff; border-bottom-color: #ffd166; }
+[data-skin="floating-lights"][data-theme="light"] .panel-header .link:hover { color: #ffffff; border-bottom-color: #ffffff; }
 [data-skin="floating-lights"][data-theme="light"] .panel-header .panel-header-title { color: #ffffff; }
 [data-skin="floating-lights"][data-theme="light"] .panel-header .panel-header-sub   { color: rgba(255, 255, 255, 0.85); }
 [data-skin="floating-lights"][data-theme="light"] .panel-header .panel-header-icon { background: rgba(255, 255, 255, 0.22); color: #ffd166; }
 
-[data-skin="floating-lights"][data-theme="light"] .btn-tertiary { background: #ffe0d6; color: #b8503f; border-color: #f5b8a8; }
+[data-skin="floating-lights"][data-theme="light"] .btn-tertiary { background: #ffe0d6; color: #a74939; border-color: #f5b8a8; }
 [data-skin="floating-lights"][data-theme="light"] .btn-tertiary:hover { background: #ffc9ba; border-color: #e89578; color: #7a2e1e; }
 
-[data-skin="floating-lights"][data-theme="light"] .btn-secondary:hover { background: color-mix(in srgb, #c48add 75%, #fff); }
-[data-skin="floating-lights"][data-theme="light"] .badge-inactive { background: rgb(95 90 107 / 0.12); color: #5f5a6b; border-color: rgb(95 90 107 / 0.3); }
+[data-skin="floating-lights"][data-theme="light"] .btn-secondary:hover { background: color-mix(in srgb, #8f65a1 85%, #000); } /* darker, not lighter: white text stays at 6:1 */
+[data-skin="floating-lights"][data-theme="light"] .badge-inactive { background: color-mix(in srgb, #ffb38a 30%, var(--tint-base)); color: #9a4a33; border-color: #f7c2a6; } /* peach instead of grey */
 [data-skin="floating-lights"][data-theme="light"] .badge-info   { background: #fde0ee; color: #a0285a; border-color: #f5a8cc; }
 [data-skin="floating-lights"][data-theme="light"] .badge-info2  { background: #ece0f8; color: #6a2a9e; border-color: #c4a0e0; }
-[data-skin="floating-lights"][data-theme="light"] .badge-info3 { background: rgb(10 110 110 / 0.12); color: #0a6e6e; border-color: rgb(10 110 110 / 0.3); }
-[data-skin="floating-lights"][data-theme="light"] .badge-current { background: rgb(26 116 49 / 0.12); color: #1a7431; border-color: rgb(26 116 49 / 0.3); }
-[data-skin="floating-lights"][data-theme="light"] .badge-tfl { background: rgb(3 105 161 / 0.12); color: #0369a1; border-color: rgb(3 105 161 / 0.3); }
-[data-skin="floating-lights"][data-theme="light"] .badge-tafl { background: rgb(139 69 19 / 0.12); color: #8b4513; border-color: rgb(139 69 19 / 0.3); }
-[data-skin="floating-lights"][data-theme="light"] .badge-redirect { background: #c2410c; color: #ffffff; border-color: #c2410c; }
+[data-skin="floating-lights"][data-theme="light"] .badge-info3 { background: color-mix(in srgb, rgb(10 110 110) 12%, var(--tint-base)); color: #0a6e6e; border-color: rgb(10 110 110 / 0.3); }
+[data-skin="floating-lights"][data-theme="light"] .badge-current { background: color-mix(in srgb, rgb(26 116 49) 12%, var(--tint-base)); color: #1a7431; border-color: rgb(26 116 49 / 0.3); }
+/* TFL and TAFL split the brand gradient: TAFL takes the warm gold-to-pink, TFL the lilac-to-night-sky */
+[data-skin="floating-lights"][data-theme="light"] .badge-tfl { background: linear-gradient(135deg, #d4c2ff, #a9dcff); color: #1f2a5c; border-color: #a9b9f2; }
+[data-skin="floating-lights"][data-theme="light"] .badge-tafl { background: linear-gradient(135deg, #ffd28a, #ffa8c5); color: #5a1840; border-color: #f5a0b8; }
+/* Pending counts are little lit lanterns: gold with a soft glow */
+[data-skin="floating-lights"][data-theme="light"] .badge-pending { background: #ffd166; color: #4a1d5e; border-color: #f2b632; box-shadow: 0 0 8px rgb(255 202 40 / 0.5); }
+[data-skin="floating-lights"][data-theme="light"] .todo-toggle { border-left-color: #f2b632; }
+[data-skin="floating-lights"][data-theme="light"] .badge-redirect { background: color-mix(in srgb, rgb(234 88 12) 16%, var(--tint-base)); color: #b03d08; border-color: rgb(234 88 12 / 0.4); } /* tinted like Active and Dead, not solid */
 [data-skin="floating-lights"][data-theme="light"] #todo-total-badge { background: #c43030; color: #ffffff; border-color: #c43030; }
 /* Warnings: a stronger orange, with a solid warning button; the warning callout's title is Pascal green */
 [data-skin="floating-lights"][data-theme="light"] .btn-warning { background: #c2410c; color: #ffffff; border-color: #c2410c; }
 [data-skin="floating-lights"][data-theme="light"] .btn-warning:hover { background: #a8370a; color: #ffffff; border-color: #a8370a; }
 [data-skin="floating-lights"][data-theme="light"] .alert-warning { border-color: rgb(234 88 12 / 0.45); }
 [data-skin="floating-lights"][data-theme="light"] .callout-warn { border-color: rgb(234 88 12 / 0.45); }
-[data-skin="floating-lights"][data-theme="light"] .callout-warn strong { color: #2a7a33; }
+[data-skin="floating-lights"][data-theme="light"] .callout-warn strong { color: #297832; }
 
-[data-skin="floating-lights"][data-theme="light"] .badge-error,
+[data-skin="floating-lights"][data-theme="light"] .badge-error {
+  background:   color-mix(in srgb, rgb(196 48 48) 22%, var(--tint-base));
+  border-color: rgb(196 48 48 / 0.42);
+}
 [data-skin="floating-lights"][data-theme="light"] .alert-error {
   background:   rgb(196 48 48 / 0.22);
   border-color: rgb(196 48 48 / 0.42);
@@ -878,6 +913,7 @@
 }
 
 [data-skin="floating-lights"][data-theme="light"] .sidebar {
+  --brand-sub-color: #f6cde6; /* the site name; 3.7:1 near the bottom */
   --accent: #ffd166;
   --text-dim: #efe0f4;
   --danger: #ffb3c1;
@@ -893,6 +929,7 @@
 [data-skin="floating-lights"][data-theme="light"] .sidebar { background: linear-gradient(175deg, #7a489a 0%, #5a2878 60%, #441a62 100%); }
 [data-skin="floating-lights"][data-theme="light"] .mig-topbar { background: linear-gradient(175deg, #7a489a 0%, #5a2878 60%, #441a62 100%); }
 [data-skin="floating-lights"][data-theme="light"] .sidebar .user-star::before { background: rgb(252 163 17 / 0.28); }
+[data-skin="floating-lights"][data-theme="light"] .sidebar .badge-pending { background: #ffd166; color: #4a1d5e; border-color: #f2b632; box-shadow: 0 0 10px rgb(255 209 102 / 0.6); }
 [data-skin="floating-lights"][data-theme="light"] .sidebar .sidebar-label::after { background: linear-gradient(to right, rgb(246 201 92 / 0.6), transparent); }
 
 [data-skin="floating-lights"][data-theme="dark"] {
@@ -953,16 +990,18 @@
 [data-skin="floating-lights"][data-theme="dark"] .btn-secondary:hover { background: color-mix(in srgb, #d884cb 75%, #fff); }
 
 /* Every badge in this mode has its own color; TFL, TAFL and Redirect step outside the palette where they have to */
-[data-skin="floating-lights"][data-theme="dark"] .badge-info2 { background: rgb(253 224 71 / 0.12); color: #fde047; border-color: rgb(253 224 71 / 0.3); }
-[data-skin="floating-lights"][data-theme="dark"] .badge-info3 { background: rgb(192 132 252 / 0.12); color: #c084fc; border-color: rgb(192 132 252 / 0.3); }
-[data-skin="floating-lights"][data-theme="dark"] .badge-tfl { background: rgb(45 212 191 / 0.12); color: #2dd4bf; border-color: rgb(45 212 191 / 0.3); }
-[data-skin="floating-lights"][data-theme="dark"] .badge-tafl { background: rgb(163 230 53 / 0.12); color: #a3e635; border-color: rgb(163 230 53 / 0.3); }
+[data-skin="floating-lights"][data-theme="dark"] .badge-info2 { background: color-mix(in srgb, rgb(253 224 71) 12%, var(--tint-base)); color: #fde047; border-color: rgb(253 224 71 / 0.3); }
+[data-skin="floating-lights"][data-theme="dark"] .badge-info3 { background: color-mix(in srgb, rgb(192 132 252) 12%, var(--tint-base)); color: #c084fc; border-color: rgb(192 132 252 / 0.3); }
+[data-skin="floating-lights"][data-theme="dark"] .badge-tfl { background: color-mix(in srgb, rgb(45 212 191) 12%, var(--tint-base)); color: #2dd4bf; border-color: rgb(45 212 191 / 0.3); }
+[data-skin="floating-lights"][data-theme="dark"] .badge-tafl { background: color-mix(in srgb, rgb(163 230 53) 12%, var(--tint-base)); color: #a3e635; border-color: rgb(163 230 53 / 0.3); }
 /* The warning button and alert edge came from the green brand color; lantern peach instead */
 [data-skin="floating-lights"][data-theme="dark"] .btn-warning { border-color: rgb(255 188 128 / 0.35); }
 [data-skin="floating-lights"][data-theme="dark"] .btn-warning:hover { background: rgb(255 188 128 / 0.2); }
 [data-skin="floating-lights"][data-theme="dark"] .alert-warning { border-color: rgb(255 188 128 / 0.35); }
 
 [data-skin="floating-lights"][data-theme="dark"] .sidebar {
+  --brand-sub-color: #e0aed0; /* the site name; 3.7:1 */
+  --text-dim: #949cca; /* the search placeholder and "No pages found"; #8790c4 was 4.0:1 near the top */
   --text-sidebar: #f0d9ec;
   --sidebar-label-color: #eda8cf;
   --nav-hover-bg: #6e1f52;
@@ -976,6 +1015,9 @@
 [data-skin="floating-lights"][data-theme="dark"] .sidebar .sidebar-label::after { background: linear-gradient(to right, rgb(232 121 158 / 0.4), transparent); }
 /* Sidebar counts are little lit lanterns: Lantern Glow's peach with a soft glow, instead of the default orange */
 [data-skin="floating-lights"][data-theme="dark"] .sidebar .badge-pending { background: rgb(255 188 128 / 0.16); color: #ffcf9e; border-color: rgb(255 188 128 / 0.45); box-shadow: 0 0 8px rgb(255 188 128 / 0.25); }
+[data-skin="floating-lights"][data-theme="dark"] .filter-panel input::placeholder { color: #8f98c8; } /* #8790c4 was 4.2:1 on the filter box */
+/* The To Do total is a lit coral lantern; the tinted red was too dim on the dark card head */
+[data-skin="floating-lights"][data-theme="dark"] #todo-total-badge { background: #ff8a80; color: #3a0d1a; border-color: #ff8a80; box-shadow: 0 0 10px rgb(255 138 128 / 0.5); }
 
 [data-skin="floating-lights"][data-theme="dark"] .luster-glow::before {
   animation: lantern-flicker 5s ease-in-out infinite;

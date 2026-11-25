@@ -284,7 +284,7 @@ $showDragHint = isset($typeTabs[$filter_type])
         </select>
       </div>
       <span id="wl-move-to-wrap" style="display:none;align-items:center;gap:.5rem">
-        <span style="font-size:var(--fs-sm);color:var(--text-muted)">to:</span>
+        <span class="bulk-to">to:</span>
         <div class="select-wrap">
           <select name="move_to_type" class="select-xs">
             <?php if ($filter_type !== 'wanted'): ?>

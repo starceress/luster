@@ -99,7 +99,7 @@
   --nav-hover-color: var(--accent);
   --nav-hover-icon-color: var(--accent);
   --nav-hover-icon-glow: drop-shadow(0 0 6px rgb(from var(--brand-primary) r g b / 0.45));
-  --sidebar-label-color: rgb(from var(--brand-primary) r g b / 0.35);
+  --sidebar-label-color: rgb(from var(--brand-primary) r g b / 0.75); /* 0.35 left MANAGE / TOOLS / ADMIN at 2:1 */
   --link-hover-color: var(--accent3);
   --card-head-sub-color: var(--text-dim);
   --btn-secondary-color: #fff;
@@ -107,12 +107,13 @@
   --badge-info-bg: rgb(from var(--brand-secondary) r g b / .12);
   --badge-info-color: var(--brand-secondary);
   --badge-info-border: rgb(from var(--brand-secondary) r g b / .25);
+  --tint-base: var(--bg-card); /* badges and tinted buttons mix their tint into this, so a darker strip behind them can't show through */
   --table-head-bg: var(--bg-elevated);
   --table-head-color: var(--text-muted);
   --filter-input-color: inherit;
   --bulk-bg: var(--bg-subtle);
   --todo-toggle-bg: var(--bg-subtle);
-  --brand-sub-color: rgb(from var(--brand-muted) r g b / 0.45);
+  --brand-sub-color: rgb(from var(--brand-muted) r g b / 0.65); /* the site name in the sidebar; 0.45 was 3:1 */
   --nav-search-bg: rgba(255,255,255,0.04);
   --nav-search-bg-focus: rgba(255,255,255,0.07);
   --nav-search-border: rgba(255,255,255,0.07);
@@ -139,7 +140,7 @@
   --text: #372c70;
   --text-muted: #64599b;
   --text-dim: #6a5a96;
-  --text-hint: #7767a4;
+  --text-hint: #67598e; /* #7767a4 was 4.3:1 on the page background */
   --accent: #c00261;
   --accent-glow: rgb(from var(--accent) r g b / 0.1);
   --accent2: #016f62;
@@ -211,6 +212,13 @@
   --upcoming: #a5b4fc; /* Upcoming badges and pills; the base #6366f1 was 3.4:1. Bundled skins set their own */
 }
 
+/* Velvet Geode dark only: typed text in filter boxes, a step up from the muted #9587c4 (4.0:1).
+   Set here rather than in the dark block so the other dark skins keep their own. */
+:root:not([data-skin])[data-theme="dark"] {
+  --filter-input-color: #9f92ca;
+}
+
 .sidebar {
   --pending: #f97316;
+  --tint-base: transparent; /* sidebar badges stay see-through on the dark sidebar */
 }
