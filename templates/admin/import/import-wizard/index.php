@@ -44,10 +44,10 @@ $b = rtrim(View::e($base_url), '/');
   </div>
 </div>
 
-<div class="callout callout-info"><?= View::icon('notes') ?> <strong>Only moving members into one existing listing?</strong> <a href="<?= $b ?>/admin/import-members" class="link">Use the Members-Only Importer instead.</a></div>
+<div class="callout callout-info"><?= View::icon('notes') ?> <span><strong>Only moving members into one existing listing?</strong> Use the <a href="<?= $b ?>/admin/import-members" class="link">Members-Only Importer</a></span></div>
 
 <?php if ($import_show_fanatically ?? true): ?>
-<div class="callout callout-info"><?= View::icon('template') ?> <strong>Bringing over your Fanatically templates?</strong> They have their own importer, which takes a ZIP of your Fanatically folder: <a href="<?= $b ?>/admin/import/fanatically/templates" class="link">Import Fanatically Templates</a>.</div>
+<div class="callout callout-info"><?= View::icon('template') ?> <span><strong>Bringing over your Fanatically templates?</strong> They have their own importer: <a href="<?= $b ?>/admin/import/fanatically/templates" class="link">Fanatically Templates Importer</a></span></div>
 <?php endif; ?>
 
 <div class="stats-grid">

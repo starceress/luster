@@ -88,7 +88,7 @@ include LUSTER_BASE . '/templates/admin/_pagination.php'; ?>
   <div class="modal">
     <div class="modal-header">
       <h3 class="modal-title" id="flush-modal-title">Flush Error Logs</h3>
-      <button type="button" class="modal-close" aria-label="Close">&times;</button>
+      <button type="button" class="modal-close btn btn-quaternary btn-sm" aria-label="Close">&times; Close</button>
     </div>
     <div class="modal-body">
       <p>You are about to permanently delete all error log entries.</p>

@@ -822,7 +822,7 @@ $oldBodyE    = htmlspecialchars($old_body ?? '', ENT_QUOTES, 'UTF-8');
     <div class="modal modal--wide">
       <div class="modal-header">
         <h3 class="modal-title">Bulk Email Preview</h3>
-        <button type="button" class="modal-close" aria-label="Close">&times;</button>
+        <button type="button" class="modal-close btn btn-quaternary btn-sm" aria-label="Close">&times; Close</button>
       </div>
       <div class="modal-body">
         <div class="composer-block">
@@ -1034,7 +1034,7 @@ $oldBodyE    = htmlspecialchars($old_body ?? '', ENT_QUOTES, 'UTF-8');
     <div class="modal">
       <div class="modal-header">
         <h3 class="modal-title">Edit Template</h3>
-        <button type="button" class="modal-close" id="ct-edit-close" aria-label="Close">&times;</button>
+        <button type="button" class="modal-close btn btn-quaternary btn-sm" id="ct-edit-close" aria-label="Close">&times; Close</button>
       </div>
       <form method="POST" id="ct-edit-form"
             data-base-action="<?= $b ?>/admin/new-email-template/__ID__/update">

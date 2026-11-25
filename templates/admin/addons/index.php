@@ -90,11 +90,11 @@ $b = rtrim(View::e($base_url), '/');
     <div class="modal">
       <div class="modal-header">
         <h3 class="modal-title" id="addon-modal-title">Disable Add-on</h3>
-        <button type="button" class="modal-close" aria-label="Close">&times;</button>
+        <button type="button" class="modal-close btn btn-quaternary btn-sm" aria-label="Close">&times; Close</button>
       </div>
       <div class="modal-body">
         <p>You are about to disable <strong id="addon-modal-name"></strong>.</p>
-        <div class="callout callout-warn mt-sm">Its admin pages disappear, and its snippets stop showing content or accepting submissions. Nothing is deleted. Click Enable to bring everything back.</div>
+        <div class="callout callout-warn mt-sm">Its admin pages disappear, and its public pages and forms stop showing content and accepting submissions. <strong>No data is deleted.</strong> You can click "Enable" to bring everything back.</div>
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-danger" id="addon-modal-confirm">Disable</button>

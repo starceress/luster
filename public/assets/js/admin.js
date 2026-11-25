@@ -349,6 +349,25 @@ function showConfirmBar(anchorEl, message, onConfirm) {
   });
 }());
 
+// data-confirm-submit on one submit button: the same inline confirmation bar, for
+// that button only, so the form's other buttons (Save) still send at once. On Yes
+// the form is sent with that button as the one pressed, so its name and value go.
+document.addEventListener('click', function (e) {
+  var btn = e.target.closest('button[type="submit"][data-confirm-submit]');
+  if (!btn || !btn.form) return;
+  if (btn.dataset.confirmed === '1') { delete btn.dataset.confirmed; return; }
+  e.preventDefault();
+  showConfirmBar(btn, btn.dataset.confirmSubmit, function () {
+    btn.dataset.confirmed = '1';
+    if (btn.form.requestSubmit) {
+      delete btn.dataset.confirmed;
+      btn.form.requestSubmit(btn);
+    } else {
+      btn.click();
+    }
+  });
+});
+
 document.addEventListener('submit', function (e) {
   var form = e.target;
 
@@ -2088,22 +2107,15 @@ function lstrTodayIso() {
     var needsId = ['join','members','stats','update','reset','aff-apply','codes','codes-submit','contact','newsfeed','rules-gate'];
     if (needsId.indexOf(type) !== -1) {
       var lid = parseInt(vals.lid || (listings.length ? listings[0].id : 1), 10) || 1;
-      if (type === 'aff-apply') lines.push('// Enable in Admin → Listings → Edit → Affiliates');
-      if (type === 'newsfeed')  lines.push('// Requires Newsfeed add-on (Admin → Add-ons)');
       lines.push('$luster_fanlisting_id = ' + lid + ';');
     } else if (type === 'affiliates') {
       var aid = (vals.lid === '0' || vals.lid === '') ? 0 : (parseInt(vals.lid, 10) || (listings.length ? listings[0].id : 1));
-      lines.push('$luster_fanlisting_id = ' + aid + '; // 0 = collective affiliates');
+      lines.push('$luster_fanlisting_id = ' + aid + ';');
     } else if (type === 'aff-col') {
-      lines.push('$luster_fanlisting_id = 0; // collective affiliates');
+      lines.push('$luster_fanlisting_id = 0;');
       if (vals.per_page && vals.per_page !== '') lines.push('$luster_per_page      = ' + (parseInt(vals.per_page, 10) || 20) + ';');
-    } else if (type === 'col-aff-apply') {
-      lines.push('// Enable collective affiliate applications in Admin → Settings');
-      lines.push('$luster_fanlisting_id = 0; // collective affiliate application');
-    } else if (type === 'col-codes' || type === 'col-codes-submit') {
-      lines.push('$luster_fanlisting_id = 0; // collective codes');
-    } else if (type === 'adopt') {
-      lines.push('// Requires Adoption add-on (Admin → Add-ons)');
+    } else if (type === 'col-aff-apply' || type === 'col-codes' || type === 'col-codes-submit') {
+      lines.push('$luster_fanlisting_id = 0;');
     }
     // Type-specific options
     if (type === 'members') {
@@ -2178,19 +2190,10 @@ function lstrTodayIso() {
       lines.push('$luster_date_format = ' + phpStr(vals.date_format) + ';');
     }
     // Require line
-    if (type === 'kim' || type === 'kim-list' || type === 'kim-update' || type === 'kim-reset')
-                                lines.push('// Requires KIM List add-on (Admin → Add-ons)');
-    if (type === 'col-newsfeed') lines.push('// Requires Newsfeed add-on (Admin → Add-ons)');
-    if (type === 'wishlist')    lines.push('// Requires Wishlist add-on (Admin → Add-ons)');
-    if (type === 'latest')      lines.push('// Renders the listing with the most recent open date.');
-    if (type === 'random-joined') lines.push('// Renders one active, approved joined listing at random.');
-    if (type === 'latest-joined') lines.push('// Renders the joined listing with the most recent join date.');
     if (type === 'rules-gate') {
-      lines.push('// Requires Join Rules add-on (Admin -> Add-ons)');
       lines.push('$luster_return = true;');
       lines.push("$gate = require LUSTER_EMBED . '/rules-gate.php';");
       lines.push("if ($gate !== '') { echo $gate; return; }");
-      lines.push('// Fan has agreed -- show the join form:');
       lines.push('$luster_return = false;');
       lines.push("require LUSTER_EMBED . '/join.php';");
     } else {
@@ -2211,12 +2214,8 @@ function lstrTodayIso() {
         }
         lines.push('$luster_return = false;');
         selVars.forEach(function (v) {
-          var stmt = 'echo $' + v.name + ';';
-          var pad  = new Array(Math.max(2, 34 - stmt.length)).join(' ');
-          lines.push(stmt + pad + '// ' + v.label);
+          lines.push('echo $' + v.name + ';');
         });
-      } else {
-        lines.push('// Choose stats above to add display lines here.');
       }
     }
     lines.push('?>');
@@ -7182,6 +7181,7 @@ document.addEventListener('click', function (e) {
   var email   = d.affEmail   || '';
   var image   = d.affImage   || '';
   var listing = d.affListing || '';
+  var listingUrl = d.affListingUrl || '';
   var date    = d.affDate    || '';
   var msg     = d.affMsg     || '';
 
@@ -7198,7 +7198,7 @@ document.addEventListener('click', function (e) {
   if (elName)  elName.textContent  = name;
   if (elUrl)   elUrl.innerHTML     = url ? '<a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer" class="link">' + esc(url) + '</a>' : '<span class="text-dim">&mdash;</span>';
   if (elEmail) elEmail.innerHTML   = email ? '<a href="mailto:' + esc(email) + '" class="link">' + esc(email) + '</a>' : '<span class="text-dim">&mdash;</span>';
-  if (elListing) elListing.textContent = listing || '—';
+  if (elListing) elListing.innerHTML = !listing ? '&mdash;' : (listingUrl ? '<a href="' + esc(listingUrl) + '" class="link">' + esc(listing) + '</a>' : esc(listing));
   if (elDate)  elDate.textContent  = date || '—';
   if (elImage) {
     if (image) {
@@ -7254,6 +7254,7 @@ document.addEventListener('click', function (e) {
   var url     = d.appUrl     || '';
   var email   = d.appEmail   || '';
   var listing = d.appListing || '';
+  var listingUrl = d.appListingUrl || '';
   var date    = d.appDate    || '';
   var msg     = d.appMsg     || '';
 
@@ -7269,7 +7270,7 @@ document.addEventListener('click', function (e) {
   if (elName)    elName.textContent    = name;
   if (elUrl)     elUrl.innerHTML       = url ? '<a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer" class="link">' + esc(url) + '</a>' : '<span class="text-dim">&mdash;</span>';
   if (elEmail)   elEmail.innerHTML     = email ? '<a href="mailto:' + esc(email) + '" class="link">' + esc(email) + '</a>' : '<span class="text-dim">&mdash;</span>';
-  if (elListing) elListing.textContent = listing || '—';
+  if (elListing) elListing.innerHTML   = !listing ? '&mdash;' : (listingUrl ? '<a href="' + esc(listingUrl) + '" class="link">' + esc(listing) + '</a>' : esc(listing));
   if (elDate)    elDate.textContent    = date || '—';
   if (elBody)    elBody.textContent    = msg;
   var elMsgWrap = document.getElementById('adopt-app-modal-msg-wrap');
@@ -7903,7 +7904,7 @@ document.addEventListener('click', function (e) {
     headerActions.className = 'modal-header-actions';
     var closeBtn = document.createElement('button');
     closeBtn.type = 'button';
-    closeBtn.className = 'btn btn-tertiary btn-sm';
+    closeBtn.className = 'btn btn-quaternary btn-sm';
     closeBtn.setAttribute('aria-label', 'Close');
     closeBtn.innerHTML = '× Close';
     closeBtn.addEventListener('click', function () { closeTpackModal(overlay); });

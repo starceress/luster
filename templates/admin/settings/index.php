@@ -234,9 +234,6 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
             <div class="panel-header-title">Admin Accounts &nbsp; <span class="badge badge-info2" style="font-family: var(--font-sans);"><?= count($users ?? []) ?> Total</span></div>
             <div class="panel-header-sub">All accounts with admin panel access. Each logs in independently.</div>
           </div>
-          <a href="<?= $b ?>/admin/admin-users/add" class="btn btn-primary btn-sm panel-header-actions">
-            <?= View::icon('add') ?> Add Account
-          </a>
         </div>
 
         <div class="table-wrap">
@@ -288,6 +285,10 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
             </tbody>
           </table>
         </div>
+
+        <div class="composer-footer">
+          <a href="<?= $b ?>/admin/admin-users/add" class="btn btn-primary"><?= View::icon('add') ?> Add Account</a>
+        </div>
       </div>
     </div>
 
@@ -299,7 +300,7 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
           <div class="panel-header-icon"><?= View::icon('palette') ?></div>
           <div class="panel-header-meta">
             <div class="panel-header-title">Appearance</div>
-            <div class="panel-header-sub">Choose a colour skin for the admin panel. The skin applies to all admin pages.</div>
+            <div class="panel-header-sub">Choose a color skin for the admin panel. The skin applies to all admin pages.</div>
           </div>
         </div>
 
@@ -571,14 +572,19 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
           </div>
 
           <div class="card-body">
-            <div class="section-label">Embed Form URL</div>
-            <div class="field-group">
-              <label class="field-label" for="s-embed-url">Embed Form Submission URL <span class="ec-setup-help" data-desc="This is the address your forms actually send their data to when someone hits Submit &mdash; basically, which install of Luster answers the request. It's different from Host Page URLs (Owned Listings &rarr; Settings), which control the form's location on your website, not where the form itself submits to.">?</span></label>
-              <?php $_embedBaseUrl = cfgVal($cfg, 'embed_base_url') ?: rtrim(cfgVal($cfg, 'app_url'), '/'); ?>
-              <input id="s-embed-url" type="url" name="embed_base_url" class="form" maxlength="500"
-                     value="<?= View::e($_embedBaseUrl) ?>">
-              <p class="form-hint">Most sites never need to change this. Only change it if your public fanlisting pages are on a different domain or subdirectory than where Luster itself is installed. </p>
-            </div>
+            <details class="form-details"<?= !empty($fe['embed_base_url']) ? ' open' : '' ?>>
+              <summary>Advanced - Embed Form URL</summary>
+              <div class="form-details-body">
+                <div class="field-group<?= !empty($fe['embed_base_url']) ? ' has-error' : '' ?>">
+                  <label class="field-label" for="s-embed-url">Embed Form Submission URL <span class="ec-setup-help" data-desc="This is the address your forms actually send their data to when someone hits Submit &mdash; basically, which install of Luster answers the request. It's different from Host Page URLs (Owned Listings &rarr; Settings), which control the form's location on your website, not where the form itself submits to.">?</span></label>
+                  <?php $_embedBaseUrl = cfgVal($cfg, 'embed_base_url') ?: rtrim(cfgVal($cfg, 'app_url'), '/'); ?>
+                  <input id="s-embed-url" type="url" name="embed_base_url" class="form" maxlength="500"
+                         value="<?= View::e($_embedBaseUrl) ?>">
+                  <?php if (!empty($fe['embed_base_url'])): ?><p class="field-error"><?= View::e($fe['embed_base_url'][0]) ?></p><?php endif; ?>
+                  <p class="form-hint">Most sites never need to change this. Only change it if your public fanlisting pages are on a different domain or subdirectory than where Luster itself is installed.</p>
+                </div>
+              </div>
+            </details>
           </div>
 
           <div class="composer-footer">
@@ -602,6 +608,18 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
               <div class="panel-header-title">SMTP &amp; Email</div>
               <div class="panel-header-sub">Outgoing mail delivery and message sender details.</div>
             </div>
+          </div>
+
+          <div class="card-body">
+            <div class="section-label">Test Email</div>
+            <p>Send a test message to your admin account email to confirm your mail settings are working. Sends to <strong><?= View::e($admin_user->email ?? '') ?></strong>.
+              <?= (cfgVal($cfg, 'smtp_enabled') === '1') ? 'Will use SMTP (' . View::e(cfgVal($cfg, 'smtp_host')) . ').' : 'Will use your web host\'s built-in mail sending.' ?></p>
+            <button type="submit" form="settings-test-email-form" class="btn btn-secondary btn-sm">Send Test Email</button>
+            <?php if (($cfg['owner_email'] ?? '') === ''): ?>
+              <p class="form-hint text-warn mt-md">
+                Please set a Contact Email under the "General" tab before sending a test email.
+              </p>
+            <?php endif; ?>
           </div>
 
           <div class="card-body">
@@ -677,20 +695,6 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
                 <p class="form-hint">The sender name recipients see. Leave blank to use Owner Name.</p>
               </div>
             </div>
-          </div>
-
-          <div class="card-body">
-            <div class="section-label">Test Email</div>
-              <p>Send a test message to your admin account email to confirm your mail settings are working. Sends to <strong><?= View::e($admin_user->email ?? '') ?></strong>.
-
-              <?= (cfgVal($cfg, 'smtp_enabled') === '1') ? 'Will use SMTP (' . View::e(cfgVal($cfg, 'smtp_host')) . ').' : 'Will use your web host\'s built-in mail sending.' ?></p>
-              
-            <button type="submit" form="settings-test-email-form" class="btn btn-secondary btn-sm">Send Test Email</button>
-            <?php if (($cfg['owner_email'] ?? '') === ''): ?>
-              <p class="form-hint text-warn mt-md">
-                Please set a Contact Email under the "General" tab before sending a test email.
-              </p>
-            <?php endif; ?>
           </div>
 
           <div class="composer-footer">
@@ -1341,68 +1345,72 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
                   'mbstring'   => 'Multibyte strings (mbstring)',
                 ];
               ?>
-              <div class="sysinfo-ext-grid">
-                <?php foreach ($extLabels as $key => $label):
-                  $ok = (bool) ($hd['extensions'][$key] ?? false); ?>
-                <div class="sysinfo-ext-item">
-                  <?php if ($ok): ?>
-                    <span class="badge badge-current">Available</span>
-                  <?php else: ?>
-                    <span class="badge badge-error">Missing</span>
-                  <?php endif; ?>
-                  <?= View::e($label) ?>
+              <div class="field-grid">
+                <div>
+                  <?php foreach ($extLabels as $key => $label):
+                    $ok = (bool) ($hd['extensions'][$key] ?? false); ?>
+                  <div class="sysinfo-ext-item mb-sm">
+                    <?php if ($ok): ?>
+                      <span class="badge badge-current">Available</span>
+                    <?php else: ?>
+                      <span class="badge badge-error">Missing</span>
+                    <?php endif; ?>
+                    <?= View::e($label) ?>
+                  </div>
+                  <?php endforeach; ?>
                 </div>
-                <?php endforeach; ?>
-              </div>
-              <div class="field-row">
-                <span class="field-label">Upload path writable</span>
-                <div class="status-inline">
-                  <?php if ($hd['uploads_writable'] ?? false): ?>
-                    <span class="badge badge-current">Writable</span>
-                  <?php else: ?>
-                    <span class="badge badge-error">Not writable</span>
-                    <span class="text-dim">public/uploads/</span>
-                  <?php endif; ?>
-                </div>
-              </div>
-              <div class="field-row">
-                <span class="field-label">Logs path writable</span>
-                <div class="status-inline">
-                  <?php if ($hd['logs_writable'] ?? false): ?>
-                    <span class="badge badge-current">Writable</span>
-                  <?php else: ?>
-                    <span class="badge badge-error">Not writable</span>
-                    <span class="text-dim">storage/logs/</span>
-                  <?php endif; ?>
-                </div>
-              </div>
-              <?php
-                $applied = $hd['applied_migration'] ?? null;
-                $latest  = $hd['latest_migration']  ?? null;
-              ?>
-              <div class="field-row">
-                <span class="field-label">Migration state</span>
-                <div class="status-inline">
-                  <?php if ($applied === null): ?>
-                    <span class="badge badge-inactive">Unknown</span>
-                  <?php elseif ($latest !== null && $applied >= $latest): ?>
-                    <span class="badge badge-current">Up to date (<?= (int) $applied ?>)</span>
-                  <?php else: ?>
-                    <span class="badge badge-pending">Pending</span>
-                    <span class="text-dim">Applied <?= (int) $applied ?> of <?= (int) $latest ?></span>
-                    <a href="<?= $b ?>/migrate/" class="link" style="font-size:var(--fs-sm)">Run migrations &rarr;</a>
-                  <?php endif; ?>
-                </div>
-              </div>
-              <div class="field-row">
-                <span class="field-label">Outbound HTTPS</span>
-                <div class="status-inline">
-                  <button type="button" id="health-check-http-btn" class="btn btn-secondary btn-xs"
-                          data-url="<?= View::e($b) ?>/admin/settings/check-http"
-                          data-csrf="<?= View::e($csrf_token ?? '') ?>">
-                    Test connection
-                  </button>
-                  <span id="health-check-http-result" style="font-size:var(--fs-sm)"></span>
+                <div>
+                  <div class="field-row">
+                    <span class="field-label">Upload path writable</span>
+                    <div class="status-inline">
+                      <?php if ($hd['uploads_writable'] ?? false): ?>
+                        <span class="badge badge-current">Writable</span>
+                      <?php else: ?>
+                        <span class="badge badge-error">Not writable</span>
+                        <span class="text-dim">public/uploads/</span>
+                      <?php endif; ?>
+                    </div>
+                  </div>
+                  <div class="field-row">
+                    <span class="field-label">Logs path writable</span>
+                    <div class="status-inline">
+                      <?php if ($hd['logs_writable'] ?? false): ?>
+                        <span class="badge badge-current">Writable</span>
+                      <?php else: ?>
+                        <span class="badge badge-error">Not writable</span>
+                        <span class="text-dim">storage/logs/</span>
+                      <?php endif; ?>
+                    </div>
+                  </div>
+                  <?php
+                    $applied = $hd['applied_migration'] ?? null;
+                    $latest  = $hd['latest_migration']  ?? null;
+                  ?>
+                  <div class="field-row">
+                    <span class="field-label">Migration state</span>
+                    <div class="status-inline">
+                      <?php if ($applied === null): ?>
+                        <span class="badge badge-inactive">Unknown</span>
+                      <?php elseif ($latest !== null && $applied >= $latest): ?>
+                        <span class="badge badge-current">Up to date (<?= (int) $applied ?>)</span>
+                      <?php else: ?>
+                        <span class="badge badge-pending">Pending</span>
+                        <span class="text-dim">Applied <?= (int) $applied ?> of <?= (int) $latest ?></span>
+                        <a href="<?= $b ?>/migrate/" class="link" style="font-size:var(--fs-sm)">Run migrations &rarr;</a>
+                      <?php endif; ?>
+                    </div>
+                  </div>
+                  <div class="field-row">
+                    <span class="field-label">Outbound HTTPS</span>
+                    <div class="status-inline">
+                      <button type="button" id="health-check-http-btn" class="btn btn-secondary btn-xs"
+                              data-url="<?= View::e($b) ?>/admin/settings/check-http"
+                              data-csrf="<?= View::e($csrf_token ?? '') ?>">
+                        Test connection
+                      </button>
+                      <span id="health-check-http-result" style="font-size:var(--fs-sm)"></span>
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>

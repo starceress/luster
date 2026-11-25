@@ -270,7 +270,7 @@ $htmlClassAttr = $htmlClasses === [] ? '' : ' class="' . View::e(implode(' ', $h
   <div class="modal">
     <div class="modal-header">
       <h3 class="modal-title" id="del-modal-title">Confirm Deletion</h3>
-      <button type="button" class="modal-close" aria-label="Close">&times;</button>
+      <button type="button" class="modal-close btn btn-quaternary btn-sm" aria-label="Close">&times; Close</button>
     </div>
     <div class="modal-body">
       <p id="del-modal-desc" class="modal-desc"></p>

@@ -42,7 +42,7 @@ $_tabRejected = $_codesBaseUrl !== null
 <dialog id="edit-dialog-<?= (int)$code->id ?>" class="modal code-edit-dialog">
   <div class="modal-header modal-header-sticky">
     <span class="modal-title">Edit code &mdash; <?= View::e($code->filename) ?></span>
-    <button type="button" class="modal-close" data-close-dialog aria-label="Close">&times;</button>
+    <button type="button" class="modal-close btn btn-quaternary btn-sm" data-close-dialog aria-label="Close">&times; Close</button>
   </div>
   <div class="modal-body">
     <div class="code-preview">

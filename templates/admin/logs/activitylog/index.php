@@ -100,7 +100,7 @@ include LUSTER_BASE . '/templates/admin/_pagination.php'; ?>
   <div class="modal">
     <div class="modal-header">
       <h3 class="modal-title" id="flush-activity-modal-title">Flush Activity Log</h3>
-      <button type="button" class="modal-close" aria-label="Close">&times;</button>
+      <button type="button" class="modal-close btn btn-quaternary btn-sm" aria-label="Close">&times; Close</button>
     </div>
     <div class="modal-body">
       <p>You are about to permanently delete all activity log entries.</p>

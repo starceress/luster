@@ -232,7 +232,7 @@ $oldBody    = htmlspecialchars($old['body'] ?? '', ENT_QUOTES, 'UTF-8');
   <div class="modal modal--wide">
     <div class="modal-header">
       <h3 class="modal-title">Email Preview</h3>
-      <button type="button" class="modal-close" aria-label="Close">&times;</button>
+      <button type="button" class="modal-close btn btn-quaternary btn-sm" aria-label="Close">&times; Close</button>
     </div>
     <div class="modal-body">
       <div class="composer-block">

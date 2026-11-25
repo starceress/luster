@@ -1659,7 +1659,7 @@ $_tplCsrf = View::e($csrf_token ?? '');
     <div class="modal modal--wide">
       <div class="modal-header">
         <h3 class="modal-title">Detect Field Types</h3>
-        <button type="button" class="modal-close" id="fl-scan-close" aria-label="Close">&times;</button>
+        <button type="button" class="modal-close btn btn-quaternary btn-sm" id="fl-scan-close" aria-label="Close">&times; Close</button>
       </div>
       <div class="modal-body" id="fl-scan-modal-body">
         <p>Upload the old join-form include file this listing used before migrating (e.g. Enthusiast's <code>addform.inc.php</code>). Luster scans it for dropdown, radio, and checkbox markup so you can quickly re-type an existing field instead of configuring it by hand. The file is never run — only scanned as text.</p>

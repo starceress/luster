@@ -166,7 +166,7 @@ $backLabel  = trim((string) ($back_label ?? $ctxDisplay)) ?: 'Collective';
   <div class="modal modal--wide">
     <div class="modal-header">
       <h3 class="modal-title">Entry Preview</h3>
-      <button type="button" class="modal-close" id="upd-preview-close" aria-label="Close">&times;</button>
+      <button type="button" class="modal-close btn btn-quaternary btn-sm" id="upd-preview-close" aria-label="Close">&times; Close</button>
     </div>
     <div class="modal-body">
       <div class="composer-block">

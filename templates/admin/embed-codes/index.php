@@ -135,7 +135,7 @@ $items = [
         'desc'  => 'An adoption application form. Visitors pick which fanlisting to apply for from a dropdown. Requires the Adoption add-on.',
     ],
     'rules-gate' => [
-        'label' => 'Join Rules Gate',
+        'label' => 'Join Form + Rules',
         'badge' => 'Addon',
         'file'  => 'rules-gate.php',
         'desc'  => 'Shows the joining rules and an agreement checkbox. Place it before the join embed — if the fan has not agreed yet, render this and stop; if the return is empty, show the join form. Requires the Join Rules add-on to be installed and rules to be enabled for this listing.',

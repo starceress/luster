@@ -1735,6 +1735,10 @@ final class SettingsController extends AdminController
 
         $siteSettings = new SiteSettingsRepo($this->app->getDatabase());
 
+        if ($request->post('reset_defaults') === '1') {
+            return $this->restoreCollectiveDefaults($request, $siteSettings);
+        }
+
         $collectiveContactEnabled   = $request->post('collective_contact_enabled') === '1' ? '1' : '0';
         $collectiveContactRecipient = trim((string) $request->post('collective_contact_recipient', ''));
         if ($collectiveContactRecipient !== '' && !filter_var($collectiveContactRecipient, FILTER_VALIDATE_EMAIL)) {
@@ -1776,6 +1780,47 @@ final class SettingsController extends AdminController
 
         $session->set('lstr_flash_success', 'Collective settings saved.');
         return Response::redirect($baseUrl . '/admin/collective/settings');
+    }
+
+    /**
+     * Collective Settings' "Restore to Defaults": every setting the page shows is
+     * cleared, which is what a fresh install has (nothing saved). Every reader
+     * takes a cleared one as its default: the contact form, affiliate applications
+     * and code donations on; the contact recipient and every page address blank,
+     * so the built-in filename. Adoption's and KIM's addresses only while those
+     * add-ons are on, as saving does.
+     */
+    private function restoreCollectiveDefaults(Request $request, SiteSettingsRepo $siteSettings): Response
+    {
+        $keys = [
+            'collective_contact_enabled',
+            'collective_contact_recipient',
+            'collective_affiliate_apply_enabled',
+            'collective_form_url_codes_submit',
+            'collective_form_url_affiliate_apply',
+            'collective_form_url_contact',
+            'collective_codes_submit_enabled',
+        ];
+        if ($this->app->isAddonInstalled('Adoption')) {
+            $keys[] = 'collective_form_url_adopt';
+        }
+        if ($this->app->isAddonInstalled('Kim')) {
+            array_push($keys, 'kim_url_signup', 'kim_url_update', 'kim_url_reset', 'kim_url_list');
+        }
+        foreach ($keys as $key) {
+            $siteSettings->set($key, null);
+        }
+
+        $session = $this->app->getSession();
+        (new ActivityRepo($this->app->getDatabase()))->log(
+            (int) $session->get('lstr_admin_id'),
+            'settings.save',
+            'Collective settings restored to defaults',
+            $request->ip(),
+        );
+
+        $session->set('lstr_flash_success', 'Collective settings restored to defaults.');
+        return Response::redirect($this->app->getBaseUrl() . '/admin/collective/settings');
     }
 
     // GET /admin/settings

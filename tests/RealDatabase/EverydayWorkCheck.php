@@ -43,6 +43,7 @@ final class EverydayWorkCheck
         ];
 
         self::addLotsOfMembers($report, $site, (string) $listing['dbtable']);
+        self::restoreCollectiveDefaults($report, $site);
 
         FreshInstallCheck::checkNothingWasLogged($report, $site);
 
@@ -341,6 +342,59 @@ final class EverydayWorkCheck
         $report->check('adding an affiliate works', $id > 0, $page->excerpt());
 
         return $id;
+    }
+
+    /**
+     * Collective Settings: settings saved through the page, then "Restore to Defaults",
+     * which clears every one of them, so each is back to a fresh install's (switches
+     * on, addresses blank). The site has Adoption and KIM on, so their addresses too.
+     */
+    private static function restoreCollectiveDefaults(Report $report, LusterSite $site): void
+    {
+        $keys = [
+            'collective_contact_enabled', 'collective_contact_recipient', 'collective_affiliate_apply_enabled',
+            'collective_form_url_codes_submit', 'collective_form_url_affiliate_apply', 'collective_form_url_contact',
+            'collective_codes_submit_enabled', 'collective_form_url_adopt',
+            'kim_url_signup', 'kim_url_update', 'kim_url_reset', 'kim_url_list',
+        ];
+        $values = static function () use ($site, $keys): array {
+            $marks = implode(', ', array_fill(0, count($keys), '?'));
+            $found = array_fill_keys($keys, null);
+            foreach ($site->rows("SELECT setting_key, setting_value FROM lstr_site_settings WHERE setting_key IN ({$marks})", $keys) as $row) {
+                $found[$row['setting_key']] = $row['setting_value'];
+            }
+            return $found;
+        };
+
+        // Every switch left off (unticked boxes aren't sent) and every address filled in.
+        $site->browser->get('/public/admin/collective/settings');
+        $site->browser->post('/public/admin/collective/settings', [
+            'collective_contact_recipient'        => 'collective@example.com',
+            'collective_form_url_codes_submit'    => 'give-codes.php',
+            'collective_form_url_affiliate_apply' => 'link-us.php',
+            'collective_form_url_contact'         => 'talk.php',
+            'collective_form_url_adopt'           => 'adopt-us.php',
+            'kim_url_signup'                      => 'kim-join.php',
+            'kim_url_update'                      => 'kim-change.php',
+            'kim_url_reset'                       => 'kim-forgot.php',
+            'kim_url_list'                        => 'kim-all.php',
+        ]);
+        $saved = $values();
+        $report->check(
+            'Collective Settings save every setting',
+            $saved['collective_contact_enabled'] === '0' && $saved['collective_codes_submit_enabled'] === '0'
+                && $saved['collective_form_url_contact'] === 'talk.php' && $saved['kim_url_list'] === 'kim-all.php',
+            json_encode($saved)
+        );
+
+        $site->browser->get('/public/admin/collective/settings');
+        $page  = $site->browser->post('/public/admin/collective/settings', ['reset_defaults' => '1']);
+        $after = $values();
+        $report->check(
+            'Collective Settings: Restore to Defaults clears every setting on the page',
+            $after === array_fill_keys($keys, null) && $page->contains('Collective settings restored to defaults.'),
+            json_encode($after) . ' ' . $page->excerpt(300)
+        );
     }
 
     /** Enough rows that the member list has a second page and the stats have something to count. */

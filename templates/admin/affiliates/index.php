@@ -371,8 +371,9 @@ $rangeEnd   = min($total, $page * $per_page);
                     data-aff-email="<?= View::e($aff->email ?? '') ?>"
                     data-aff-image="<?= ($aff->image !== null && $aff->image !== '') ? View::e($b . '/uploads/affiliates/' . $aff->image) : '' ?>"
                     data-aff-listing="<?= $fl !== null ? View::e($fl->subject ?: $fl->title) : View::e(($site_name ?? '') !== '' ? $site_name : 'Collective') ?>"
+                    data-aff-listing-url="<?= $fl !== null ? $b . '/admin/listings/' . (int) $fl->id . '/edit' : '' ?>"
                     data-aff-date="<?= $aff->createdAt !== '' ? View::e(date($admin_date_format, strtotime($aff->createdAt))) : '' ?>"
-                    data-aff-msg="<?= View::e($msg) ?>"><?= $msg !== '' ? 'Click to Read' : 'View Details' ?></button>
+                    data-aff-msg="<?= View::e($msg) ?>">Click to Read</button>
           </td>
           <td class="text-dim nowrap" data-label="Submitted">
             <?= $aff->createdAt !== '' ? View::e(date($admin_date_format, strtotime($aff->createdAt))) : '&mdash;' ?>
@@ -470,7 +471,7 @@ endif; ?>
   <div class="modal modal--wide">
     <div class="modal-header">
       <h3 class="modal-title" id="aff-msg-modal-title">Affiliate Application</h3>
-      <button type="button" class="modal-close" aria-label="Close">&times;</button>
+      <button type="button" class="modal-close btn btn-quaternary btn-sm" aria-label="Close">&times; Close</button>
     </div>
     <div class="modal-body">
       <div id="aff-msg-modal-image" style="margin-bottom:.75rem;text-align:center" hidden></div>
@@ -480,13 +481,10 @@ endif; ?>
           <tr><th>URL</th><td id="aff-msg-modal-url"></td></tr>
           <tr><th>Email</th><td id="aff-msg-modal-email"></td></tr>
           <tr><th>Listing</th><td id="aff-msg-modal-listing"></td></tr>
-          <tr><th>Submitted</th><td id="aff-msg-modal-date"></td></tr>
+          <tr><th>Applied</th><td id="aff-msg-modal-date"></td></tr>
+          <tr id="aff-msg-modal-msg-wrap"><th>Message</th><td id="aff-msg-modal-body" style="white-space:pre-wrap"></td></tr>
         </tbody>
       </table>
-      <div id="aff-msg-modal-msg-wrap">
-        <div style="font-weight:600;margin-bottom:.35rem;color:var(--text)">Message</div>
-        <div id="aff-msg-modal-body" style="white-space:pre-wrap;color:var(--text-muted);line-height:1.5"></div>
-      </div>
     </div>
   </div>
 </div>

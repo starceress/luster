@@ -376,6 +376,7 @@ $sortUrl = static function (string $col) use ($buildUrl, $sort, $dir): string {
                       data-app-url="<?= View::e((string) ($app['url'] ?? '')) ?>"
                       data-app-email="<?= View::e($app['email']) ?>"
                       data-app-listing="<?= $fl !== null ? View::e($fl->subject ?: $fl->title) : '' ?>"
+                      data-app-listing-url="<?= $fl !== null ? $b . '/admin/listings/' . (int) $fl->id . '/edit' : '' ?>"
                       data-app-date="<?= View::e(date($admin_date_format, strtotime((string) $app['applied_at']))) ?>"
                       data-app-msg="<?= View::e($msg) ?>"><?= $msg !== '' ? 'Click to Read' : 'View Details' ?></button>
             </td>
@@ -445,7 +446,7 @@ endif; ?>
   <div class="modal modal--wide">
     <div class="modal-header">
       <h3 class="modal-title" id="adopt-app-modal-title">Adoption Application</h3>
-      <button type="button" class="modal-close" aria-label="Close">&times;</button>
+      <button type="button" class="modal-close btn btn-quaternary btn-sm" aria-label="Close">&times; Close</button>
     </div>
     <div class="modal-body">
       <table class="data-table mb-md">
@@ -455,12 +456,9 @@ endif; ?>
           <tr><th>Email</th><td id="adopt-app-modal-email"></td></tr>
           <tr><th>Listing</th><td id="adopt-app-modal-listing"></td></tr>
           <tr><th>Applied</th><td id="adopt-app-modal-date"></td></tr>
+          <tr id="adopt-app-modal-msg-wrap"><th>Message</th><td id="adopt-app-modal-body" style="white-space:pre-wrap"></td></tr>
         </tbody>
       </table>
-      <div id="adopt-app-modal-msg-wrap">
-        <div style="font-weight:600;margin-bottom:.35rem;color:var(--text)">Message</div>
-        <div id="adopt-app-modal-body" style="white-space:pre-wrap;color:var(--text-muted);line-height:1.5"></div>
-      </div>
     </div>
   </div>
 </div>
