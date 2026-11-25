@@ -8,6 +8,9 @@
  with a fanlisting selector, name, email, URL, and password fields. The form
  self-posts to the host page and handles submission inline.
 
+ $luster_kim_preselect_id picks a listing in the selector to start with, when
+ the selector offers it. The fan's own answer, back after a failed send, wins.
+
  While the KIM add-on is switched off (Disable on the Add-ons page), this
  prints nothing and takes no sign-ups. The saved sign-ups stay put.
 */
@@ -158,12 +161,22 @@ $_lusterBaseUrl = $_lusterApp->getBaseUrl();
 
 $_lusterWrapperTpl = '';
 
+// The listing picked in the dropdown: the fan's own answer when the form came back
+// to them, else $luster_kim_preselect_id (a whole number). A number the dropdown
+// doesn't offer picks nothing.
+$_lusterPreselect = $luster_kim_preselect_id ?? null;
+$_lusterPreselect = is_int($_lusterPreselect) || (is_string($_lusterPreselect) && ctype_digit($_lusterPreselect))
+    ? (string) (int) $_lusterPreselect
+    : '';
+$_lusterChosen = (string) ($_lusterOld['fanlisting_id'] ?? '');
+$_lusterChosen = $_lusterChosen !== '' ? $_lusterChosen : $_lusterPreselect;
+
 $_lusterFlSelectHtml = '<select class="fl-select" id="kim-fanlisting" name="fanlisting_id" required>'
                      . '<option value="">&#8212; Select a Listing &#8212;</option>';
 foreach ($_lusterFanlistings as $_lusterFl) {
     $_lusterFlId       = htmlspecialchars((string) $_lusterFl->id, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     $_lusterFlTitle    = htmlspecialchars((string) $_lusterFl->subject, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-    $_lusterFlSelected = ((string) ($_lusterOld['fanlisting_id'] ?? '')) === (string) $_lusterFl->id ? ' selected' : '';
+    $_lusterFlSelected = $_lusterChosen === (string) $_lusterFl->id ? ' selected' : '';
     $_lusterFlUpcoming = $_lusterFl->upcoming ? ' (upcoming)' : '';
     $_lusterFlSelectHtml .= "<option value=\"{$_lusterFlId}\"{$_lusterFlSelected}>{$_lusterFlTitle}{$_lusterFlUpcoming}</option>";
 }

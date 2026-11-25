@@ -35,6 +35,7 @@ $collectiveCodesVal   = $ct['collective_codes_template']                ?: $d['c
 $collectiveCodesSubmitFormVal = $ct['collective_codes_submit_form_template'] ?: $d['collective_codes_submit_form_template'];
 $kimListOverviewVal       = $ct['collective_kim_list_overview_template']       ?: ($d['collective_kim_list_overview_template'] ?? '');
 $kimListSubjectVal        = $ct['collective_kim_list_subject_template']        ?: ($d['collective_kim_list_subject_template'] ?? '');
+$kimListGroupedVal        = $ct['collective_kim_list_grouped_template']        ?: ($d['collective_kim_list_grouped_template'] ?? '');
 $kimUpdateFormVal         = $ct['kim_update_form_template']                    ?: ($d['kim_update_form_template'] ?? '');
 $kimResetFormVal          = $ct['kim_reset_form_template']                     ?: ($d['kim_reset_form_template'] ?? '');
 $contactFormVal           = $ct['collective_contact_form_template']            ?: ($d['collective_contact_form_template'] ?? '');
@@ -92,6 +93,7 @@ $srcBadge = static function (string $key) use ($ct): string {
         <option value="collective-update-form"<?= $activeGroup === 'collective-update-form' ? ' selected' : '' ?>>Collective Update Membership Form</option>
         <option value="contact"<?= $activeGroup === 'contact' ? ' selected' : '' ?>>Contact Form</option>
         <option value="joined"<?= $activeGroup === 'joined' ? ' selected' : '' ?>>Joined Listings</option>
+        <option value="kim-grouped"<?= $activeGroup === 'kim-grouped' ? ' selected' : '' ?>>KIM Grouped View</option>
         <option value="kim-overview"<?= $activeGroup === 'kim-overview' ? ' selected' : '' ?>>KIM List</option>
         <option value="kim-reset"<?= $activeGroup === 'kim-reset' ? ' selected' : '' ?>>KIM Reset Form</option>
         <option value="kim-signup"<?= $activeGroup === 'kim-signup' ? ' selected' : '' ?>>KIM Sign-Up Form</option>
@@ -411,6 +413,19 @@ $srcBadge = static function (string $key) use ($ct): string {
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="collective_kim_list_subject" data-textarea="collective_kim_list_subject_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
             <button type="button" class="btn btn-quaternary btn-xs" data-textarea="collective_kim_list_subject_template">Reset to Luster Default</button>
+          </div>
+        </div>
+
+        <!-- ── KIM Grouped View ── -->
+        <div class="tpl-group-section" data-tpl-group="kim-grouped" <?= $_grp('kim-grouped') ?>>
+          <div class="section-label">KIM Grouped View <?= $srcBadge('collective_kim_list_grouped_template') ?></div>
+          <p class="form-hint mb-md">Controls the KIM list that shows every fanlisting&rsquo;s approved KIM members under its name, as Fanatically&rsquo;s KIM page does (<code>$luster_kim_group_by_subject = true;</code>). Use <code>{each_kim_listing}&hellip;{/each_kim_listing}</code> for each fanlisting, with <code>{each_kim_member}&hellip;{/each_kim_member}</code> inside it. A fanlisting shows up to 50 members, with a &ldquo;See all&rdquo; link past that, and 25 fanlistings a page. If the template leaves out <code>{pagination}</code> or <code>{listing_kim_more_url}</code>, Luster adds its own.</p>
+          <div class="field-group">
+            <textarea name="collective_kim_list_grouped_template" id="collective_kim_list_grouped_template" class="form form-mono" spellcheck="false"><?= View::e($kimListGroupedVal) ?></textarea>
+          </div>
+          <div class="tpl-reset-row">
+            <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="collective_kim_list_grouped" data-textarea="collective_kim_list_grouped_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
+            <button type="button" class="btn btn-quaternary btn-xs" data-textarea="collective_kim_list_grouped_template">Reset to Luster Default</button>
           </div>
         </div>
 
@@ -1038,6 +1053,33 @@ $srcBadge = static function (string $key) use ($ct): string {
             <?= $tok('collective_kim_list_subject_template', '{if_no_member_url}{/if_no_member_url}',     '{if_no_member_url}...{/if_no_member_url}',     'Inside {each_kim_member}, shows only when the member has no website URL.') ?>
             <?= $tok('collective_kim_list_subject_template', '{if_kim_overview_url}{/if_kim_overview_url}', '{if_kim_overview_url}...{/if_kim_overview_url}', 'Shows only when a KIM overview URL is available.') ?>
             <?= $tok('collective_kim_list_subject_template', '{if_kim_signup_url}{/if_kim_signup_url}',     '{if_kim_signup_url}...{/if_kim_signup_url}',     'Shows only when a KIM sign-up URL is available.') ?>
+          </tbody></table>
+        </div>
+      </details>
+
+      <!-- ── KIM Grouped View ───────────────────────── -->
+      <details class="card chevron" data-token-card data-tpl-group="kim-grouped" <?= $_grp('kim-grouped') ?>>
+        <summary class="chevron-head">KIM Grouped View Tokens</summary>
+        <div class="chevron-body">
+          <p class="form-hint mb-md" data-token-search-help>Shown when the KIM list puts every fanlisting&rsquo;s members under its name. Wrap each fanlisting in {each_kim_listing}...{/each_kim_listing}, with {each_kim_member}...{/each_kim_member} inside it.</p>
+          <table class="et-token-table et-token-table--compact"><tbody>
+            <?= $tok('collective_kim_list_grouped_template', '{site_name}',                         '{site_name}',                         'The collective/site name.') ?>
+            <?= $tok('collective_kim_list_grouped_template', '{each_kim_listing}{/each_kim_listing}', '{each_kim_listing}...{/each_kim_listing}', 'Repeats the HTML inside it once for each fanlisting with approved KIM members on this page.') ?>
+            <?= $tok('collective_kim_list_grouped_template', '{listing_title}',                     '{listing_title}',                     'Fanlisting display name. Use inside {each_kim_listing}.') ?>
+            <?= $tok('collective_kim_list_grouped_template', '{listing_subject}',                   '{listing_subject}',                   'What the fanlisting is about. Use inside {each_kim_listing}.') ?>
+            <?= $tok('collective_kim_list_grouped_template', '{listing_subject_or_title}',          '{listing_subject_or_title}',          'The subject, or the title when there is no subject. Use inside {each_kim_listing}.') ?>
+            <?= $tok('collective_kim_list_grouped_template', '{listing_url}',                       '{listing_url}',                       'Link to the fanlisting. Use inside {each_kim_listing}.') ?>
+            <?= $tok('collective_kim_list_grouped_template', '{listing_kim_count}',                 '{listing_kim_count}',                 'How many approved KIM members this fanlisting has, all of them. Use inside {each_kim_listing}.') ?>
+            <?= $tok('collective_kim_list_grouped_template', '{listing_kim_more_url}',              '{listing_kim_more_url}',              'Link to this fanlisting\'s own KIM list, for the members past the first 50. Use inside {each_kim_listing}.') ?>
+            <?= $tok('collective_kim_list_grouped_template', '{if_listing_kim_more}{/if_listing_kim_more}', '{if_listing_kim_more}...{/if_listing_kim_more}', 'Inside {each_kim_listing}, shows only when this fanlisting has more members than the list shows.') ?>
+            <?= $tok('collective_kim_list_grouped_template', '{each_kim_member}{/each_kim_member}',  '{each_kim_member}...{/each_kim_member}', 'Inside {each_kim_listing}, repeats the HTML inside it once for each of the fanlisting\'s members shown.') ?>
+            <?= $tok('collective_kim_list_grouped_template', '{member_name}',                       '{member_name}',                       'The KIM member\'s name. Use inside {each_kim_member}.') ?>
+            <?= $tok('collective_kim_list_grouped_template', '{member_url}',                        '{member_url}',                        'The KIM member\'s website URL. Empty when not set. Use inside {each_kim_member}.') ?>
+            <?= $tok('collective_kim_list_grouped_template', '{if_member_url}{/if_member_url}',     '{if_member_url}...{/if_member_url}',     'Inside {each_kim_member}, shows only when the member has a website URL.') ?>
+            <?= $tok('collective_kim_list_grouped_template', '{if_no_member_url}{/if_no_member_url}', '{if_no_member_url}...{/if_no_member_url}', 'Inside {each_kim_member}, shows only when the member has no website URL.') ?>
+            <?= $tok('collective_kim_list_grouped_template', '{pagination}',                        '{pagination}',                        'Links to the other pages of fanlistings.') ?>
+            <?= $tok('collective_kim_list_grouped_template', '{if_has_kim_members}{/if_has_kim_members}', '{if_has_kim_members}...{/if_has_kim_members}', 'Shows only when at least one fanlisting has approved KIM members.') ?>
+            <?= $tok('collective_kim_list_grouped_template', '{if_no_kim_members}{/if_no_kim_members}',   '{if_no_kim_members}...{/if_no_kim_members}',   'Shows only when no fanlisting has approved KIM members yet.') ?>
           </tbody></table>
         </div>
       </details>

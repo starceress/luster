@@ -124,7 +124,7 @@ class SiteSettingsRepo
      * Shared by the admin collective page and the embed files so
      * both always show the same fallback markup.
      *
-     * @return array{owned_template: string, past_owned_template: string, joined_template: string, collective_stats_template: string, collective_affiliates_section_template: string, random_listing_template: string, latest_listing_template: string, random_joined_listing_template: string, latest_joined_listing_template: string, collective_affiliate_apply_form_template: string, kim_signup_form_template: string, wishlist_template: string, collective_newsfeed_template: string, collective_codes_template: string, collective_codes_submit_form_template: string, collective_contact_sent_template: string, collective_adoption_form_template: string, collective_kim_list_overview_template: string, collective_kim_list_subject_template: string, kim_update_form_template: string, kim_reset_form_template: string, collective_contact_form_template: string, collective_update_form_template: string}
+     * @return array{owned_template: string, past_owned_template: string, joined_template: string, collective_stats_template: string, collective_affiliates_section_template: string, random_listing_template: string, latest_listing_template: string, random_joined_listing_template: string, latest_joined_listing_template: string, collective_affiliate_apply_form_template: string, kim_signup_form_template: string, wishlist_template: string, collective_newsfeed_template: string, collective_codes_template: string, collective_codes_submit_form_template: string, collective_contact_sent_template: string, collective_adoption_form_template: string, collective_kim_list_overview_template: string, collective_kim_list_subject_template: string, collective_kim_list_grouped_template: string, kim_update_form_template: string, kim_reset_form_template: string, collective_contact_form_template: string, collective_update_form_template: string}
      */
     public static function collectiveDefaults(): array
     {
@@ -300,6 +300,7 @@ class SiteSettingsRepo
             'collective_adoption_form_template'          => self::defaultCollectiveAdoptionFormTemplate(),
             'collective_kim_list_overview_template'      => self::defaultCollectiveKimListOverviewTemplate(),
             'collective_kim_list_subject_template'       => self::defaultCollectiveKimListSubjectTemplate(),
+            'collective_kim_list_grouped_template'       => self::defaultCollectiveKimListGroupedTemplate(),
             'kim_update_form_template'                   => self::defaultKimUpdateFormTemplate(),
             'kim_reset_form_template'                    => self::defaultKimResetFormTemplate(),
             'collective_contact_form_template'           => self::defaultCollectiveContactFormTemplate(),
@@ -559,6 +560,30 @@ HTML;
             . "\n"
             . '{/each_kim_member}' . "\n"
             . '</ul>' . "\n"
+            . '{/if_has_kim_members}';
+    }
+
+    /**
+     * Default KIM list grouped template: every listing's approved KIM members under
+     * its name, on one page ($luster_kim_group_by_subject, Fanatically's KIM page).
+     */
+    public static function defaultCollectiveKimListGroupedTemplate(): string
+    {
+        return '{if_no_kim_members}<p class="fl-empty">No one has signed up yet.</p>{/if_no_kim_members}' . "\n"
+            . "\n"
+            . '{if_has_kim_members}' . "\n"
+            . '{each_kim_listing}' . "\n"
+            . '<div class="fl-kim-group">' . "\n"
+            . '<h3 class="fl-kim-heading">{listing_subject_or_title}</h3>' . "\n"
+            . '<ul class="fl-kim-member-list">' . "\n"
+            . '{each_kim_member}' . "\n"
+            . '<li class="fl-kim-member-item">{if_member_url}<a class="fl-kim-member-name" href="{member_url}" rel="noopener noreferrer" target="_blank">{member_name}</a>{/if_member_url}{if_no_member_url}<span class="fl-kim-member-name">{member_name}</span>{/if_no_member_url}</li>' . "\n"
+            . '{/each_kim_member}' . "\n"
+            . '</ul>' . "\n"
+            . '{if_listing_kim_more}<p class="fl-kim-more"><a href="{listing_kim_more_url}">See all {listing_kim_count}</a></p>{/if_listing_kim_more}' . "\n"
+            . '</div>' . "\n"
+            . '{/each_kim_listing}' . "\n"
+            . '{pagination}' . "\n"
             . '{/if_has_kim_members}';
     }
 

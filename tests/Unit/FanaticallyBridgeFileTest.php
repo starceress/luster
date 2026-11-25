@@ -452,12 +452,81 @@ final class FanaticallyBridgeFileTest extends TestCase
         self::assertArrayNotHasKey('luster_fanlisting_id', $this->seen($out, 'owned'));
     }
 
+    /** Unit 6-6: a listing's sign-ups, then the sign-up form with that listing picked. */
     public function testKimShowsThatListingsListThenTheSignUpForm(): void
     {
-        $out = $this->page(['$fanatically_listing_id = 8;', '$luster_kim_subject_id = 99;', $this->inc('kim')]);
+        $out = $this->page([
+            "\$_SERVER['REQUEST_URI'] = '/kim.php?theme=dark';",
+            '$fanatically_listing_id = 8;', '$luster_kim_subject_id = 99;', '$luster_kim_group_by_subject = false;', $this->inc('kim'),
+        ]);
 
-        self::assertSame(['kim-list', 'kim-signup'], array_column($this->drawn($out), 0));
-        self::assertSame(15, $this->seen($out, 'kim-list')['luster_kim_subject_id'], "The wrapper's own listing beats the page's");
+        self::assertSame([['kim-list', 15], ['kim-signup', 15]], $this->drawn($out));
+        $list = $this->seen($out, 'kim-list');
+        self::assertSame(15, $list['luster_kim_subject_id'], "The wrapper's own listing beats the page's");
+        self::assertSame('kim_id', $list['luster_kim_id_param']);
+        self::assertSame('/kim.php?theme=dark', $list['luster_kim_list_base'], 'Its links come back to this page');
+        self::assertSame(15, $this->seen($out, 'kim-signup')['luster_kim_preselect_id']);
+    }
+
+    /** With no listing: every listing's sign-ups in groups, then the sign-up form with nothing picked. */
+    public function testKimWithoutAListingShowsTheGroups(): void
+    {
+        foreach (['', '$fanatically_listing_id = 0;'] as $line) {
+            $out = $this->page([$line, $this->inc('kim')]);
+
+            self::assertSame([['kim-list', null], ['kim-signup', null]], $this->drawn($out), $line);
+            $list = $this->seen($out, 'kim-list');
+            self::assertTrue($list['luster_kim_group_by_subject']);
+            self::assertArrayNotHasKey('luster_kim_subject_id', $list);
+            self::assertSame('kim_id', $list['luster_kim_id_param']);
+            self::assertArrayNotHasKey('luster_kim_preselect_id', $this->seen($out, 'kim-signup'));
+        }
+    }
+
+    /** The KIM list's own ?kim_id= links (See all, page numbers) pick a listing the groups show. */
+    public function testKimFollowsItsOwnKimIdLinks(): void
+    {
+        $out = $this->page(["\$_GET['kim_id'] = '12';", $this->inc('kim')]);
+
+        self::assertSame([['kim-list', 12], ['kim-signup', 12]], $this->drawn($out));
+        self::assertSame(12, $this->seen($out, 'kim-list')['luster_kim_subject_id']);
+        self::assertArrayNotHasKey('luster_kim_group_by_subject', $this->seen($out, 'kim-list'));
+        self::assertSame(12, $this->seen($out, 'kim-signup')['luster_kim_preselect_id']);
+    }
+
+    /**
+     * C18: anything else shows the groups. An old page's own ?id= (even one that matches
+     * a listing with sign-ups), a listing with none, a plain Pending one, a number
+     * that isn't whole, and any ?kim_id= while KIM is switched off.
+     */
+    public function testKimShowsTheGroupsForAnyOtherAddress(): void
+    {
+        $cases = [
+            "the page's own ?id="       => ["\$_GET['id'] = '12';"],
+            'a listing with no sign-ups' => ["\$_GET['kim_id'] = '13';"],
+            'not a whole number'         => ["\$_GET['kim_id'] = '12abc';"],
+            'no such listing'            => ["\$_GET['kim_id'] = '777';"],
+        ];
+        foreach ($cases as $case => $lines) {
+            $out = $this->page(array_merge($lines, [$this->inc('kim')]));
+            self::assertSame([['kim-list', null], ['kim-signup', null]], $this->drawn($out), $case);
+            self::assertTrue($this->seen($out, 'kim-list')['luster_kim_group_by_subject'], $case);
+        }
+
+        $out = $this->page(["\$_GET['kim_id'] = '12';", $this->inc('kim')], null, ["define('TEST_ADDONS_OFF', true);"]);
+        self::assertSame([['kim-list', null], ['kim-signup', null]], $this->drawn($out), 'KIM switched off');
+
+        $db = new \PDO('sqlite:' . $this->bridgeDir . '/luster.sqlite');
+        $db->exec('UPDATE owned SET status = 0 WHERE listingid = 12');
+        $db = null;
+        $out = $this->page(["\$_GET['kim_id'] = '12';", $this->inc('kim')]);
+        self::assertSame([['kim-list', null], ['kim-signup', null]], $this->drawn($out), 'A plain Pending listing');
+
+        $db = new \PDO('sqlite:' . $this->bridgeDir . '/luster.sqlite');
+        $db->exec("INSERT INTO lstr_listing_lifecycle (fanlisting_id, lifecycle_status) VALUES (12, 'closed')");
+        $db = null;
+        $out = $this->page(["\$_GET['kim_id'] = '12';", $this->inc('kim')]);
+        self::assertSame([['kim-list', 12], ['kim-signup', 12]], $this->drawn($out), 'A Closed one still counts');
     }
 
     // -----------------------------------------------------------------------

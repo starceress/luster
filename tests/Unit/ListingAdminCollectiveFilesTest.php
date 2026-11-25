@@ -69,24 +69,49 @@ final class ListingAdminCollectiveFilesTest extends TestCase
         $this->assertError($out, 'listing not found: Listing Admin listing 8 has no link in Luster.');
     }
 
-    /** ?id=<Luster listing ID> is what Luster's own overview links and page numbers use. */
-    public function testKimMembersFollowsLustersOwnIdLinks(): void
+    /**
+     * ?kim_id=<Luster listing ID> is what Luster's own overview links and page numbers
+     * use on a bridge page (unit 6-6, C18). An old page's own ?id= is never read.
+     */
+    public function testKimMembersFollowsLustersOwnKimIdLinks(): void
     {
-        self::assertSame(13, $this->kimSubject(["\$_GET['id'] = '13';"]));
-        self::assertSame(12, $this->kimSubject(["\$_GET['sort'] = '7';", "\$_GET['id'] = '13';"]), "Listing Admin's own link comes first");
+        self::assertSame(13, $this->kimSubject(["\$_GET['kim_id'] = '13';"]));
+        self::assertSame(12, $this->kimSubject(["\$_GET['sort'] = '7';", "\$_GET['kim_id'] = '13';"]), "Listing Admin's own link comes first");
+        self::assertSame(0, $this->kimSubject(["\$_GET['id'] = '13';"]), 'The page\'s own ?id= shows the overview');
+    }
+
+    /** The KIM list's links use kim_id and come back to this page, its own parameters kept. */
+    public function testKimMembersLinksUseKimIdAndComeBackToThePage(): void
+    {
+        $seen = $this->seen($this->page(["\$_SERVER['REQUEST_URI'] = '/kim.php?theme=dark&kim_id=13';", $this->inc('kim-members')]), 'kim-list');
+
+        self::assertSame('kim_id', $seen['luster_kim_id_param'] ?? null);
+        self::assertSame('/kim.php?theme=dark&kim_id=13', $seen['luster_kim_list_base'] ?? null);
+    }
+
+    /**
+     * Unit 6-6: ?sort= picks a listing too, so the list's way back (its
+     * base, which "Back to KIM List" is made from) leaves it out and keeps the rest.
+     */
+    public function testKimMembersWayBackLeavesListingAdminsSortOut(): void
+    {
+        $out = $this->page(["\$_SERVER['REQUEST_URI'] = '/kim.php?sort=7&theme=dark';", "\$_GET['sort'] = '7';", $this->inc('kim-members')]);
+
+        self::assertSame([['kim-list', 12]], $this->drawn($out));
+        self::assertSame('/kim.php?theme=dark', $this->seen($out, 'kim-list')['luster_kim_list_base'] ?? null);
     }
 
     /** As in Listing Admin, an address value that isn't a listing number just shows the overview. */
     public function testKimMembersLeavesAddressValuesThatArentNumbersAlone(): void
     {
         foreach (["'abc'", "'7abc'", "''", "'-7'", "['7']", "'0'"] as $value) {
-            self::assertSame(0, $this->kimSubject(["\$_GET['sort'] = {$value};", "\$_GET['id'] = {$value};"]), "?sort= and ?id= of {$value}");
+            self::assertSame(0, $this->kimSubject(["\$_GET['sort'] = {$value};", "\$_GET['kim_id'] = {$value};"]), "?sort= and ?kim_id= of {$value}");
         }
     }
 
     public function testAListingPickedByHandBeatsTheAddress(): void
     {
-        self::assertSame(30, $this->kimSubject(['$luster_listing_id = 30;', "\$_GET['sort'] = '7';", "\$_GET['id'] = '13';"]));
+        self::assertSame(30, $this->kimSubject(['$luster_listing_id = 30;', "\$_GET['sort'] = '7';", "\$_GET['kim_id'] = '13';"]));
 
         $out = $this->page(['$luster_listing_id = -1;', "\$_GET['sort'] = '7';", $this->inc('kim-members')]);
         self::assertSame([], $this->drawn($out));

@@ -424,19 +424,34 @@ final class CompatBridgesCheck
             $page->excerpt(600),
         );
 
-        $overview = $get('kim-list.php');
+        $overview = $get('kim-list.php?theme=dark');
         $sorted   = $get('kim-list.php?sort=3');
-        $byId     = $get('kim-list.php?id=' . $cats);
-        $other    = $get('kim-list.php?id=' . $dogs);
+        $byId     = $get('kim-list.php?kim_id=' . $cats);
+        $other    = $get('kim-list.php?kim_id=' . $dogs);
+        $ownId    = $get('kim-list.php?id=' . $cats);
         $unlinked = $get('kim-list.php?sort=99');
         $report->check(
-            "Listing Admin: kim-list.php is the overview, and ?sort= (Listing Admin's links) or ?id= (Luster's) shows one listing's sign-ups",
+            "Listing Admin: kim-list.php is the overview, and ?sort= (Listing Admin's links) or ?kim_id= (Luster's, unit 6-6) shows one listing's sign-ups; the page's own ?id= doesn't",
             $overview->contains('fl-embed--kim-list') && !$overview->contains('Bridge Kim One')
+                && $overview->contains('href="/old-listing-admin/kim-list.php?theme=dark&amp;kim_id=' . $cats . '"')
                 && $sorted->contains('Bridge Kim One') && $sorted->contains('Bridge Kim Two')
                 && $byId->contains('Bridge Kim One')
                 && $other->contains('fl-embed--kim-list') && !$other->contains('Bridge Kim One') && !$other->contains('Bridge Kim Waiting')
+                && !$ownId->contains('Bridge Kim One')
                 && $unlinked->contains(self::ERROR_LINE) && $unlinked->contains('Listing Admin listing 99 has no link in Luster'),
             $sorted->excerpt(600) . "\n---\n" . $overview->excerpt(400) . "\n---\n" . $unlinked->excerpt(400),
+        );
+
+        // Unit 6-6: "Back to KIM List" from a ?sort= page goes back to the overview, with
+        // the page's own parameters.
+        $sortedDark = $get('kim-list.php?sort=3&theme=dark');
+        $back       = '/old-listing-admin/kim-list.php?theme=dark';
+        $backPage   = $site->browser->get($back);
+        $report->check(
+            'Listing Admin: "Back to KIM List" from a ?sort= page goes back to the overview, keeping the page\'s own parameters',
+            $sortedDark->contains('Bridge Kim One') && $sortedDark->contains('href="' . $back . '">&larr; Back to KIM List</a>')
+                && $backPage->contains('fl-embed--kim-list') && !$backPage->contains('Bridge Kim One'),
+            $sortedDark->excerpt(400) . "\n---\n" . $backPage->excerpt(400),
         );
 
         $page = $get('kim-join.php');
@@ -884,6 +899,38 @@ final class CompatBridgesCheck
             $whatIs->excerpt(600),
         );
 
+        // Unit 6-6: the KIM page. Cats has two approved sign-ups; Dogs only a pending one.
+        $kimCats = (int) $site->value("SELECT listing_id FROM lstr_listing_external_refs WHERE source = ? AND external_id = '7'", [self::SOURCE]);
+        $grouped = $get('kim.php?theme=dark');
+        $report->check(
+            "Fanatically: the KIM page with no listing shows every listing's approved sign-ups under its name, then the sign-up form",
+            $grouped->contains('fl-embed--kim-list') && $grouped->contains('Bridge Kim One') && $grouped->contains('Bridge Kim Two')
+                && $grouped->contains('>' . $catsName . '<') && !$grouped->contains('Bridge Kim Waiting')
+                && $grouped->contains('fl-embed--kim-signup') && !$grouped->contains(' selected>' . $catsName)
+                && strpos($grouped->body, 'Bridge Kim One') < strpos($grouped->body, 'fl-embed--kim-signup')
+                && !$grouped->contains(self::ERROR_LINE),
+            $grouped->excerpt(600),
+        );
+        $capped = $get('kim-capped.php?theme=dark');
+        $more   = '/old-fanatically/kim-capped.php?theme=dark&amp;kim_id=' . $kimCats;
+        $seeAll = $get('kim-capped.php?theme=dark&kim_id=' . $kimCats);
+        $report->check(
+            'Fanatically: past the group limit, "See all" goes to that listing\'s own list on the same page, with the page\'s own parameters, and back',
+            $capped->contains('<a href="' . $more . '">See all 2</a>') && $capped->contains('Bridge Kim One') && !$capped->contains('Bridge Kim Two')
+                && $seeAll->contains('Bridge Kim One') && $seeAll->contains('Bridge Kim Two') && !$seeAll->contains('See all')
+                && $seeAll->contains('href="/old-fanatically/kim-capped.php?theme=dark"')
+                && $seeAll->contains('<option value="' . $kimCats . '" selected>'),
+            $capped->excerpt(400) . "\n---\n" . $seeAll->excerpt(400),
+        );
+        $ownId   = $get('kim.php?id=' . $kimCats);
+        $listing = $get('kim-listing.php');
+        $report->check(
+            "Fanatically: the page's own ?id= still shows the groups, and a page that names its listing shows that one with it picked in the form",
+            $ownId->contains('fl-embed--kim-list') && $ownId->contains('>' . $catsName . '<') && !$ownId->contains('<option value="' . $kimCats . '" selected>')
+                && $listing->contains('Bridge Kim One') && $listing->contains('<option value="' . $kimCats . '" selected>'),
+            $ownId->excerpt(400) . "\n---\n" . $listing->excerpt(400),
+        );
+
         $page = $get('stats-extended.php');
         $report->check(
             "Fanatically: show-fanatically-stats-extended.php only leaves a comment",
@@ -942,6 +989,10 @@ final class CompatBridgesCheck
             'head-off.php'     => sprintf($head, '$fanatically_listing_id = 8; $luster_head_tags = false;'),
             'head-missing.php' => sprintf($head, '$fanatically_listing_id = 99;'),
             'whatis.php'       => "<?php\nrequire __DIR__ . '/show-fanatically-whatis.php';\n",
+            // Unit 6-6: the KIM page, with the setup line (it has a form).
+            'kim.php'          => $setupLine . "<?php\nrequire __DIR__ . '/show-fanatically-kim.php';\n",
+            'kim-capped.php'   => $setupLine . "<?php\n\$luster_kim_group_limit = 1;\nrequire __DIR__ . '/show-fanatically-kim.php';\n",
+            'kim-listing.php'  => $setupLine . "<?php\n\$fanatically_listing_id = 7;\nrequire __DIR__ . '/show-fanatically-kim.php';\n",
         ];
 
         foreach ($pages as $name => $php) {

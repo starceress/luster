@@ -29,6 +29,35 @@ final class KimPageLinkTest extends TestCase
         );
     }
 
+    /** Unit 6-6: a bridge page's KIM links come back to the page itself, and only ever to this site. */
+    public function testThisPageIsTheRequestsPathAndQueryOnThisSite(): void
+    {
+        $cases = [
+            '/kim.php?theme=dark&kim_id=3'         => '/kim.php?theme=dark&kim_id=3',
+            '/fl/kim.php'                          => '/fl/kim.php',
+            '/kim.php?theme=dark#top'              => '/kim.php?theme=dark',
+            '//evil.test/kim.php?x=1'              => '/evil.test/kim.php?x=1',
+            '/\\evil.test/kim.php'                 => '/evil.test/kim.php',
+            '\\\\evil.test/kim.php'                => '/evil.test/kim.php',
+            'https://evil.test/kim.php?x=1'        => '/kim.php?x=1',
+            "/kim.php\r\nSet-Cookie: x?theme=dark" => '/kim.phpSet-Cookie: x?theme=dark',
+            ''                                     => '/',
+        ];
+        foreach ($cases as $request => $page) {
+            self::assertSame($page, KimPageLink::thisPage($request), var_export($request, true));
+        }
+    }
+
+    public function testWithParamsSetsReplacesAndRemovesOnlyItsOwnNames(): void
+    {
+        self::assertSame('kim-list.php?id=3', KimPageLink::withParams('kim-list.php', ['id' => 3], ['page']));
+        self::assertSame('/kim.php?theme=dark&kim_id=3', KimPageLink::withParams('/kim.php?theme=dark&page=2', ['kim_id' => 3], ['page']));
+        self::assertSame('/kim.php?theme=dark&kim_id=4', KimPageLink::withParams('/kim.php?kim_id=3&theme=dark', ['kim_id' => 4]));
+        self::assertSame('/kim.php?theme=dark', KimPageLink::withParams('/kim.php?theme=dark&kim_id=3&page=2', [], ['kim_id', 'page']));
+        self::assertSame('/kim.php', KimPageLink::withParams('/kim.php?kim_id=3', [], ['kim_id', 'page']));
+        self::assertSame('/kim.php?kim_id=3#list', KimPageLink::withParams('/kim.php#list', ['kim_id' => 3]));
+    }
+
     public function testAPathIncludingTheFolderWorksOnAHomepageWebsiteUrl(): void
     {
         self::assertSame(

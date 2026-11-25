@@ -68,4 +68,45 @@ final class KimPageLink
 
         return CollectiveFormUrlResolver::resolve($page, $siteUrl, '');
     }
+
+    /**
+     * The page the visitor is on, as a link back to it: the request's path and
+     * query only, so it always stays on this site. Leading slashes and
+     * backslashes fold into one "/" (a browser reads "//host" and "/\host" as
+     * another domain), and a full address in the request keeps only its path.
+     */
+    public static function thisPage(string $requestUri): string
+    {
+        $uri = (string) preg_replace('/[\x00-\x1F\x7F]/', '', explode('#', $requestUri, 2)[0]);
+        [$path, $query] = array_pad(explode('?', $uri, 2), 2, '');
+
+        if (preg_match('#^[a-z][a-z0-9+.-]*://[^/\\\\]*(.*)$#i', $path, $m) === 1) {
+            $path = $m[1];
+        }
+        $path = '/' . ltrim(str_replace('\\', '/', $path), '/');
+
+        return $query !== '' ? $path . '?' . $query : $path;
+    }
+
+    /**
+     * $url with $set in its query (a value already there is replaced) and the
+     * $remove names taken out. The rest of the query stays.
+     *
+     * @param array<string, scalar> $set
+     * @param list<string>          $remove
+     */
+    public static function withParams(string $url, array $set, array $remove = []): string
+    {
+        [$withoutFragment, $fragment] = array_pad(explode('#', $url, 2), 2, null);
+        [$path, $query]               = array_pad(explode('?', $withoutFragment, 2), 2, '');
+
+        $params = [];
+        parse_str($query, $params);
+        foreach (array_merge($remove, array_keys($set)) as $name) {
+            unset($params[$name]);
+        }
+        $built = http_build_query($params + $set);
+
+        return $path . ($built !== '' ? '?' . $built : '') . ($fragment !== null ? '#' . $fragment : '');
+    }
 }

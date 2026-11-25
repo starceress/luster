@@ -4801,6 +4801,7 @@ function adminWireFilterPanel(btnId, panelId, htmlClass) {
     collective_contact_form: 'Contact Form Preview',
     collective_kim_list_overview: 'KIM List Overview Preview',
     collective_kim_list_subject: 'KIM Subject View Preview',
+    collective_kim_list_grouped: 'KIM Grouped View Preview',
     kim_update_form: 'KIM Update Form Preview',
     kim_reset_form: 'KIM Reset Form Preview'
   };

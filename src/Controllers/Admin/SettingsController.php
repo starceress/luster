@@ -355,7 +355,7 @@ final class SettingsController extends AdminController
             'codes', 'codes-form',
             'affiliates', 'affiliate-form',
             'contact',
-            'kim-overview', 'kim-subject', 'kim-signup', 'kim-update', 'kim-reset',
+            'kim-overview', 'kim-subject', 'kim-grouped', 'kim-signup', 'kim-update', 'kim-reset',
             'adoption',
             'wishlist',
             'newsfeed',
@@ -385,6 +385,7 @@ final class SettingsController extends AdminController
             'collective_codes_submit_form_template',
             'collective_kim_list_overview_template',
             'collective_kim_list_subject_template',
+            'collective_kim_list_grouped_template',
             'kim_update_form_template',
             'kim_reset_form_template',
             'collective_contact_form_template',
@@ -433,7 +434,7 @@ final class SettingsController extends AdminController
             'collective_affiliate_apply_form',
             'collective_adopt_form',
             'kim_signup_form',
-            'collective_kim_list_overview', 'collective_kim_list_subject',
+            'collective_kim_list_overview', 'collective_kim_list_subject', 'collective_kim_list_grouped',
             'kim_update_form', 'kim_reset_form',
             'wishlist', 'collective_newsfeed',
             'collective_codes', 'collective_codes_submit_form',
@@ -468,6 +469,7 @@ final class SettingsController extends AdminController
                 'kim_signup_form'                    => $this->coltplPreviewKimSignupForm($tpl, $config),
                 'collective_kim_list_overview'       => $this->coltplPreviewKimListOverview($tpl, $config),
                 'collective_kim_list_subject'        => $this->coltplPreviewKimListSubject($tpl, $config),
+                'collective_kim_list_grouped'        => $this->coltplPreviewKimListGrouped($tpl, $config),
                 'kim_update_form'                    => $this->coltplPreviewKimUpdateForm($tpl, $config),
                 'kim_reset_form'                     => $this->coltplPreviewKimResetForm($tpl, $config),
                 'wishlist'                            => $this->coltplPreviewWishlist($tpl, $db, $uploadsBase . '/wishlist', $appUrl . '/assets/images'),
@@ -1057,6 +1059,27 @@ final class SettingsController extends AdminController
                 ]);
             },
         );
+    }
+
+    /**
+     * The KIM Grouped View with sample listings: the first one capped, so its "See
+     * all" line shows, and a second that fits. Drawn the way the embed draws it.
+     */
+    private function coltplPreviewKimListGrouped(string $tpl, Config $config): string
+    {
+        $member = static fn(string $name, string $url): object => (object) ['name' => $name, 'url' => $url];
+
+        return \Luster\Addons\Kim\KimGroupedList::render($tpl, [
+            [
+                'title' => SampleTemplateData::LISTING_TITLE, 'subject' => SampleTemplateData::LISTING_SUBJECT,
+                'subject_or_title' => SampleTemplateData::LISTING_SUBJECT, 'url' => '#', 'count' => 51, 'more_url' => '#',
+                'members' => [$member('Alice', 'https://alice.example.com'), $member('Bob', ''), $member('Carol', 'https://carol.example.com')],
+            ],
+            [
+                'title' => 'Another Listing', 'subject' => 'Another Subject', 'subject_or_title' => 'Another Subject',
+                'url' => '#', 'count' => 1, 'more_url' => '', 'members' => [$member('Dana', '')],
+            ],
+        ], '', (string) $config->get('site_name', 'Collective'));
     }
 
     private function coltplPreviewKimListSubject(string $tpl, Config $config): string
@@ -2362,7 +2385,7 @@ final class SettingsController extends AdminController
             'codes', 'codes-form',
             'affiliates', 'affiliate-form',
             'contact',
-            'kim-overview', 'kim-subject', 'kim-signup', 'kim-update', 'kim-reset',
+            'kim-overview', 'kim-subject', 'kim-grouped', 'kim-signup', 'kim-update', 'kim-reset',
             'adoption',
             'wishlist',
             'newsfeed',
@@ -2391,6 +2414,7 @@ final class SettingsController extends AdminController
         $collectiveCodesSubmitFormTpl        = (string) $request->post('collective_codes_submit_form_template',      '');
         $kimListOverviewTpl                  = (string) $request->post('collective_kim_list_overview_template',      '');
         $kimListSubjectTpl                   = (string) $request->post('collective_kim_list_subject_template',       '');
+        $kimListGroupedTpl                   = (string) $request->post('collective_kim_list_grouped_template',       '');
         $kimUpdateFormTpl                    = (string) $request->post('kim_update_form_template',                   '');
         $kimResetFormTpl                     = (string) $request->post('kim_reset_form_template',                    '');
         $contactFormTpl                      = (string) $request->post('collective_contact_form_template',           '');
@@ -2421,6 +2445,7 @@ final class SettingsController extends AdminController
             'collective_codes_submit_form_template'   => $collectiveCodesSubmitFormTpl     !== '' ? $collectiveCodesSubmitFormTpl     : null,
             'collective_kim_list_overview_template'   => $kimListOverviewTpl               !== '' ? $kimListOverviewTpl               : null,
             'collective_kim_list_subject_template'    => $kimListSubjectTpl                !== '' ? $kimListSubjectTpl                : null,
+            'collective_kim_list_grouped_template'    => $kimListGroupedTpl                !== '' ? $kimListGroupedTpl                : null,
             'kim_update_form_template'                => $kimUpdateFormTpl                 !== '' ? $kimUpdateFormTpl                 : null,
             'kim_reset_form_template'                 => $kimResetFormTpl                  !== '' ? $kimResetFormTpl                  : null,
             'collective_contact_form_template'        => $contactFormTpl                   !== '' ? $contactFormTpl                   : null,
@@ -2447,6 +2472,7 @@ final class SettingsController extends AdminController
         $siteRepo->set('collective_codes_submit_form_template', $collectiveCodesSubmitFormTpl !== '' ? $collectiveCodesSubmitFormTpl : null);
         $siteRepo->set('collective_kim_list_overview_template', $kimListOverviewTpl !== '' ? $kimListOverviewTpl : null);
         $siteRepo->set('collective_kim_list_subject_template',  $kimListSubjectTpl  !== '' ? $kimListSubjectTpl  : null);
+        $siteRepo->set('collective_kim_list_grouped_template',  $kimListGroupedTpl  !== '' ? $kimListGroupedTpl  : null);
         $siteRepo->set('kim_update_form_template',  $kimUpdateFormTpl !== '' ? $kimUpdateFormTpl : null);
         $siteRepo->set('kim_reset_form_template',   $kimResetFormTpl  !== '' ? $kimResetFormTpl  : null);
         $siteRepo->set('collective_contact_form_template', $contactFormTpl !== '' ? $contactFormTpl : null);
@@ -2502,6 +2528,7 @@ final class SettingsController extends AdminController
             'collective_newsfeed_template', 'collective_codes_template',
             'collective_codes_submit_form_template',
             'collective_kim_list_overview_template', 'collective_kim_list_subject_template',
+            'collective_kim_list_grouped_template',
             'kim_update_form_template', 'kim_reset_form_template',
             'collective_contact_form_template',
             'collective_contact_sent_template',

@@ -23,8 +23,12 @@ final class CompatBridgeTest extends TestCase
         'luster_fanlisting_id', 'luster_return', 'luster_attribution', 'luster_category_ids', 'luster_fanatically_source',
     ];
 
-    /** Set by a wrapper itself (CompatBridge::FILES), so the page's value never counts. */
-    private const WRAPPER_FIXED = ['luster_kim_subject_id', 'luster_latest_by'];
+    /**
+     * Set by a wrapper itself (CompatBridge::FILES), so the page's value never counts.
+     * The KIM list's link parameter is the bridge's kim_id, and the sign-up form's
+     * preselect is the listing the page names (unit 6-6).
+     */
+    private const WRAPPER_FIXED = ['luster_kim_id_param', 'luster_kim_preselect_id', 'luster_kim_subject_id', 'luster_latest_by'];
 
     /** How each set's wrapper files are named: <prefix><key>.php. CompatBridgeZipTest reads it too. */
     public const PREFIXES = [

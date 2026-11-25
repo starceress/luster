@@ -13,7 +13,9 @@ declare(strict_types=1);
 
 namespace Luster\Support;
 
+use Luster\Addons\Kim\KimGroups;
 use Luster\Addons\Kim\KimMemberRepo;
+use Luster\Addons\Kim\KimPageLink;
 use Luster\Core\Application;
 use Luster\Core\View;
 use Luster\Import\ListingAdminSourceKey;
@@ -66,7 +68,8 @@ use Throwable;
  * (fanaticallyCategoryLink()), and its latest owned and latest joined files,
  * which pick in Fanatically's own order (fanaticallyLatest()), and its head
  * file, which sets Fanatically's $fan_* values and prints its <head> tags
- * (fanaticallyHead()).
+ * (fanaticallyHead()), and its KIM page, which shows every listing's sign-ups in
+ * groups and follows its own ?kim_id= links (fanaticallyKim()).
  *
  * Errors are one short line in the embeds' own style, the same for every case,
  * with the details in an HTML comment (escaped, no '--', never a server path).
@@ -104,6 +107,25 @@ final class CompatBridge
 
     /** Stands for the listing that was found, in a file's own fixed options. */
     private const FOUND_LISTING = "\0found-listing";
+
+    /**
+     * Stands for the page itself (its path and query, KimPageLink::thisPage()), in
+     * a file's own fixed options: the KIM list's links come back to the same old page.
+     * Names after it, comma-separated, are left out of the query: an old script's own
+     * parameter that picks a listing (Listing Admin's ?sort=), so "Back to KIM List"
+     * really goes back.
+     */
+    private const THIS_PAGE = "\0this-page:";
+
+    /**
+     * The address parameter a bridge page's KIM links use for a listing
+     * ($luster_kim_id_param). Not "id", which an old page can use for something else
+     * (C18): it could match an eligible listing, and nothing could tell the two apart.
+     */
+    private const KIM_ID = 'kim_id';
+
+    /** The KIM list on a bridge page: its links use KIM_ID and come back to the page itself. */
+    private const KIM_LINKS = ['luster_kim_id_param' => self::KIM_ID, 'luster_kim_list_base' => self::THIS_PAGE];
 
     /**
      * Starts a lookup's message that asks the owner for a setting: run() shows
@@ -149,9 +171,13 @@ final class CompatBridge
             'delete'            => [self::LISTING, [['update', []]]],
             'lostpass'          => [self::LISTING, [['reset', []]]],
             'rules'             => [self::LISTING, [['rules-gate', []]]],
-            'kim'               => [self::LISTING, [
-                ['kim-list', ['luster_kim_subject_id' => self::FOUND_LISTING]],
-                ['kim-signup', []],
+            // A listing's sign-ups, else every listing's in groups, then the sign-up form
+            // (fanaticallyKim(), which also reads the list's own ?kim_id= links).
+            'kim'               => [self::LISTING_OR_COLLECTIVE, [
+                ['kim-list', ['luster_kim_subject_id' => self::FOUND_LISTING] + self::KIM_LINKS, self::WHEN_LISTING],
+                ['kim-list', ['luster_kim_group_by_subject' => true] + self::KIM_LINKS, self::WHEN_COLLECTIVE],
+                ['kim-signup', ['luster_kim_preselect_id' => self::FOUND_LISTING], self::WHEN_LISTING],
+                ['kim-signup', [], self::WHEN_COLLECTIVE],
             ]],
             'affiliates'        => [self::LISTING_OR_COLLECTIVE, [['affiliates', []]]],
             'codes'             => [self::LISTING_OR_COLLECTIVE, [['codes', ['luster_append_submit' => true]]]],
@@ -204,7 +230,10 @@ final class CompatBridge
             'kim-join'    => [self::COLLECTIVE, [['kim-signup', []]]],
             'kim-update'  => [self::COLLECTIVE, [['kim-update', []]]],
             'kim-reset'   => [self::COLLECTIVE, [['kim-reset', []]]],
-            'kim-members' => [self::KIM_SUBJECT, [['kim-list', ['luster_kim_subject_id' => self::FOUND_LISTING]]]],
+            // ?sort= picks a listing too, so the list's way back leaves it out.
+            'kim-members' => [self::KIM_SUBJECT, [['kim-list', [
+                'luster_kim_subject_id' => self::FOUND_LISTING, 'luster_kim_list_base' => self::THIS_PAGE . 'sort',
+            ] + self::KIM_LINKS]]],
             // One short line, no embed (kimStatsLine()).
             'kim-stats'   => [self::COLLECTIVE, []],
             'owned'       => [self::COLLECTIVE, [['owned', []]]],
@@ -292,7 +321,8 @@ final class CompatBridge
             'luster_show_all_by_default', 'luster_show_pending',
         ],
         'kim-list'              => [
-            'luster_kim_list_base', 'luster_kim_only_with_signups', 'luster_kim_signup_url', 'luster_per_page',
+            'luster_kim_group_by_subject', 'luster_kim_group_limit', 'luster_kim_groups_per_page', 'luster_kim_list_base',
+            'luster_kim_only_with_signups', 'luster_kim_signup_url', 'luster_per_page',
         ],
         'kim-reset'             => [
             'luster_kim_list_url', 'luster_kim_reset_url', 'luster_kim_signup_url', 'luster_kim_update_url',
@@ -520,6 +550,7 @@ final class CompatBridge
                 'fanatically/latest-owned',
                 'fanatically/latest-joined' => self::fanaticallyLatest($page, $steps, $exports),
                 'fanatically/head'         => self::fanaticallyHead($page, $listingId, $exports),
+                'fanatically/kim'          => self::fanaticallyKim($page, $steps, $listingId, $exports),
                 default                    => self::drawSteps(
                     self::stepsFor($steps, $listingId),
                     $page,
@@ -630,8 +661,9 @@ final class CompatBridge
      *  1. a listing picked by hand, as everywhere;
      *  2. ?sort=<Listing Admin listing number>, Listing Admin's own links, through
      *     the import's links (show-kim-members.php:60-68);
-     *  3. ?id=<Luster listing ID>, the links Luster's KIM list makes itself (the
-     *     overview's links and the page numbers).
+     *  3. ?kim_id=<Luster listing ID>, the links Luster's KIM list makes itself on
+     *     a bridge page (the overview's links and the page numbers). Not ?id=,
+     *     which an old page can use for something else (C18).
      * An address value that isn't a whole number is left alone, as Listing Admin
      * did, so the page shows the overview.
      *
@@ -649,7 +681,7 @@ final class CompatBridge
             return self::lookUpListingAdmin($sort);
         }
 
-        return self::wholeNumber($_GET['id'] ?? null) ?? 0;
+        return self::wholeNumber($_GET[self::KIM_ID] ?? null) ?? 0;
     }
 
     /** The listing an old script's own variable names: an ID, 0, or an error message. */
@@ -848,6 +880,18 @@ final class CompatBridge
     // -----------------------------------------------------------------------
 
     /**
+     * The page itself (THIS_PAGE), without the comma-separated parameters in $names.
+     * With none, the address is used as it is.
+     */
+    private static function thisPageWithout(string $names): string
+    {
+        $page   = KimPageLink::thisPage((string) ($_SERVER['REQUEST_URI'] ?? ''));
+        $remove = array_values(array_filter(explode(',', $names), static fn(string $name): bool => $name !== ''));
+
+        return $remove === [] ? $page : KimPageLink::withParams($page, [], $remove);
+    }
+
+    /**
      * The variables one embed gets: the options it takes that the page set, the
      * wrapper's own fixed options, and the listing (not for collective files).
      *
@@ -864,7 +908,11 @@ final class CompatBridge
             }
         }
         foreach ($fixed as $name => $value) {
-            $vars[$name] = $value === self::FOUND_LISTING ? (int) $listingId : $value;
+            $vars[$name] = match (true) {
+                $value === self::FOUND_LISTING                                  => (int) $listingId,
+                is_string($value) && str_starts_with($value, self::THIS_PAGE) => self::thisPageWithout(substr($value, strlen(self::THIS_PAGE))),
+                default                                                         => $value,
+            };
         }
         if ($listingId !== null) {
             $vars['luster_fanlisting_id'] = $listingId;
@@ -1124,6 +1172,36 @@ final class CompatBridge
         );
 
         return self::drawSteps($steps, $page, null, $exports);
+    }
+
+    /**
+     * Fanatically's KIM page (show-fanatically-kim.php:141-195): with a listing, its
+     * approved sign-ups, else every listing's in groups under its name; then the
+     * sign-up form, with the listing picked when there is one. Fanatically's "Add
+     * yourself" button opened the form with inline JavaScript, so the form simply
+     * shows.
+     *
+     * With no listing set by the page, ?kim_id= (the links the KIM list makes on this
+     * page: "See all", its page numbers) picks one, but only a listing the grouped
+     * view shows (KimGroups::shows()). Anything else, and any ?id= the old page has,
+     * shows the groups.
+     *
+     * @param array<string, mixed>                                         $page
+     * @param list<array{0: string, 1: array<string, mixed>, 2?: string}>  $steps
+     * @param array<string, mixed>                                         $exports
+     * @return array{html: string, exports: array<string, mixed>}
+     */
+    private static function fanaticallyKim(array $page, array $steps, int $listingId, array $exports): array
+    {
+        $asked = self::wholeNumber($_GET[self::KIM_ID] ?? null);
+        if ($listingId === 0 && $asked !== null && $asked > 0 && self::app()->isAddonInstalled('Kim')) {
+            $db = self::app()->getDatabase();
+            if ((new KimGroups(self::listings(), new ListingLifecycleRepo($db), new KimMemberRepo($db)))->shows($asked)) {
+                $listingId = $asked;
+            }
+        }
+
+        return self::drawSteps(self::stepsFor($steps, $listingId), $page, $listingId > 0 ? $listingId : null, $exports);
     }
 
     /**

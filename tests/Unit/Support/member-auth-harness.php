@@ -625,6 +625,13 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
                 case 'site_setting':
                     $pdo->prepare('INSERT INTO lstr_site_settings (setting_key, setting_value) VALUES (?, ?)')->execute([$step['key'], $step['value']]);
                     break;
+                case 'session_set':
+                    // A value the session holds when the next embed draws, as an earlier
+                    // request left it. An earlier "embed" step has to have started the
+                    // session. A form's flash data (lstr_flash_*) needs "keep_flashes" too,
+                    // or it's cleared after this step like every other step's.
+                    $_SESSION[(string) $step['key']] = $step['value'];
+                    break;
                 case 'set_lock':
                     $pdo->lockAnswers[$app->getMemberAddressLock()->nameFor($listing, $email)] = $step['answer'] ?? 0;
                     break;

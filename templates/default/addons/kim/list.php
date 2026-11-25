@@ -38,7 +38,7 @@ $_linkListBase = isset($link_list_base) && $link_list_base !== '' ? $link_list_b
           $count = (int) $entry['count'];
         ?>
         <li class="fl-kim-item">
-          <a href="<?= $_linkListBase !== null ? View::e($_linkListBase) . (str_contains($_linkListBase, '?') ? '&amp;' : '?') . 'id=' . (int) $fl->id : '#' ?>">
+          <a href="<?= View::e((string) $entry['kim_url']) ?>">
             <?= View::e($fl->subject) ?>
           </a>
           <?php if ($count === 0): ?>

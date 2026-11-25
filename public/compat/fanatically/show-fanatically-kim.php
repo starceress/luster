@@ -5,18 +5,19 @@
 
  Compatibility shim for Fanatically's show-fanatically-kim.php. Drop this file
  and luster-bridge.php into your Fanatically folder to replace the original
- combined KIM (Keep In Mind) member list + sign-up form. The listing is
- auto-detected from Fanatically's $fanatically_listing_id variable.
- Fanatically's file always renders both the member list and the sign-up form
- together with no way to select just one, so this shim does the same by
- requiring Luster's kim-list and kim-signup embeds back to back.
+ combined KIM (Keep In Mind) member list + sign-up form. Like Fanatically's,
+ it shows the list, then the sign-up form:
 
- KNOWN PARITY GAP: Fanatically preselects the current listing in the sign-up
- form's dropdown. Luster's kim-signup embed only preselects from previously
- submitted form data (e.g. after a validation error) — it has no way to
- default to $luster_fanlisting_id — so the dropdown here will show its normal
- "— Select a Listing —" placeholder even though the visitor arrived from this
- specific listing's page. Not broken, just a manual pick instead of a default.
+  - with a listing ($fanatically_listing_id, or $listing_id when the page
+    doesn't set that one): that listing's approved sign-ups, and the form with
+    that listing picked;
+  - without one: every listing's approved sign-ups under its name, at most 50
+    a listing with a "See all" link past that, 25 listings a page.
+
+ The list's own links ("See all", the page numbers) use ?kim_id= and keep the
+ page's own address parameters. The page's own ?id= never picks a listing.
+ Fanatically's "Add yourself" button opened the form with JavaScript, so the
+ form simply shows.
 */
 
 require __DIR__ . '/luster-bridge.php';

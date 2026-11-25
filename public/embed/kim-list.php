@@ -3,11 +3,22 @@
  Luster — https://luster.nu | https://github.com/starceress/luster
  Copyright (c) 2026 Star (https://dreamesque.net)
 
- Embeddable KIM (Keep In Mind) List display. Has two modes: overview mode
+ Embeddable KIM (Keep In Mind) List display. Has three modes: overview mode
  shows all fanlistings that have KIM sign-ups, with links to drill into each
- one; subject mode shows the approved KIM members for a single fanlisting.
- Supports configurable URLs for the sign-up form and list base, and
- pagination in subject mode.
+ one; subject mode shows the approved KIM members for a single fanlisting;
+ grouped mode ($luster_kim_group_by_subject = true, with no listing set) shows
+ every listing's approved members under its name, as Fanatically's KIM page
+ did, at most $luster_kim_group_limit (50) a listing with a "See all N" link
+ past that, and $luster_kim_groups_per_page (25) listings a page. Supports
+ configurable URLs for the sign-up form and list base, and pagination in
+ subject and grouped mode. A saved template without {pagination} (or, in
+ grouped mode, without the "See all" link) still gets Luster's, so nobody past
+ the first page goes missing.
+
+ $luster_kim_id_param names the address parameter a listing's links use (id
+ when it isn't set, as always). A page that sets it also keeps its own address
+ parameters in the list's page links. The compatibility bridges set it to
+ kim_id, so an old page's own ?id= never picks a listing.
 
  While the KIM add-on is switched off (Disable on the Add-ons page), this
  prints nothing. The saved sign-ups stay put.
@@ -15,11 +26,14 @@
 
 declare(strict_types=1);
 
+use Luster\Addons\Kim\KimGroupedList;
+use Luster\Addons\Kim\KimGroups;
 use Luster\Addons\Kim\KimMemberRepo;
 use Luster\Addons\Kim\KimPageLink;
 use Luster\Core\Pagination;
 use Luster\Core\TemplateEngine;
 use Luster\Core\View;
+use Luster\Repositories\ListingLifecycleRepo;
 use Luster\Repositories\ListingRepo;
 use Luster\Repositories\SiteSettingsRepo;
 
@@ -68,11 +82,26 @@ if ($_lusterSessionError !== null) {
 
 $_lusterSubjectId       = (int) ($luster_kim_subject_id ?? 0);
 $_lusterOnlyWithSignups = (bool) ($luster_kim_only_with_signups ?? true);
+$_lusterGrouped         = $_lusterSubjectId <= 0 && (bool) ($luster_kim_group_by_subject ?? false);
 $_lusterPerPage         = isset($luster_per_page) ? max(1, (int) $luster_per_page) : 25;
+$_lusterGroupLimit      = isset($luster_kim_group_limit) ? max(1, (int) $luster_kim_group_limit) : 50;
+$_lusterGroupsPerPage   = isset($luster_kim_groups_per_page) ? max(1, (int) $luster_kim_groups_per_page) : 25;
 $_lusterPage            = max(1, (int) ($_GET['page'] ?? 1));
 $_lusterListBaseOverride = isset($luster_kim_list_base) && (string) $luster_kim_list_base !== ''
     ? (string) $luster_kim_list_base
     : null;
+
+// The address parameter a listing's links use. Only a plain name, since it goes in every link.
+$_lusterIdParam = isset($luster_kim_id_param) && preg_match('/^[A-Za-z][A-Za-z0-9_]*$/', (string) $luster_kim_id_param) === 1
+    ? (string) $luster_kim_id_param
+    : 'id';
+
+// Where this page's own page links start: the address without its query, as on
+// Luster's own pages, or the whole address, its own parameters kept, once the page
+// names the parameter (the bridges). Pagination only adds or replaces "page".
+$_lusterPageBase = isset($luster_kim_id_param)
+    ? KimPageLink::thisPage((string) ($_SERVER['REQUEST_URI'] ?? ''))
+    : (strtok($_SERVER['REQUEST_URI'] ?? '', '?') ?: '/');
 
 // ---------------------------------------------------------------------------
 // 3. Resolve KIM page URLs (signup link; fallback to site-settings values)
@@ -89,6 +118,14 @@ $_lusterKimSiteUrl = ((string) $_lusterKimConfig->get('site_url', '')) ?: (strin
 
 $_lusterLinkSignup = $luster_kim_signup_url ?? KimPageLink::to($_lusterKimUrls['kim_url_signup'] ?? null, $_lusterKimSiteUrl, 'kim.php');
 $_lusterListBase   = $_lusterListBaseOverride ?? KimPageLink::to($_lusterKimUrls['kim_url_list'] ?? null, $_lusterKimSiteUrl, 'kim-list.php');
+
+// A listing's own list ("See all", the overview's links), and "Back to KIM List",
+// which leaves the listing (and the page number) out.
+$_lusterKimUrl  = static fn(int $listingId): string => $_lusterListBase !== null
+    ? KimPageLink::withParams($_lusterListBase, [$_lusterIdParam => $listingId], ['page'])
+    : '#';
+$_lusterBackUrl = $_lusterListBase !== null ? KimPageLink::withParams($_lusterListBase, [], [$_lusterIdParam, 'page']) : null;
+$_lusterPaginationTemplate = (string) ($_lusterSiteSettings->get('collective_pagination_template') ?? '');
 
 // ---------------------------------------------------------------------------
 // 4. Render the appropriate fragment
@@ -117,14 +154,12 @@ if ($_lusterSubjectId > 0) {
     $_lusterPages   = max(1, (int) ceil($_lusterTotal / $_lusterPerPage));
     $_lusterMembers = $_lusterKimRepo->getApprovedByFanlistingPaged($_lusterSubjectId, $_lusterPage, $_lusterPerPage);
 
-    $_lusterSubjectBaseUrl     = strtok($_SERVER['REQUEST_URI'] ?? '', '?') ?: '/';
-    $_lusterPaginationTemplate = (string) ($_lusterSiteSettings->get('collective_pagination_template') ?? '');
-    $_lusterPagination         = Pagination::render(
+    $_lusterPagination = Pagination::render(
         $_lusterPage,
         $_lusterPages,
-        $_lusterSubjectBaseUrl,
+        $_lusterPageBase,
         $_lusterPaginationTemplate,
-        ['id' => $_lusterSubjectId],
+        [$_lusterIdParam => $_lusterSubjectId],
     );
 
     // Apply kim_member_template if set
@@ -160,7 +195,7 @@ if ($_lusterSubjectId > 0) {
     $_lusterSubjectTemplateHtml = null;
     if ($_lusterSubjectTpl !== '') {
         $_lusterHasMembers     = count($_lusterMembers) > 0;
-        $_lusterKimOverviewUrl = $_lusterListBase ?? '';
+        $_lusterKimOverviewUrl = $_lusterBackUrl ?? '';
         $_lusterKimSignupUrl   = $_lusterLinkSignup ?? '';
 
         // All four conditions are evaluated in a single pass, before the
@@ -197,6 +232,11 @@ if ($_lusterSubjectId > 0) {
             ],
             ['pagination' => $_lusterPagination],
         );
+        // A template without {pagination} (the built-in one included) still gets Luster's,
+        // inside the same fl-embed box, so everyone past the first page stays reachable.
+        if (!str_contains($_lusterSubjectTpl, '{pagination}') && $_lusterPagination !== '') {
+            $_lusterSubjectTemplateHtml .= '<div class="fl-pagination-wrap">' . $_lusterPagination . '</div>';
+        }
     }
 
     $_lusterHtml = $_lusterApp->getView()->render('default/addons/kim/subject.php', [
@@ -204,7 +244,7 @@ if ($_lusterSubjectId > 0) {
         'members'                  => $_lusterMembers,
         'base_url'                 => $_lusterBaseUrl,
         'theme_path'               => $_lusterBaseUrl . '/assets/default/',
-        'link_list'                => $_lusterListBase,
+        'link_list'                => $_lusterBackUrl,
         'link_signup'              => $_lusterLinkSignup,
         'kim_member_template_html' => $_lusterKimMemberHtml,
         'subject_template_html'    => $_lusterSubjectTemplateHtml,
@@ -213,6 +253,39 @@ if ($_lusterSubjectId > 0) {
         'pages'                    => $_lusterPages,
         'total'                    => $_lusterTotal,
     ]);
+} elseif ($_lusterGrouped) {
+    // -----------------------------------------------------------------------
+    // Grouped mode — every listing's approved KIM members under its name
+    // -----------------------------------------------------------------------
+    $_lusterAllGroups = (new KimGroups(
+        new ListingRepo($_lusterApp->getDatabase(), $_lusterApp->getConfig()),
+        new ListingLifecycleRepo($_lusterApp->getDatabase()),
+        $_lusterKimRepo,
+    ))->all();
+    $_lusterGroupPages = max(1, (int) ceil(count($_lusterAllGroups) / $_lusterGroupsPerPage));
+
+    $_lusterGroups = [];
+    foreach (array_slice($_lusterAllGroups, ($_lusterPage - 1) * $_lusterGroupsPerPage, $_lusterGroupsPerPage) as $_lusterGroup) {
+        $_fl = $_lusterGroup['listing'];
+        $_lusterGroups[] = [
+            'title'            => $_fl->title,
+            'subject'          => $_fl->subject,
+            'subject_or_title' => $_fl->subjectOrTitle(),
+            'url'              => $_fl->url,
+            'count'            => $_lusterGroup['count'],
+            'more_url'         => $_lusterGroup['count'] > $_lusterGroupLimit && $_lusterListBase !== null ? $_lusterKimUrl($_fl->id) : '',
+            // One bounded read a group on the page: never more than it shows.
+            'members'          => $_lusterKimRepo->getApprovedByFanlistingPaged($_fl->id, 1, $_lusterGroupLimit),
+        ];
+    }
+
+    $_lusterGroupedTpl = (string) ($_lusterSiteSettings->get('collective_kim_list_grouped_template') ?? '');
+    $_lusterHtml       = '<div class="fl-embed fl-embed--kim-list">' . KimGroupedList::render(
+        $_lusterGroupedTpl !== '' ? $_lusterGroupedTpl : SiteSettingsRepo::defaultCollectiveKimListGroupedTemplate(),
+        $_lusterGroups,
+        Pagination::render($_lusterPage, $_lusterGroupPages, $_lusterPageBase, $_lusterPaginationTemplate),
+        (string) $_lusterApp->getConfig()->get('site_name', 'Collective'),
+    ) . '</div>';
 } else {
     // -----------------------------------------------------------------------
     // Overview mode — all (or only active) fanlistings with KIM interest counts
@@ -234,6 +307,7 @@ if ($_lusterSubjectId > 0) {
         $_lusterFanlistingsWithCounts[] = [
             'listing' => $_fl,
             'count'   => $_lusterCount,
+            'kim_url' => $_lusterKimUrl($_fl->id),
         ];
     }
 
@@ -252,17 +326,14 @@ if ($_lusterSubjectId > 0) {
             $_lusterTplOut,
             'kim_listing',
             array_values($_lusterFanlistingsWithCounts),
-            static function (string $inner, mixed $entry) use ($_lusterListBase): string {
+            static function (string $inner, mixed $entry): string {
                 $fl    = $entry['listing'];
                 $count = (int) $entry['count'];
-                $url   = $_lusterListBase !== null
-                    ? $_lusterListBase . (str_contains($_lusterListBase, '?') ? '&' : '?') . 'id=' . (int) $fl->id
-                    : '#';
                 return TemplateEngine::render($inner, [
                     'listing_title'     => $fl->title,
                     'listing_subject'   => $fl->subject,
                     'listing_url'       => $fl->url,
-                    'listing_kim_url'   => $url,
+                    'listing_kim_url'   => $entry['kim_url'],
                     'listing_kim_count' => (string) $count,
                 ]);
             },

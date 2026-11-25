@@ -147,6 +147,8 @@ final class ImportController extends AdminController
         'past_owned_template',
         'joined_template',
         'wishlist_template',
+        // Fanatically's kim.php and kim-item.php (unit 6-7 translates them).
+        'collective_kim_list_grouped_template',
     ];
 
     /**

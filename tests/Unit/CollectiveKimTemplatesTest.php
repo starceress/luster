@@ -69,6 +69,24 @@ final class CollectiveKimTemplatesTest extends TestCase
     }
 
     // -----------------------------------------------------------------------
+    // collective_kim_list_grouped_template (unit 6-6)
+    // -----------------------------------------------------------------------
+
+    public function testKimListGroupedTemplateDefaultHasEveryListingsMembersAndItsLinks(): void
+    {
+        $tpl = SiteSettingsRepo::collectiveDefaults()['collective_kim_list_grouped_template'] ?? '';
+
+        self::assertSame(SiteSettingsRepo::defaultCollectiveKimListGroupedTemplate(), $tpl);
+        foreach ([
+            '{each_kim_listing}', '{/each_kim_listing}', '{listing_subject_or_title}', '{each_kim_member}', '{member_name}',
+            '{if_member_url}', '{if_no_member_url}', '{if_listing_kim_more}', '{listing_kim_more_url}', '{listing_kim_count}',
+            '{pagination}', '{if_has_kim_members}', '{if_no_kim_members}',
+        ] as $token) {
+            self::assertStringContainsString($token, $tpl);
+        }
+    }
+
+    // -----------------------------------------------------------------------
     // kim_update_form_template
     // -----------------------------------------------------------------------
 
