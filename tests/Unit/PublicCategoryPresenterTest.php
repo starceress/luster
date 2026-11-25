@@ -445,4 +445,39 @@ final class PublicCategoryPresenterTest extends TestCase
         self::assertStringContainsString('<option value="all" selected', $result['html']);
         self::assertStringNotContainsString('disabled selected', $result['html']);
     }
+
+    // -----------------------------------------------------------------------
+    // renderJoined — a category an old category link picked by its IDs
+    // -----------------------------------------------------------------------
+
+    public function testJoinedBrowseModeWithACategoryByIdsShowsListingsAndTheBackLink(): void
+    {
+        foreach (['Anime', ''] as $name) {
+            $result = PublicCategoryPresenter::renderJoined(
+                ['Anime', 'Books'], ['Anime' => 3, 'Books' => 1],
+                4, '', '/joined', showList: false, browseMode: true, categoryByIds: $name,
+            );
+
+            self::assertTrue($result['show_listings'], "'{$name}': not the index");
+            self::assertStringContainsString('fl-category-back', $result['html'], "'{$name}'");
+            self::assertStringNotContainsString('fl-category-list', $result['html'], "'{$name}'");
+        }
+    }
+
+    public function testJoinedCategoryByIdsIsOnlyEverAName(): void
+    {
+        $result = PublicCategoryPresenter::renderJoined(
+            ['Anime', 'all'], [], 5, '', '/joined', showList: true, browseMode: false, categoryByIds: 'all',
+        );
+
+        self::assertStringContainsString('<option value="all" selected>all</option>', $result['html'], 'The category called all');
+        self::assertStringNotContainsString('<option value="all" selected>All Listings', $result['html']);
+        self::assertStringNotContainsString('disabled selected', $result['html']);
+
+        $notListed = PublicCategoryPresenter::renderJoined(
+            ['Anime', 'Books'], [], 5, '', '/joined', showList: false, browseMode: false, categoryByIds: 'Renamed',
+        );
+        self::assertStringContainsString('disabled selected', $notListed['html'], "A name that isn't an option: the placeholder");
+        self::assertStringNotContainsString('<option value="all" selected', $notListed['html']);
+    }
 }

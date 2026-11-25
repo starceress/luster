@@ -12,8 +12,10 @@ declare(strict_types=1);
 
 namespace Luster\Support;
 
+use Luster\Import\FanaticallyCategorySlugs;
 use Luster\Import\FanaticallySourceKey;
 use Luster\Import\ListingAdminSourceKey;
+use Luster\Repositories\ImportRecordRepo;
 use PDO;
 
 /**
@@ -89,5 +91,63 @@ final class FanaticallyBridgeResolver
         sort($ids);
 
         return $ids;
+    }
+
+    /**
+     * The Luster category an old Fanatically category link leads to (?fan_cat= on
+     * the owned page, ?category= on the joined page), through the records the
+     * Fanatically import saved. Read the way Fanatically read it: a value of only
+     * digits is Fanatically's category number (CATEGORY records), anything else a
+     * slug (CATEGORY_SLUG records, by the slug's SHA-256; FanaticallyCategorySlugs).
+     *
+     * The same sites as matches(): with a source key only that site's records,
+     * without one every Fanatically site's, and an answer only when they all lead
+     * to one category. Null for no answer, a key that isn't a valid Source ID, or
+     * an install from before the records table (Migration 115).
+     *
+     * @throws \Throwable when the records can't be read.
+     */
+    public static function category(PDO $db, string $value, string $sourceKey): ?int
+    {
+        if ($value === '' || ($sourceKey !== '' && !ListingAdminSourceKey::isValid($sourceKey))) {
+            return null;
+        }
+        if (ctype_digit($value)) {
+            // Fanatically reads it as a number, so '007' is 7.
+            $number = ltrim($value, '0');
+            if ($number === '' || strlen($number) > 18) {
+                return null;
+            }
+            [$entity, $externalId] = [ImportRecordRepo::CATEGORY, $number];
+        } else {
+            [$entity, $externalId] = [ImportRecordRepo::CATEGORY_SLUG, FanaticallyCategorySlugs::recordId($value)];
+        }
+        if (!(new ImportRecordRepo($db))->isAvailable()) {
+            return null;
+        }
+
+        $sql    = 'SELECT DISTINCT target_id FROM ' . ImportRecordRepo::TABLE . "
+                    WHERE entity = :entity AND external_id = :eid AND placement = ''";
+        $params = ['entity' => $entity, 'eid' => $externalId];
+        if ($sourceKey !== '') {
+            $sql          .= ' AND source = :src';
+            $params['src'] = FanaticallySourceKey::refSource($sourceKey);
+        } else {
+            // As in matches(): the 'fanatically:' start compared as a fixed string.
+            $prefix            = FanaticallySourceKey::LEGACY_SOURCE . ':';
+            $sql              .= ' AND (source = :legacy OR SUBSTR(source, 1, :len) = :prefix)';
+            $params['legacy']  = FanaticallySourceKey::LEGACY_SOURCE;
+            $params['len']     = strlen($prefix);
+            $params['prefix']  = $prefix;
+        }
+
+        $stmt = $db->prepare($sql);
+        foreach ($params as $name => $param) {
+            $stmt->bindValue(':' . $name, $param, is_int($param) ? PDO::PARAM_INT : PDO::PARAM_STR);
+        }
+        $stmt->execute();
+        $ids = array_values(array_unique(array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN))));
+
+        return count($ids) === 1 ? $ids[0] : null;
     }
 }

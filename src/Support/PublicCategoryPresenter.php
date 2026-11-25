@@ -395,6 +395,12 @@ final class PublicCategoryPresenter
     /**
      * Renders the category navigator for the joined listings embed.
      *
+     * $categoryByIds is the name of the category an old Fanatically category link
+     * picked by its IDs (the compatibility bridge's $luster_category_ids, which the
+     * embed shows instead of ?cat=), or null. It counts as a picked category, as a
+     * $currentCategory does, but it's only ever a name: a category called 'all'
+     * doesn't select All Listings.
+     *
      * @param string[] $categories        Available category names
      * @param array<string, int> $counts  Category name → listing count (active + pending)
      * @return array{html: string, show_listings: bool}
@@ -411,13 +417,15 @@ final class PublicCategoryPresenter
         string $view         = '',
         int    $pendingCount = 0,
         bool   $showPending  = true,
+        ?string $categoryByIds = null,
     ): array {
         $e = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 
         $pseudoEntries = self::joinedPseudoEntries($view, $pendingCount, $showPending);
+        $picked        = $currentCategory !== '' || $categoryByIds !== null;
 
         // Browse-by-category: index view when no category AND no pseudo-view selected
-        if ($browseMode && $currentCategory === '' && $view === '') {
+        if ($browseMode && !$picked && $view === '') {
             $html = self::renderJoinedBrowseIndex($categories, $counts, $totalCount, $formAction, $e, $pseudoEntries);
             return ['html' => $html, 'show_listings' => false];
         }
@@ -428,7 +436,7 @@ final class PublicCategoryPresenter
         // starting-category override (when set) would re-apply on "fresh
         // visit" semantics and the Back link would silently return to the
         // same category instead of the browse index.
-        if ($browseMode && ($currentCategory !== '' || $view !== '')) {
+        if ($browseMode && ($picked || $view !== '')) {
             $html  = '<div class="fl-category-nav">';
             $html .= '<a class="fl-category-back" href="' . $e($formAction . '?cat=') . '">&larr; Back</a>';
             $html .= '</div>';
@@ -441,9 +449,9 @@ final class PublicCategoryPresenter
         }
 
         // Per-category page: compact switcher (only when not in a pseudo-view)
-        if ($currentCategory !== '' && $view === '') {
+        if ($picked && $view === '') {
             $html = $showCatSwitcher
-                ? self::renderJoinedDropdown($categories, $currentCategory, $formAction, $e, $totalCount, $pseudoEntries, $view)
+                ? self::renderJoinedDropdown($categories, $categoryByIds ?? $currentCategory, $formAction, $e, $totalCount, $pseudoEntries, $view, $categoryByIds !== null)
                 : '';
             return ['html' => $html, 'show_listings' => true];
         }
@@ -551,6 +559,7 @@ final class PublicCategoryPresenter
         int      $totalCount = 0,
         array    $pseudoEntries = [],
         string   $view = '',
+        bool     $nameOnly = false,
     ): string {
         $html  = '<div class="fl-category-nav">';
         $html .= '<form method="GET" action="' . $e($formAction) . '" class="fl-category-dropdown">';
@@ -560,11 +569,13 @@ final class PublicCategoryPresenter
         // When no category is chosen yet, add a disabled placeholder so "All Listings"
         // can be selected via the change event even on first visit (already-selected
         // options never fire change, so without this the visitor would be stuck).
-        if ($currentCategory === '' && $view === '') {
+        // A category picked by its IDs ($nameOnly) whose name isn't one of the options
+        // (a renamed category's joined rows keep the old name) gets it too.
+        if ($view === '' && ($currentCategory === '' || ($nameOnly && !in_array($currentCategory, $categories, true)))) {
             $html .= '<option value="" disabled selected>&mdash; Choose a category &mdash;</option>';
         }
         // "All Listings (N)" — first real option, value="all"
-        $allSel = $currentCategory === 'all' && $view === '' ? ' selected' : '';
+        $allSel = $currentCategory === 'all' && $view === '' && !$nameOnly ? ' selected' : '';
         $html  .= '<option value="all"' . $allSel . '>All Listings (' . $totalCount . ')</option>';
 
         foreach ($pseudoEntries as $entry) {

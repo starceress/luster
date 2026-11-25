@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Luster\Tests\RealDatabase;
 
+use Luster\Import\FanaticallyCategorySlugs;
+use Luster\Repositories\ImportRecordRepo;
 use RuntimeException;
 use ZipArchive;
 
@@ -93,6 +95,22 @@ final class CompatBridgesCheck
             $cats, 'listing-admin', '3', $dogs, 'listing-admin', '4',
             $dogs, 'codesort', '5',
         ]);
+
+        // Unit 6-4b: a category the Fanatically import brought in, with Dogs in it and a
+        // joined listing in it (and one outside it), and the links Fanatically's pages
+        // used for it: its number, 5, and its slug.
+        $site->pdo()->exec("INSERT INTO lstr_categories (name, slug, source) VALUES ('Bridge Pets', 'bridge-pets', 'custom')");
+        $pets = (int) $site->pdo()->lastInsertId();
+        $site->pdo()->prepare('INSERT INTO lstr_listing_categories (fanlisting_id, category_id) VALUES (?, ?)')->execute([$dogs, $pets]);
+        $site->pdo()->prepare("INSERT INTO lstr_categories (name, slug, source, parent_id) VALUES ('Bridge Puppies', 'bridge-puppies', 'custom', ?)")->execute([$pets]);
+        $puppies = (int) $site->pdo()->lastInsertId();
+        $joined = $site->pdo()->prepare("INSERT INTO lstr_joined (name, url, category, category_id, date_joined, status, active) VALUES (?, ?, ?, ?, '2024-05-05', 'approved', 1)");
+        $joined->execute(['Bridge Joined Pet', 'https://example.com/joined-pet/', 'Bridge Pets', $pets]);
+        $joined->execute(['Bridge Joined Puppy', 'https://example.com/joined-puppy/', 'Bridge Puppies', $puppies]);
+        $joined->execute(['Bridge Joined Other', 'https://example.com/joined-other/', '', null]);
+        $records = new ImportRecordRepo($site->pdo());
+        $records->save(self::SOURCE, ImportRecordRepo::CATEGORY, '5', '', $pets);
+        $records->save(self::SOURCE, ImportRecordRepo::CATEGORY_SLUG, FanaticallyCategorySlugs::recordId('bridge-pets'), '', $pets);
 
         // For Listing Admin's KIM and news pages: two approved sign-ups for Cats, a
         // pending one for Dogs, and one news post each for the collective and Cats.
@@ -703,6 +721,60 @@ final class CompatBridgesCheck
             $upcoming->excerpt(600),
         );
 
+        // Unit 6-4b: old category links show the same page as Luster's own ?cat= for
+        // that category, which has Dogs in it but not Cats.
+        $pets     = (int) $site->value("SELECT id FROM lstr_categories WHERE name = 'Bridge Pets'");
+        $catsName = (string) $site->value(
+            "SELECT o.subject FROM owned o JOIN lstr_listing_external_refs r ON r.listing_id = o.listingid WHERE r.source = ? AND r.external_id = '7'",
+            [self::SOURCE]
+        );
+        $byLuster = $get("owned.php?cat={$pets}");
+        $bySlug   = $get('owned.php?fan_cat=bridge-pets');
+        $byNumber = $get('owned.php?fan_cat=5');
+        $report->check(
+            "Fanatically: the owned page's old ?fan_cat= links, by slug and by number, show that category, as Luster's own ?cat= does",
+            $bySlug->text() === $byLuster->text() && $byNumber->text() === $byLuster->text()
+                && $bySlug->contains('Bridge Check Dogs') && $catsName !== '' && !$bySlug->contains($catsName) && $current->contains($catsName),
+            $bySlug->excerpt(600),
+        );
+        // The joined page: the category and its child, as Fanatically showed them, and
+        // nothing else (Luster's joined page lists the categories until one is picked;
+        // ?cat=all is every listing).
+        $joinedAll  = $get('joined.php?cat=all');
+        $joinedSlug = $get('joined.php?category=bridge-pets');
+        $joinedNum  = $get('joined.php?category=5');
+        $shows      = static fn(Page $page): bool => $page->contains('Bridge Joined Pet') && $page->contains('Bridge Joined Puppy')
+            && !$page->contains('Bridge Joined Other');
+        $report->check(
+            "Fanatically: the joined page's old ?category= links, by slug and by number, show that category and its child",
+            $shows($joinedSlug) && $shows($joinedNum) && $joinedAll->contains('Bridge Joined Other'),
+            $joinedSlug->excerpt(300) . ' | all: ' . $joinedAll->excerpt(300),
+        );
+        // In browse mode the link is a picked category, as Luster's own ?cat= is: the
+        // back link and its listings, not the category index.
+        $browseSlug  = $get('joined-browse.php?category=bridge-pets');
+        $browseIndex = $get('joined-browse.php');
+        $report->check(
+            "Fanatically: with browse mode on, the joined page's old ?category= link still shows that category and its child",
+            $shows($browseSlug) && $browseSlug->contains('class="fl-category-back"') && !$browseSlug->contains('class="fl-category-list"')
+                && $browseIndex->contains('class="fl-category-list"') && !$browseIndex->contains('Bridge Joined Pet'),
+            $browseSlug->excerpt(300) . ' | index: ' . $browseIndex->excerpt(300),
+        );
+
+        // Renamed, even to one of the joined page's ?cat= words, it's still that category:
+        // its joined listings keep the old name, and they're found by the category's ID.
+        $site->pdo()->prepare("UPDATE lstr_categories SET name = 'all' WHERE id = ?")->execute([$pets]);
+        try {
+            $renamed = $get('joined.php?category=bridge-pets');
+        } finally {
+            $site->pdo()->prepare("UPDATE lstr_categories SET name = 'Bridge Pets' WHERE id = ?")->execute([$pets]);
+        }
+        $report->check(
+            "Fanatically: an old joined link still shows its category after the category is renamed (here to 'all')",
+            $shows($renamed),
+            $renamed->excerpt(300),
+        );
+
         $page = $get('stats-extended.php');
         $report->check(
             "Fanatically: show-fanatically-stats-extended.php only leaves a comment",
@@ -745,6 +817,9 @@ final class CompatBridgesCheck
                 . "\$fanatically_listing_id = 7;\nrequire __DIR__ . '/show-fanatically-stats.php';\n" . sprintf($title, 'SECOND'),
             'owned.php' => "<?php\nrequire __DIR__ . '/show-fanatically-owned.php';\n",
             'owned-upcoming.php' => "<?php\n\$fanatically_status = 'upcoming';\nrequire __DIR__ . '/show-fanatically-owned.php';\n",
+            // Unit 6-4b: opened with ?category= and ?cat=, the second in browse mode.
+            'joined.php' => "<?php\nrequire __DIR__ . '/show-fanatically-joined.php';\n",
+            'joined-browse.php' => "<?php\n\$luster_browse_by_category = true;\nrequire __DIR__ . '/show-fanatically-joined.php';\n",
             'stats-extended.php' => "<?php\n\$fanatically_listing_id = 7;\necho '[A]';\nrequire __DIR__ . '/show-fanatically-stats-extended.php';\necho '[B]';\n",
         ];
 

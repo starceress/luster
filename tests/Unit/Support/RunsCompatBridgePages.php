@@ -25,7 +25,8 @@ use PDO;
  *  - stand-in embeds that print EMBED[name] and every $luster_* variable they can
  *    see, so a test sees exactly what reached the embed. The stats stand-in sets
  *    its page values except for listing 40 (as the real one does for a listing
- *    with no stats); members throws for listing 66; collective-stats sets
+ *    with no stats); members throws for listing 66; owned and joined also show
+ *    the address's ?cat= as GET_cat while they draw; collective-stats sets
  *    $owned and $luster_owned to 5, two categories and the other counts
  *    stubEmbed() lists, or stops with an error line when TEST_STATS_FAIL is
  *    defined. Like the real one, it ends with VisitorChecks' script tag, which
@@ -242,6 +243,8 @@ trait RunsCompatBridgePages
 
                 PHP,
             'members' => "if (\$luster_fanlisting_id === 66) {\n    throw new RuntimeException('stub failure at C:\\\\secret\\\\path');\n}\n",
+            // The category in the address while it draws (an old Fanatically category link, followed).
+            'owned', 'joined' => "if (isset(\$_GET['cat'])) {\n    \$stubSeen['GET_cat'] = \$_GET['cat'];\n}\n",
             default => '',
         };
 

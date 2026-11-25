@@ -43,13 +43,21 @@ final class ImportRecordRepo
     public const ADOPTION      = 'adoption';
     public const QUEUED_UPDATE = 'queued_update';
 
+    /**
+     * A Fanatically category link's slug (FanaticallyCategorySlugs): external_id is
+     * the slug's SHA-256, target_id the Luster category it leads to. A category's
+     * delete forgets these with its CATEGORY records.
+     */
+    public const CATEGORY_SLUG = 'category_slug';
+
     /** The Luster table each kind of row is in, for checking which rows are still there. */
     private const TABLES = [
-        self::CATEGORY  => 'lstr_categories',
-        self::JOINED    => 'lstr_joined',
-        self::WISHLIST  => 'lstr_wishlist',
-        self::AFFILIATE => 'lstr_affiliates',
-        self::ADOPTION  => 'lstr_adoption_applications',
+        self::CATEGORY      => 'lstr_categories',
+        self::CATEGORY_SLUG => 'lstr_categories',
+        self::JOINED        => 'lstr_joined',
+        self::WISHLIST      => 'lstr_wishlist',
+        self::AFFILIATE     => 'lstr_affiliates',
+        self::ADOPTION      => 'lstr_adoption_applications',
     ];
 
     /** Every column but id, for putting a record back exactly as it was. */
@@ -195,15 +203,20 @@ final class ImportRecordRepo
      *
      * Before Migration 115 it only runs $delete.
      *
+     * A row can have records of more than one kind (a category has CATEGORY and
+     * CATEGORY_SLUG records), so $entity can list them all; each kind is forgotten,
+     * and put back after a failure, the same way.
+     *
      * @template T
-     * @param list<int>     $ids    The rows $delete deletes.
-     * @param callable(): T $delete Throws, or returns false, when it fails.
+     * @param string|list<string> $entity The kinds of record these rows can have.
+     * @param list<int>           $ids    The rows $delete deletes.
+     * @param callable(): T       $delete Throws, or returns false, when it fails.
      * @return T
      * @throws \LogicException inside another transaction, with nothing written.
      * @throws \Throwable $delete's failure, or a RuntimeException when the records
      *         couldn't be put right afterwards (or the rollback left the delete open).
      */
-    public function deleteWithRecords(string $entity, array $ids, callable $delete): mixed
+    public function deleteWithRecords(string|array $entity, array $ids, callable $delete): mixed
     {
         if ($this->pdo->inTransaction()) {
             throw new \LogicException(
@@ -211,17 +224,20 @@ final class ImportRecordRepo
                     . 'Delete them outside any other transaction.'
             );
         }
-        $ids = array_values(array_unique(array_filter(array_map('intval', $ids), static fn(int $id): bool => $id > 0)));
+        $entities = is_array($entity) ? array_values($entity) : [$entity];
+        $ids      = array_values(array_unique(array_filter(array_map('intval', $ids), static fn(int $id): bool => $id > 0)));
         if ($ids === [] || !$this->isAvailable()) {
             return $delete();
         }
 
-        $kept    = [];
+        $kept    = []; // entity => its records as they were
         $failure = null;
         try {
             $this->pdo->beginTransaction();
-            $kept = $this->pointingAt($entity, $ids);
-            $this->forgetTargets($entity, $ids);
+            foreach ($entities as $kind) {
+                $kept[$kind] = $this->pointingAt($kind, $ids);
+                $this->forgetTargets($kind, $ids);
+            }
             $result = $delete();
             if ($result !== false) {
                 $this->pdo->commit();
@@ -239,7 +255,19 @@ final class ImportRecordRepo
                 throw new RuntimeException("Deleting didn't work, and Luster couldn't finish undoing it.", 0, $failure);
             }
         }
-        $this->putBack($entity, $kept, $failure);
+        // Every kind is tried, even after one couldn't be put right; the first of
+        // those failures is the one reported.
+        $notPutBack = null;
+        foreach ($kept as $kind => $records) {
+            try {
+                $this->putBack($kind, $records, $failure);
+            } catch (\Throwable $e) {
+                $notPutBack ??= $e;
+            }
+        }
+        if ($notPutBack !== null) {
+            throw $notPutBack;
+        }
         if ($failure !== null) {
             throw $failure;
         }

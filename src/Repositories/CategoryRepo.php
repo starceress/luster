@@ -422,11 +422,12 @@ final class CategoryRepo
      *
      * Any lstr_joined rows that reference the deleted category are also nulled, in
      * the same transaction. Its import records go with it, so a new category given
-     * the same ID can't be taken for an imported one; a delete that fails keeps them.
+     * the same ID can't be taken for an imported one, or be where an old Fanatically
+     * category link leads (its CATEGORY_SLUG records); a delete that fails keeps them.
      */
     public function delete(int $id): void
     {
-        $this->importRecords()->deleteWithRecords(ImportRecordRepo::CATEGORY, [$id], function () use ($id): bool {
+        $this->importRecords()->deleteWithRecords([ImportRecordRepo::CATEGORY, ImportRecordRepo::CATEGORY_SLUG], [$id], function () use ($id): bool {
             $stmtNull = $this->db->prepare(
                 'UPDATE lstr_joined SET category_id = NULL WHERE category_id = :id'
             );

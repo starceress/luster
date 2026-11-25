@@ -669,7 +669,8 @@ final class ImportCheck
         $report->check('Fanatically: adoption applications come in as pending', $statuses === ['pending', 'pending'], implode(', ', $statuses));
         $requests = array_column($site->rows("SELECT member_email FROM lstr_pending_updates WHERE import_ref LIKE 'fanatically:%' ORDER BY id"), 'member_email');
         $report->check("Fanatically: each site's queued update is queued once", $requests === ['fan-a@example.com', 'fan-b@example.com'], implode(', ', $requests));
-        $records = (int) $site->value("SELECT COUNT(*) FROM lstr_import_records WHERE source LIKE 'fanatically:%'");
+        // A category's old links (CATEGORY_SLUG, 6-4b) aren't rows of their own, so they're not counted here.
+        $records = (int) $site->value("SELECT COUNT(*) FROM lstr_import_records WHERE source LIKE 'fanatically:%' AND entity <> 'category_slug'");
         $report->check('Fanatically: every one of them is recorded once', $records === 14, "found {$records}");
 
         // Codes remember their site and Fanatically ID in import_ref instead.
@@ -789,6 +790,27 @@ final class ImportCheck
             'Fanatically Overwrite: a listing with no categories in Fanatically has none',
             !$result->hasErrors() && $categories() === ['all' => [], 'catid' => '', 'category_id' => null],
             json_encode($categories()) . ' ' . $result->toText()
+        );
+
+        // Unit 6-4b: where Fanatically's category links lead (the import's CATEGORY_SLUG
+        // records, worked out in the old database's own sort order), followed with the
+        // bridge's own SQL. Both sites have an 'FN Anime', so only a site's key finds it.
+        $animeB = (int) $site->value(
+            "SELECT target_id FROM lstr_import_records WHERE source = ? AND entity = 'category' AND external_id = '1'",
+            [FanaticallySourceKey::refSource($keyOf('b'))]
+        );
+        $leads = [
+            'a fn-anime' => FanaticallyBridgeResolver::category($target, 'fn-anime', $keyOf('a')),
+            'a fn-music' => FanaticallyBridgeResolver::category($target, 'fn-music', $keyOf('a')),
+            'a 1'        => FanaticallyBridgeResolver::category($target, '1', $keyOf('a')),
+            'b fn-anime' => FanaticallyBridgeResolver::category($target, 'fn-anime', $keyOf('b')),
+            'fn-anime'   => FanaticallyBridgeResolver::category($target, 'fn-anime', ''),
+        ];
+        $report->check(
+            "Fanatically: each site's old category links lead to its own categories",
+            $leads === ['a fn-anime' => $anime, 'a fn-music' => $music, 'a 1' => $anime, 'b fn-anime' => $animeB, 'fn-anime' => null]
+                && $animeB > 0 && $animeB !== $anime,
+            json_encode($leads) . " anime={$anime} music={$music} animeB={$animeB}"
         );
 
         self::fanaticallyAddressLock($report, $site, $sources['a'], $import, $addressLock->nameFor($moon, 'fan-a@example.com'));

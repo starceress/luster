@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Luster\Tests\Unit;
 
+use Luster\Import\FanaticallyCategorySlugs;
+use Luster\Repositories\ImportRecordRepo;
 use Luster\Tests\Unit\Support\RunsCompatBridgePages;
 use PHPUnit\Framework\TestCase;
 
@@ -237,6 +239,76 @@ final class FanaticallyBridgeFileTest extends TestCase
         self::assertMatchesRegularExpression('/\[A\]<!-- Luster compat: show-fanatically-stats-extended\.php [^\n]*? -->\[B\]/', $out);
     }
 
+    /**
+     * Unit 6-4b: an old category link, ?fan_cat= on the owned page and ?category= on
+     * the joined page (a slug, or Fanatically's category number). The owned page gets
+     * Luster's own ?cat= with the category's ID while the embed draws, and the
+     * address is as it was afterwards; the joined page gets the category and its
+     * children as $luster_category_ids.
+     */
+    public function testAnOldCategoryLinkBecomesLustersOwnCat(): void
+    {
+        $this->addCategoryLinks();
+
+        self::assertSame('21', $this->catSeen(["\$_GET['fan_cat'] = 'anime';"], 'owned'));
+        self::assertSame('21', $this->catSeen(["\$_GET['fan_cat'] = '3';"], 'owned'));
+        self::assertSame('22', $this->catSeen(["\$_GET['fan_cat'] = 'anime';"], 'owned', 'site-b'));
+
+        // The joined page gets the category and its children as IDs, never ?cat= (which
+        // there is a name: 'all' would mean every listing).
+        foreach (["'anime'", "'3'"] as $value) {
+            $seen = $this->seen($this->page(["\$_GET['category'] = {$value};", $this->inc('joined')], 'site-a'), 'joined');
+            self::assertSame([21, 25], $seen['luster_category_ids'] ?? null, "?category={$value}");
+            self::assertArrayNotHasKey('GET_cat', $seen);
+        }
+        $seen = $this->seen($this->page(["\$luster_category_ids = [99];", $this->inc('joined')], 'site-a'), 'joined');
+        self::assertArrayNotHasKey('luster_category_ids', $seen, "The page's own never reaches the embed");
+        self::assertSame('24', $this->catSeen(["\$_GET['fan_cat'] = 'books';"], 'owned', null), 'Without the setting, the one site that has it');
+
+        $out = $this->page(["\$_GET['fan_cat'] = 'anime';", $this->inc('owned'), "echo isset(\$_GET['cat']) ? 'CAT-LEFT' : 'CAT-GONE';"], 'site-a');
+        self::assertStringContainsString('CAT-GONE', $out);
+    }
+
+    /** Left alone (every listing shows, as Fanatically showed for a link it didn't know) when it can't be followed. */
+    public function testAnOldCategoryLinkIsLeftAloneWhenItCantBeFollowed(): void
+    {
+        $this->addCategoryLinks();
+
+        self::assertSame('5', $this->catSeen(["\$_GET['fan_cat'] = 'anime';", "\$_GET['cat'] = '5';"], 'owned'), "Luster's own ?cat= wins");
+        self::assertNull($this->catSeen(["\$_GET['category'] = 'anime';"], 'owned'), "The owned page's parameter is fan_cat");
+        self::assertArrayNotHasKey(
+            'luster_category_ids',
+            $this->seen($this->page(["\$_GET['fan_cat'] = 'anime';", $this->inc('joined')], 'site-a'), 'joined'),
+            "The joined page's is category",
+        );
+        self::assertArrayNotHasKey(
+            'luster_category_ids',
+            $this->seen($this->page(["\$_GET['category'] = 'anime';", "\$_GET['cat'] = 'Books';", $this->inc('joined')], 'site-a'), 'joined'),
+            "Luster's own ?cat= wins on the joined page too",
+        );
+        self::assertNull($this->catSeen(["\$_GET['fan_cat'] = 'nothing';"], 'owned'));
+        self::assertNull($this->catSeen(["\$_GET['fan_cat'] = ['anime'];"], 'owned'));
+        self::assertNull($this->catSeen(["\$_GET['fan_cat'] = 'anime';"], 'owned', null), 'Two sites, two categories, and no setting');
+        self::assertNull(
+            $this->catSeen(["\$_GET['fan_cat'] = 'anime';", "\$fanatically_status = 'upcoming';"], 'owned'),
+            'Fanatically only filtered the current listings by category',
+        );
+    }
+
+    public function testACategoryLinkThatCantBeReadShowsEveryListingAndSaysWhy(): void
+    {
+        // A records table without the columns the lookup reads: the read fails.
+        $db = new \PDO('sqlite:' . $this->bridgeDir . '/luster.sqlite');
+        $db->exec('CREATE TABLE lstr_import_records (id INTEGER PRIMARY KEY)');
+        $db = null;
+
+        $out = $this->page(["\$_GET['fan_cat'] = 'anime';", $this->inc('owned')], 'site-a');
+
+        self::assertArrayNotHasKey('GET_cat', $this->seen($out, 'owned'));
+        self::assertStringContainsString("Luster couldn&#039;t read its category links, so ?fan_cat= is left out and every listing shows.", $out);
+        self::assertStringContainsString('Compatibility bridge (fanatically category link)', $this->phpLog());
+    }
+
     public function testNoNumberAtAllIsTheCollectiveOnAffiliatesAndCodes(): void
     {
         $out = $this->page([$this->inc('affiliates'), $this->inc('codes')]);
@@ -369,6 +441,40 @@ final class FanaticallyBridgeFileTest extends TestCase
     private function inc(string $file): string
     {
         return $this->bridgeInclude('fanatically', $file);
+    }
+
+    /**
+     * The category links two imported sites left, each with a category 3 called Anime:
+     * site-a's is Luster 21 ('anime'), with a child 25; site-b's is Luster 22
+     * ('anime'); site-b's 'books' is Luster 24.
+     */
+    private function addCategoryLinks(): void
+    {
+        $db = new \PDO('sqlite:' . $this->bridgeDir . '/luster.sqlite');
+        $db->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
+        $db->exec("CREATE TABLE lstr_categories (id INTEGER PRIMARY KEY, name TEXT NOT NULL DEFAULT '', parent_id INTEGER NULL)");
+        $db->exec("INSERT INTO lstr_categories (id, name, parent_id) VALUES (21, 'Anime', NULL), (22, 'Anime (2)', NULL), (24, 'Books', NULL), (25, 'Characters', 21)");
+        $db->exec("CREATE TABLE lstr_import_records (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, source TEXT NOT NULL, entity TEXT NOT NULL, external_id TEXT NOT NULL,
+            placement TEXT NOT NULL DEFAULT '', target_id INTEGER NOT NULL, fingerprint TEXT NULL,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NULL,
+            UNIQUE (source, entity, external_id, placement))");
+        $records = new ImportRecordRepo($db);
+        $records->save('fanatically:site-a', ImportRecordRepo::CATEGORY, '3', '', 21);
+        $records->save('fanatically:site-a', ImportRecordRepo::CATEGORY_SLUG, FanaticallyCategorySlugs::recordId('anime'), '', 21);
+        $records->save('fanatically:site-b', ImportRecordRepo::CATEGORY, '3', '', 22);
+        $records->save('fanatically:site-b', ImportRecordRepo::CATEGORY_SLUG, FanaticallyCategorySlugs::recordId('anime'), '', 22);
+        $records->save('fanatically:site-b', ImportRecordRepo::CATEGORY_SLUG, FanaticallyCategorySlugs::recordId('books'), '', 24);
+    }
+
+    /**
+     * The ?cat= an owned or joined embed saw while it drew, null when none.
+     *
+     * @param list<string> $lines
+     */
+    private function catSeen(array $lines, string $file, ?string $fnSource = 'site-a'): mixed
+    {
+        return $this->seen($this->page(array_merge($lines, [$this->inc($file)]), $fnSource), $file)['GET_cat'] ?? null;
     }
 
     /**

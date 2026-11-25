@@ -48,18 +48,29 @@ $_renderItem = static function ($fl) use ($uploads_url): void {
   <h2 class="fl-cat-heading">All Listings (<?= (int) $total_count ?>)</h2>
 <?php endif; ?>
 
-<?php if (($browse_by_category ?? false) && $current_category !== '' && $current_category !== 'all' && !empty($categories)): ?>
+<?php
+// The category browse mode shows: ?cat='s, or the one an old category link picked by
+// its IDs. That one is only ever a name (one called 'all' is just that category), and
+// its count is the listings shown, its children's included.
+$_byIds          = ($category_by_ids ?? null) !== null;
+$_browseCategory = $_byIds ? (string) $category_by_ids : ($current_category !== 'all' ? $current_category : '');
+$_browseCount    = $_byIds ? (int) ($category_by_ids_count ?? 0) : (int) ($category_counts[$current_category] ?? 0);
+?>
+<?php if (($browse_by_category ?? false) && $_browseCategory !== '' && !empty($categories)): ?>
   <form method="GET" action="<?= View::e($form_action) ?>" class="fl-category-nav fl-category-dropdown">
     <label class="fl-label" for="fl-joined-cat"><b>Choose Category:</b></label>
     <select class="fl-select" id="fl-joined-cat" name="cat">
+      <?php if ($_byIds && !in_array($_browseCategory, $categories, true)): ?>
+        <option value="" disabled selected>&mdash; Choose a category &mdash;</option>
+      <?php endif; ?>
       <option value="all">All Listings (<?= (int) $total_count ?>)</option>
       <?php foreach ($categories as $_catName): ?>
-        <option value="<?= View::e($_catName) ?>"<?= $_catName === $current_category ? ' selected' : '' ?>><?= View::e($_catName) ?> (<?= (int) ($category_counts[$_catName] ?? 0) ?>)</option>
+        <option value="<?= View::e($_catName) ?>"<?= $_catName === $_browseCategory ? ' selected' : '' ?>><?= View::e($_catName) ?> (<?= (int) ($category_counts[$_catName] ?? 0) ?>)</option>
       <?php endforeach; ?>
     </select>
     <noscript><button type="submit" class="fl-btn">Go</button></noscript>
   </form>
-  <h2 class="fl-cat-heading"><?= View::e($current_category) ?> (<?= (int) ($category_counts[$current_category] ?? 0) ?>)</h2>
+  <h2 class="fl-cat-heading"><?= View::e($_browseCategory) ?> (<?= $_browseCount ?>)</h2>
 <?php endif; ?>
 
 <?php if ($show_listings ?? true): ?>

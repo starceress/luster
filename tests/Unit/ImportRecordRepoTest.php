@@ -195,6 +195,87 @@ final class ImportRecordRepoTest extends TestCase
         self::assertEqualsCanonicalizing(['fanatically:a/joined/1/=5', 'fanatically:a/wishlist/2/=6'], self::all($pdo), "#6's record is back; #5's stay gone");
     }
 
+    /**
+     * Categories #5 and #6: #5 has its own record and two old Fanatically links
+     * leading to it (CATEGORY_SLUG), #6 one link, and a joined record points at #5.
+     */
+    private function categoriesWithRecords(TracingPdo $pdo): ImportRecordRepo
+    {
+        $pdo->exec("CREATE TABLE lstr_categories (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL DEFAULT '')");
+        $pdo->exec("INSERT INTO lstr_categories (id, name) VALUES (5, 'Anime'), (6, 'Books')");
+        $repo = new ImportRecordRepo($pdo);
+        $repo->save('fanatically:a', ImportRecordRepo::CATEGORY, '3', '', 5);
+        $repo->save('fanatically:a', ImportRecordRepo::CATEGORY_SLUG, 'slug-anime', '', 5);
+        $repo->save('fanatically:b', ImportRecordRepo::CATEGORY_SLUG, 'slug-anime', '', 5);
+        $repo->save('fanatically:a', ImportRecordRepo::CATEGORY_SLUG, 'slug-books', '', 6);
+        $repo->save('fanatically:a', ImportRecordRepo::JOINED, '1', '', 5);
+        return $repo;
+    }
+
+    private const CATEGORY_RECORDS = [
+        'fanatically:a/category/3/=5', 'fanatically:a/category_slug/slug-anime/=5', 'fanatically:b/category_slug/slug-anime/=5',
+        'fanatically:a/category_slug/slug-books/=6', 'fanatically:a/joined/1/=5',
+    ];
+
+    public function testDeletingRowsWithTwoKindsOfRecordForgetsBoth(): void
+    {
+        $pdo  = $this->pdo();
+        $repo = $this->categoriesWithRecords($pdo);
+
+        $repo->deleteWithRecords([ImportRecordRepo::CATEGORY, ImportRecordRepo::CATEGORY_SLUG], [5],
+            static fn(): bool => $pdo->prepare('DELETE FROM lstr_categories WHERE id = 5')->execute());
+
+        self::assertSame(['fanatically:a/category_slug/slug-books/=6', 'fanatically:a/joined/1/=5'], self::all($pdo));
+    }
+
+    /** @dataProvider engineProvider */
+    public function testADeleteWithTwoKindsOfRecordThatFailsKeepsBoth(bool $myisam): void
+    {
+        $pdo                 = $this->pdo();
+        $repo                = $this->categoriesWithRecords($pdo);
+        $pdo->noTransactions = $myisam;
+        $pdo->failOn         = '/DELETE FROM lstr_categories/';
+
+        try {
+            $repo->deleteWithRecords([ImportRecordRepo::CATEGORY, ImportRecordRepo::CATEGORY_SLUG], [5],
+                static fn(): bool => $pdo->prepare('DELETE FROM lstr_categories WHERE id = 5')->execute());
+            self::fail('The failed delete went unreported');
+        } catch (\PDOException $e) {
+            self::assertStringContainsString('DELETE FROM lstr_categories', $e->getMessage());
+        }
+
+        self::assertCount(2, $pdo->statementsMatching('/^DELETE FROM `lstr_import_records` WHERE entity = \? AND target_id IN/'), 'Both kinds were removed before the delete failed');
+        self::assertEqualsCanonicalizing(self::CATEGORY_RECORDS, self::all($pdo), "They're all back");
+    }
+
+    /**
+     * When one kind of record can't be put back after a failed delete, the next kind
+     * is still put back, and the first problem is the one reported.
+     */
+    public function testEveryKindIsPutBackEvenAfterOneCant(): void
+    {
+        $pdo                 = $this->pdo();
+        $repo                = $this->categoriesWithRecords($pdo);
+        $pdo->noTransactions = true;
+        $pdo->failWhen       = static fn(string $sql): bool => str_starts_with($sql, 'DELETE FROM lstr_categories');
+        // The first kind's check of which rows are still there fails; the second's works.
+        $pdo->failOn         = '/^SELECT id FROM `lstr_categories` WHERE id IN/';
+        $pdo->failTimes      = 1;
+
+        try {
+            $repo->deleteWithRecords([ImportRecordRepo::CATEGORY, ImportRecordRepo::CATEGORY_SLUG], [5],
+                static fn(): bool => $pdo->prepare('DELETE FROM lstr_categories WHERE id = 5')->execute());
+            self::fail('The failed delete went unreported');
+        } catch (\RuntimeException $e) {
+            self::assertStringContainsString("couldn't put back the import records", $e->getMessage());
+        }
+
+        $records = self::all($pdo);
+        self::assertContains('fanatically:a/category_slug/slug-anime/=5', $records, 'The second kind is back');
+        self::assertContains('fanatically:b/category_slug/slug-anime/=5', $records);
+        self::assertNotContains('fanatically:a/category/3/=5', $records, "The first kind couldn't be, and that's what was reported");
+    }
+
     /** @dataProvider engineProvider */
     public function testACommitThatFailsLeavesRecordsMatchingTheRows(bool $myisam): void
     {

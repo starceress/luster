@@ -7,11 +7,13 @@ namespace Luster\Tests\Unit;
 use Luster\Addons\Adoption\AdoptionRepo;
 use Luster\Addons\Wishlist\WishlistRepo;
 use Luster\Core\Database;
+use Luster\Import\FanaticallyCategorySlugs;
 use Luster\Import\ImportResult;
 use Luster\Repositories\AffiliateRepo;
 use Luster\Repositories\CategoryRepo;
 use Luster\Repositories\ImportRecordRepo;
 use Luster\Repositories\JoinedListingRepo;
+use Luster\Support\FanaticallyBridgeResolver;
 use Luster\Tests\Unit\Support\FanaticallyImportFixture;
 use PDO;
 use PHPUnit\Framework\TestCase;
@@ -286,6 +288,61 @@ final class FanaticallyImportRecordsTest extends TestCase
             ['fanatically:site-a/1/' => 1, 'fanatically:site-a/2/' => 2, 'fanatically:site-b/1/' => 3],
             self::records($tgt, 'category')
         );
+    }
+
+    /**
+     * Unit 6-4b: the import saves where each of Fanatically's category links leads,
+     * one CATEGORY_SLUG record per slug (Fanatically's own rule, from every category
+     * in its order) under the slug's SHA-256. Fresh target, so Fanatically category
+     * N is Luster category N.
+     *
+     * @dataProvider strategyProvider
+     */
+    public function testEachCategoryLinksSlugIsSavedForTheBridge(string $strategy): void
+    {
+        $long = trim(str_repeat('Long name ', 25)) . ' end';
+        $src  = $this->site();
+        $src->exec("INSERT INTO categories (id, name, parent_id) VALUES
+            (1, 'Anime', NULL), (2, 'Games', NULL), (3, 'Characters', 1), (4, 'Characters', 2),
+            (5, '2024', NULL), (6, '!!!', NULL), (7, 'shows!', NULL), (8, 'Shows', NULL),
+            (9, " . $src->quote($long) . ', NULL), (10, ' . $src->quote($long) . ', 1)');
+        $tgt = $this->luster();
+
+        $this->import($src, $tgt, 'site-a', $strategy, ['import_categories' => '1']);
+        $this->import($src, $tgt, 'site-a', $strategy, ['import_categories' => '1']);
+
+        $longSlug = FanaticallyCategorySlugs::slug($long);
+        self::assertGreaterThan(200, strlen('anime-' . $longSlug));
+        $want = [];
+        foreach ([
+            'anime' => 1, 'games' => 2, 'anime-characters' => 3, 'games-characters' => 4,
+            // Two top-level names with one slug: Fanatically's last by name ('Shows' < 'shows!'),
+            // which isn't the last by id.
+            'shows' => 7,
+            $longSlug => 9, 'anime-' . $longSlug => 10,
+        ] as $slug => $id) {
+            $want['fanatically:site-a/' . FanaticallyCategorySlugs::recordId((string) $slug) . '/'] = $id;
+        }
+        ksort($want);
+        self::assertSame($want, self::records($tgt, ImportRecordRepo::CATEGORY_SLUG), "'2024' (a number to Fanatically) and '' aren't saved");
+    }
+
+    /**
+     * Importing again after a rename: the new slug leads to the category, and the old
+     * one still does, so a link written before the rename keeps working.
+     */
+    public function testARenamedCategoryKeepsItsOldLinks(): void
+    {
+        $src = $this->site();
+        $src->exec("INSERT INTO categories (id, name) VALUES (1, 'Anime')");
+        $tgt = $this->luster();
+        $this->import($src, $tgt, 'site-a', 'overwrite', ['import_categories' => '1']);
+
+        $src->exec("UPDATE categories SET name = 'Manga' WHERE id = 1");
+        $this->import($src, $tgt, 'site-a', 'overwrite', ['import_categories' => '1']);
+
+        self::assertSame(1, FanaticallyBridgeResolver::category($tgt, 'manga', 'site-a'));
+        self::assertSame(1, FanaticallyBridgeResolver::category($tgt, 'anime', 'site-a'));
     }
 
     public function testOfficialCategoriesAreSharedBetweenSites(): void
@@ -721,7 +778,8 @@ final class FanaticallyImportRecordsTest extends TestCase
             self::assertStringContainsString('DELETE FROM', $e->getMessage(), "It's the delete's own failure");
         }
 
-        self::assertCount(1, $tgt->statementsMatching('/^DELETE FROM `lstr_import_records`/'), 'The record was removed before the delete failed');
+        // A category's delete forgets two kinds of record: its own, and its old Fanatically links (6-4b).
+        self::assertCount($entity === ImportRecordRepo::CATEGORY ? 2 : 1, $tgt->statementsMatching('/^DELETE FROM `lstr_import_records`/'), 'The record was removed before the delete failed');
         self::assertCount(1, self::rowsOf($tgt, "SELECT id FROM {$table}"));
         self::assertSame(['fanatically:a/1/' => 1], self::records($tgt, $entity), "It's back");
         self::assertSame([['category_id' => 1]], self::rowsOf($tgt, 'SELECT category_id FROM lstr_joined'), "A category's joined listings keep it too");

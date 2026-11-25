@@ -1372,6 +1372,11 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             $errors = array_merge($errors, $parentErrors);
         }
 
+        // Where each of Fanatically's category links leads, for old pages.
+        if (!$this->transactionLeftOpen) {
+            $warnings = array_merge($warnings, $this->saveCategorySlugs($source, $records, $p, $caps, $srcIdToNewId));
+        }
+
         // One Luster already had only changes when pass 2 moved it: Luster keeps its
         // own name, and Skip and official categories never move.
         $updated = 0;
@@ -1385,6 +1390,66 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             $srcIdToNewId,
             array_map(static fn(array $cat): int => (int) $cat['id'], $rows),
         ];
+    }
+
+    /**
+     * Saves where each of Fanatically's category links leads: a CATEGORY_SLUG
+     * record for every slug (FanaticallyCategorySlugs) whose category came over,
+     * pointing at its Luster category. The compatibility bridge follows an old
+     * page's ?fan_cat= or ?category= through them.
+     *
+     * Fanatically gives a slug two categories share to the last one it read, so the
+     * categories are read again in its own order (ORDER BY parent_id, name), sorted
+     * by the old database the way Fanatically's page saw them. A slug's record is
+     * saved again, pointing wherever it leads now; one a renamed category no longer
+     * has keeps leading to that category, so an old link still works. An empty
+     * slug, or one of only digits, is never followed (Fanatically reads digits as a
+     * category number), so it isn't saved.
+     *
+     * This never stops the import: when the links can't be read or saved, that's a
+     * note, and an old link to a category whose slug wasn't saved shows the whole
+     * page, as one Fanatically didn't know did.
+     *
+     * @param array<string,bool> $caps
+     * @param array<int,int>     $map  Fanatically category id => Luster category id
+     * @return list<string> notes
+     */
+    private function saveCategorySlugs(PDO $source, ImportRecordRepo $records, string $p, array $caps, array $map): array
+    {
+        if ($map === []) {
+            return [];
+        }
+        $note = static fn(string $why): array => [
+            "Old category links (?fan_cat= and ?category= on old Fanatically pages) couldn't all be saved, "
+                . 'so some of them will show every listing instead of one category: ' . $why,
+        ];
+
+        try {
+            $ordered = self::strictRows($source, $caps['no_parent_id']
+                ? "SELECT id, name FROM `{$p}categories` ORDER BY name ASC"
+                : "SELECT id, name, parent_id FROM `{$p}categories` ORDER BY parent_id ASC, name ASC");
+        } catch (\Throwable $e) {
+            return $note($e->getMessage());
+        }
+        $slugs = FanaticallyCategorySlugs::slugs(array_map(static fn(array $row): array => [
+            'id'        => (int) $row['id'],
+            'name'      => (string) $row['name'],
+            'parent_id' => (int) ($row['parent_id'] ?? 0),
+        ], $ordered));
+
+        foreach ($slugs as $slug => $srcId) {
+            $slug = (string) $slug; // A slug of digits comes back from the array as a number.
+            if ($slug === '' || ctype_digit($slug) || !isset($map[$srcId])) {
+                continue;
+            }
+            try {
+                $records->save($this->listingRefSource(), ImportRecordRepo::CATEGORY_SLUG, FanaticallyCategorySlugs::recordId($slug), '', $map[$srcId]);
+            } catch (\Throwable $e) {
+                return $note($e->getMessage());
+            }
+        }
+
+        return [];
     }
 
     /**

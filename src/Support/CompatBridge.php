@@ -60,7 +60,9 @@ use Throwable;
  * line, kim-members finds its listing in the address (?sort=, ?id=), and form
  * picks the list and forms from $fWhich, $fClose, $turnCon and $turnAff. So do
  * Enthusiast's sort and members, which share one list (enthusiastMembers()), and
- * Fanatically's owned page, which reads its status view (fanaticallyOwnedStatus()).
+ * Fanatically's owned page, which reads its status view (fanaticallyOwnedStatus()),
+ * and its owned and joined pages, which follow old category links
+ * (fanaticallyCategoryLink()).
  *
  * Errors are one short line in the embeds' own style, the same for every case,
  * with the details in an HTML comment (escaped, no '--', never a server path).
@@ -476,6 +478,8 @@ final class CompatBridge
                 'listing-admin/form'       => self::listingAdminForm($page, self::stepsFor($steps, $listingId), $listingId),
                 'enthusiast/sort',
                 'enthusiast/members'       => self::enthusiastMembers($file, $page, $steps, $listingId),
+                'fanatically/owned',
+                'fanatically/joined'       => self::fanaticallyCategoryLink($file, $page, $steps, $exports),
                 default                    => self::drawSteps(
                     self::stepsFor($steps, $listingId),
                     $page,
@@ -967,6 +971,92 @@ final class CompatBridge
         }
 
         return $page;
+    }
+
+    /**
+     * An old Fanatically category link: ?fan_cat= on the owned page, ?category= on
+     * the joined page, each a category slug or Fanatically category number, found
+     * through FanaticallyBridgeResolver::category() (this site's links when
+     * LUSTER_FN_SOURCE is set). Like Fanatically, a category's link takes in its
+     * children too:
+     *  - the owned page: while the embed draws, the address gets Luster's own ?cat=
+     *    with the category's ID (the owned embed's ?cat= includes children), and
+     *    it's taken out again after. A number can never be one of ?cat='s special
+     *    words ('all', '__pending__' ...);
+     *  - the joined page: the embed gets $luster_category_ids, the category and its
+     *    children, and shows their listings as one group. Not through ?cat=, which
+     *    there is a category name: a name can be 'all', and a renamed category's
+     *    joined listings keep the old name (they're matched by ID too).
+     *
+     * Left alone, so the page shows every listing as Fanatically did for a link it
+     * didn't know:
+     *  - when Luster's own ?cat= is already there (a visitor clicked one of the
+     *    embed's own links);
+     *  - on the owned page while a status view shows (Fanatically only filtered
+     *    the current listings by category);
+     *  - when no single category is found;
+     *  - when the links can't be read, with a comment saying so (and logged).
+     *
+     * @param array<string, mixed>                             $page
+     * @param list<array{0: string, 1: array<string, mixed>}>  $steps
+     * @param array<string, mixed>                             $exports
+     * @return array{html: string, exports: array<string, mixed>}
+     */
+    private static function fanaticallyCategoryLink(string $file, array $page, array $steps, array $exports): array
+    {
+        $param   = $file === 'owned' ? 'fan_cat' : 'category';
+        $value   = $_GET[$param] ?? null;
+        $current = $file !== 'owned' || ($page['luster_status'] ?? 'current') === 'current';
+        if (!is_string($value) || $value === '' || isset($_GET['cat']) || !$current) {
+            return self::drawSteps($steps, $page, null, $exports);
+        }
+
+        $categoryIds = [];
+        $note        = '';
+        try {
+            $categoryId = FanaticallyBridgeResolver::category(self::app()->getDatabase()->pdo(), $value, self::setting('LUSTER_FN_SOURCE'));
+            if ($categoryId !== null) {
+                $categoryIds = $file === 'owned' ? [$categoryId] : [$categoryId, ...self::childCategoryIds($categoryId)];
+            }
+        } catch (Throwable $e) {
+            self::log('fanatically category link', $e);
+            $note = self::comment("Luster couldn't read its category links, so ?{$param}= is left out and every listing shows.");
+        }
+        if ($categoryIds === []) {
+            $drawn = self::drawSteps($steps, $page, null, $exports);
+
+            return ['html' => $drawn['html'] . $note, 'exports' => $drawn['exports']];
+        }
+
+        if ($file === 'joined') {
+            $steps = array_map(
+                static fn(array $step): array => [$step[0], ['luster_category_ids' => $categoryIds] + $step[1]] + array_slice($step, 2, null, true),
+                $steps,
+            );
+
+            return self::drawSteps($steps, $page, null, $exports);
+        }
+
+        $_GET['cat'] = (string) $categoryIds[0];
+        try {
+            return self::drawSteps($steps, $page, null, $exports);
+        } finally {
+            unset($_GET['cat']);
+        }
+    }
+
+    /**
+     * A Luster category's children, as Fanatically's category filter took them in
+     * (show-fanatically-joined.php:103). Luster categories are one level deep.
+     *
+     * @return list<int>
+     */
+    private static function childCategoryIds(int $id): array
+    {
+        $stmt = self::app()->getDatabase()->pdo()->prepare('SELECT id FROM lstr_categories WHERE parent_id = :id ORDER BY id');
+        $stmt->execute(['id' => $id]);
+
+        return array_map('intval', $stmt->fetchAll(\PDO::FETCH_COLUMN));
     }
 
     // -----------------------------------------------------------------------

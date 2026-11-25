@@ -164,6 +164,45 @@ final class JoinedListingRepo
     }
 
     /**
+     * The visible joined listings in any of these Luster categories, and the first
+     * one's name, for the compatibility bridge's old Fanatically category links.
+     * A row counts when its own category_id is one of them (that link survives the
+     * category being renamed, since a rename doesn't touch joined rows) or when it
+     * carries one of their current names (its other categories are kept by name
+     * only). In the embed's own order.
+     *
+     * @param list<int> $categoryIds
+     * @return array{name: string, items: list<JoinedListing>}
+     */
+    public function visibleInCategories(array $categoryIds): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $categoryIds), static fn(int $id): bool => $id > 0)));
+        if ($ids === []) {
+            return ['name' => '', 'items' => []];
+        }
+
+        $marks = implode(', ', array_fill(0, count($ids), '?'));
+        $stmt  = $this->db->prepare("SELECT id, name FROM lstr_categories WHERE id IN ({$marks})");
+        $stmt->execute($ids);
+        $names = [];
+        foreach ($stmt->fetchAll() as $row) {
+            $names[(int) $row['id']] = (string) $row['name'];
+        }
+
+        $stmt = $this->db->prepare('SELECT * FROM lstr_joined WHERE active = 1 ORDER BY category ASC, name ASC');
+        $stmt->execute();
+        $items = [];
+        foreach ($stmt->fetchAll() as $row) {
+            if (in_array((int) ($row['category_id'] ?? 0), $ids, true)
+                || array_intersect(self::rowCategoryNames($row), array_values($names)) !== []) {
+                $items[] = JoinedListing::fromRow($row);
+            }
+        }
+
+        return ['name' => $names[$ids[0]] ?? '', 'items' => $items];
+    }
+
+    /**
      * Returns row counts for each status tab in one query, optionally scoped
      * to the same search/network/category filters the listing view uses.
      *

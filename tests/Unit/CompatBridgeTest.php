@@ -14,8 +14,11 @@ use PHPUnit\Framework\TestCase;
  */
 final class CompatBridgeTest extends TestCase
 {
-    /** Set by the bridge itself, never taken from the page. */
-    private const BRIDGE_OWN = ['luster_fanlisting_id', 'luster_return', 'luster_attribution'];
+    /**
+     * Set by the bridge itself, never taken from the page. luster_category_ids is
+     * the joined embed's category for an old Fanatically category link.
+     */
+    private const BRIDGE_OWN = ['luster_fanlisting_id', 'luster_return', 'luster_attribution', 'luster_category_ids'];
 
     /** Set by a wrapper itself (CompatBridge::FILES), so the page's value never counts. */
     private const WRAPPER_FIXED = ['luster_kim_subject_id'];

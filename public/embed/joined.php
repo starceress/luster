@@ -65,6 +65,22 @@ if ($_lusterCategoryRaw === '__pending__') {
     $_lusterCategory = $_lusterCategoryRaw;
 }
 
+// Category IDs: the compatibility bridge sets these for an old Fanatically category
+// link (the category and its children). The listings in them show as one group under
+// the category's name, so a name like 'all' is only a heading here, never one of the
+// ?cat= words above. Luster's own ?cat= in the address still wins. The navigator and
+// the browse-mode heading take it as a picked category all the same, by its name
+// ($_lusterCategoryByIds, null when there's no such link).
+$_lusterCategoryIds = !isset($_GET['cat']) && is_array($luster_category_ids ?? null)
+    ? array_values(array_filter(array_map('intval', $luster_category_ids), static fn(int $id): bool => $id > 0))
+    : [];
+$_lusterCategoryByIds      = null;
+$_lusterCategoryByIdsCount = 0;
+if ($_lusterCategoryIds !== []) {
+    $_lusterPseudoView = '';
+    $_lusterCategory   = '';
+}
+
 // ---------------------------------------------------------------------------
 // 3. Load listings and categories
 // ---------------------------------------------------------------------------
@@ -92,7 +108,15 @@ $_lusterGroupByCategory = static function (array $items): array {
     return $grouped;
 };
 
-if ($_lusterPseudoView === 'pending') {
+if ($_lusterCategoryIds !== []) {
+    $_lusterInCategories       = $_lusterRepo->visibleInCategories($_lusterCategoryIds);
+    $_lusterCategoryByIds      = $_lusterInCategories['name'];
+    $_lusterCategoryByIdsCount = count($_lusterInCategories['items']);
+    $_lusterGrouped            = $_lusterInCategories['items'] !== []
+        ? [($_lusterInCategories['name'] !== '' ? $_lusterInCategories['name'] : 'Uncategorized') => $_lusterInCategories['items']]
+        : [];
+    $_lusterListings           = [];
+} elseif ($_lusterPseudoView === 'pending') {
     $result          = $_lusterRepo->getAll(perPage: 9999, page: 1, statusTab: 'visible_pending');
     $_lusterListings = $result['items'];
     $_lusterGrouped  = [];
@@ -137,6 +161,7 @@ $_ljPresenter = PublicCategoryPresenter::renderJoined(
     $_lusterPseudoView,
     $_lusterPendingCount,
     $_lusterShowPendingPseudo,
+    $_lusterCategoryByIds,
 );
 $_lusterCategoryHtml = $_ljPresenter['html'];
 $_lusterShowListings = $_ljPresenter['show_listings'];
@@ -212,6 +237,8 @@ $_lusterHtml = $_lusterApp->getView()->renderFragment('joined.php', [
     'category_counts'    => $_lusterCategoryCountMap,
     'total_count'        => $_lusterTotalCount,
     'current_category'   => $_lusterCategory,
+    'category_by_ids'    => $_lusterCategoryByIds,
+    'category_by_ids_count' => $_lusterCategoryByIdsCount,
     'browse_by_category' => $_lusterBrowseByCat,
     'view'               => $_lusterPseudoView,
     'uploads_url'        => '?luster_img=joined',
