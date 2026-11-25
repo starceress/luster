@@ -16,6 +16,8 @@ use PHPUnit\Framework\TestCase;
  * these Fanatically links:
  *   Fanatically listing 7: 'fanatically:site-a' → 12, 'fanatically:site-b' → 40
  *   Fanatically listing 8: 'fanatically:site-a' → 15
+ * So two Fanatically sites are imported. The latest files' order itself is
+ * FanaticallyLatestTest's and FanaticallyLatestEmbedTest's.
  */
 final class FanaticallyBridgeFileTest extends TestCase
 {
@@ -295,6 +297,76 @@ final class FanaticallyBridgeFileTest extends TestCase
         );
     }
 
+    /**
+     * Unit 6-4c: Fanatically's latest owned and latest joined files ask the embeds for
+     * Fanatically's own order ($luster_latest_by), from this site's imported listings
+     * ($luster_fanatically_source, the setting). The page's own values never count.
+     */
+    public function testTheLatestFilesAskForFanaticallysOrderFromThisSite(): void
+    {
+        $out = $this->page([
+            "\$luster_latest_by = 'opened';", "\$luster_fanatically_source = 'site-b';",
+            $this->inc('latest-owned'), $this->inc('latest-joined'),
+        ], 'site-a');
+
+        foreach (['latest-listing', 'latest-joined-listing'] as $embed) {
+            $seen = $this->seen($out, $embed);
+            self::assertSame('fanatically', $seen['luster_latest_by'] ?? null, $embed);
+            self::assertSame('site-a', $seen['luster_fanatically_source'] ?? null, $embed);
+        }
+        self::assertSame([['latest-listing', null], ['latest-joined-listing', null]], $this->drawn($out), 'Collective files: no listing');
+    }
+
+    /**
+     * Two imported sites (this test's links) and no setting: the page can't say which
+     * site it is, and says what to set where the owner reads it, not in a comment.
+     */
+    public function testTheLatestFilesSayOnThePageToSetTheSourceForTwoSites(): void
+    {
+        foreach (['latest-owned', 'latest-joined'] as $file) {
+            $out = $this->page([$this->inc($file)]);
+
+            self::assertSame([], $this->drawn($out), "{$file}: never a listing from every site");
+            self::assertStringContainsString(
+                'More than one Fanatically site is imported into Luster. '
+                . 'Set LUSTER_FN_SOURCE in luster-bridge.php to pick which Fanatically site this page belongs to.',
+                $this->readable($out),
+                "{$file}: the page itself says what to set:\n{$out}",
+            );
+            self::assertStringContainsString('<p class="fl-errors">More than one Fanatically site', $out, "{$file}: as Luster's error line");
+            self::assertStringNotContainsString(self::bridgeErrorLine(), $out, "{$file}: in place of the line that only says it couldn't be shown");
+        }
+    }
+
+    public function testTheLatestFilesNeedNoSettingWithOneSite(): void
+    {
+        $db = new \PDO('sqlite:' . $this->bridgeDir . '/luster.sqlite');
+        $db->exec("DELETE FROM lstr_listing_external_refs WHERE source = 'fanatically:site-b'");
+        $db = null;
+
+        $seen = $this->seen($this->page([$this->inc('latest-owned')]), 'latest-listing');
+
+        self::assertSame('fanatically', $seen['luster_latest_by'] ?? null);
+        self::assertSame('', $seen['luster_fanatically_source'] ?? null, 'The embed finds the one site itself');
+    }
+
+    public function testTheLatestFilesStopOnASettingThatIsntASourceId(): void
+    {
+        $out = $this->page([$this->inc('latest-joined')], 'Site A');
+
+        self::assertSame([], $this->drawn($out));
+        $this->assertError($out, "LUSTER_FN_SOURCE in luster-bridge.php isn't a valid Source ID");
+    }
+
+    /** Listing Admin's show-random.php draws the same embed, in Luster's own order. */
+    public function testOnlyFanaticallysFilesAskForItsOrder(): void
+    {
+        $out = $this->bridgePage(["\$show_owned = 'y';", $this->bridgeInclude('listing-admin', 'random')]);
+
+        self::assertArrayNotHasKey('luster_latest_by', $this->seen($out, 'latest-listing'));
+        self::assertArrayNotHasKey('luster_fanatically_source', $this->seen($out, 'latest-listing'));
+    }
+
     public function testACategoryLinkThatCantBeReadShowsEveryListingAndSaysWhy(): void
     {
         // A records table without the columns the lookup reads: the read fails.
@@ -335,16 +407,20 @@ final class FanaticallyBridgeFileTest extends TestCase
         }
     }
 
+    /**
+     * The latest files look nothing up either, but they do need to know which site the
+     * page is (testTheLatestFilesShowTheSetupLineForTwoSitesAndNoSetting).
+     */
     public function testCollectiveFilesLookNothingUp(): void
     {
-        $files = ['owned', 'joined', 'wishlist', 'adopt', 'latest-owned', 'latest-joined', 'random-owned', 'random-joined'];
+        $files = ['owned', 'joined', 'wishlist', 'adopt', 'random-owned', 'random-joined'];
         $lines = ['$fanatically_listing_id = 7;'];
         foreach ($files as $file) {
             $lines[] = $this->inc($file);
         }
         $out = $this->page($lines);
 
-        self::assertCount(8, $this->drawn($out), 'A shared number is no problem where no listing is needed');
+        self::assertCount(6, $this->drawn($out), 'A shared number is no problem where no listing is needed');
         self::assertStringNotContainsString(self::bridgeErrorLine(), $out);
         self::assertArrayNotHasKey('luster_fanlisting_id', $this->seen($out, 'owned'));
     }
@@ -484,5 +560,13 @@ final class FanaticallyBridgeFileTest extends TestCase
     private function page(array $lines, ?string $fnSource = null, array $before = [], ?string $lusterPath = null): string
     {
         return $this->bridgePage($lines, $fnSource !== null ? ['LUSTER_FN_SOURCE' => $fnSource] : [], $before, $lusterPath);
+    }
+
+    /** The page as someone reads it in the browser: no comments, no tags. */
+    private function readable(string $out): string
+    {
+        $text = strip_tags((string) preg_replace('/<!--.*?-->/s', ' ', $out));
+
+        return trim((string) preg_replace('/\s+/', ' ', html_entity_decode($text, ENT_QUOTES | ENT_HTML5, 'UTF-8')));
     }
 }

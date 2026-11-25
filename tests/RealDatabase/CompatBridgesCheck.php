@@ -112,6 +112,18 @@ final class CompatBridgesCheck
         $records->save(self::SOURCE, ImportRecordRepo::CATEGORY, '5', '', $pets);
         $records->save(self::SOURCE, ImportRecordRepo::CATEGORY_SLUG, FanaticallyCategorySlugs::recordId('bridge-pets'), '', $pets);
 
+        // Unit 6-4c: Fanatically's "latest" boxes, numbered so that Fanatically's order and
+        // Luster's own disagree. Birds (upcoming) was imported last, as Fanatically listing
+        // 10, and Cats was 9 as well as 7 (an import that put two Fanatically listings into
+        // one); Luster's own order would show Dogs, opened last. The joined listings above
+        // were Fanatically's 9 (Pet), 4 (Puppy) and 3 (Other); Luster's own order would
+        // show Other, added last on the same day.
+        $site->pdo()->prepare('INSERT INTO lstr_listing_external_refs (listing_id, source, external_id) VALUES (?, ?, ?), (?, ?, ?)')
+            ->execute([$birds, self::SOURCE, '10', $cats, self::SOURCE, '9']);
+        foreach (['Bridge Joined Pet' => '9', 'Bridge Joined Puppy' => '4', 'Bridge Joined Other' => '3'] as $name => $number) {
+            $records->save(self::SOURCE, ImportRecordRepo::JOINED, $number, '', (int) $site->value('SELECT id FROM lstr_joined WHERE name = ?', [$name]));
+        }
+
         // For Listing Admin's KIM and news pages: two approved sign-ups for Cats, a
         // pending one for Dogs, and one news post each for the collective and Cats.
         $kim = $site->pdo()->prepare('INSERT INTO lstr_kim_members (fanlisting_id, name, email, password, pending) VALUES (?, ?, ?, ?, ?)');
@@ -775,6 +787,47 @@ final class CompatBridgesCheck
             $renamed->excerpt(300),
         );
 
+        // Unit 6-4c: the "latest" boxes, in Fanatically's order: the newest by Fanatically
+        // ID that still shows. Birds (10) is upcoming, so Cats (9), not Dogs, which
+        // Luster's own order shows.
+        $latest = $get('latest-owned.php');
+        $report->check(
+            "Fanatically: the latest owned box shows the newest imported listing that's current, by Fanatically ID",
+            $latest->contains('fl-latest-listing-item') && $catsName !== '' && $latest->contains($catsName)
+                && !$latest->contains('Bridge Check Dogs') && !$latest->contains('Bridge Check Birds') && !$latest->contains(self::ERROR_LINE),
+            $latest->excerpt(600),
+        );
+        $pet          = (int) $site->value("SELECT id FROM lstr_joined WHERE name = 'Bridge Joined Pet'");
+        $joinedLatest = $get('latest-joined.php');
+        $site->pdo()->prepare('UPDATE lstr_joined SET active = 0 WHERE id = ?')->execute([$pet]);
+        try {
+            $joinedNext = $get('latest-joined.php');
+        } finally {
+            $site->pdo()->prepare('UPDATE lstr_joined SET active = 1 WHERE id = ?')->execute([$pet]);
+        }
+        $report->check(
+            'Fanatically: the latest joined box shows the newest imported joined listing by Fanatically ID, and the one before it once that one is hidden',
+            $joinedLatest->contains('Bridge Joined Pet') && !$joinedLatest->contains('Bridge Joined Other') && !$joinedLatest->contains('Bridge Joined Puppy')
+                && $joinedNext->contains('Bridge Joined Puppy') && !$joinedNext->contains('Bridge Joined Pet') && !$joinedNext->contains('Bridge Joined Other'),
+            $joinedLatest->excerpt(300) . ' | hidden: ' . $joinedNext->excerpt(300),
+        );
+        // A second imported Fanatically site (its one listing is Dogs too), and the page
+        // doesn't say which it is.
+        $dogsId = (int) $site->value("SELECT listing_id FROM lstr_listing_external_refs WHERE source = ? AND external_id = '8'", [self::SOURCE]);
+        $site->pdo()->prepare('INSERT INTO lstr_listing_external_refs (listing_id, source, external_id) VALUES (?, ?, ?)')
+            ->execute([$dogsId, 'fanatically:bridge-check-two', '1']);
+        try {
+            $twoSites = $get('latest-owned.php');
+        } finally {
+            $site->pdo()->prepare('DELETE FROM lstr_listing_external_refs WHERE source = ?')->execute(['fanatically:bridge-check-two']);
+        }
+        $report->check(
+            'Fanatically: with two imported Fanatically sites and no LUSTER_FN_SOURCE, the latest box says on the page to set it instead of guessing',
+            str_contains($twoSites->text(), 'Set LUSTER_FN_SOURCE in luster-bridge.php to pick which Fanatically site this page belongs to.')
+                && !$twoSites->contains('fl-latest-listing-item'),
+            $twoSites->excerpt(600),
+        );
+
         $page = $get('stats-extended.php');
         $report->check(
             "Fanatically: show-fanatically-stats-extended.php only leaves a comment",
@@ -820,6 +873,9 @@ final class CompatBridgesCheck
             // Unit 6-4b: opened with ?category= and ?cat=, the second in browse mode.
             'joined.php' => "<?php\nrequire __DIR__ . '/show-fanatically-joined.php';\n",
             'joined-browse.php' => "<?php\n\$luster_browse_by_category = true;\nrequire __DIR__ . '/show-fanatically-joined.php';\n",
+            // Unit 6-4c: the "latest" boxes.
+            'latest-owned.php' => "<?php\nrequire __DIR__ . '/show-fanatically-latest-owned.php';\n",
+            'latest-joined.php' => "<?php\nrequire __DIR__ . '/show-fanatically-latest-joined.php';\n",
             'stats-extended.php' => "<?php\n\$fanatically_listing_id = 7;\necho '[A]';\nrequire __DIR__ . '/show-fanatically-stats-extended.php';\necho '[B]';\n",
         ];
 

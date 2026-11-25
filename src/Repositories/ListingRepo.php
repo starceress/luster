@@ -1173,9 +1173,7 @@ final class ListingRepo
             return [];
         }
 
-        $activeWhere = $this->isOwnedSchema
-            ? 'status = 2'
-            : 'upcoming = 0 AND trouble = 0';
+        $activeWhere = $this->latestWhere();
 
         try {
             // CAST because strict MySQL can refuse to compare a DATE column with a blank string.
@@ -1203,6 +1201,43 @@ final class ListingRepo
             static fn(array $row) => Listing::fromRow($row),
             $stmt->fetchAll(),
         );
+    }
+
+    /**
+     * Of these listings, the ones the latest-listing embed can show, by the same
+     * rule as getLatestOpened() (current; the opened date doesn't matter here),
+     * keyed by ID. For the embed's Fanatically order ($luster_latest_by), which
+     * shows the first of its candidates that's still current.
+     *
+     * @param list<int> $ids
+     * @return array<int, Listing>
+     */
+    public function getLatestCandidates(array $ids): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $ids), static fn(int $id): bool => $id > 0)));
+        if ($ids === []) {
+            return [];
+        }
+
+        $marks = implode(', ', array_fill(0, count($ids), '?'));
+        $stmt  = $this->db->prepare(
+            "SELECT * FROM {$this->table} WHERE {$this->latestWhere()} AND {$this->pkCol} IN ({$marks})"
+        );
+        $stmt->execute($ids);
+
+        $found = [];
+        foreach ($stmt->fetchAll() as $row) {
+            $listing             = Listing::fromRow($row);
+            $found[$listing->id] = $listing;
+        }
+
+        return $found;
+    }
+
+    /** Which listings a "latest listing" box can show: current ones. */
+    private function latestWhere(): string
+    {
+        return $this->isOwnedSchema ? 'status = 2' : 'upcoming = 0 AND trouble = 0';
     }
 
     /**

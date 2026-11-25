@@ -8,14 +8,11 @@
  original "latest owned listing" spotlight. No listing ID is needed. The
  output is rendered by Luster's latest-listing embed.
 
- KNOWN PARITY GAP: "latest" doesn't mean quite the same thing in both.
- Fanatically's original file picks the current listing with the highest
- internal database ID — effectively "most recently added to the collective".
- Luster's latest-listing embed instead picks by the listing's `opened` date
- (falling back to ID only if that column is entirely absent) — effectively
- "most recently opened", which an admin can edit independently of when the
- listing was actually added. These usually agree, but can diverge if a
- listing's opened date is backdated, left blank, or edited later.
+ It picks the way Fanatically's own file did: the current listing with the
+ highest Fanatically ID, among the listings imported from this Fanatically
+ site (LUSTER_FN_SOURCE in luster-bridge.php, which you only need when you
+ imported more than one Fanatically site). Listings you add in Luster don't
+ show here; for those, use Luster's own Latest Listing embed.
 */
 
 require __DIR__ . '/luster-bridge.php';

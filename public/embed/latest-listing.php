@@ -8,6 +8,13 @@
  Templates. No $luster_fanlisting_id is required. Falls back to the most
  recently inserted listing when the schema has no opened-date column. Outputs
  a harmless HTML comment when no listings exist.
+
+ $luster_latest_by = 'fanatically' (the Fanatically bridge's latest owned file
+ sets it) picks the way Fanatically did instead: the current listing with the
+ highest Fanatically ID among one Fanatically site's imported listings. Which
+ site: the Source ID in $luster_fanatically_source (the bridge passes its
+ LUSTER_FN_SOURCE), or else the only Fanatically site Luster has. Listings added
+ in Luster never count there.
 */
 
 declare(strict_types=1);
@@ -16,6 +23,7 @@ use Luster\Repositories\ListingRepo;
 use Luster\Repositories\ListingSettingsRepo;
 use Luster\Repositories\MemberRepo;
 use Luster\Repositories\SiteSettingsRepo;
+use Luster\Support\FanaticallyBridgeResolver;
 use Luster\Support\ListingRowRenderer;
 
 // ---------------------------------------------------------------------------
@@ -40,14 +48,39 @@ $_lusterApp = require $_lusterRoot . '/bootstrap.php';
 $luster_attribution = \Luster\Core\View::attribution();
 
 // ---------------------------------------------------------------------------
-// 2. Fetch the most recently opened active listing
+// 2. Fetch the most recently opened active listing (or, in Fanatically's
+//    order, the current one this site imported last)
 // ---------------------------------------------------------------------------
 
 $_lusterListingRepo = new ListingRepo($_lusterApp->getDatabase(), $_lusterApp->getConfig());
-$_lusterLatest      = $_lusterListingRepo->getLatestOpened(1);
+$_lusterLatest      = [];
+$_lusterNone        = '<!-- Luster latest-listing: no active listings found. -->';
+
+if (($luster_latest_by ?? '') === 'fanatically') {
+    $_lusterPdo    = $_lusterApp->getDatabase()->pdo();
+    $_lusterSource = FanaticallyBridgeResolver::latestSource(
+        $_lusterPdo,
+        is_string($luster_fanatically_source ?? null) ? $luster_fanatically_source : '',
+    );
+    if ($_lusterSource === null) {
+        $_lusterNone = '<!-- Luster latest-listing: more than one Fanatically site is imported, so $luster_fanatically_source has to name this one. -->';
+    } else {
+        $_lusterIds     = FanaticallyBridgeResolver::latestCandidates($_lusterPdo, FanaticallyBridgeResolver::LATEST_OWNED, $_lusterSource);
+        $_lusterCurrent = $_lusterListingRepo->getLatestCandidates($_lusterIds);
+        foreach ($_lusterIds as $_lusterId) {
+            if (isset($_lusterCurrent[$_lusterId])) {
+                $_lusterLatest = [$_lusterCurrent[$_lusterId]];
+                break;
+            }
+        }
+        $_lusterNone = '<!-- Luster latest-listing: no current listing imported from this Fanatically site. -->';
+    }
+} else {
+    $_lusterLatest = $_lusterListingRepo->getLatestOpened(1);
+}
 
 if (empty($_lusterLatest)) {
-    $_lusterHtml = '<!-- Luster latest-listing: no active listings found. -->';
+    $_lusterHtml = $_lusterNone;
     if ($luster_return ?? false) {
         return $_lusterHtml;
     }

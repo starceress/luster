@@ -16,12 +16,15 @@ final class CompatBridgeTest extends TestCase
 {
     /**
      * Set by the bridge itself, never taken from the page. luster_category_ids is
-     * the joined embed's category for an old Fanatically category link.
+     * the joined embed's category for an old Fanatically category link, and
+     * luster_fanatically_source the Fanatically site a "latest" box picks from.
      */
-    private const BRIDGE_OWN = ['luster_fanlisting_id', 'luster_return', 'luster_attribution', 'luster_category_ids'];
+    private const BRIDGE_OWN = [
+        'luster_fanlisting_id', 'luster_return', 'luster_attribution', 'luster_category_ids', 'luster_fanatically_source',
+    ];
 
     /** Set by a wrapper itself (CompatBridge::FILES), so the page's value never counts. */
-    private const WRAPPER_FIXED = ['luster_kim_subject_id'];
+    private const WRAPPER_FIXED = ['luster_kim_subject_id', 'luster_latest_by'];
 
     /** How each set's wrapper files are named: <prefix><key>.php. CompatBridgeZipTest reads it too. */
     public const PREFIXES = [

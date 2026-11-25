@@ -8,14 +8,12 @@
  original "latest joined listing" spotlight. No listing ID is needed. The
  output is rendered by Luster's latest-joined-listing embed.
 
- KNOWN PARITY GAP: "latest" doesn't mean quite the same thing in both.
- Fanatically's original file picks the joined listing with the highest
- internal database ID — effectively "most recently added". Luster's
- latest-joined-listing embed instead orders by the listing's `date_joined`
- value (falling back to ID only when that's null), which an admin can edit
- independently of when the row was actually added. These usually agree, but
- can diverge if a listing's joined date is backdated, left blank, or edited
- later.
+ It picks the way Fanatically's own file did: the joined listing with the
+ highest Fanatically ID that's still approved and showing, among the joined
+ listings imported from this Fanatically site (LUSTER_FN_SOURCE in
+ luster-bridge.php, which you only need when you imported more than one
+ Fanatically site). Joined listings you add in Luster don't show here; for
+ those, use Luster's own Latest Joined Listing embed.
 */
 
 require __DIR__ . '/luster-bridge.php';

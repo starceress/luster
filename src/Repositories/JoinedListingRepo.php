@@ -423,6 +423,37 @@ final class JoinedListingRepo
     }
 
     /**
+     * Of these joined listings, the ones the latest-joined-listing embed can
+     * show, by the same rule as getLatestJoined() (approved and active), keyed by
+     * ID. For the embed's Fanatically order ($luster_latest_by), which shows the
+     * first of its candidates that still is.
+     *
+     * @param list<int> $ids
+     * @return array<int, JoinedListing>
+     */
+    public function getLatestCandidates(array $ids): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $ids), static fn(int $id): bool => $id > 0)));
+        if ($ids === []) {
+            return [];
+        }
+
+        $marks = implode(', ', array_fill(0, count($ids), '?'));
+        $stmt  = $this->db->prepare(
+            "SELECT * FROM lstr_joined WHERE status = 'approved' AND active = 1 AND id IN ({$marks})"
+        );
+        $stmt->execute($ids);
+
+        $found = [];
+        foreach ($stmt->fetchAll() as $row) {
+            $joined             = JoinedListing::fromRow($row);
+            $found[$joined->id] = $joined;
+        }
+
+        return $found;
+    }
+
+    /**
      * Returns the total number of joined listings (active + pending).
      */
     public function countAll(): int

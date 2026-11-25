@@ -62,7 +62,8 @@ use Throwable;
  * Enthusiast's sort and members, which share one list (enthusiastMembers()), and
  * Fanatically's owned page, which reads its status view (fanaticallyOwnedStatus()),
  * and its owned and joined pages, which follow old category links
- * (fanaticallyCategoryLink()).
+ * (fanaticallyCategoryLink()), and its latest owned and latest joined files,
+ * which pick in Fanatically's own order (fanaticallyLatest()).
  *
  * Errors are one short line in the embeds' own style, the same for every case,
  * with the details in an HTML comment (escaped, no '--', never a server path).
@@ -95,7 +96,7 @@ final class CompatBridge
     /** Stands for the listing that was found, in a file's own fixed options. */
     private const FOUND_LISTING = "\0found-listing";
 
-    /** The visible line every error shows. The details go in a comment after it. */
+    /** The visible line every error shows (but settingLine()'s). The details go in a comment after it. */
     private const ERROR_LINE = '<p class="fl-errors">Luster embed error: this part of the page couldn&#039;t be shown.</p>';
 
     /** What Listing Admin's show-form.php shows instead of its forms for $fClose = 'y' (show-form.php:579). */
@@ -135,8 +136,9 @@ final class CompatBridge
             'wishlist'          => [self::COLLECTIVE, [['wishlist', []]]],
             'adopt'             => [self::COLLECTIVE, [['adopt', []]]],
             'collective-stats'  => [self::COLLECTIVE, [['collective-stats', []]]],
-            'latest-owned'      => [self::COLLECTIVE, [['latest-listing', []]]],
-            'latest-joined'     => [self::COLLECTIVE, [['latest-joined-listing', []]]],
+            // Fanatically's own "latest": this site's newest imported listing (fanaticallyLatest()).
+            'latest-owned'      => [self::COLLECTIVE, [['latest-listing', ['luster_latest_by' => 'fanatically']]]],
+            'latest-joined'     => [self::COLLECTIVE, [['latest-joined-listing', ['luster_latest_by' => 'fanatically']]]],
             'random-owned'      => [self::COLLECTIVE, [['random-listing', []]]],
             'random-joined'     => [self::COLLECTIVE, [['random-joined-listing', []]]],
         ],
@@ -480,6 +482,8 @@ final class CompatBridge
                 'enthusiast/members'       => self::enthusiastMembers($file, $page, $steps, $listingId),
                 'fanatically/owned',
                 'fanatically/joined'       => self::fanaticallyCategoryLink($file, $page, $steps, $exports),
+                'fanatically/latest-owned',
+                'fanatically/latest-joined' => self::fanaticallyLatest($page, $steps, $exports),
                 default                    => self::drawSteps(
                     self::stepsFor($steps, $listingId),
                     $page,
@@ -1046,6 +1050,46 @@ final class CompatBridge
     }
 
     /**
+     * Fanatically's latest owned and latest joined files. Fanatically showed the
+     * current listing it had added last (the highest ID), so the embeds get
+     * $luster_latest_by = 'fanatically' (FILES): the newest by Fanatically ID
+     * among this site's imported listings. Which site goes to the embed as
+     * $luster_fanatically_source: LUSTER_FN_SOURCE, or '' for the only Fanatically
+     * site Luster has (FanaticallyBridgeResolver::latestSource()).
+     *
+     * With more than one site and no setting, the page can't say which site it
+     * is, so it says on the page that LUSTER_FN_SOURCE is needed (settingLine())
+     * instead of showing a listing: picking from every site, or from listings
+     * added in Luster, could show one this site never had.
+     * A setting that isn't a valid Source ID is an error too, as everywhere.
+     *
+     * @param array<string, mixed>                             $page
+     * @param list<array{0: string, 1: array<string, mixed>}>  $steps
+     * @param array<string, mixed>                             $exports
+     * @return array{html: string, exports: array<string, mixed>}
+     */
+    private static function fanaticallyLatest(array $page, array $steps, array $exports): array
+    {
+        $key = self::setting('LUSTER_FN_SOURCE');
+        if ($key !== '' && !ListingAdminSourceKey::isValid($key)) {
+            return ['html' => self::error("LUSTER_FN_SOURCE in luster-bridge.php isn't a valid Source ID."), 'exports' => $exports];
+        }
+        if (FanaticallyBridgeResolver::latestSource(self::app()->getDatabase()->pdo(), $key) === null) {
+            return ['html' => self::settingLine(
+                'More than one Fanatically site is imported into Luster. '
+                . 'Set LUSTER_FN_SOURCE in luster-bridge.php to pick which Fanatically site this page belongs to.'
+            ), 'exports' => $exports];
+        }
+
+        $steps = array_map(
+            static fn(array $step): array => [$step[0], ['luster_fanatically_source' => $key] + $step[1]] + array_slice($step, 2, null, true),
+            $steps,
+        );
+
+        return self::drawSteps($steps, $page, null, $exports);
+    }
+
+    /**
      * A Luster category's children, as Fanatically's category filter took them in
      * (show-fanatically-joined.php:103). Luster categories are one level deep.
      *
@@ -1305,6 +1349,17 @@ final class CompatBridge
     private static function error(string $detail): string
     {
         return self::ERROR_LINE . self::comment($detail);
+    }
+
+    /**
+     * A setting only the owner can make, said on the page in place of the error
+     * line, the way luster-bridge.php says a folder needs a newer PHP: a comment
+     * would leave the owner with just "couldn't be shown". Fixed text only,
+     * never a page value.
+     */
+    private static function settingLine(string $text): string
+    {
+        return '<p class="fl-errors">' . View::e($text) . '</p>';
     }
 
     /** Luster's folder: the bridge's LUSTER_PATH. */
