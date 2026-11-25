@@ -217,7 +217,7 @@ final class RulesAdminController extends AdminController
             $session = $this->app->getSession();
             $session->set('lstr_flash_error', 'Rules cannot be enabled without any rules text. Add text or uncheck "Enabled".');
             $backUrl = ($redirectListingId > 0 && $redirectListingId === $listingId)
-                ? '/admin/listings/' . $listingId . '/edit'
+                ? '/admin/listings/' . $listingId . '/edit?tab=rules'
                 : '/admin/rules/' . $listingId . '/edit';
             return Response::redirect($this->adminUrl($backUrl));
         }
@@ -250,8 +250,9 @@ final class RulesAdminController extends AdminController
         $session = $this->app->getSession();
         $session->set('lstr_flash_success', 'Rules saved.' . ($bumped ? ' All existing fan agreements have been reset.' : ''));
 
+        // ?tab=rules opens the listing's Forms tab at its Join Rules section.
         if ($redirectListingId > 0 && $redirectListingId === $listingId) {
-            return Response::redirect($this->adminUrl('/admin/listings/' . $listingId . '/edit'));
+            return Response::redirect($this->adminUrl('/admin/listings/' . $listingId . '/edit?tab=rules'));
         }
 
         return Response::redirect($this->adminUrl('/admin/rules/' . $listingId . '/edit'));

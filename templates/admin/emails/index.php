@@ -175,7 +175,7 @@ foreach ([EmailTemplateRepo::TYPE_NOTIFY_JOIN, EmailTemplateRepo::TYPE_NOTIFY_UP
 
 $typeExtraHints = [
     EmailTemplateRepo::TYPE_JOIN  => 'Include {reset_url} so fans can reset their password later. {fan_password} still works, but it isn\'t recommended, because an emailed password stays in someone\'s inbox.',
-    EmailTemplateRepo::TYPE_APPROVE => '{reset_url} is a link the fan can use once, for 3 days, to set or change their password. It goes to the Password Reset page in the listing\'s Form URLs tab, or the one in Owned Settings, or reset.php next to the listing if both are blank. If Luster can\'t build a full reset-page address, there\'s no link, and Luster\'s own sentence offering it is left out of the email, even one you\'ve changed.',
+    EmailTemplateRepo::TYPE_APPROVE => '{reset_url} is a link the fan can use once, for 3 days, to set or change their password. It goes to the Password Reset page in the Form URLs on the listing\'s Website Setup tab, or the one in Owned Settings, or reset.php next to the listing if both are blank. If Luster can\'t build a full reset-page address, there\'s no link, and Luster\'s own sentence offering it is left out of the email, even one you\'ve changed.',
     EmailTemplateRepo::TYPE_RESET => 'This email needs {reset_url}. Without it, the fan will not have a password reset link to click.',
     EmailTemplateRepo::TYPE_AFFILIATE_APPLIED => 'Affiliate emails use {aff_*} tokens instead of {fan_*} tokens because the person is applying with a website, not joining as a member.',
     EmailTemplateRepo::TYPE_AFFILIATE_APPROVED => 'Affiliate emails use {aff_*} tokens instead of {fan_*} tokens because the person is applying with a website, not joining as a member.',

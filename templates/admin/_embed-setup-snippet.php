@@ -4,7 +4,7 @@
  Copyright (c) 2026 Star (https://dreamesque.net)
 
  Shared "One-Time Setup" embed snippet block, included by the Full Embed Wizard,
- the Collective Embed Snippets page, and Edit Listing's Code Snippets tab. Renders
+ the Collective Embed Snippets page, and Edit Listing's Website Setup tab. Renders
  the two copy-paste setup lines every embed depends on (the LUSTER_EMBED bootstrap
  line and the stylesheet <link>). Expects $setupLine1 and $setupLine5 to be set
  before inclusion. Optional: $setupAsWizardStep (bool, default false) swaps the

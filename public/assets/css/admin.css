@@ -694,6 +694,8 @@ html.fp-codes #codes-filter-panel { display: block; }
 
 .tabs-panel.active { display: block; }
 
+.tab-section { scroll-margin-top: 118px; }
+
 .table-col-image { width: 70px; }
 
 .table-col-xs { width: 40px; }
@@ -2068,7 +2070,7 @@ body.sidebar-open { overflow: hidden; }
 .mini-nav-layout--tokens { grid-template-columns: 1fr; }
 .mini-nav-layout--tokens > .settings-content,
 .mini-nav-layout--tokens > .mini-nav-tokens { grid-column: 1; grid-row: auto; }
-.mini-nav-panel, .email-password-list { scroll-margin-top: 160px; }
+.mini-nav-panel, .email-password-list, .tab-section { scroll-margin-top: 160px; }
 }
 
 @media (max-width: 800px) {

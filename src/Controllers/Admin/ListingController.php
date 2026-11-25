@@ -1100,7 +1100,7 @@ final class ListingController extends AdminController
 
             // The "Allow Codes Donations" checkbox lives on this (General) tab,
             // but the column it controls is written via saveEmbedSettings() —
-            // shared with the Embed/Advanced tabs' own forms, neither of which
+            // shared with the Form URLs and Advanced forms, neither of which
             // carries this field. Read the rest of that row's current values
             // so this save only changes codes_submit_enabled, nothing else.
             $codesSubmitEnabledInput = $request->post('codes_submit_enabled') === '1';
@@ -2801,7 +2801,7 @@ final class ListingController extends AdminController
             'code_status_counts'  => $codeStatusCounts,
             'total_codes'         => count($allCodes),
             'uploads_url'         => $this->app->getBaseUrl() . '/uploads/codes',
-            // The Security Questions tab (FormQuestionsController saves it).
+            // The Forms tab's Security Questions (FormQuestionsController saves it).
             'form_questions'      => (new FormQuestionsController($this->app))->editorData($id),
         ];
     }
@@ -3487,8 +3487,8 @@ final class ListingController extends AdminController
 
         $settingsRepo = new ListingSettingsRepo($db);
 
-        // This route is shared by two separate forms on separate tabs (Embed:
-        // the form_url_* fields; Advanced: the db_* credentials), and neither
+        // This route is shared by two separate forms on separate tabs (Website
+        // Setup's Form URLs: the form_url_* fields; Advanced: the db_* credentials), and neither
         // of them carries codes_submit_enabled at all (that checkbox lives on
         // the General tab's own form). saveEmbedSettings() below is a single
         // combined upsert covering all of these columns, so every field this
@@ -3558,7 +3558,13 @@ final class ListingController extends AdminController
 
         $session->set('lstr_flash_success', 'Embed settings saved successfully.');
 
-        return Response::redirect($this->app->getBaseUrl() . '/admin/listings/' . $id . '/edit');
+        // Each of the two forms says where it lives, so the save comes back to it:
+        // "embed" is the Form URLs section of the Website Setup tab, "advanced" the
+        // Advanced tab. Anything else (an older page) lands on General, as before.
+        $returnTab = (string) $request->post('return_tab', '');
+        $tabSuffix = in_array($returnTab, ['embed', 'advanced'], true) ? '?tab=' . $returnTab : '';
+
+        return Response::redirect($this->app->getBaseUrl() . '/admin/listings/' . $id . '/edit' . $tabSuffix);
     }
 
     // -----------------------------------------------------------------------

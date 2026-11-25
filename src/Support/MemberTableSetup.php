@@ -81,7 +81,7 @@ final class MemberTableSetup
         // Columns on a table nothing uses aren't worth mentioning.
         if ($this->fieldsWithoutColumn !== [] && in_array($this->outcome, [self::MADE, self::UNVERIFIED], true)) {
             $lines[] = 'These fields have nowhere to save answers: ' . implode(', ', $this->fieldsWithoutColumn)
-                . ". Their definitions are kept, and the Additional Fields tab marks them as Can't save answers.";
+                . ". Their definitions are kept, and Additional Fields on the Forms tab marks them as Can't save answers.";
         }
 
         return $lines;

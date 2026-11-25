@@ -80,8 +80,8 @@ $_urlFields   = [
         <strong>Most sites can leave these blank</strong> &mdash; Luster then uses the filename shown in each box, next to the
         listing&rsquo;s own address (for a listing at <code>example.com/moon/</code>, that&rsquo;s <code>example.com/moon/join.php</code>).
         Fill one in if your page has a different name or lives somewhere else. What you set here applies to every listing;
-        a specific listing can still use its own page from its <strong>Form URLs</strong> tab.
-        <span class="ec-setup-help" data-desc="Luster checks three places, in this order: the page set on that listing&rsquo;s Form URLs tab, then the one you set here, then the filename shown in the box, next to the listing&rsquo;s own address. Whichever it finds first wins.">?</span>
+        a specific listing can still use its own page from the Form URLs on its <strong>Website Setup</strong> tab.
+        <span class="ec-setup-help" data-desc="Luster checks three places, in this order: the page set in the Form URLs on that listing&rsquo;s Website Setup tab, then the one you set here, then the filename shown in the box, next to the listing&rsquo;s own address. Whichever it finds first wins.">?</span>
       </p>
       <?php foreach ($_urlFields as $key => [$label, $hint]): ?>
         <div class="field-row">

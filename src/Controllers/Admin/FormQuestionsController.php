@@ -5,7 +5,7 @@
 
  Saves the spam questions public forms ask (FormQuestions): the collective's
  list from Settings, Spam Filtering, and a listing's own list and switch from
- its Security Questions tab. Both editors are drawn by their own pages, which
+ the Security Questions on its Forms tab. Both editors are drawn by their own pages, which
  ask editorData() what to show.
 
  A save that breaks a rule (FormQuestions::fromEditor()) saves nothing. What

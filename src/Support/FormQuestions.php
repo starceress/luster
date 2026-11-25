@@ -13,7 +13,7 @@
     built-ins. Before Migration 116 has run, every form asks the built-ins.
   - How an answer is matched (normalise()).
   - Reading the two editors' rows (fromEditor()): Settings, Spam Filtering for
-    the collective, and a listing's Security Questions tab.
+    the collective, and the Security Questions on a listing's Forms tab.
 
  The built-ins are the same on every Luster site, and Luster is open source, so
  a bot made for Luster could carry their answers. An owner's own questions are

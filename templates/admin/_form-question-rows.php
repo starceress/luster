@@ -4,7 +4,7 @@
  Copyright (c) 2026 Star (https://dreamesque.net)
 
  The spam questions row editor, shared by Settings (Spam Filtering, the
- collective's questions) and a listing's Security Questions tab. One row per
+ collective's questions) and the Security Questions on a listing's Forms tab. One row per
  question: the question, and its accepted answers separated by commas.
  Expects $qRows, a list of ['question' => string, 'answers' => string], drawn
  as given. Add Question and Remove are handled in admin.js (data-q-*), which

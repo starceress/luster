@@ -229,7 +229,7 @@ $dataExisting = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON_H
 <div class="tabs-wrap">
 <div class="tabs">
   <button class="tabs-btn active" data-tab="general">General</button>
-  <button class="tabs-btn" data-tab="fields">Additional Fields</button>
+  <button class="tabs-btn" data-tab="forms">Forms</button>
   <button class="tabs-btn" data-tab="codes">Codes<?php
     $_codesApproved = $code_status_counts['approved'] ?? 0;
     $_codesPending  = $code_status_counts['pending'] ?? 0;
@@ -242,13 +242,8 @@ $dataExisting = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON_H
     if ($_affApproved > 0): ?> <span class="badge badge-current badge-inline-sm"><?= $_affApproved ?></span><?php endif;
     if ($_affPending > 0): ?> <span class="badge badge-pending badge-inline-sm"><?= $_affPending ?></span><?php endif;
   ?></button>
-  <?php if ($rules_addon_installed ?? false): ?>
-  <button class="tabs-btn" data-tab="rules">Rules</button>
-  <?php endif; ?>
-  <button class="tabs-btn" data-tab="questions">Security Questions</button>
   <button class="tabs-btn" data-tab="templates">Templates</button>
-  <button class="tabs-btn" data-tab="embed">Form URLs</button>
-  <button class="tabs-btn" data-tab="snippets">Code Snippets</button>
+  <button class="tabs-btn" data-tab="website-setup">Website Setup</button>
   <button class="tabs-btn" data-tab="advanced">Advanced</button>
 </div>
 <div class="tabs-select-wrap">
@@ -256,16 +251,11 @@ $dataExisting = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON_H
   <div class="select-wrap flex-fill">
     <select class="tabs-select">
       <option value="general">General</option>
-      <option value="fields">Additional Fields</option>
+      <option value="forms">Forms</option>
       <option value="codes">Codes<?= $_codesApproved > 0 || $_codesPending > 0 ? ' (' . $_codesApproved . '/' . $_codesPending . ')' : '' ?></option>
       <option value="affiliates">Affiliates<?= $_affApproved > 0 || $_affPending > 0 ? ' (' . $_affApproved . '/' . $_affPending . ')' : '' ?></option>
-      <?php if ($rules_addon_installed ?? false): ?>
-      <option value="rules">Rules</option>
-      <?php endif; ?>
-      <option value="questions">Security Questions</option>
       <option value="templates">Templates</option>
-      <option value="embed">Form URLs</option>
-      <option value="snippets">Code Snippets</option>
+      <option value="website-setup">Website Setup</option>
       <option value="advanced">Advanced</option>
     </select>
   </div>
@@ -1504,83 +1494,15 @@ $_tplCsrf = View::e($csrf_token ?? '');
   </div>
 </div>
 
-<?php if ($rules_addon_installed ?? false): ?>
-<!-- ──── TAB: RULES ─────────────────────────────────────────────────── -->
-<div id="tab-rules" class="tabs-panel">
+<!-- ──── TAB: FORMS ────────────────────────────────────────────────── -->
+<!-- What visitors fill in or agree to on this listing's forms. Each section
+     keeps its own form and Save button. data-tab-section lets the old
+     ?tab=fields, ?tab=rules and #tab-questions addresses (and the saves that
+     come back to them) open this tab at that section: admin.js, section 13. -->
+<div id="tab-forms" class="tabs-panel">
 
-<?php
-$listing_id      = (int) $listing->id;
-$_rules_embedded = true;
-include LUSTER_BASE . '/templates/admin/addons/rules/edit.php';
-unset($listing_id, $_rules_embedded, $defaultBody, $bodyVal, $currentGateType, $defaultGateLabel);
-?>
-</div>
-
-<?php endif; ?>
-<!-- ──── TAB: SECURITY QUESTIONS ────────────────────────────────────── -->
-<div id="tab-questions" class="tabs-panel">
-<?php
-  // FormQuestionsController::editorData() for this listing.
-  $fq = $form_questions ?? ['ready' => false, 'rows' => [], 'saved' => 0, 'own' => false, 'error' => null];
-?>
-<div class="card card--gradient">
-  <div class="panel-header">
-    <div class="panel-header-icon"><?= View::icon('form') ?></div>
-    <div class="panel-header-meta">
-      <div class="panel-header-title">Security Questions</div>
-      <div class="panel-header-sub">This listing's forms ask the collective's spam questions unless you give it its own here.</div>
-    </div>
-  </div>
-
-  <?php if (!$fq['ready']): ?>
-    <div class="card-body">
-      <div class="callout callout-warn">
-        <?= View::icon('alert') ?>
-        <div>Security questions need one more step after updating: go to <strong>Settings, System &amp; Updates</strong> and click <strong>Run migrations</strong>. Until then this listing's forms ask the built-in questions.</div>
-      </div>
-    </div>
-  <?php else: ?>
-    <form method="POST" action="<?= $b ?>/admin/listings/<?= (int) $listing->id ?>/questions" class="js-warn-unsaved">
-      <input type="hidden" name="_csrf" value="<?= View::e($csrf_token ?? '') ?>">
-
-      <div class="card-body">
-        <?php if ($fq['error'] !== null): ?><p class="field-error"><?= View::e($fq['error']) ?></p><?php endif; ?>
-
-        <div class="field-row">
-          <label class="field-label">Own Questions</label>
-          <div>
-            <label class="toggle-wrap">
-              <input type="checkbox" name="own_questions" value="1" id="fl-own-questions"
-                     <?= $fq['own'] ? 'checked' : '' ?>>
-              <span class="toggle-label">Ask this listing's own questions instead of the collective's</span>
-            </label>
-            <p class="form-hint">Covers this listing's Join, Contact, Affiliate Application and Code Donation forms. With this on and no questions below, they ask the collective's questions (<a href="<?= $b ?>/admin/settings#panel-blacklist" class="link">Settings, Spam Filtering</a>).</p>
-          </div>
-        </div>
-
-        <div class="field-row">
-          <label class="field-label">Questions</label>
-          <div>
-            <?php
-              $qRows = $fq['rows'];
-              require LUSTER_BASE . '/templates/admin/_form-question-rows.php';
-            ?>
-            <p class="form-hint">Separate accepted answers with commas. Capitals don't matter, and neither do quote marks, a <code>.</code> <code>!</code> or <code>?</code> at the end, or a leading "a", "an" or "the", so "A cow." matches <code>cow</code>. Numbers count as typed, so list <code>4, four</code> if both should pass. Questions about this fandom work well: fans know them, bots don't.</p>
-          </div>
-        </div>
-      </div>
-
-      <div class="composer-footer">
-        <button type="submit" class="btn btn-primary">Save Security Questions</button>
-      </div>
-    </form>
-  <?php endif; ?>
-</div>
-</div><!-- /#tab-questions -->
-
-<!-- ──── TAB: ADDITIONAL FIELDS ─────────────────────────────────────── -->
-<div id="tab-fields" class="tabs-panel">
-
+<!-- ── Section: Additional Fields ── -->
+<section class="tab-section" data-tab-section="fields">
   <?php if ($listing->dbprefix === ''): ?>
   <div class="card">
     <div class="card-body">
@@ -1609,7 +1531,7 @@ unset($listing_id, $_rules_embedded, $defaultBody, $bodyVal, $currentGateType, $
                    maxlength="30" pattern="[a-zA-Z0-9_]+"
                    placeholder="e.g. fave_song" required
                    title="Letters, numbers and underscores only">
-            <p class="form-hint">Use letters, numbers, and underscores only. <strong>No spaces - use underscores instead</strong> (e.g. "fave movie" becomes <code>fav_movie</code>). Each additional field <em>for this listing</em> must have a unique field name. Members will not see this.</p>
+            <p class="form-hint">Use letters, numbers, and underscores only. <strong>No spaces - use underscores instead!</strong> (e.g. "fave movie" should be entered as <code>fav_movie</code>). Each additional field <em>for this listing</em> must have a unique field name.</p>
           </div>
         </div>
         <div class="field-row">
@@ -1617,7 +1539,7 @@ unset($listing_id, $_rules_embedded, $defaultBody, $bodyVal, $currentGateType, $
           <div>
             <input type="text" class="form" id="af-label" name="label"
                    maxlength="100" placeholder="e.g. Favourite Song" required>
-            <p class="form-hint">The label members will see on your join form and members pages.</p>
+            <p class="form-hint">The public label members will see on your join form and members pages.</p>
           </div>
         </div>
         <div class="field-row">
@@ -1654,13 +1576,13 @@ unset($listing_id, $_rules_embedded, $defaultBody, $bodyVal, $currentGateType, $
                 <span class="toggle-label">No</span>
               </label>
             </div>
-            <p class="form-hint">Choose Yes when members must answer this before they can submit the form.</p>
+            <p class="form-hint">Be mindful of TFL and TAFL rules, as additional required fields are usually not permitted for fanlistings.</p>
           </div>
         </div>
       </div>
       <div class="composer-footer">
         <button type="submit" class="btn btn-primary">Add Field</button>
-        <button type="button" class="btn btn-ghost js-form-reset">Clear Form</button>
+        <button type="button" class="btn btn-ghost js-form-reset">Clear</button>
       </div>
     </div>
   </form>
@@ -1755,9 +1677,86 @@ unset($listing_id, $_rules_embedded, $defaultBody, $bodyVal, $currentGateType, $
       </div>
     </div>
   </div>
-  </form>
+  <?php endif; ?>
+</section>
+
+<?php if ($rules_addon_installed ?? false): ?>
+<div class="overview-section-divider" aria-hidden="true"></div>
+<!-- ── Section: Join Rules ── -->
+<section class="tab-section" data-tab-section="rules">
+<?php
+$listing_id      = (int) $listing->id;
+$_rules_embedded = true;
+include LUSTER_BASE . '/templates/admin/addons/rules/edit.php';
+unset($listing_id, $_rules_embedded, $defaultBody, $bodyVal, $currentGateType, $defaultGateLabel);
+?>
+</section>
+<?php endif; ?>
+
+<div class="overview-section-divider" aria-hidden="true"></div>
+<!-- ── Section: Security Questions ── -->
+<section class="tab-section" data-tab-section="questions">
+
+<?php
+  // FormQuestionsController::editorData() for this listing.
+  $fq = $form_questions ?? ['ready' => false, 'rows' => [], 'saved' => 0, 'own' => false, 'error' => null];
+?>
+<div class="card card--gradient">
+  <div class="panel-header">
+    <div class="panel-header-icon"><?= View::icon('spamq') ?></div>
+    <div class="panel-header-meta">
+      <div class="panel-header-title">Spam Questions</div>
+      <div class="panel-header-sub">This listing's public forms asks a random question from <a href="<?= $b ?>/admin/settings#panel-blacklist" class="link">Settings &rarr; Spam Filtering</a> by default. People answer it easily; spam bots usually can't. You can override the default questions with listing specific questions below.</div>
+    </div>
+  </div>
+
+  <?php if (!$fq['ready']): ?>
+    <div class="card-body">
+      <div class="callout callout-warn">
+        <?= View::icon('alert') ?>
+        <div>Security questions need one more step after updating: go to <strong>Settings, System &amp; Updates</strong> and click <strong>Run migrations</strong>. Until then this listing's forms ask the built-in questions.</div>
+      </div>
+    </div>
+  <?php else: ?>
+    <form method="POST" action="<?= $b ?>/admin/listings/<?= (int) $listing->id ?>/questions" class="js-warn-unsaved">
+      <input type="hidden" name="_csrf" value="<?= View::e($csrf_token ?? '') ?>">
+
+      <div class="card-body">
+        <?php if ($fq['error'] !== null): ?><p class="field-error"><?= View::e($fq['error']) ?></p><?php endif; ?>
+
+        <div class="field-row">
+          <label class="field-label">Turn on Custom</label>
+          <div>
+            <label class="toggle-wrap">
+              <input type="checkbox" name="own_questions" value="1" id="fl-own-questions"
+                     <?= $fq['own'] ? 'checked' : '' ?>>
+              <span class="toggle-label">Ask questions custom to this listing only instead of the default</span>
+            </label>
+            <p class="form-hint">Covers this listing's Join, Contact, Affiliate Application and Code Donation forms. Questions fallback to the default security questions if no custom questions are provided.</p>
+          </div>
+        </div>
+
+        <div class="field-row">
+          <label class="field-label">Custom Questions</label>
+          <div>
+            <?php
+              $qRows = $fq['rows'];
+              require LUSTER_BASE . '/templates/admin/_form-question-rows.php';
+            ?>
+            <p class="form-hint">Separate answers with commas. Capitals, quote marks, a <code>.</code> <code>!</code> or <code>?</code> at the end, and a starting "a", "an" or "the" are ignored, so "A cow." matches <code>cow</code>. Numbers must match as typed: list <code>4, four</code> to accept both.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="composer-footer">
+        <button type="submit" class="btn btn-primary">Save Security Questions</button>
+      </div>
+    </form>
   <?php endif; ?>
 </div>
+</section>
+
+</div><!-- /#tab-forms -->
 <!-- ──── TAB: CODES ─────────────────────────────────────────────────── -->
 <div id="tab-codes" class="tabs-panel">
 <?php
@@ -1980,115 +1979,15 @@ require LUSTER_BASE . '/templates/admin/codes/_listing_panel.php';
   $affiliates = $affiliates ?? [];  // restore for any subsequent use
 ?>
 </div>
-<!-- ──── TAB: FORM URLS ─────────────────────────────────────────────── -->
-<div id="tab-embed" class="tabs-panel">
-<?php
-/** @var array  $embed_settings */
-/** @var array  $cfg */
-/** @var array  $global_form_urls */
-$embedSettings  = $embed_settings ?? [];
-$_gfUrls        = $global_form_urls ?? [];
-$installPath    = rtrim((string) ($cfg['install_path']   ?? ''), '/');
-$embedBaseUrl   = rtrim((string) ($cfg['embed_base_url'] ?? ''), '/') ?: rtrim((string) ($cfg['site_url'] ?? ''), '/');
-?>
+<!-- ──── TAB: WEBSITE SETUP ───────────────────────────────────────── -->
+<!-- What connects your site's pages to Luster. data-tab-section lets the old
+     ?tab=snippets and ?tab=embed addresses (and the Form URLs save, which
+     comes back to ?tab=embed) open this tab at that section: admin.js,
+     section 13. -->
+<div id="tab-website-setup" class="tabs-panel">
 
-<div>
-
-<div class="card card--gradient">
-  <div class="panel-header">
-    <div class="panel-header-icon"><?= View::icon('embed') ?></div>
-    <div class="panel-header-meta">
-      <div class="panel-header-title">Embed Form URLs</div>
-      <div class="panel-header-sub">Tell Luster where your host pages are so it can build email links and redirects.</div>
-    </div>
-  </div>
-  
-    <div class="card-body">
-    <form method="POST" action="<?= $b ?>/admin/listings/<?= (int) $listing->id ?>/embed" class="js-warn-unsaved">
-      <input type="hidden" name="_csrf" value="<?= View::e($csrf_token ?? '') ?>">
-
-      <div class="field-row">
-        <label class="field-label" for="fl-form-join">Join Form</label>
-        <div>
-          <input id="fl-form-join" type="text" name="form_url_join" class="form"
-                 maxlength="200"
-                 value="<?= View::e($embedSettings['form_url_join']) ?>"
-                 placeholder="<?= View::e(($_gfUrls['global_form_url_join'] ?? '') ?: 'join.php') ?>">
-          <p class="form-hint">The public page on your site where visitors can join this listing. Leave blank to use the default.</p>
-        </div>
-      </div>
-
-      <div class="field-row">
-        <label class="field-label" for="fl-form-update">Update Form</label>
-        <div>
-          <input id="fl-form-update" type="text" name="form_url_update" class="form"
-                 maxlength="200"
-                 value="<?= View::e($embedSettings['form_url_update']) ?>"
-                 placeholder="<?= View::e(($_gfUrls['global_form_url_update'] ?? '') ?: 'update.php') ?>">
-          <p class="form-hint">The public page where members can update their information, or permanently delete their membership. Leave blank to use the default.</p>
-        </div>
-      </div>
-
-      <div class="field-row">
-        <label class="field-label" for="fl-form-reset">Password Reset Form</label>
-        <div>
-          <input id="fl-form-reset" type="text" name="form_url_reset" class="form"
-                 maxlength="200"
-                 value="<?= View::e($embedSettings['form_url_reset']) ?>"
-                 placeholder="<?= View::e(($_gfUrls['global_form_url_reset'] ?? '') ?: 'reset.php') ?>">
-          <p class="form-hint">The page on your site where members can reset their password. Luster links to this page in reset and approval emails. Leave blank to use the default.</p>
-        </div>
-      </div>
-
-      <div class="field-row" id="fl-codes-submit-embed-row"
-           <?= ($embedSettings['codes_submit_enabled'] ?? true) ? '' : 'style="display:none"' ?>>
-        <label class="field-label" for="fl-form-codes-submit">Code Donation Form</label>
-        <div>
-          <input id="fl-form-codes-submit" type="text" name="form_url_codes_submit" class="form"
-                 maxlength="200"
-                 value="<?= View::e($embedSettings['form_url_codes_submit']) ?>"
-                 placeholder="<?= View::e(($_gfUrls['global_form_url_codes_submit'] ?? '') ?: 'codes-submit.php') ?>">
-          <p class="form-hint">The public page where visitors can donate codes for this listing. Leave blank to use the default.</p>
-        </div>
-      </div>
-
-      <div class="field-row" id="fl-aff-form-url-row"
-           <?= ($affiliate_apply_enabled ?? false) ? '' : 'style="display:none"' ?>>
-        <label class="field-label" for="fl-form-aff-apply">Affiliate Application</label>
-        <div>
-          <input id="fl-form-aff-apply" type="text" name="form_url_affiliate_apply" class="form"
-                 maxlength="200"
-                 value="<?= View::e($form_url_affiliate_apply ?? '') ?>"
-                 placeholder="<?= View::e(($_gfUrls['global_form_url_affiliate_apply'] ?? '') ?: 'affiliates.php') ?>">
-          <p class="form-hint">The public page where other sites can apply to affiliate with this listing. Leave blank to use the default.</p>
-        </div>
-      </div>
-
-      <div class="field-row">
-        <label class="field-label" for="fl-form-contact">Contact Form</label>
-        <div>
-          <input id="fl-form-contact" type="text" name="form_url_contact" class="form"
-                 maxlength="200"
-                 value="<?= View::e($form_url_contact ?? '') ?>"
-                 placeholder="<?= View::e(($_gfUrls['global_form_url_contact'] ?? '') ?: 'contact.php') ?>">
-          <p class="form-hint">The public page where visitors can send you a message about this listing. Leave blank to use the default.</p>
-        </div>
-      </div>
-    </div>
-
-  <div class="composer-footer">
-    <button type="submit" class="btn btn-primary">Save Form URLs</button>
-  </div>
-  </form>
-  </div>
-
-
-</div>
-</div><!-- /#tab-embed -->
-
-<!-- ──── TAB: CODE SNIPPETS ────────────────────────────────────────── -->
-<div id="tab-snippets" class="tabs-panel">
-
+<!-- ── Section: Code Snippets ── -->
+<section class="tab-section" data-tab-section="snippets">
 <?php
   $_snipId  = (int) $listing->id;
   $_ep      = rtrim(str_replace('\\', '/', (string) ($embed_path ?? '/path/to/luster/public/embed')), '/');
@@ -2124,7 +2023,7 @@ $embedBaseUrl   = rtrim((string) ($cfg['embed_base_url'] ?? ''), '/') ?: rtrim((
   };
 ?>
 
-<p class="form-hint form-hint--spaced">Paste the setup snippet below once — ideally in your site's shared header file — then drop any of the ready-to-copy snippets underneath it into your pages. The <a href="<?= $b ?>/admin/embed-codes?listing=<?= $_snipId ?>" class="link">Full Embed Wizard</a> has more embeds and all customisation options.</p>
+<p>Paste the setup snippet below once — ideally in your site's shared header file — then drop any of the ready-to-copy snippets underneath it into your pages. The <a href="<?= $b ?>/admin/embed-codes?listing=<?= $_snipId ?>" class="link">Full Embed Wizard</a> has more embeds and all customisation options.</p>
 
 <!-- ── One-Time Setup ─────────────────────────────────────────── -->
 <div class="card ec-wizard-card">
@@ -2226,7 +2125,113 @@ $embedBaseUrl   = rtrim((string) ($cfg['embed_base_url'] ?? ''), '/') ?: rtrim((
   </div>
 </div>
 
-</div><!-- /#tab-snippets -->
+</section>
+
+<div class="overview-section-divider" aria-hidden="true"></div>
+<!-- ── Section: Form URLs ── -->
+<section class="tab-section" data-tab-section="embed">
+
+<?php
+/** @var array  $embed_settings */
+/** @var array  $cfg */
+/** @var array  $global_form_urls */
+$embedSettings  = $embed_settings ?? [];
+$_gfUrls        = $global_form_urls ?? [];
+$installPath    = rtrim((string) ($cfg['install_path']   ?? ''), '/');
+$embedBaseUrl   = rtrim((string) ($cfg['embed_base_url'] ?? ''), '/') ?: rtrim((string) ($cfg['site_url'] ?? ''), '/');
+?>
+
+<div class="card card--gradient">
+  <div class="panel-header">
+    <div class="panel-header-icon"><?= View::icon('embed') ?></div>
+    <div class="panel-header-meta">
+      <div class="panel-header-title">Embed Form URLs</div>
+      <div class="panel-header-sub">Tell Luster where your form pages are located so it can accurately link to them. Only change the URLs if your forms are located elsewhere from the default locations.</div>
+    </div>
+  </div>
+
+  <form method="POST" action="<?= $b ?>/admin/listings/<?= (int) $listing->id ?>/embed" class="js-warn-unsaved">
+    <input type="hidden" name="_csrf" value="<?= View::e($csrf_token ?? '') ?>">
+    <input type="hidden" name="return_tab" value="embed">
+
+    <div class="card-body">
+      <div class="field-row">
+        <label class="field-label" for="fl-form-join">Join Form</label>
+        <div>
+          <input id="fl-form-join" type="text" name="form_url_join" class="form"
+                 maxlength="200"
+                 value="<?= View::e($embedSettings['form_url_join']) ?>"
+                 placeholder="<?= View::e(($_gfUrls['global_form_url_join'] ?? '') ?: 'join.php') ?>">
+          <p class="form-hint">The public page where visitors can join this listing. Leave blank to use the default <code>join.php</code>.</p>
+        </div>
+      </div>
+
+      <div class="field-row">
+        <label class="field-label" for="fl-form-update">Update Form</label>
+        <div>
+          <input id="fl-form-update" type="text" name="form_url_update" class="form"
+                 maxlength="200"
+                 value="<?= View::e($embedSettings['form_url_update']) ?>"
+                 placeholder="<?= View::e(($_gfUrls['global_form_url_update'] ?? '') ?: 'update.php') ?>">
+          <p class="form-hint">The public page where members can update their information, or permanently delete their membership. Leave blank to use the default <code>update.php</code>.</p>
+        </div>
+      </div>
+
+      <div class="field-row">
+        <label class="field-label" for="fl-form-reset">Password Reset Form</label>
+        <div>
+          <input id="fl-form-reset" type="text" name="form_url_reset" class="form"
+                 maxlength="200"
+                 value="<?= View::e($embedSettings['form_url_reset']) ?>"
+                 placeholder="<?= View::e(($_gfUrls['global_form_url_reset'] ?? '') ?: 'reset.php') ?>">
+          <p class="form-hint">The public page on your site where members can reset their password. Luster links to this page in reset and approval emails. Leave blank to use the default <code>reset.php</code>.</p>
+        </div>
+      </div>
+
+      <div class="field-row" id="fl-codes-submit-embed-row"
+           <?= ($embedSettings['codes_submit_enabled'] ?? true) ? '' : 'style="display:none"' ?>>
+        <label class="field-label" for="fl-form-codes-submit">Code Donation Form</label>
+        <div>
+          <input id="fl-form-codes-submit" type="text" name="form_url_codes_submit" class="form"
+                 maxlength="200"
+                 value="<?= View::e($embedSettings['form_url_codes_submit']) ?>"
+                 placeholder="<?= View::e(($_gfUrls['global_form_url_codes_submit'] ?? '') ?: 'codes-submit.php') ?>">
+          <p class="form-hint">The public page where visitors can donate codes for this listing. Leave blank to use the default <code>codes-submit.php</code>.</p>
+        </div>
+      </div>
+
+      <div class="field-row" id="fl-aff-form-url-row"
+           <?= ($affiliate_apply_enabled ?? false) ? '' : 'style="display:none"' ?>>
+        <label class="field-label" for="fl-form-aff-apply">Affiliate Application</label>
+        <div>
+          <input id="fl-form-aff-apply" type="text" name="form_url_affiliate_apply" class="form"
+                 maxlength="200"
+                 value="<?= View::e($form_url_affiliate_apply ?? '') ?>"
+                 placeholder="<?= View::e(($_gfUrls['global_form_url_affiliate_apply'] ?? '') ?: 'affiliates.php') ?>">
+          <p class="form-hint">The public page where other sites can apply to affiliate with this listing. Leave blank to use the default <code>affiliates.php</code>.</p>
+        </div>
+      </div>
+
+      <div class="field-row">
+        <label class="field-label" for="fl-form-contact">Contact Form</label>
+        <div>
+          <input id="fl-form-contact" type="text" name="form_url_contact" class="form"
+                 maxlength="200"
+                 value="<?= View::e($form_url_contact ?? '') ?>"
+                 placeholder="<?= View::e(($_gfUrls['global_form_url_contact'] ?? '') ?: 'contact.php') ?>">
+          <p class="form-hint">The public page where visitors can send you a message about this listing. Leave blank to use the default <code>contact.php</code>.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="composer-footer">
+      <button type="submit" class="btn btn-primary">Save Form URLs</button>
+    </div>
+  </form>
+</div>
+</section>
+
+</div><!-- /#tab-website-setup -->
 
 
 <!-- ──── TAB: ADVANCED ──────────────────────────────────────────────── -->
@@ -2260,6 +2265,7 @@ $embedBaseUrl   = rtrim((string) ($cfg['embed_base_url'] ?? ''), '/') ?: rtrim((
     </summary>
     <form method="POST" action="<?= $b ?>/admin/listings/<?= (int) $listing->id ?>/embed" class="js-warn-unsaved">
       <input type="hidden" name="_csrf" value="<?= View::e($csrf_token ?? '') ?>">
+      <input type="hidden" name="return_tab" value="advanced">
       <?php
       /** @var array $embed_settings */
       /** @var array $cfg */

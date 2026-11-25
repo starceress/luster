@@ -524,18 +524,50 @@ document.addEventListener('click', function (e) {
     sel.addEventListener('change', function () { activateTab(sel.value, true); });
   });
 
-  // Activate from URL hash (settings page: redirect with ?...#tab-email etc.)
-  var hash = window.location.hash.replace('#tab-', '');
-  if (hash && (document.querySelector('.tabs-btn[data-tab="' + hash + '"]') ||
-               document.querySelector('.sidebar-nav-item[data-tab="' + hash + '"]'))) {
-    activateTab(hash);
-  } else {
-    // Activate from ?tab= query param (persists across page refreshes)
-    var tabParam = new URLSearchParams(window.location.search).get('tab');
-    if (tabParam && (document.querySelector('.tabs-btn[data-tab="' + tabParam + '"]') ||
-                     document.querySelector('.sidebar-nav-item[data-tab="' + tabParam + '"]'))) {
-      activateTab(tabParam, false);
+  function hasTab(name) {
+    var found = false;
+    document.querySelectorAll('.tabs-btn[data-tab], .sidebar-nav-item[data-tab]').forEach(function (el) {
+      if (el.dataset.tab === name) found = true;
+    });
+    return found;
+  }
+
+  // A name in the address can also be a section inside a tab, marked
+  // data-tab-section="name". Edit Listing keeps Additional Fields, Rules and
+  // Security Questions in its Forms tab, and Code Snippets and Form URLs in
+  // Website Setup, so the old addresses (?tab=fields, #tab-questions...) and the
+  // saves that come back to them open the tab holding that section. A section
+  // lower down the tab is scrolled to; the first one is already at the top.
+  function sectionNamed(name) {
+    var found = null;
+    document.querySelectorAll('.tabs-panel [data-tab-section]').forEach(function (el) {
+      if (el.dataset.tabSection === name) found = el;
+    });
+    return found;
+  }
+
+  function openFromAddress(name, updateUrl) {
+    if (!name) return false;
+    if (hasTab(name)) {
+      activateTab(name, updateUrl);
+      return true;
     }
+    var section = sectionNamed(name);
+    var panel   = section ? section.closest('.tabs-panel') : null;
+    if (!panel || panel.id.indexOf('tab-') !== 0) return false;
+    // updateUrl passes through like it does for a tab: from a #hash it rewrites ?tab=
+    // to the tab that opened, because the Link Checker section further down reads
+    // ?tab= on every page and clicks that tab, and an older ?tab= would win.
+    activateTab(panel.id.slice('tab-'.length), updateUrl);
+    if (panel.firstElementChild !== section) section.scrollIntoView();
+    return true;
+  }
+
+  // Activate from URL hash (settings page: redirect with ?...#tab-email etc.),
+  // else from the ?tab= query param (persists across page refreshes)
+  var hash = window.location.hash.replace('#tab-', '');
+  if (!openFromAddress(hash, true)) {
+    openFromAddress(new URLSearchParams(window.location.search).get('tab'), false);
   }
 }());
 
@@ -8376,7 +8408,7 @@ document.addEventListener('click', function (e) {
 });
 
 // [data-q-add]/[data-q-remove]: the spam questions row editor (Settings, Spam
-// Filtering, and a listing's Security Questions tab). Works like Previous
+// Filtering, and a listing's Forms tab, Security Questions). Works like Previous
 // Owners above: it clones the server-rendered <template data-q-template> row
 // from the same [data-q-editor], so the field names stay in the PHP markup.
 document.addEventListener('click', function (e) {
