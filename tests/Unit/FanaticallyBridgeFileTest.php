@@ -44,12 +44,39 @@ final class FanaticallyBridgeFileTest extends TestCase
         self::assertSame([['join', 15]], $this->drawn($this->page(['$fanatically_listing_id = 8;', $this->inc('join')])));
     }
 
-    public function testAListingNumberTwoSitesShareIsAnErrorWithoutTheSetting(): void
+    /**
+     * A number two imported sites share, and no setting: the page can't say which
+     * site's listing it means, and says what to set where the owner reads it, not
+     * in a comment. Every other lookup problem keeps the error line (the tests
+     * around this one).
+     */
+    public function testAListingNumberTwoSitesShareSaysOnThePageToSetTheSource(): void
     {
         $out = $this->page(['$fanatically_listing_id = 7;', $this->inc('join')]);
 
         self::assertSame([], $this->drawn($out));
-        $this->assertError($out, 'belongs to more than one imported Fanatically site');
+        self::assertStringContainsString(
+            'Fanatically listing 7 belongs to more than one imported Fanatically site. '
+            . "Set LUSTER_FN_SOURCE in luster-bridge.php to this site's Source ID.",
+            $this->readable($out),
+            "The page itself says what to set:\n{$out}",
+        );
+        self::assertStringContainsString('<p class="fl-errors">Fanatically listing 7 belongs', $out, "As Luster's error line");
+        self::assertStringNotContainsString(self::bridgeErrorLine(), $out, "In place of the line that only says it couldn't be shown");
+        self::assertStringNotContainsString("\0", $out, 'The marker never reaches the page');
+    }
+
+    /** A file that hands values back (stats) empties them, as for any lookup that finds nothing. */
+    public function testAListingNumberTwoSitesShareEmptiesTheStatsValues(): void
+    {
+        $out = $this->page([
+            '$fanatically_listing_id = 8;', $this->inc('stats'), "echo '[FIRST=' . \$luster_listing_title . ']';",
+            '$fanatically_listing_id = 7;', $this->inc('stats'), "echo '[SECOND=' . \$luster_listing_title . ']';",
+        ]);
+
+        self::assertStringContainsString('[FIRST=Listing 15]', $out, $out);
+        self::assertStringContainsString('[SECOND=]', $out, 'Never the first listing\'s title again');
+        self::assertStringContainsString('Fanatically listing 7 belongs to more than one imported Fanatically site.', $this->readable($out));
     }
 
     public function testTheSettingPicksThatSitesListing(): void

@@ -827,6 +827,25 @@ final class CompatBridgesCheck
                 && !$twoSites->contains('fl-latest-listing-item'),
             $twoSites->excerpt(600),
         );
+        // The second site with a listing 7 of its own (Dogs, where this site's 7 is Cats):
+        // a page that names Fanatically listing 7 can't say which site's it means.
+        $site->pdo()->prepare('INSERT INTO lstr_listing_external_refs (listing_id, source, external_id) VALUES (?, ?, ?)')
+            ->execute([$dogsId, 'fanatically:bridge-check-two', '7']);
+        try {
+            $twoSevens = $get('two-listings.php');
+        } finally {
+            $site->pdo()->prepare('DELETE FROM lstr_listing_external_refs WHERE source = ?')->execute(['fanatically:bridge-check-two']);
+        }
+        $report->check(
+            'Fanatically: a listing number two imported sites share says on the page to set LUSTER_FN_SOURCE, and the next include still shows its own',
+            str_contains(
+                html_entity_decode($twoSevens->text(), ENT_QUOTES | ENT_HTML5, 'UTF-8'),
+                "Fanatically listing 7 belongs to more than one imported Fanatically site. Set LUSTER_FN_SOURCE in luster-bridge.php to this site's Source ID.",
+            )
+                && !$twoSevens->contains(self::ERROR_LINE)
+                && $twoSevens->contains('[FIRST=]') && $twoSevens->contains('[SECOND=Dogs]'),
+            $twoSevens->excerpt(600),
+        );
 
         $page = $get('stats-extended.php');
         $report->check(

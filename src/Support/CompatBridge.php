@@ -68,6 +68,10 @@ use Throwable;
  * Errors are one short line in the embeds' own style, the same for every case,
  * with the details in an HTML comment (escaped, no '--', never a server path).
  * A database failure or an embed that throws is also logged (Admin, Error Log).
+ * The one exception is a setting only the owner can make: with more than one
+ * Fanatically site imported, a page that needs LUSTER_FN_SOURCE says so on the
+ * page itself (settingLine()), for a listing number two sites share
+ * (NEEDS_SETTING) and for the latest files (fanaticallyLatest()).
  */
 final class CompatBridge
 {
@@ -95,6 +99,12 @@ final class CompatBridge
 
     /** Stands for the listing that was found, in a file's own fixed options. */
     private const FOUND_LISTING = "\0found-listing";
+
+    /**
+     * Starts a lookup's message that asks the owner for a setting: run() shows
+     * the rest with settingLine(), on the page, instead of in the error comment.
+     */
+    private const NEEDS_SETTING = "\0needs-setting:";
 
     /** The visible line every error shows (but settingLine()'s). The details go in a comment after it. */
     private const ERROR_LINE = '<p class="fl-errors">Luster embed error: this part of the page couldn&#039;t be shown.</p>';
@@ -460,7 +470,11 @@ final class CompatBridge
             if ($needs !== self::COLLECTIVE) {
                 $choice = $needs === self::KIM_SUBJECT ? self::kimSubject($page) : self::chooseListing($set, $page);
                 if (is_string($choice)) {
-                    return ['html' => self::error($choice), 'exports' => $exports];
+                    $html = str_starts_with($choice, self::NEEDS_SETTING)
+                        ? self::settingLine(substr($choice, strlen(self::NEEDS_SETTING)))
+                        : self::error($choice);
+
+                    return ['html' => $html, 'exports' => $exports];
                 }
                 if ($choice === 0 && $needs === self::LISTING) {
                     return ['html' => self::error(self::noListingMessage($set)), 'exports' => $exports];
@@ -540,7 +554,8 @@ final class CompatBridge
 
     /**
      * The listing this include shows: a Luster listing ID, 0 for the collective
-     * (or none), or an error message for the comment.
+     * (or none), or an error message for the comment (one that starts with
+     * NEEDS_SETTING goes on the page instead).
      *
      * @param array<string, mixed> $page
      */
@@ -697,7 +712,7 @@ final class CompatBridge
             return self::notLinked('fanatically', $number, $key);
         }
 
-        return 'Fanatically listing ' . $number . ' belongs to more than one imported Fanatically site. '
+        return self::NEEDS_SETTING . 'Fanatically listing ' . $number . ' belongs to more than one imported Fanatically site. '
             . "Set LUSTER_FN_SOURCE in luster-bridge.php to this site's Source ID.";
     }
 
@@ -1354,8 +1369,9 @@ final class CompatBridge
     /**
      * A setting only the owner can make, said on the page in place of the error
      * line, the way luster-bridge.php says a folder needs a newer PHP: a comment
-     * would leave the owner with just "couldn't be shown". Fixed text only,
-     * never a page value.
+     * would leave the owner with just "couldn't be shown". Only fixed text and a
+     * listing number the bridge has already checked is a whole number go in it,
+     * never a page's own text.
      */
     private static function settingLine(string $text): string
     {
