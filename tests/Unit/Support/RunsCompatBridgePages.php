@@ -21,6 +21,7 @@ use PDO;
  *      owned: 10 'huntrix', 12 'other', 13 and 14 both 'shared'
  *      enth_fanlistings: 5 'abc_'
  *      lstr_kim_members: 3 approved sign-ups (two for 10, one for 12) and 1 pending
+ *      lstr_fanlisting_settings, lstr_listing_lifecycle: empty
  *  - an app whose add-ons are all switched on, or all off with TEST_ADDONS_OFF;
  *  - stand-in embeds that print EMBED[name] and every $luster_* variable they can
  *    see, so a test sees exactly what reached the embed. The stats stand-in sets
@@ -80,6 +81,13 @@ trait RunsCompatBridgePages
         $db->exec('INSERT INTO lstr_kim_members (fanlisting_id, pending) VALUES (10, 0), (10, 0), (12, 0), (12, 1)');
         // Empty: the check for due emails is due (VisitorChecks::due()).
         $db->exec('CREATE TABLE lstr_site_settings (setting_key TEXT PRIMARY KEY, setting_value TEXT NULL)');
+        // Empty: a listing's description and picture, and its Closed / Adopted Out state.
+        $db->exec('CREATE TABLE lstr_fanlisting_settings (fanlisting_id INTEGER PRIMARY KEY, description TEXT NULL, image TEXT NULL)');
+        $db->exec('CREATE TABLE lstr_listing_lifecycle (
+            fanlisting_id INTEGER PRIMARY KEY, lifecycle_status TEXT NOT NULL, archived_at TEXT NULL,
+            legacy_upcoming INTEGER NOT NULL DEFAULT 0, legacy_trouble INTEGER NOT NULL DEFAULT 0,
+            adopted_to_name TEXT NULL, adopted_to_url TEXT NULL, archive_note TEXT NULL
+        )');
 
         $insert = $db->prepare('INSERT INTO lstr_listing_external_refs (listing_id, source, external_id) VALUES (?, ?, ?)');
         foreach ($links as $link) {

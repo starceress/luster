@@ -19,6 +19,7 @@ use Luster\Core\View;
 use Luster\Import\ListingAdminSourceKey;
 use Luster\Models\Listing;
 use Luster\Repositories\ErrorLogRepo;
+use Luster\Repositories\ListingLifecycleRepo;
 use Luster\Repositories\ListingRepo;
 use Luster\Repositories\ListingSettingsRepo;
 use Luster\Repositories\SiteSettingsRepo;
@@ -63,7 +64,9 @@ use Throwable;
  * Fanatically's owned page, which reads its status view (fanaticallyOwnedStatus()),
  * and its owned and joined pages, which follow old category links
  * (fanaticallyCategoryLink()), and its latest owned and latest joined files,
- * which pick in Fanatically's own order (fanaticallyLatest()).
+ * which pick in Fanatically's own order (fanaticallyLatest()), and its head
+ * file, which sets Fanatically's $fan_* values and prints its <head> tags
+ * (fanaticallyHead()).
  *
  * Errors are one short line in the embeds' own style, the same for every case,
  * with the details in an HTML comment (escaped, no '--', never a server path).
@@ -71,7 +74,9 @@ use Throwable;
  * The one exception is a setting only the owner can make: with more than one
  * Fanatically site imported, a page that needs LUSTER_FN_SOURCE says so on the
  * page itself (settingLine()), for a listing number two sites share
- * (NEEDS_SETTING) and for the latest files (fanaticallyLatest()).
+ * (NEEDS_SETTING) and for the latest files (fanaticallyLatest()). A file that
+ * goes in the page's <head> (IN_HEAD) never shows anything: whatever stops it
+ * is only the comment.
  */
 final class CompatBridge
 {
@@ -106,6 +111,13 @@ final class CompatBridge
      */
     private const NEEDS_SETTING = "\0needs-setting:";
 
+    /**
+     * Files that go in the page's <head>, where nothing may show: whatever stops
+     * them is only a comment (notDrawn()). Their luster-bridge.php is quiet too
+     * ($luster_bridge_quiet).
+     */
+    private const IN_HEAD = ['fanatically/head'];
+
     /** The visible line every error shows (but settingLine()'s). The details go in a comment after it. */
     private const ERROR_LINE = '<p class="fl-errors">Luster embed error: this part of the page couldn&#039;t be shown.</p>';
 
@@ -128,6 +140,8 @@ final class CompatBridge
      */
     public const FILES = [
         'fanatically' => [
+            // Draws nothing: sets Fanatically's $fan_* values and prints its <head> tags (fanaticallyHead()).
+            'head'              => [self::LISTING, []],
             'stats'             => [self::LISTING, [['stats', []]]],
             'join'              => [self::LISTING, [['join', []]]],
             'members'           => [self::LISTING, [['members', []]]],
@@ -388,6 +402,17 @@ final class CompatBridge
      * @var array<string, array<string, array<string, mixed>>>
      */
     private const FILE_EXPORTS = [
+        'fanatically' => [
+            // show-fanatically-head.php:38-49, worked out by fanaticallyHead().
+            'head' => [
+                'fan_title'       => '',
+                'fan_subject'     => '',
+                'fan_description' => '',
+                'fan_url'         => '',
+                'fan_image_url'   => '',
+                'fan_listing'     => [],
+            ],
+        ],
         'listing-admin' => [
             // Listing Admin's show-c-stats.php only prints its template.
             'c-stats'    => [],
@@ -470,14 +495,10 @@ final class CompatBridge
             if ($needs !== self::COLLECTIVE) {
                 $choice = $needs === self::KIM_SUBJECT ? self::kimSubject($page) : self::chooseListing($set, $page);
                 if (is_string($choice)) {
-                    $html = str_starts_with($choice, self::NEEDS_SETTING)
-                        ? self::settingLine(substr($choice, strlen(self::NEEDS_SETTING)))
-                        : self::error($choice);
-
-                    return ['html' => $html, 'exports' => $exports];
+                    return ['html' => self::notDrawn($set, $file, $choice), 'exports' => $exports];
                 }
                 if ($choice === 0 && $needs === self::LISTING) {
-                    return ['html' => self::error(self::noListingMessage($set)), 'exports' => $exports];
+                    return ['html' => self::notDrawn($set, $file, self::noListingMessage($set)), 'exports' => $exports];
                 }
                 $listingId = $choice;
             }
@@ -498,6 +519,7 @@ final class CompatBridge
                 'fanatically/joined'       => self::fanaticallyCategoryLink($file, $page, $steps, $exports),
                 'fanatically/latest-owned',
                 'fanatically/latest-joined' => self::fanaticallyLatest($page, $steps, $exports),
+                'fanatically/head'         => self::fanaticallyHead($page, $listingId, $exports),
                 default                    => self::drawSteps(
                     self::stepsFor($steps, $listingId),
                     $page,
@@ -509,7 +531,7 @@ final class CompatBridge
             self::log($set . '/' . $file, $e);
 
             return [
-                'html'    => self::error('the ' . $set . ' ' . $file . " include stopped with an error. The Error Log in Luster's admin has the details."),
+                'html'    => self::notDrawn($set, $file, 'the ' . $set . ' ' . $file . " include stopped with an error. The Error Log in Luster's admin has the details."),
                 'exports' => self::exportsFor($set, $file),
             ];
         }
@@ -1105,6 +1127,72 @@ final class CompatBridge
     }
 
     /**
+     * Fanatically's head file (show-fanatically-head.php:38-55). It hands the page
+     * Fanatically's $fan_* values for its own <head> code, not escaped, as
+     * Fanatically did, then prints the tags its default head.php printed
+     * (templates/display/head.php:16-22), escaped, unless the page sets
+     * $luster_head_tags = false. Like Fanatically's getById(), any status counts.
+     * $fan_image_url is the picture's address the way Luster's embeds use it
+     * (?luster_img=), and $fan_listing has the keys of Fanatically's listings table
+     * that Luster has a value for, with Luster's listing ID as its id.
+     *
+     * @param array<string, mixed> $page
+     * @param array<string, mixed> $exports
+     * @return array{html: string, exports: array<string, mixed>}
+     */
+    private static function fanaticallyHead(array $page, int $listingId, array $exports): array
+    {
+        $listing = self::listings()->getById($listingId);
+        if ($listing === null) {
+            return ['html' => self::comment("there's no listing " . $listingId . ' in Luster.'), 'exports' => $exports];
+        }
+
+        $db          = self::app()->getDatabase();
+        $settings    = new ListingSettingsRepo($db);
+        $description = $settings->getDescription($listingId);
+        $image       = (string) $settings->getImage($listingId);
+        $imageUrl    = $image !== '' ? '?luster_img=listings/' . $image : '';
+        $lifecycle   = (new ListingLifecycleRepo($db))->getByListingId($listingId);
+
+        $values = [
+            'fan_title'       => $listing->title,
+            'fan_subject'     => $listing->subject,
+            'fan_description' => $description,
+            'fan_url'         => $listing->url,
+            'fan_image_url'   => $imageUrl,
+            'fan_listing'     => [
+                'id'          => $listing->id,
+                'title'       => $listing->title,
+                'subject'     => $listing->subject,
+                'url'         => $listing->url,
+                'description' => $description,
+                // Fanatically's status words, which are Luster's too (ListingRowRenderer).
+                'status'      => match (true) {
+                    $lifecycle !== null => $lifecycle['lifecycle_status'],
+                    $listing->trouble   => 'pending',
+                    $listing->upcoming  => 'upcoming',
+                    default             => 'current',
+                },
+                'opened_date' => $listing->opened,
+                'image_url'   => $imageUrl,
+            ],
+        ];
+
+        if (($page['luster_head_tags'] ?? true) === false) {
+            return ['html' => '', 'exports' => $values];
+        }
+
+        $title = $listing->title !== '' ? $listing->title : $listing->subject;
+        $html  = '<title>' . View::e($title) . ' // the ' . View::e($listing->subject) . " fanlisting</title>\n"
+            . "<meta charset=\"utf-8\">\n"
+            . "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
+            . ($description !== '' ? '<meta name="description" content="' . View::e($description) . "\">\n" : '')
+            . '<meta name="keywords" content="' . View::e($listing->subject) . " fanlisting\">\n";
+
+        return ['html' => $html, 'exports' => $values];
+    }
+
+    /**
      * A Luster category's children, as Fanatically's category filter took them in
      * (show-fanatically-joined.php:103). Luster categories are one level deep.
      *
@@ -1364,6 +1452,25 @@ final class CompatBridge
     private static function error(string $detail): string
     {
         return self::ERROR_LINE . self::comment($detail);
+    }
+
+    /**
+     * What a file shows when it can't draw, for $message (an error, or a setting
+     * the owner has to make when it starts with NEEDS_SETTING): the error line and
+     * a comment, the setting on the page (settingLine()), or only the comment for
+     * a file in the page's <head> (IN_HEAD), where nothing may show.
+     */
+    private static function notDrawn(string $set, string $file, string $message): string
+    {
+        $needsSetting = str_starts_with($message, self::NEEDS_SETTING);
+        if ($needsSetting) {
+            $message = substr($message, strlen(self::NEEDS_SETTING));
+        }
+        if (in_array($set . '/' . $file, self::IN_HEAD, true)) {
+            return self::comment($message);
+        }
+
+        return $needsSetting ? self::settingLine($message) : self::error($message);
     }
 
     /**

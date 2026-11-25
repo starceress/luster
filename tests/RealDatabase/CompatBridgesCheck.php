@@ -847,6 +847,43 @@ final class CompatBridgesCheck
             $twoSevens->excerpt(600),
         );
 
+        // Unit 6-5: the head file and What Is.
+        $tags = "<title>Dogs // the Bridge Check Dogs fanlisting</title>\n"
+            . "<meta charset=\"utf-8\">\n"
+            . "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
+            . "<meta name=\"description\" content=\"Another listing for the bridge check.\">\n"
+            . "<meta name=\"keywords\" content=\"Bridge Check Dogs fanlisting\">\n";
+        $values = '[T=Dogs|S=Bridge Check Dogs|U=https://example.com/dogs/|D=Another listing for the bridge check.|ST=current|N=8]';
+        $head   = $get('head.php');
+        $report->check(
+            "Fanatically: the head file prints Fanatically's title and meta tags in the page's <head>, and sets the \$fan_* values",
+            $head->status === 200 && $head->contains("<head>\n" . $tags . '</head>') && $head->contains($values)
+                && !$head->contains('fl-errors'),
+            $head->excerpt(600),
+        );
+        $off = $get('head-off.php');
+        $report->check(
+            'Fanatically: $luster_head_tags = false leaves only the $fan_* values',
+            $off->status === 200 && $off->contains("<head>\n</head>") && $off->contains($values),
+            $off->excerpt(600),
+        );
+        $missing = $get('head-missing.php');
+        $report->check(
+            "Fanatically: a head file that can't find its listing only leaves a comment, and every \$fan_* is empty",
+            $missing->status === 200
+                && preg_match('#<head>\n<!-- Luster compat: [^\n]*?Fanatically listing 99 has no link in Luster[^\n]*? --></head>#', $missing->body) === 1
+                && $missing->text() === '[T=|S=|U=|D=|ST=|N=0]',
+            $missing->excerpt(600),
+        );
+        $whatIs = $get('whatis.php');
+        $report->check(
+            "Fanatically: What Is prints TFL's own answer",
+            $whatIs->status === 200
+                && str_starts_with($whatIs->body, '<div class="fl-whatis"><p>A fanlisting is simply an online list of fans of a subject,')
+                && str_ends_with($whatIs->body, 'they are just a place where you can sign up with other fans.</p></div>'),
+            $whatIs->excerpt(600),
+        );
+
         $page = $get('stats-extended.php');
         $report->check(
             "Fanatically: show-fanatically-stats-extended.php only leaves a comment",
@@ -860,6 +897,10 @@ final class CompatBridgesCheck
     {
         $setupLine = self::setupLine($site);
         $title     = "echo '[%s=' . \$luster_listing_title . ']';\n";
+        $head      = "<?php %s ?><!doctype html>\n<html><head>\n<?php require __DIR__ . '/show-fanatically-head.php'; ?>\n</head><body>"
+            . "<?php echo '[T=' . \$fan_title . '|S=' . \$fan_subject . '|U=' . \$fan_url . '|D=' . \$fan_description"
+            . " . '|ST=' . (isset(\$fan_listing['status']) ? \$fan_listing['status'] : '') . '|N=' . count(\$fan_listing) . ']'; ?>"
+            . "</body></html>\n";
 
         $pages = [
             'two-listings.php' => "<?php\n"
@@ -896,6 +937,11 @@ final class CompatBridgesCheck
             'latest-owned.php' => "<?php\nrequire __DIR__ . '/show-fanatically-latest-owned.php';\n",
             'latest-joined.php' => "<?php\nrequire __DIR__ . '/show-fanatically-latest-joined.php';\n",
             'stats-extended.php' => "<?php\n\$fanatically_listing_id = 7;\necho '[A]';\nrequire __DIR__ . '/show-fanatically-stats-extended.php';\necho '[B]';\n",
+            // Unit 6-5: the head file inside a real <head>, then the values it left, and What Is.
+            'head.php'         => sprintf($head, '$fanatically_listing_id = 8;'),
+            'head-off.php'     => sprintf($head, '$fanatically_listing_id = 8; $luster_head_tags = false;'),
+            'head-missing.php' => sprintf($head, '$fanatically_listing_id = 99;'),
+            'whatis.php'       => "<?php\nrequire __DIR__ . '/show-fanatically-whatis.php';\n",
         ];
 
         foreach ($pages as $name => $php) {

@@ -32,12 +32,21 @@ if (!defined('LUSTER_FN_SOURCE')) {
 
 $luster_bridge_ready = false;
 
+// show-fanatically-head.php sets $luster_bridge_quiet first: it goes in the
+// page's <head>, where nothing may show, so there these lines are only comments.
 if (PHP_VERSION_ID < 80100) {
-    echo '<p class="fl-errors">This part of the page needs PHP 8.1 or newer. '
-        . 'Your host&#039;s control panel can switch this folder&#039;s PHP version.</p>';
+    if (isset($luster_bridge_quiet)) {
+        echo '<!-- Luster compat: This part of the page needs PHP 8.1 or newer. '
+            . 'Your host&#039;s control panel can switch this folder&#039;s PHP version. -->';
+    } else {
+        echo '<p class="fl-errors">This part of the page needs PHP 8.1 or newer. '
+            . 'Your host&#039;s control panel can switch this folder&#039;s PHP version.</p>';
+    }
 } elseif (!is_file(LUSTER_PATH . '/bootstrap.php') || !is_file(LUSTER_PATH . '/vendor/autoload.php')) {
-    echo '<p class="fl-errors">Luster embed error: this part of the page couldn&#039;t be shown.</p>'
-        . '<!-- Luster compat: LUSTER_PATH in luster-bridge.php does not point at a Luster folder. '
+    if (!isset($luster_bridge_quiet)) {
+        echo '<p class="fl-errors">Luster embed error: this part of the page couldn&#039;t be shown.</p>';
+    }
+    echo '<!-- Luster compat: LUSTER_PATH in luster-bridge.php does not point at a Luster folder. '
         . 'Download the bridge again from Admin, Collective, Migration & Bridges. -->';
 } else {
     if (!defined('LUSTER_BASE')) {

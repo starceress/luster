@@ -35,15 +35,15 @@ final class CompatBridgeTest extends TestCase
     ];
 
     /**
-     * Files that don't go through CompatBridge: Fanatically's head and whatis
-     * until unit 6-5 moves them, Fanatically's Pro extended stats and Listing
-     * Admin's lyrics and quotes, which Luster doesn't have, and Enthusiast's
-     * credits, whose line Luster's embeds already have. All but head and whatis
-     * only leave a comment. CompatBridgeZipTest and tests/OldPhp/run.php know
-     * about them too.
+     * Files that don't go through CompatBridge: Fanatically's whatis, which
+     * prints TFL's own text and needs no listing, Fanatically's Pro extended
+     * stats and Listing Admin's lyrics and quotes, which Luster doesn't have,
+     * and Enthusiast's credits, whose line Luster's embeds already have. All but
+     * whatis only leave a comment. CompatBridgeZipTest and tests/OldPhp/run.php
+     * know about them too.
      */
     public const WITHOUT_BRIDGE = [
-        'fanatically'   => ['head', 'whatis', 'stats-extended'],
+        'fanatically'   => ['whatis', 'stats-extended'],
         'listing-admin' => ['lyrics', 'quotes'],
         'enthusiast'    => ['credits'],
     ];

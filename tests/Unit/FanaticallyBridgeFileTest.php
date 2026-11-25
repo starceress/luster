@@ -538,8 +538,218 @@ final class FanaticallyBridgeFileTest extends TestCase
     }
 
     // -----------------------------------------------------------------------
+    // Head and What Is (unit 6-5)
+    // -----------------------------------------------------------------------
+
+    /**
+     * Fanatically's head file sets the $fan_* values for the page's own <head> code,
+     * not escaped (Fanatically's contract: its head.php escapes them), then prints
+     * the tags Fanatically's default head.php printed, escaped.
+     */
+    public function testTheHeadFileSetsFanaticallysValuesAndPrintsItsTags(): void
+    {
+        $this->fillListingTwelve();
+
+        [$printed, $values] = $this->headPage(['$fanatically_listing_id = 7;', $this->inc('head')]);
+
+        $listing = [
+            'id' => 12, 'title' => 'Hearts & "Stars"', 'subject' => 'Other <One>', 'url' => 'http://other.example.com',
+            'description' => "Fans' place & more", 'status' => 'current', 'opened_date' => '2024-04-06',
+            'image_url' => '?luster_img=listings/fl_head.png',
+        ];
+        self::assertSame([
+            'fan_title'       => 'Hearts & "Stars"',
+            'fan_subject'     => 'Other <One>',
+            'fan_description' => "Fans' place & more",
+            'fan_url'         => 'http://other.example.com',
+            'fan_image_url'   => '?luster_img=listings/fl_head.png',
+            'fan_listing'     => $listing,
+        ], $values);
+        self::assertSame(
+            "<title>Hearts &amp; &quot;Stars&quot; // the Other &lt;One&gt; fanlisting</title>\n"
+            . "<meta charset=\"utf-8\">\n"
+            . "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
+            . "<meta name=\"description\" content=\"Fans&#039; place &amp; more\">\n"
+            . "<meta name=\"keywords\" content=\"Other &lt;One&gt; fanlisting\">\n",
+            $printed,
+        );
+    }
+
+    /** Like Fanatically's head.php: no description tag without a description, and the subject when there's no title. */
+    public function testTheHeadTagsLeaveOutAnEmptyDescriptionAndUseTheSubjectForNoTitle(): void
+    {
+        [$printed, $values] = $this->headPage(['$fanatically_listing_id = 7;', $this->inc('head')]);
+
+        self::assertSame(
+            "<title>Other // the Other fanlisting</title>\n"
+            . "<meta charset=\"utf-8\">\n"
+            . "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
+            . "<meta name=\"keywords\" content=\"Other fanlisting\">\n",
+            $printed,
+        );
+        self::assertSame('', $values['fan_image_url'], 'No picture');
+        self::assertNull($values['fan_listing']['opened_date'], 'No opened date');
+    }
+
+    public function testHeadTagsFalseLeavesOnlyTheValues(): void
+    {
+        $this->fillListingTwelve();
+
+        [$printed, $values] = $this->headPage(['$luster_head_tags = false;', '$fanatically_listing_id = 7;', $this->inc('head')]);
+
+        self::assertSame('', $printed);
+        self::assertSame('Hearts & "Stars"', $values['fan_title']);
+        self::assertSame('current', $values['fan_listing']['status']);
+    }
+
+    /** Fanatically's own words for each status (its listings table's status column). */
+    public function testTheHeadFileGivesFanaticallysStatusWords(): void
+    {
+        $db = new \PDO('sqlite:' . $this->bridgeDir . '/luster.sqlite');
+        $cases = [
+            'upcoming'    => ['UPDATE owned SET status = 1 WHERE listingid = 12'],
+            'pending'     => ['UPDATE owned SET status = 0 WHERE listingid = 12'],
+            'closed'      => ["INSERT INTO lstr_listing_lifecycle (fanlisting_id, lifecycle_status) VALUES (12, 'closed')"],
+            'adopted_out' => ["UPDATE lstr_listing_lifecycle SET lifecycle_status = 'adopted_out' WHERE fanlisting_id = 12"],
+        ];
+        foreach ($cases as $status => $sql) {
+            foreach ($sql as $statement) {
+                $db->exec($statement);
+            }
+            [, $values] = $this->headPage(['$fanatically_listing_id = 7;', $this->inc('head')]);
+
+            self::assertSame($status, $values['fan_listing']['status'], $status);
+        }
+        $db = null;
+    }
+
+    /**
+     * Nothing a head include prints may show, since it sits in the page's <head>:
+     * whatever stops it, the reason is only a comment and every $fan_* is empty.
+     */
+    public function testTheHeadFileOnlyLeavesACommentWhenItCantShowTheListing(): void
+    {
+        $cases = [
+            'no link'           => [['$fanatically_listing_id = 99;'], 'site-a', 'Fanatically listing 99 has no link in Luster'],
+            'two sites'         => [['$fanatically_listing_id = 7;'], null, 'Fanatically listing 7 belongs to more than one imported Fanatically site'],
+            'none named'        => [[], 'site-a', 'the page names none'],
+            'not a number'      => [["\$fanatically_listing_id = 'abc';"], 'site-a', "isn&#039;t a whole number"],
+            'not in Luster'     => [['$luster_listing_id = 77;'], 'site-a', "there&#039;s no listing 77 in Luster"],
+            'invalid Source ID' => [['$fanatically_listing_id = 7;'], 'Site A', "isn&#039;t a valid Source ID"],
+        ];
+        foreach ($cases as $case => [$lines, $source, $detail]) {
+            [$printed, $values] = $this->headPage(array_merge($lines, [$this->inc('head')]), $source);
+
+            $this->assertOnlyAComment($printed, $detail, $case);
+            self::assertSame(self::NO_HEAD_VALUES, $values, "{$case}: every \$fan_* is empty");
+        }
+    }
+
+    public function testTheHeadFileEmptiesAnEarlierIncludesValues(): void
+    {
+        [, $values] = $this->headPage(['$fanatically_listing_id = 7;', $this->inc('head'), '$fanatically_listing_id = 99;', $this->inc('head')]);
+
+        self::assertSame(self::NO_HEAD_VALUES, $values, 'Never listing 12\'s values for listing 99');
+    }
+
+    public function testAFailedReadOrACrashInTheHeadFileIsOnlyAComment(): void
+    {
+        [$printed, $values] = $this->headPage(['$fanatically_listing_id = 8;', $this->inc('head')], null, ["define('TEST_BROKEN_DB', true);"]);
+        $this->assertOnlyAComment($printed, "couldn&#039;t read its listing links", 'failed read');
+        self::assertSame(self::NO_HEAD_VALUES, $values);
+
+        [$printed, $values] = $this->headPage(['$luster_listing_id = 12;', $this->inc('head')], null, ["define('TEST_BROKEN_DB', true);"]);
+        $this->assertOnlyAComment($printed, 'include stopped with an error', 'crash');
+        self::assertSame(self::NO_HEAD_VALUES, $values);
+        self::assertStringContainsString('no such table', $this->phpLog(), 'Logged');
+    }
+
+    /**
+     * When the bridge can't start, the head file still only leaves a comment, and
+     * the $fan_* values are there (empty), so the page's own <head> code has no
+     * warnings. The next include on the page shows its line as usual.
+     */
+    public function testTheHeadFileOnlyLeavesACommentWhenTheBridgeCantStart(): void
+    {
+        $nowhere = $this->bridgeDir . '/no-luster-here';
+
+        [$printed, $values] = $this->headPage(['$fanatically_listing_id = 7;', $this->inc('head')], 'site-a', [], $nowhere);
+        self::assertSame(
+            '<!-- Luster compat: LUSTER_PATH in luster-bridge.php does not point at a Luster folder. '
+            . 'Download the bridge again from Admin, Collective, Migration & Bridges. -->',
+            $printed,
+        );
+        self::assertSame(self::NO_HEAD_VALUES, $values);
+
+        $out = $this->page([
+            '$fanatically_listing_id = 7;', $this->inc('head'), "echo isset(\$luster_bridge_quiet) ? '[QUIET-LEFT]' : '[QUIET-GONE]';",
+            $this->inc('join'),
+        ], 'site-a', [], $nowhere);
+        self::assertStringContainsString('[QUIET-GONE]', $out);
+        self::assertStringContainsString('[QUIET-GONE]' . self::bridgeErrorLine(), $out, 'The next include shows its line');
+    }
+
+    /** TFL's own "What is a Fanlisting?" answer (S4), for any page: it names no listing and loads nothing. */
+    public function testWhatIsPrintsTflsOwnWordsWithoutLuster(): void
+    {
+        $whatIs = '<div class="fl-whatis"><p>A fanlisting is simply an online list of fans of a subject, such as a TV show, '
+            . 'actor, or musician, that is created by an individual and open for fans from around the world to join. '
+            . 'There are no costs, and the only requirements to join a fanlisting are your name and country. '
+            . 'Fanlistings do not have to be large sites (although some are), they are just a place where you can sign '
+            . 'up with other fans.</p></div>';
+
+        foreach ([null, $this->bridgeDir . '/no-luster-here'] as $lusterPath) {
+            $out = $this->page(["echo '[A]';", $this->inc('whatis'), $this->inc('whatis'), "echo '[B]';"], null, [], $lusterPath);
+
+            self::assertSame('[A]' . $whatIs . $whatIs . '[B]', trim($out));
+        }
+    }
+
+    // -----------------------------------------------------------------------
     // Helpers
     // -----------------------------------------------------------------------
+
+    /** Every $fan_* a head include sets, as they are when it found nothing. */
+    private const NO_HEAD_VALUES = [
+        'fan_title' => '', 'fan_subject' => '', 'fan_description' => '', 'fan_url' => '', 'fan_image_url' => '', 'fan_listing' => [],
+    ];
+
+    /**
+     * Runs a page and returns what its head includes printed and the $fan_* values
+     * it was left with.
+     *
+     * @param list<string> $lines
+     * @param list<string> $before
+     * @return array{0: string, 1: array<string, mixed>}
+     */
+    private function headPage(array $lines, ?string $fnSource = 'site-a', array $before = [], ?string $lusterPath = null): array
+    {
+        $lines[] = "echo \"\\nVALUES=\", json_encode(['fan_title' => \$fan_title, 'fan_subject' => \$fan_subject, "
+            . "'fan_description' => \$fan_description, 'fan_url' => \$fan_url, 'fan_image_url' => \$fan_image_url, "
+            . "'fan_listing' => \$fan_listing], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), \"\\n\";";
+        $out = $this->page($lines, $fnSource, $before, $lusterPath);
+
+        self::assertSame(1, preg_match('/^(.*)\nVALUES=(\{.*\})\s*$/s', $out, $m), "No values line:\n{$out}");
+
+        return [$m[1], json_decode($m[2], true)];
+    }
+
+    /** Exactly one Luster comment holding $detail, and nothing a visitor would see. */
+    private function assertOnlyAComment(string $printed, string $detail, string $case): void
+    {
+        self::assertMatchesRegularExpression('/^<!-- Luster compat: (?:(?!-->)[^\n])* -->$/', $printed, "{$case}: one comment and nothing else");
+        self::assertStringContainsString($detail, $printed, $case);
+        self::assertSame('', $this->readable($printed), "{$case}: nothing shows");
+    }
+
+    /** Listing 12 (Fanatically listing 7 on site-a), with a title, an opened date, a description and a picture. */
+    private function fillListingTwelve(): void
+    {
+        $db = new \PDO('sqlite:' . $this->bridgeDir . '/luster.sqlite');
+        $db->exec("UPDATE owned SET title = 'Hearts & \"Stars\"', subject = 'Other <One>', opened = '2024-04-06' WHERE listingid = 12");
+        $db->exec("INSERT INTO lstr_fanlisting_settings (fanlisting_id, description, image) VALUES (12, 'Fans'' place & more', 'fl_head.png')");
+        $db = null;
+    }
 
     private function inc(string $file): string
     {

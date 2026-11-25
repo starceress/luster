@@ -3,31 +3,37 @@
  Luster — https://luster.nu | https://github.com/starceress/luster
  Copyright (c) 2026 Star (https://dreamesque.net)
 
- UNSUPPORTED STUB for Fanatically's show-fanatically-head.php.
+ Compatibility shim for Fanatically's show-fanatically-head.php. Include it
+ inside your page's <head>, where the old one went. It finds the listing the
+ way the other files do ($fanatically_listing_id, or $listing_id when the page
+ doesn't set that one), then does what Fanatically's did:
 
- The original file isn't an HTML embed at all — it sets PHP variables
- ($fan_title, $fan_subject, $fan_description, $fan_url, $fan_image_url,
- $fan_listing) for a caller to use directly inside their own <head> section.
- Luster has no equivalent "give me raw listing metadata as variables" embed,
- so this can't be bridged to a real Luster feature the way the other shims
- in this folder are.
+  - sets $fan_title, $fan_subject, $fan_description, $fan_url, $fan_image_url
+    (the picture's address the way Luster's embeds use it) and $fan_listing
+    (id, title, subject, url, description, status, opened_date, image_url) for
+    your own <head> code. Like Fanatically's, these aren't escaped, so escape
+    them when you print them;
+  - prints the <title> and meta tags Fanatically's default head.php printed.
+    Set $luster_head_tags = false; before the include to print only your own.
 
- This stub still defines all six variables (to safe, empty defaults) rather
- than only echoing an explanatory comment, because the original file's whole
- purpose is defining them — any existing template that references $fan_title
- etc. after requiring this file would otherwise hit a PHP undefined-variable
- warning. If you need real listing metadata in your <head>, query it directly
- from Luster (e.g. via the stats embed's $luster_description output variable)
- rather than relying on this stub.
+ Nothing it prints shows on the page. When it can't show the listing, every
+ $fan_* is empty and the reason is in an HTML comment.
 */
 
-if (!isset($fan_title))       { $fan_title = ''; }
-if (!isset($fan_subject))     { $fan_subject = ''; }
-if (!isset($fan_description)) { $fan_description = ''; }
-if (!isset($fan_url))         { $fan_url = ''; }
-if (!isset($fan_image_url))   { $fan_image_url = ''; }
-if (!isset($fan_listing))     { $fan_listing = []; }
+$fan_title       = '';
+$fan_subject     = '';
+$fan_description = '';
+$fan_url         = '';
+$fan_image_url   = '';
+$fan_listing     = [];
 
-echo '<!-- Luster compat: show-fanatically-head.php has no Luster equivalent. '
-   . '$fan_title/$fan_subject/$fan_description/$fan_url/$fan_image_url/$fan_listing '
-   . 'are defined as safe empty defaults only — see this file\'s doc comment. -->';
+$luster_bridge_quiet = true;
+require __DIR__ . '/luster-bridge.php';
+unset($luster_bridge_quiet);
+
+if ($luster_bridge_ready) {
+    $luster_bridge_result = \Luster\Support\CompatBridge::run('fanatically', 'head', get_defined_vars());
+    extract($luster_bridge_result['exports']);
+    echo $luster_bridge_result['html'];
+    unset($luster_bridge_result);
+}

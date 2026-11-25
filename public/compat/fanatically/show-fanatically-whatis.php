@@ -3,15 +3,15 @@
  Luster — https://luster.nu | https://github.com/starceress/luster
  Copyright (c) 2026 Star (https://dreamesque.net)
 
- UNSUPPORTED STUB for Fanatically's show-fanatically-whatis.php.
-
- The original file renders a static "what is a fanlisting" definition
- paragraph with the listing's subject inserted. Luster has no equivalent
- embed among its own set — this is boilerplate explanatory text, not a data
- display or form, so there's nothing in Luster to bridge it to.
-
- Unlike show-fanatically-head.php, there are no variables to worry about here
- — this file only ever echoed static HTML, so a comment-only stub is safe.
+ Compatibility shim for Fanatically's show-fanatically-whatis.php. It prints
+ the answer to "What is a Fanlisting?" in The Fanlistings Network's own words,
+ from its FAQ at thefanlistings.org. Fanatically's file used wording of its
+ own and needed a listing. This text doesn't use the listing, so it works on
+ any page, and it doesn't load Luster at all.
 */
 
-echo '<!-- Luster compat: show-fanatically-whatis.php has no Luster equivalent and is not bridged. -->';
+echo '<div class="fl-whatis"><p>A fanlisting is simply an online list of fans of a subject, such as a TV show, '
+    . 'actor, or musician, that is created by an individual and open for fans from around the world to join. '
+    . 'There are no costs, and the only requirements to join a fanlisting are your name and country. '
+    . 'Fanlistings do not have to be large sites (although some are), they are just a place where you can sign '
+    . 'up with other fans.</p></div>';
