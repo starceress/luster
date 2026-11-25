@@ -228,6 +228,8 @@ final class ListingAdminBridgeFileTest extends TestCase
         $tgt->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
         $tgt->exec("CREATE TABLE lstr_categories (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL DEFAULT '',
             slug TEXT NOT NULL DEFAULT '', parent_id INTEGER NULL, source TEXT NOT NULL DEFAULT 'custom')");
+        // The harness's own settings table (description and picture) has fewer columns than the import writes.
+        $tgt->exec('DROP TABLE lstr_fanlisting_settings');
         $tgt->exec("CREATE TABLE lstr_fanlisting_settings (
             fanlisting_id INTEGER PRIMARY KEY, members_per_page INTEGER NOT NULL DEFAULT 25, queue_updates INTEGER NOT NULL DEFAULT 0,
             members_template TEXT NULL, stats_template TEXT NULL, affiliates_section_template TEXT NULL, description TEXT NULL,

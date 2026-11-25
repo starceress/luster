@@ -141,6 +141,8 @@ final class ListingAdminFormFileTest extends TestCase
     public function testApplicationsClosedInLusterLeaveTheApplicationFormOut(): void
     {
         $db = $this->database();
+        // The harness's own settings table (description and picture) has none of the application columns.
+        $db->exec('DROP TABLE lstr_fanlisting_settings');
         $db->exec("CREATE TABLE lstr_fanlisting_settings (fanlisting_id INTEGER PRIMARY KEY, affiliate_apply_enabled INTEGER NOT NULL DEFAULT 1,
             form_url_affiliate_apply TEXT NOT NULL DEFAULT '', redirect_url_affiliate_apply TEXT NOT NULL DEFAULT '')");
         $db->exec('INSERT INTO lstr_fanlisting_settings (fanlisting_id, affiliate_apply_enabled) VALUES (12, 0), (40, 1)');
