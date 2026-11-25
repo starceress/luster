@@ -1888,13 +1888,13 @@ function renderStep3(string $csrf, array $stored): void
         <label class="field-label" for="owner_name">Name <span class="req">*</span></label>
         <input type="text" id="owner_name" name="owner_name" class="form"
                maxlength="100" required value="<?= e((string) ($site['owner_name'] ?? '')) ?>">
-        <p class="form-hint">Used in outgoing outgoing emails (e.g. <em>Star</em>). Can be changed later in Settings.</p>
+        <p class="form-hint">Used in outgoing emails (e.g. <em>Star</em>). Can be changed later in Settings.</p>
       </div>
       <div class="field-group">
         <label class="field-label" for="owner_email">Contact Email <em class="fw-normal">(optional)</em></label>
         <input type="email" id="owner_email" name="owner_email" class="form"
                maxlength="255" value="<?= e((string) ($site['owner_email'] ?? '')) ?>">
-        <p class="form-hint">Used in for outgoing emails. <strong>Defaults to your admin email if left blank.</strong> Can be changed later in Settings.</p>
+        <p class="form-hint">Used for outgoing emails. <strong>Defaults to your admin email if left blank.</strong> Can be changed later in Settings.</p>
       </div>
     </div>
 
@@ -2021,8 +2021,8 @@ function renderDone(string $appUrl): void
         <div class="section-label">Next Steps</div>
         <ul class="star-list" style="margin-bottom: 1.25rem;">
           <li>Migrating from another script? Use <a href="<?= e($appUrl) ?>/admin/import" class="link"><strong>Import Data</strong></a> in the admin panel sidebar.</li>
-          <li>Confirm your email <a href="<?= e($appUrl) ?>/admin/settings#panel-general" class="link"><strong>Settings &rarr; General</strong></a> so email notifications and password resets work.</li>
-          <li>Open the <a href="<?= e($appUrl) ?>/admin" class="link">admin panel</a> and add your first listing under <a href="<?= e($appUrl) ?>/admin/listings" class="link"><strong>Listings</strong></a>!</li>
+          <li>Check your Contact Email under <a href="<?= e($appUrl) ?>/admin/settings#panel-general" class="link"><strong>Settings &rarr; General</strong></a> so email notifications and password resets work.</li>
+          <li>Open the <a href="<?= e($appUrl) ?>/admin" class="link">admin panel</a> and add your first listing under <a href="<?= e($appUrl) ?>/admin/listings" class="link"><strong>Owned</strong></a>!</li>
         </ul>
         <div class="overview-section-divider"></div>
         <div class="onboard-callout__actions" style="text-align: center;">

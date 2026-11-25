@@ -87,6 +87,10 @@
 .results-icon.results-icon-warn { background: color-mix(in srgb, var(--warn) 20%, transparent); color: var(--warn); }
 .req-hint { margin-left: 0; background: rgb(from var(--brand-primary) r g b / .08); font-size: var(--fs-sm); font-family: var(--font-mono); padding: 2px 8px; border-radius: 5px; color: var(--text-dim); flex-shrink: 0; }
 
+/* ── Review list ───────────────────────────────────────────────────── */
+.sysinfo-row { display: grid; grid-template-columns: 140px 1fr; padding: .5em .5rem; border-bottom: 1px solid var(--hairline); align-items: center; gap: 1rem; overflow-wrap: anywhere; }
+.sysinfo-row:last-child { border-bottom: none; }
+.sysinfo-row .field-label { align-self: center; padding-top: 0; }
 
 /* ── Text utilities ────────────────────────────────────────────────── */
 .fw-normal { font-weight: 400; }
