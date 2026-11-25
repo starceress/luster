@@ -180,7 +180,7 @@
   --card-head-sub-color: #d8d0a5;
   --table-head-color: #99b3ff;
   --btn-primary-bg: #0c7db4;
-  --btn-primary-hover-bg: color-mix(in srgb, #0c7db4 80%, #fff);
+  --btn-primary-hover-bg: color-mix(in srgb, #0c7db4 85%, #000); /* darker, not lighter: white text on the lighter fill was 3.3:1 */
   --scrollbar-thumb: rgb(238 94 158 / .5);
   --scrollbar-thumb-hover: rgb(238 94 158 / .78);
   --scrollbar-arrow: rgb(238 94 158 / .62);
@@ -508,7 +508,6 @@
   --welcome-blush: radial-gradient(circle at top right, rgb(227 53 13 / 0.2) 0%, rgb(49 108 217 / 0.1) 50%, transparent 70%);
   --brand-gradient: linear-gradient(135deg, #f0f4fa 0%, #e3350d 55%, #4dad5b 100%);
   --btn-primary-bg: #2a75bb;
-  --btn-primary-hover-bg: color-mix(in srgb, #2a75bb 85%, #000); /* darker, not lighter: white text stays at 6.2:1 */
   --btn-secondary-bg: #cc2e0c;
   --btn-tertiary-bg: #2c3a4e;
   --btn-tertiary-color: #8faac6;
@@ -520,6 +519,8 @@
 }
 
 [data-skin="victory-road"][data-theme="dark"] .btn-secondary:hover { background: #b0280a; }
+/* Edit lightens less than the default hover and its text brightens: #8faac6 on the default hover was 2.2:1 */
+[data-skin="victory-road"][data-theme="dark"] .btn-tertiary:hover { background: color-mix(in srgb, var(--btn-tertiary-bg) 90%, #fff); color: var(--text-dim); }
 [data-skin="victory-road"][data-theme="dark"] .sidebar { --sidebar-label-color: #f15532; }
 [data-skin="victory-road"][data-theme="dark"] .pg-link.active { background: #316cd9; border-color: #316cd9; }
 
@@ -878,7 +879,6 @@
 [data-skin="floating-lights"][data-theme="light"] .btn-tertiary { background: #ffe0d6; color: #a74939; border-color: #f5b8a8; }
 [data-skin="floating-lights"][data-theme="light"] .btn-tertiary:hover { background: #ffc9ba; border-color: #e89578; color: #7a2e1e; }
 
-[data-skin="floating-lights"][data-theme="light"] .btn-secondary:hover { background: color-mix(in srgb, #8f65a1 85%, #000); } /* darker, not lighter: white text stays at 6:1 */
 [data-skin="floating-lights"][data-theme="light"] .badge-inactive { background: color-mix(in srgb, #ffb38a 30%, var(--tint-base)); color: #9a4a33; border-color: #f7c2a6; } /* peach instead of grey */
 [data-skin="floating-lights"][data-theme="light"] .badge-info   { background: #fde0ee; color: #a0285a; border-color: #f5a8cc; }
 [data-skin="floating-lights"][data-theme="light"] .badge-info2  { background: #ece0f8; color: #6a2a9e; border-color: #c4a0e0; }

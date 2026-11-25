@@ -280,7 +280,7 @@ button.link { background: none; border: none; padding: 0; font-family: inherit; 
 
 .btn-secondary { background: var(--btn-secondary-bg); color: var(--btn-secondary-color); }
 
-.btn-secondary:hover { background: color-mix(in srgb, var(--btn-secondary-bg) 75%, #fff); }
+.btn-secondary:hover { background: color-mix(in srgb, var(--btn-secondary-bg) 85%, #000); }
 
 .btn-tertiary { background: var(--btn-tertiary-bg); color: var(--btn-tertiary-color); border: none; }
 
@@ -312,10 +312,12 @@ button.link { background: none; border: none; padding: 0; font-family: inherit; 
 
 .btn-success:hover { background: color-mix(in srgb, var(--success) 18%, var(--tint-base)); color: var(--success); }
 [data-theme="light"] .btn-success:hover { background: color-mix(in srgb, var(--success) 14%, var(--tint-base)); }
+[data-theme="dark"] .btn-success:hover { color: color-mix(in srgb, var(--success) 80%, #fff); }
 
 .btn-danger { background: linear-gradient(var(--danger-bg), var(--danger-bg)), var(--tint-base); color: var(--danger); border: 1px solid rgb(from var(--danger) r g b / 0.3); }
 
 .btn-danger:hover { background: color-mix(in srgb, var(--danger) 22%, var(--tint-base)); color: var(--danger); }
+[data-theme="dark"] .btn-danger:hover { color: color-mix(in srgb, var(--danger) 80%, #fff); }
 
 .btn-warning { background: linear-gradient(var(--warn-bg), var(--warn-bg)), var(--tint-base); color: var(--warn); border: 1px solid rgb(from var(--brand-tertiary) r g b / 0.3); }
 
