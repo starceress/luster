@@ -1113,14 +1113,17 @@ final class SettingsController extends AdminController
         $tpl = TemplateEngine::conditionals($tpl, [
             'kim_overview_url' => true,
             'kim_signup_url'   => true,
+            'listing_subject'  => true,
+            'listing_title'    => true,
         ]);
 
         return TemplateEngine::tokens(
             $tpl,
             [
-                'listing_title'    => SampleTemplateData::LISTING_TITLE,
-                'listing_subject'  => SampleTemplateData::LISTING_SUBJECT,
-                'listing_url'      => '#',
+                'listing_title'            => SampleTemplateData::LISTING_TITLE,
+                'listing_subject'          => SampleTemplateData::LISTING_SUBJECT,
+                'listing_subject_or_title' => SampleTemplateData::LISTING_SUBJECT,
+                'listing_url'              => '#',
                 'kim_overview_url' => '#',
                 'kim_signup_url'   => '#',
             ],

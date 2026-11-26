@@ -20,7 +20,8 @@ use Luster\Core\View;
  *    {site_name};
  *  - {each_kim_listing}, once a listing: {listing_title}, {listing_subject},
  *    {listing_subject_or_title}, {listing_url}, {listing_kim_count},
- *    {listing_kim_more_url} and {if_listing_kim_more};
+ *    {listing_kim_more_url}, {if_listing_kim_more}, and {if_listing_subject} and
+ *    {if_listing_title} (whether the listing has one);
  *  - inside it, {each_kim_member}: {member_name}, {member_url}, {if_member_url}
  *    and {if_no_member_url}.
  *
@@ -54,7 +55,11 @@ final class KimGroupedList
         $html = TemplateEngine::tokens($html, [], ['pagination' => $pagination]);
         $html = TemplateEngine::loop($html, 'kim_listing', $groups, static function (string $inner, array $group) use ($loopHasMore): string {
             $more  = $group['more_url'] !== '';
-            $inner = TemplateEngine::conditionals($inner, ['listing_kim_more' => $more]);
+            $inner = TemplateEngine::conditionals($inner, [
+                'listing_kim_more' => $more,
+                'listing_subject'  => $group['subject'] !== '',
+                'listing_title'    => $group['title'] !== '',
+            ]);
             $inner = TemplateEngine::tokens($inner, [
                 'listing_title'            => $group['title'],
                 'listing_subject'          => $group['subject'],

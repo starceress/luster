@@ -245,6 +245,28 @@ final class KimGroupedListTest extends TestCase
         self::assertStringContainsString('href="/kim.php?theme=dark&amp;kim_id=3"', $overview);
     }
 
+    /**
+     * Unit 6-7: whether a listing has a subject and a title, in both views, and the
+     * subject view's subject-or-title (a listing with only a title is headed by it).
+     */
+    public function testBothViewsKnowWhetherAListingHasASubjectAndATitle(): void
+    {
+        [[$subject, $grouped]] = $this->draw([
+            ['do' => 'sql', 'sql' => "UPDATE owned SET subject = '', title = 'Titled Only' WHERE listingid = 4"],
+            ['do' => 'site_setting', 'key' => 'collective_kim_list_subject_template',
+                'value' => '<h3>{listing_subject_or_title}</h3>{if_listing_subject}[has subject]{/if_listing_subject}{if_listing_title}[has title]{/if_listing_title}'],
+            ['do' => 'site_setting', 'key' => 'collective_kim_list_grouped_template',
+                'value' => '{each_kim_listing}<h4>{listing_subject_or_title}</h4>{if_listing_subject}[s]{/if_listing_subject}{if_listing_title}[t]{/if_listing_title}{/each_kim_listing}'],
+            self::list(['luster_kim_subject_id' => 4]),
+            self::list(self::GROUPED),
+        ]);
+
+        self::assertStringContainsString('<h3>Titled Only</h3>[has title]', $subject);
+        self::assertStringNotContainsString('[has subject]', $subject);
+        self::assertStringContainsString('<h4>Titled Only</h4>[t]<h4>', $grouped, 'Only a title');
+        self::assertStringContainsString('<h4>Group 03</h4>[s]<h4>', $grouped, 'Only a subject');
+    }
+
     /** Member names come from the public sign-up form, so they're never read as template syntax. */
     public function testMemberNamesAreNeverReadAsTemplateSyntax(): void
     {

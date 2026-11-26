@@ -48,6 +48,11 @@ final class TemplateContractsCheck
         'join_form_template'          => ['embed' => 'join',             'scope' => 'listing',    'query' => ''],
         'update_form_template'        => ['embed' => 'update',           'scope' => 'listing',    'query' => ''],
         'reset_form_template'         => ['embed' => 'reset',            'scope' => 'listing',    'query' => ''],
+        // Unit 6-7: the KIM list's grouped view and one listing's sign-ups. 'shows' is what a
+        // row must show, so the sign-up's own values are proven filled inside the member loop.
+        'collective_kim_list_grouped_template' => ['embed' => 'kim-list', 'scope' => 'collective', 'query' => '&kim_group=1', 'collective_page' => true,
+            'shows' => '[Contract Kim]'],
+        'collective_kim_list_subject_template' => ['embed' => 'kim-list', 'scope' => 'collective', 'query' => '&kim_subject=1', 'shows' => '[Contract Kim]'],
     ];
 
     /** @param array<string, int|string> $ids */
@@ -81,6 +86,10 @@ final class TemplateContractsCheck
         $pdo->prepare("INSERT INTO owned (title, subject, url, status, dbtable, additional) VALUES ('Past One', '', 'https://example.com/past-one/', 0, ?, '')")->execute([$memberTable]);
         $pastListing = (int) $pdo->lastInsertId();
         $pdo->prepare("INSERT INTO lstr_listing_lifecycle (fanlisting_id, lifecycle_status) VALUES (?, 'closed')")->execute([$pastListing]);
+        // An approved KIM sign-up, so both KIM views have a row to draw.
+        $pdo->prepare("INSERT INTO lstr_kim_members (fanlisting_id, name, email, url, password, pending) VALUES (?, 'Contract Kim', 'contract-kim@example.com', 'https://example.com/kim/', 'x', 0)")
+            ->execute([$listing]);
+        $kimMember = (int) $pdo->lastInsertId();
 
         try {
             foreach (self::PAGES as $key => $where) {
@@ -105,6 +114,9 @@ final class TemplateContractsCheck
                 if ($rows !== null) {
                     $report->check($key . ': its row loop drew a row', str_contains($page->body, '<span>row</span>'), $page->excerpt());
                 }
+                if (isset($where['shows'])) {
+                    $report->check($key . ': a row shows ' . $where['shows'], str_contains($page->body, $where['shows']), $page->excerpt());
+                }
             }
 
             self::checkOwnedNames($report, $site, $listing);
@@ -120,6 +132,7 @@ final class TemplateContractsCheck
             self::checkSuccessMessage($report, $site, $listing);
             self::checkPinsRenderTheSame($report, $site, $listing);
         } finally {
+            $pdo->prepare('DELETE FROM lstr_kim_members WHERE id = ?')->execute([$kimMember]);
             $pdo->prepare('DELETE FROM lstr_listing_lifecycle WHERE fanlisting_id = ?')->execute([$pastListing]);
             $pdo->prepare('DELETE FROM owned WHERE listingid = ?')->execute([$pastListing]);
             foreach ($collective['affiliates'] as $id) {
@@ -791,7 +804,7 @@ final class TemplateContractsCheck
      *
      * @param list<string> $tokens
      * @param array{needs: list<string>, needs_one_of: list<string>} $needs
-     * @param array{loop: string, tokens: list<string>}|null $rows
+     * @param array{loop: string, inside: ?string, tokens: list<string>}|null $rows
      */
     private static function templateFor(string $marker, array $tokens, array $needs, ?array $rows = null): string
     {
@@ -804,12 +817,17 @@ final class TemplateContractsCheck
             // view lists closed listings, not current ones).
             $loop  = $rows !== null && in_array($rows['loop'], $needs['needs_one_of'], true) ? $rows['loop'] : $needs['needs_one_of'][0];
             $inner = '<span>row</span>';
-            if ($rows !== null && $rows['loop'] === $loop) {
+            // The row loop, or a row loop that sits inside this one (the KIM grouped view's sign-ups).
+            $nested = $rows !== null && ($rows['inside'] ?? null) === $loop;
+            if ($rows !== null && ($rows['loop'] === $loop || $nested)) {
                 foreach ($rows['tokens'] as $token) {
                     if (!str_starts_with($token, '{/')) {
                         $inner .= str_starts_with($token, '{if_') ? $token . 'shown' . str_replace('{if_', '{/if_', $token) : '[' . $token . ']';
                     }
                 }
+            }
+            if ($nested) {
+                $inner = '{' . $rows['loop'] . '}' . $inner . '{/' . $rows['loop'] . '}';
             }
             $parts[] = '{' . $loop . '}' . $inner . '{/' . $loop . '}';
         }

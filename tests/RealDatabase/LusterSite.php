@@ -98,6 +98,13 @@ final class LusterSite
             <?php
             declare(strict_types=1);
             $luster_fanlisting_id = (int) ($_GET['listing'] ?? 0);
+            // The KIM list's grouped view, or one listing's sign-ups (TemplateContractsCheck).
+            if (isset($_GET['kim_group'])) {
+                $luster_kim_group_by_subject = true;
+            }
+            if (isset($_GET['kim_subject'])) {
+                $luster_kim_subject_id = $luster_fanlisting_id;
+            }
             include __DIR__ . '/public/embed/' . basename((string) ($_GET['embed'] ?? '')) . '.php';
             PHP);
     }

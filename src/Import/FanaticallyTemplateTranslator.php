@@ -705,6 +705,10 @@ final class FanaticallyTemplateTranslator
             '{content}'  => 'its wishlist',
             '{no_items}' => 'its "no wishlist entries" message',
         ],
+        'kim_signup'          => [
+            '{content}'  => 'its KIM list',
+            '{no_items}' => 'its "nobody on the list yet" message',
+        ],
     ];
 
     /** @var array<string, string> */
@@ -887,6 +891,71 @@ final class FanaticallyTemplateTranslator
      * wishlist.php), for where Fanatically's {no_items} was.
      */
     private const WISHLIST_EMPTY = '<p class="fl-empty">No wishlist entries to display.</p>';
+
+    /**
+     * Fanatically's KIM page (kim.php, show-fanatically-kim.php:197-215). {content}
+     * becomes Luster's list (composeKim()) and {no_items} Fanatically's own sentence;
+     * its two conditions become Luster's has/no sign-ups.
+     *
+     * @var array<string, string>
+     */
+    private const KIM_PAGE_MAP = [
+        '{if_items}'     => '{if_has_kim_members}',
+        '{/if_items}'    => '{/if_has_kim_members}',
+        '{if_no_items}'  => '{if_no_kim_members}',
+        '{/if_no_items}' => '{/if_no_kim_members}',
+    ];
+
+    /** Fanatically's words for an empty KIM list (show-fanatically-kim.php:209), for its {no_items}. */
+    private const KIM_EMPTY = '<p>No items in the keep-in-mind list yet.</p>';
+
+    /**
+     * Fanatically's kim-item.php tokens (show-fanatically-kim.php:171-191) and what
+     * each becomes. {name} is drawn by kimName() (one link around the plain name);
+     * {notes} and {if_notes} have no Luster match and are left out. {if_fanlisting}
+     * and {if_subject} become whether the listing has a title and a subject, as in
+     * Fanatically, since a Luster listing can have either one blank.
+     *
+     * @var array<string, string>
+     */
+    private const KIM_ITEM_MAP = [
+        '{url}'             => '{member_url}',
+        '{fanlisting}'      => '{listing_title}',
+        '{subject}'         => '{listing_subject}',
+        '{if_url}'          => '{if_member_url}',
+        '{/if_url}'         => '{/if_member_url}',
+        '{if_no_url}'       => '{if_no_member_url}',
+        '{/if_no_url}'      => '{/if_no_member_url}',
+        '{if_fanlisting}'   => '{if_listing_title}',
+        '{/if_fanlisting}'  => '{/if_listing_title}',
+        '{if_subject}'      => '{if_listing_subject}',
+        '{/if_subject}'     => '{/if_listing_subject}',
+    ];
+
+    /** Fanatically's default kim.php, without its comment, for an owner who only changed the item. */
+    private const KIM_PAGE_DEFAULT = "<div class=\"fan-kim-page\">\n\n  {if_items}\n  {content}\n  {/if_items}\n\n"
+        . "  {if_no_items}\n  {no_items}\n  {/if_no_items}\n\n</div>\n";
+
+    /** Fanatically's default kim-item.php in Luster's terms (its notes left out), for an owner who only changed the page. */
+    private const KIM_ITEM_DEFAULT = "<div class=\"fan-kim-item\">\n  <span class=\"fan-kim-name\">\n"
+        . "    {if_member_url}<a href=\"{member_url}\" target=\"_blank\" rel=\"noopener\">{member_name}</a>{/if_member_url}\n"
+        . "    {if_no_member_url}{member_name}{/if_no_member_url}\n  </span>\n</div>\n";
+
+    /** Fanatically's heading above each listing's sign-ups (show-fanatically-kim.php:169). */
+    private const KIM_HEADING_GROUPED = '<h3 class="fan-kim-heading">{listing_subject_or_title}</h3>';
+
+    /** The same heading for the one listing of the subject view: its subject, or its title when it has none. */
+    private const KIM_HEADING_SUBJECT = '<h3 class="fan-kim-heading">{listing_subject_or_title}</h3>';
+
+    /** The "See all" line the grouped conversion writes in after each listing's sign-ups (KimGroupedList::seeAllLine()). */
+    private const KIM_MORE = '{if_listing_kim_more}<p class="fl-kim-more"><a href="{listing_kim_more_url}">See all {listing_kim_count}</a></p>{/if_listing_kim_more}';
+
+    /** {name} when the sign-up's URL may or may not be there: a link around the plain name, or the plain name. */
+    private const KIM_NAME = '{if_member_url}<a href="{member_url}" target="_blank" rel="noopener">{member_name}</a>{/if_member_url}'
+        . '{if_no_member_url}{member_name}{/if_no_member_url}';
+
+    /** {name} inside {if_url}: the URL is there, so the link. */
+    private const KIM_NAME_LINK = '<a href="{member_url}" target="_blank" rel="noopener">{member_name}</a>';
 
     /**
      * Fanatically's affiliate-item.php tokens, each to the token Luster's
@@ -1779,10 +1848,168 @@ final class FanaticallyTemplateTranslator
     public function composeList(string $view, ?string $page, ?string $item, string $pageName, string $itemName): TranslationResult
     {
         return match ($view) {
-            'joined'   => $this->composeJoined((string) $page, $pageName),
-            'wishlist' => $this->composeWishlist($page, $item, $pageName, $itemName),
-            default    => $this->composeOwned($view, $page, $item, $pageName, $itemName),
+            'joined'                     => $this->composeJoined((string) $page, $pageName),
+            'wishlist'                   => $this->composeWishlist($page, $item, $pageName, $itemName),
+            'kim_grouped', 'kim_subject' => $this->composeKim($view, $page, $item, $pageName, $itemName),
+            default                      => $this->composeOwned($view, $page, $item, $pageName, $itemName),
         };
+    }
+
+    /**
+     * Fanatically's KIM page (kim.php, around the list) and its row (kim-item.php, one
+     * sign-up) as Luster's KIM Grouped View ('kim_grouped': every listing's sign-ups
+     * under its name, as Fanatically's page showed them) or KIM Subject View
+     * ('kim_subject': one listing's). Luster draws both from the same two files, so
+     * the owner picks each on its own.
+     *
+     *  - The row: KIM_ITEM_MAP, and {name}, which was already a link in Fanatically,
+     *    becomes one link around the plain name, never a link inside a link
+     *    (kimName()). {notes} and {if_notes} are left out: Luster's KIM has no notes.
+     *  - The page: {content} becomes the list, with Fanatically's heading markup over
+     *    each listing's sign-ups; {no_items} Fanatically's sentence; {if_items} and
+     *    {if_no_items} Luster's has/no sign-ups.
+     *  - Fanatically showed every sign-up at once. Luster shows 25 listings a page with
+     *    up to 50 sign-ups each in the grouped view, and 25 sign-ups a page for one
+     *    listing, so the page links ({pagination}) and each listing's "See all" line
+     *    are written in, where the owner can see and move them. The embed adds its own
+     *    for a template that loses them later (KimGroupedList, kim-list.php).
+     *
+     * A null half is Fanatically's own default.
+     */
+    public function composeKim(string $view, ?string $page, ?string $item, string $pageName = 'its kim.php', string $itemName = 'its kim-item.php'): TranslationResult
+    {
+        $grouped  = $view === 'kim_grouped';
+        $key      = $grouped ? 'collective_kim_list_grouped_template' : 'collective_kim_list_subject_template';
+        $original = $page ?? $item ?? '';
+        $notes    = [$grouped
+            ? 'Luster shows 25 fanlistings a page here, each with up to 50 sign-ups, where Fanatically showed them all at once. '
+                . 'The page links ({pagination}) and each fanlisting\'s "See all" line were added for that: move them in the editor if you like.'
+            : 'Luster shows 25 sign-ups a page here, where Fanatically showed them all at once. '
+                . 'The page links ({pagination}) were added after the list: move them in the editor if you like.'];
+
+        $comments = false;
+        $leftOut  = [];
+        $row      = self::KIM_ITEM_DEFAULT;
+        if ($item !== null) {
+            $done     = $this->translateKimItem($item, $itemName, $key);
+            $comments = $done['comments'];
+            if ($done['content'] === null) {
+                return $this->composedResult($key, $original, false, $done['unmapped'], $done['php'], $done['reason'], $comments, [], $notes);
+            }
+            $row     = $done['content'];
+            $leftOut = $done['left_out'];
+        }
+
+        $content = $grouped
+            ? "{each_kim_listing}\n" . self::KIM_HEADING_GROUPED . "\n{each_kim_member}" . $row . "{/each_kim_member}\n" . self::KIM_MORE . "\n{/each_kim_listing}"
+            : self::KIM_HEADING_SUBJECT . "\n{each_kim_member}" . $row . "{/each_kim_member}\n{pagination}";
+
+        $working = self::KIM_PAGE_DEFAULT;
+        if ($page !== null) {
+            [$working, $pageComments] = FanaticallyPageCleanup::stripComments('kim_signup', $page);
+            $comments = $comments || $pageComments;
+            if ($this->detectPhp($working)) {
+                return $this->composedResult($key, $original, false, [], true, null, $comments, [], $notes);
+            }
+        }
+        $unmapped = $this->unmappedTokens($working, self::KIM_PAGE_MAP, $key, array_keys(self::PAGE_BLOCKS['kim_signup']));
+        $problem  = $this->blockProblem('kim_signup', $working);
+        if ($problem !== null) {
+            return $this->composedResult($key, $original, false, $unmapped, false, $problem, $comments, [], $notes);
+        }
+
+        // The grouped view's page links go after the whole page, the subject view's are in its list.
+        $after        = $grouped ? "\n{pagination}" : '';
+        $replacements = self::KIM_PAGE_MAP + ['{content}' => $content, '{no_items}' => self::KIM_EMPTY];
+        $projected    = $this->projectedLength($working, $replacements) + strlen($after);
+        if ($projected > self::MAX_TEMPLATE_BYTES) {
+            return $this->composedResult($key, $original, false, $unmapped, false, $this->tooBigReason($projected), $comments, [], $notes);
+        }
+
+        $translated = strtr($working, $replacements) . $after;
+        $stray      = FanaticallyPageCleanup::unbalancedCondition($translated);
+        $reason     = $stray !== null ? $this->unbalancedReason($stray, self::KIM_PAGE_MAP + self::KIM_ITEM_MAP) : TemplateContracts::missing($key, $translated);
+
+        return $this->composedResult($key, $translated, $unmapped === [] && $reason === null, $unmapped, false, $reason, $comments, $leftOut, $notes);
+    }
+
+    /**
+     * Fanatically's kim-item.php in Luster's terms, ready to go inside the member loop.
+     * Null content, with why, when it can't come over. Only its HTML comments come
+     * out, as Fanatically did.
+     *
+     * @return array{content: ?string, unmapped: list<string>, php: bool, reason: ?string, comments: bool, left_out: list<string>}
+     */
+    private function translateKimItem(string $item, string $itemName, string $key): array
+    {
+        [$working, $comments] = FanaticallyPageCleanup::stripComments('kim_item', $item);
+        $refused = static fn(array $unmapped, bool $php, ?string $reason): array
+            => ['content' => null, 'unmapped' => $unmapped, 'php' => $php, 'reason' => $reason, 'comments' => $comments, 'left_out' => []];
+
+        if ($this->detectPhp($working)) {
+            return $refused([], true, ucfirst($itemName) . ' has PHP in it, which Luster never runs. Copy this one by hand.');
+        }
+
+        $notes   = FanaticallyPageCleanup::leaveOut($working, ['notes' => 'the sign-up\'s notes'], ['notes' => 'the sign-up\'s notes']);
+        if ($notes['in_tag'] !== []) {
+            return $refused([], false, 'In ' . $itemName . ': ' . $this->inTagReason($notes['in_tag']));
+        }
+        $working = $notes['content'];
+
+        // Every token left must be one Luster's member loop fills, or {name}.
+        preg_match_all('/\{\/?\w[\w-]*\}/', $working, $matches);
+        $unmapped = [];
+        foreach (array_unique($matches[0]) as $token) {
+            if ($token !== '{name}' && (!isset(self::KIM_ITEM_MAP[$token]) || !TemplateContracts::acceptsRow($key, self::KIM_ITEM_MAP[$token]))) {
+                $unmapped[] = $token;
+            }
+        }
+        sort($unmapped);
+        if ($unmapped !== []) {
+            return $refused($unmapped, false, sprintf('%s uses %s, which Luster has no match for. Copy this one by hand.', ucfirst($itemName), self::tokensForReason($unmapped)));
+        }
+
+        // The size first, from counts, with every {name} at its longest.
+        $projected = $this->projectedLength($working, self::KIM_ITEM_MAP + ['{name}' => self::KIM_NAME]);
+        if ($projected > self::MAX_TEMPLATE_BYTES) {
+            return $refused([], false, $this->tooBigReason($projected));
+        }
+
+        $named = $this->kimName(strtr($working, self::KIM_ITEM_MAP));
+        if ($named === null) {
+            return $refused([], false, sprintf('%s has {name} inside a script or style, where Luster can\'t put a name. Copy this one by hand.', ucfirst($itemName)));
+        }
+        $stray = FanaticallyPageCleanup::unbalancedCondition($named);
+        if ($stray !== null) {
+            return $refused([], false, 'In ' . $itemName . ': ' . $this->unbalancedReason($stray, self::KIM_ITEM_MAP));
+        }
+
+        return ['content' => $named, 'unmapped' => [], 'php' => false, 'reason' => null, 'comments' => $comments, 'left_out' => $notes['left_out']];
+    }
+
+    /**
+     * Fanatically's {name} in a mapped kim-item.php. Fanatically drew it as a link
+     * whenever the sign-up had a URL, so each copy becomes what keeps one link around
+     * the plain name:
+     *  - inside a link of the owner's (<a ...>{name}</a>), or inside an HTML tag, the
+     *    plain name, since a link there would be a link inside a link, or break the tag;
+     *  - inside {if_url} (by then {if_member_url}), the link;
+     *  - inside {if_no_url}, the plain name;
+     *  - anywhere else, the link when there's a URL and the plain name when there isn't.
+     * Null when a copy is inside a script or style, where neither fits.
+     */
+    private function kimName(string $content): ?string
+    {
+        $plain   = static fn(array $m): string => str_replace('{name}', '{member_name}', $m[0]);
+        $content = (string) preg_replace_callback('/<a\b[^>]*>.*?<\/a\s*>/is', $plain, $content);
+        $content = (string) preg_replace_callback('/<[^>]*>/', $plain, $content);
+        if (FanaticallyPageCleanup::inMarkup($content, '{name}')) {
+            return null;
+        }
+
+        $content = FanaticallyPageCleanup::replaceGuarded($content, '{name}', 'member_url', self::KIM_NAME_LINK, '{name}')['content'];
+
+        return FanaticallyPageCleanup::replaceGuarded($content, '{name}', 'no_member_url', '{member_name}', self::KIM_NAME)['content'];
     }
 
     /**
@@ -2643,6 +2870,10 @@ final class FanaticallyTemplateTranslator
                 'owned_listing_item' => self::OWNED_ITEM_MAP,
                 'wishlist_item'      => self::WISHLIST_ITEM_MAP,
                 'affiliate_item'     => self::AFFILIATE_ITEM_MAP,
+                // composeKim()'s own maps, kept out of TOKEN_MAPS: a KIM file in a
+                // fanlisting folder has no destination and stays a manual copy.
+                'kim_item'           => self::KIM_ITEM_MAP + ['{name}' => '{member_name}'],
+                'kim_signup'         => self::KIM_PAGE_MAP,
                 default              => [],
             },
         ];

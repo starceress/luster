@@ -207,6 +207,9 @@ if ($_lusterSubjectId > 0) {
             'no_kim_members'   => !$_lusterHasMembers,
             'kim_overview_url' => $_lusterKimOverviewUrl !== '',
             'kim_signup_url'   => $_lusterKimSignupUrl !== '',
+            // Whether the listing has a subject, and a title (Fanatically's {if_subject}, {if_fanlisting}).
+            'listing_subject'  => $_lusterListing->subject !== '',
+            'listing_title'    => $_lusterListing->title !== '',
         ]);
         $_lusterTplOut = TemplateEngine::loop(
             $_lusterTplOut,
@@ -224,9 +227,10 @@ if ($_lusterSubjectId > 0) {
         $_lusterSubjectTemplateHtml = TemplateEngine::tokens(
             $_lusterTplOut,
             [
-                'listing_title'    => $_lusterListing->title,
-                'listing_subject'  => $_lusterListing->subject,
-                'listing_url'      => $_lusterListing->url,
+                'listing_title'            => $_lusterListing->title,
+                'listing_subject'          => $_lusterListing->subject,
+                'listing_subject_or_title' => $_lusterListing->subjectOrTitle(),
+                'listing_url'              => $_lusterListing->url,
                 'kim_overview_url' => $_lusterKimOverviewUrl,
                 'kim_signup_url'   => $_lusterKimSignupUrl,
             ],

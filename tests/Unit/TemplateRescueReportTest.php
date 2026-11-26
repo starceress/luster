@@ -71,7 +71,11 @@ final class TemplateRescueReportTest extends TestCase
         self::assertSame(['copy'], $this->groupsOf($controller, 'star/templates/stats.php', true));
         self::assertSame(['copy'], $this->groupsOf($controller, $f . 'members.php', true));
         self::assertSame(['unused'], $this->groupsOf($controller, 'moon/templates/owned-listings.php', true));
-        self::assertSame(['stock'], $this->groupsOf($controller, $f . 'kim.php', true));
+        // Fanatically's default kim.php, for each of the two KIM views it could go to (unit 6-7).
+        self::assertSame(
+            ['stock:collective_kim_list_grouped_template', 'stock:collective_kim_list_subject_template'],
+            $this->groupsOf($controller, $f . 'kim.php', true),
+        );
 
         $page     = $this->reportPage($controller)->getBody();
         $imported = $this->sectionOf($controller, 'Imported', $page);

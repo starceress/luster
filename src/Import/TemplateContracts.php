@@ -93,6 +93,27 @@ final class TemplateContracts
             'why'          => "Luster lists your wishlist with its own list blocks, and this template doesn't have one, "
                 . "because Fanatically builds that list itself. Copy your design around Luster's list by hand.",
         ],
+        // public/embed/kim-list.php's grouped view (Addons\Kim\KimGroupedList::render()):
+        // the page's own tokens. Each listing's are in its {each_kim_listing} block, where
+        // the member loop is (ROWS).
+        'collective_kim_list_grouped_template' => [
+            'values'       => ['site_name', 'pagination'],
+            'conditions'   => ['has_kim_members', 'no_kim_members'],
+            'needs'        => [],
+            'needs_one_of' => ['each_kim_listing'],
+            'why'          => "Luster lists your KIM sign-ups with its own list block, and this template doesn't have one, "
+                . "because Fanatically builds that list itself. Copy your design around Luster's list by hand.",
+        ],
+        // public/embed/kim-list.php's subject view: one listing's sign-ups
+        'collective_kim_list_subject_template' => [
+            'values'       => ['site_name', 'listing_title', 'listing_subject', 'listing_subject_or_title', 'listing_url',
+                               'kim_overview_url', 'kim_signup_url', 'pagination'],
+            'conditions'   => ['has_kim_members', 'no_kim_members', 'kim_overview_url', 'kim_signup_url', 'listing_subject', 'listing_title'],
+            'needs'        => [],
+            'needs_one_of' => ['each_kim_member'],
+            'why'          => "Luster lists your KIM sign-ups with its own list block, and this template doesn't have one, "
+                . "because Fanatically builds that list itself. Copy your design around Luster's list by hand.",
+        ],
         // public/embed/join.php. The form pages also list the tokens of Luster's own
         // form, which a translation puts where Fanatically's {form} was
         // (FanaticallyTemplateTranslator::formBlock()).
@@ -144,7 +165,7 @@ final class TemplateContracts
      * importer builds from Fanatically's item files (the item goes inside the loop).
      * The real-database check draws each of these inside the loop.
      *
-     * @var array<string, array{loop: string, values: list<string>, conditions: list<string>}>
+     * @var array<string, array{loop: string, inside?: string, values: list<string>, conditions: list<string>}>
      */
     private const ROWS = [
         'affiliates_section_template'            => self::AFFILIATE_ROW,
@@ -166,6 +187,22 @@ final class TemplateContracts
             'values'     => ['item_subject', 'item_url', 'item_type', 'item_category', 'item_description', 'item_image_url'],
             'conditions' => ['item_url', 'no_item_url', 'item_category', 'item_description', 'item_image',
                              'type_top', 'type_wanted', 'type_granted'],
+        ],
+        // KimGroupedList::render(): each sign-up, inside its listing's block, so the
+        // listing's own values are filled in its rows too.
+        'collective_kim_list_grouped_template' => [
+            'loop'       => 'each_kim_member',
+            'inside'     => 'each_kim_listing',
+            'values'     => ['member_name', 'member_url', 'listing_title', 'listing_subject', 'listing_subject_or_title',
+                             'listing_url', 'listing_kim_count', 'listing_kim_more_url'],
+            'conditions' => ['member_url', 'no_member_url', 'listing_kim_more', 'listing_subject', 'listing_title'],
+        ],
+        // kim-list.php's subject view: each sign-up, with the listing's conditions run
+        // before the loop and its values filled after.
+        'collective_kim_list_subject_template' => [
+            'loop'       => 'each_kim_member',
+            'values'     => ['member_name', 'member_url', 'listing_title', 'listing_subject', 'listing_subject_or_title', 'listing_url'],
+            'conditions' => ['member_url', 'no_member_url', 'listing_subject', 'listing_title'],
         ],
     ];
 
@@ -269,7 +306,7 @@ final class TemplateContracts
      * The row loop of a destination that has one, and every token it fills for each
      * row, as written in a template. Null for a destination without one.
      *
-     * @return array{loop: string, tokens: list<string>}|null
+     * @return array{loop: string, inside: ?string, tokens: list<string>}|null
      */
     public static function rowTokens(string $key): ?array
     {
@@ -283,7 +320,7 @@ final class TemplateContracts
             $tokens[] = '{/if_' . $condition . '}';
         }
 
-        return ['loop' => $row['loop'], 'tokens' => $tokens];
+        return ['loop' => $row['loop'], 'inside' => $row['inside'] ?? null, 'tokens' => $tokens];
     }
 
     /** Whether a token, as it's written in a template, is one this destination's row loop fills. */

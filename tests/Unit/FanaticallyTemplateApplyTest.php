@@ -1264,6 +1264,115 @@ final class FanaticallyTemplateApplyTest extends TestCase
         self::assertStringContainsString('the saved preview is incomplete or damaged', (string) ($_SESSION['lstr_flash_error'] ?? ''));
     }
 
+    private const KIM_PAGE = '<section class="kim">{if_items}{content}{/if_items}{if_no_items}{no_items}{/if_no_items}</section>';
+    private const KIM_ITEM = '<p class="kim-one">{if_url}<a href="{url}">{name}</a>{/if_url}{if_no_url}{name}{/if_no_url} for {subject}</p>';
+
+    /**
+     * Unit 6-7: a KIM pair comes over as Luster's two KIM views, each picked on its
+     * own: the grouped view (every listing's sign-ups, Fanatically's page) and the
+     * subject view (one listing's). The item comes over as part of the page.
+     *
+     * @runInSeparateProcess
+     */
+    public function testAKimPairComesOverAsBothKimViewsEachPickedOnItsOwn(): void
+    {
+        $controller = $this->makeController();
+        $this->upload($controller, [
+            'fanatically/templates/display/kim.php'      => self::KIM_PAGE,
+            'fanatically/templates/display/kim-item.php' => self::KIM_ITEM,
+        ]);
+        $page = html_entity_decode($this->previewPage($controller), ENT_QUOTES);
+        $row  = $this->rowOf('fanatically/templates/display/kim.php');
+
+        self::assertSame($row, $this->offeredFor($controller, 'site:collective_kim_list_grouped_template'));
+        self::assertSame($row, $this->offeredFor($controller, 'site:collective_kim_list_subject_template'));
+        self::assertStringContainsString('Your KIM page, made of your kim.php (the site-wide one), with your kim-item.php (the site-wide one) for each KIM sign-up.', $page);
+        self::assertStringContainsString('The page links ({pagination}) and each fanlisting\'s "See all" line were added', $page);
+
+        $this->post($controller, $this->formForDestinations($controller, ['site:collective_kim_list_grouped_template']));
+
+        $translator = new FanaticallyTemplateTranslator();
+        self::assertSame($translator->composeKim('kim_grouped', self::KIM_PAGE, self::KIM_ITEM)->translatedContent, $this->setting('collective_kim_list_grouped_template'));
+        self::assertFalse($this->setting('collective_kim_list_subject_template'), 'Only what was picked');
+    }
+
+    /**
+     * A KIM pair in a fanlisting folder stays a manual copy: Luster has one grouped view
+     * and one subject view for every listing.
+     *
+     * @runInSeparateProcess
+     */
+    public function testAKimPairInAFanlistingFolderStaysAManualCopy(): void
+    {
+        $controller = $this->makeController();
+        $this->addListing('Moon', 'https://site.net/moon/');
+        $this->upload($controller, [
+            'moon/templates/kim.php'      => self::KIM_PAGE,
+            'moon/templates/kim-item.php' => self::KIM_ITEM,
+        ]);
+
+        self::assertNull($this->offeredFor($controller, 'site:collective_kim_list_grouped_template'));
+        self::assertNull($this->offeredFor($controller, 'site:collective_kim_list_subject_template'));
+    }
+
+    private const KIM_COLL_PAGE = '<section class="coll">{if_items}{content}{/if_items}</section>';
+    private const KIM_COLL_ITEM = '<p class="coll-one">{name}</p>';
+
+    /**
+     * Unit 6-7's review: Fanatically drew one listing's KIM page with the ordinary files and
+     * the collective page with the collective versions. So the grouped view takes each
+     * half collective first, and the subject view only ever the ordinary ones, half by half.
+     *
+     * @dataProvider kimHalves
+     * @runInSeparateProcess
+     */
+    public function testTheKimSubjectViewNeverUsesTheCollectiveVersions(string $case): void
+    {
+        // The upload, and what each view is made of (page, item). Built here, not in the
+        // provider: its data has to cross into the separate process.
+        $ordinary = ['kim.php' => self::KIM_PAGE, 'kim-item.php' => self::KIM_ITEM];
+        [$files, $grouped, $subject] = match ($case) {
+            'both' => [
+                $ordinary + ['collective-kim.php' => self::KIM_COLL_PAGE, 'collective-kim-item.php' => self::KIM_COLL_ITEM],
+                [self::KIM_COLL_PAGE, self::KIM_COLL_ITEM],
+                [self::KIM_PAGE, self::KIM_ITEM],
+            ],
+            'page' => [
+                $ordinary + ['collective-kim.php' => self::KIM_COLL_PAGE],
+                [self::KIM_COLL_PAGE, self::KIM_ITEM],
+                [self::KIM_PAGE, self::KIM_ITEM],
+            ],
+            'item' => [
+                $ordinary + ['collective-kim-item.php' => self::KIM_COLL_ITEM],
+                [self::KIM_PAGE, self::KIM_COLL_ITEM],
+                [self::KIM_PAGE, self::KIM_ITEM],
+            ],
+        };
+
+        $controller = $this->makeController();
+        $upload     = [];
+        foreach ($files as $name => $content) {
+            $upload['fanatically/templates/display/' . $name] = $content;
+        }
+        $this->upload($controller, $upload);
+
+        $this->post($controller, $this->formForDestinations($controller, ['site:collective_kim_list_grouped_template', 'site:collective_kim_list_subject_template']));
+
+        $translator = new FanaticallyTemplateTranslator();
+        self::assertSame($translator->composeKim('kim_grouped', ...$grouped)->translatedContent, $this->setting('collective_kim_list_grouped_template'));
+        self::assertSame($translator->composeKim('kim_subject', ...$subject)->translatedContent, $this->setting('collective_kim_list_subject_template'));
+    }
+
+    /** @return array<string, array{string}> */
+    public static function kimHalves(): array
+    {
+        return [
+            'both collective versions' => ['both'],
+            'only a collective page'   => ['page'],
+            'only a collective item'   => ['item'],
+        ];
+    }
+
     /**
      * Fanatically's own download ships collective-affiliates.php and
      * collective-codes.php unchanged, so nothing is offered for the collective
@@ -2603,8 +2712,8 @@ final class FanaticallyTemplateApplyTest extends TestCase
         'templates/display/head.php'                  => 'copy by hand: Fanatically put this inside each page\'s head',
         'templates/display/join.php'                  => 'offered: site:listing_default_join_form_template',
         'templates/display/joined.php'                => 'offered: site:joined_template',
-        'templates/display/kim-item.php'              => 'copy by hand: No matching Luster template',
-        'templates/display/kim.php'                   => 'copy by hand: No matching Luster template',
+        'templates/display/kim-item.php'              => 'part of templates/display/kim.php',
+        'templates/display/kim.php'                   => 'offered: site:collective_kim_list_grouped_template, site:collective_kim_list_subject_template',
         'templates/display/lostpass.php'              => 'offered: site:listing_default_reset_form_template',
         'templates/display/members.php'               => 'copy by hand: No matching Luster template',
         'templates/display/owned-listing-item.php'    => 'part of templates/display/owned-listings.php',
@@ -2640,6 +2749,7 @@ final class FanaticallyTemplateApplyTest extends TestCase
         'templates/display/affiliate-item.php'     => ['site:listing_default_affiliates_section_template', 'site:collective_affiliates_section_template'],
         'templates/display/owned-listing-item.php' => ['site:owned_template', 'site:past_owned_template'],
         'templates/display/wishlist-item.php'      => ['site:wishlist_template'],
+        'templates/display/kim-item.php'           => ['site:collective_kim_list_grouped_template', 'site:collective_kim_list_subject_template'],
     ];
 
     /**
@@ -2782,15 +2892,18 @@ final class FanaticallyTemplateApplyTest extends TestCase
         $content = str_replace([FanaticallyTemplateTranslator::codesListBlock(), FanaticallyTemplateTranslator::noCodesBlock()], '', $content);
         $page    = TemplateContracts::pages()[$key] ?? ['needs' => [], 'needs_one_of' => []];
         $needs   = array_map(static fn(string $name): string => '{' . $name . '}', $page['needs']);
+        // A row loop that sits inside the page's loop (the KIM grouped view's sign-ups).
+        $rows    = TemplateContracts::rowTokens($key);
+        $nested  = ($rows['inside'] ?? null) !== null ? ['{' . $rows['loop'] . '}', '{/' . $rows['loop'] . '}'] : [];
 
         foreach ($page['needs_one_of'] as $loop) {
             $content = (string) preg_replace_callback(
                 '/\{' . preg_quote($loop, '/') . '\}(.*?)\{\/' . preg_quote($loop, '/') . '\}/s',
-                static function (array $row) use ($key, $label, $loop): string {
+                static function (array $row) use ($key, $label, $loop, $nested): string {
                     preg_match_all('/\{\/?\w+\}/', $row[1], $m);
                     foreach (array_unique($m[0]) as $token) {
                         self::assertTrue(
-                            TemplateContracts::acceptsRow($key, $token) || TemplateContracts::accepts($key, $token),
+                            in_array($token, $nested, true) || TemplateContracts::acceptsRow($key, $token) || TemplateContracts::accepts($key, $token),
                             $label . ': ' . $token . ' in {' . $loop . '}',
                         );
                     }
@@ -2998,7 +3111,8 @@ final class FanaticallyTemplateApplyTest extends TestCase
         self::assertSame(['copy:past_owned_template'], $groupsOf($f . 'owned-listings-past.php'));
         self::assertSame(['copy'], $groupsOf($f . 'owned-listing-item.php'), 'The item only for the past page, which can\'t come over');
         self::assertSame(['unused'], $groupsOf($f . 'wishlist-item.php'));
-        self::assertSame(['stock'], $groupsOf($f . 'kim.php'));
+        // Fanatically's default kim.php, for each of the two KIM views it could go to (unit 6-7).
+        self::assertSame(['stock:collective_kim_list_grouped_template', 'stock:collective_kim_list_subject_template'], $groupsOf($f . 'kim.php'));
         self::assertSame(['unreadable'], array_column(array_filter($lines, static fn(array $l): bool => $l['rejected'] !== null), 'group'));
 
         $page    = html_entity_decode($this->previewPage($controller), ENT_QUOTES);
@@ -3292,7 +3406,7 @@ final class FanaticallyTemplateApplyTest extends TestCase
 
         self::assertArrayNotHasKey('lstr_flash_error', $_SESSION, (string) ($_SESSION['lstr_flash_error'] ?? ''));
         self::assertContains('COMMIT', $this->pdo->statements);
-        self::assertStringContainsString('Imported 28 templates', (string) ($_SESSION['lstr_flash_success'] ?? ''));
+        self::assertStringContainsString('Imported 30 templates', (string) ($_SESSION['lstr_flash_success'] ?? ''));
 
         // Each place, and the files whose line it carries.
         $places = [];
@@ -3312,7 +3426,7 @@ final class FanaticallyTemplateApplyTest extends TestCase
             }
         }
         ksort($places);
-        self::assertCount(28, $places);
+        self::assertCount(30, $places);
 
         $saved = [];
         foreach ($this->pdo->query('SELECT setting_key, setting_value FROM lstr_site_settings')->fetchAll() as $row) {
@@ -3325,7 +3439,7 @@ final class FanaticallyTemplateApplyTest extends TestCase
         self::assertSame(array_keys($places), array_keys($saved), 'Every place offered is saved, and nothing else');
 
         // Saved once: one history entry for each place.
-        self::assertSame([13, 13], array_map('intval', $this->pdo->query(
+        self::assertSame([15, 15], array_map('intval', $this->pdo->query(
             'SELECT COUNT(*), COUNT(DISTINCT fanlisting_id || \':\' || template_key) FROM lstr_template_revisions'
         )->fetch(\PDO::FETCH_NUM)));
         self::assertSame([15, 15], array_map('intval', $this->pdo->query(

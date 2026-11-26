@@ -147,8 +147,9 @@ final class ImportController extends AdminController
         'past_owned_template',
         'joined_template',
         'wishlist_template',
-        // Fanatically's kim.php and kim-item.php (unit 6-7 translates them).
+        // Fanatically's kim.php and kim-item.php, drawn two ways (composeKim()).
         'collective_kim_list_grouped_template',
+        'collective_kim_list_subject_template',
     ];
 
     /**
@@ -195,15 +196,25 @@ final class ImportController extends AdminController
      * can be half of two pages: then its row has an output for each. The joined page
      * is one file, with no item.
      *
-     * 'each' is what the item draws, in words.
+     * 'each' is what the item draws, in words. 'own_page' and 'own_item' name what a
+     * missing half becomes when it isn't Luster's own (the KIM pages use Fanatically's
+     * defaults). 'site_only' is a page Fanatically drew for one listing, from the
+     * ordinary files only: the collective versions are never its halves.
      *
-     * @var array<string, array{view: string, page: string, item: ?string, what: string, each: string}>
+     * @var array<string, array{view: string, page: string, item: ?string, what: string, each: string, own_page?: string, own_item?: string, site_only?: bool}>
      */
     private const TPL_RESCUE_LIST_PAGES = [
         'owned_template'      => ['view' => 'owned',    'page' => 'owned-listings.php',      'item' => 'owned-listing-item.php', 'what' => 'owned page',    'each' => 'fanlisting'],
         'past_owned_template' => ['view' => 'past',     'page' => 'owned-listings-past.php', 'item' => 'owned-listing-item.php', 'what' => 'past page',     'each' => 'fanlisting'],
         'joined_template'     => ['view' => 'joined',   'page' => 'joined.php',              'item' => null,                     'what' => 'joined page',   'each' => 'fanlisting'],
         'wishlist_template'   => ['view' => 'wishlist', 'page' => 'wishlist.php',            'item' => 'wishlist-item.php',      'what' => 'wishlist page', 'each' => 'wishlist entry'],
+        // Fanatically's KIM page, which Luster draws two ways from the same two files,
+        // each picked on its own: every listing's sign-ups in groups, and one listing's.
+        // A pair in a fanlisting folder stays a manual copy: Luster has one of each.
+        'collective_kim_list_grouped_template' => ['view' => 'kim_grouped', 'page' => 'kim.php', 'item' => 'kim-item.php', 'what' => 'KIM page', 'each' => 'KIM sign-up',
+            'own_page' => 'Fanatically\'s default kim.php', 'own_item' => 'Fanatically\'s default kim-item.php'],
+        'collective_kim_list_subject_template' => ['view' => 'kim_subject', 'page' => 'kim.php', 'item' => 'kim-item.php', 'what' => 'KIM page for one fanlisting', 'each' => 'KIM sign-up',
+            'own_page' => 'Fanatically\'s default kim.php', 'own_item' => 'Fanatically\'s default kim-item.php', 'site_only' => true],
     ];
 
     /** Fanlisting folders matched from one ZIP at most. */
@@ -233,6 +244,8 @@ final class ImportController extends AdminController
         'past_owned_template'         => 'Past Fanlistings',
         'joined_template'             => 'Joined Listings',
         'wishlist_template'           => 'Wishlist',
+        'collective_kim_list_grouped_template' => 'KIM Grouped View',
+        'collective_kim_list_subject_template' => 'KIM Subject View',
         'join'                        => 'Join Confirmation',
         'approve'                     => 'Approval',
         'update'                      => 'Update Confirmation',
@@ -4218,9 +4231,20 @@ final class ImportController extends AdminController
             if ($part === null) {
                 continue;
             }
-            $page = $lists['collective'][$spec['page']] ?? $lists['site'][$spec['page']] ?? null;
+            // Fanatically draws one listing's page with the ordinary files, never the
+            // collective versions ('site_only': the KIM subject view).
+            $levels = empty($spec['site_only']) ? ['collective', 'site'] : ['site'];
+            $half   = static function (string $file) use ($lists, $levels): ?array {
+                foreach ($levels as $level) {
+                    if (isset($lists[$level][$file])) {
+                        return $lists[$level][$file];
+                    }
+                }
+                return null;
+            };
+            $page = $half($spec['page']);
             // The joined page has no item file.
-            $item = $spec['item'] === null ? null : ($lists['collective'][$spec['item']] ?? $lists['site'][$spec['item']] ?? null);
+            $item = $spec['item'] === null ? null : $half($spec['item']);
             $mine = $part === 'page' ? $page : $item;
             if ($mine === null || $mine['path'] !== $path) {
                 $replacedBy = $mine['path'] ?? $replacedBy;
@@ -4395,11 +4419,12 @@ final class ImportController extends AdminController
             return sprintf('Your %s, made of %s, with Luster\'s own list in it.', $spec['what'], $describe($page, $spec['page'], 'Luster\'s own ' . $spec['what']));
         }
 
+        // A KIM page with a half missing uses Fanatically's own default for it (composeKim()).
         return sprintf(
             'Your %s, made of %s, with %s for each %s.',
             $spec['what'],
-            $describe($page, $spec['page'], 'Luster\'s own ' . $spec['what']),
-            $describe($item, $spec['item'], 'Luster\'s own layout'),
+            $describe($page, $spec['page'], $spec['own_page'] ?? 'Luster\'s own ' . $spec['what']),
+            $describe($item, $spec['item'], $spec['own_item'] ?? 'Luster\'s own layout'),
             $spec['each'],
         );
     }

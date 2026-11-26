@@ -911,13 +911,18 @@ final class CompatBridgesCheck
                 && !$grouped->contains(self::ERROR_LINE),
             $grouped->excerpt(600),
         );
-        $capped = $get('kim-capped.php?theme=dark');
-        $more   = '/old-fanatically/kim-capped.php?theme=dark&amp;kim_id=' . $kimCats;
-        $seeAll = $get('kim-capped.php?theme=dark&kim_id=' . $kimCats);
+        // Cats' approved sign-ups as they are by now (an earlier check in a full run adds one),
+        // in the list's own order: the group limit of 1 shows only the first.
+        $catsNames = array_column($site->rows('SELECT name FROM lstr_kim_members WHERE fanlisting_id = ? AND pending = 0 ORDER BY name ASC', [$kimCats]), 'name');
+        $capped    = $get('kim-capped.php?theme=dark');
+        $more      = '/old-fanatically/kim-capped.php?theme=dark&amp;kim_id=' . $kimCats;
+        $seeAll    = $get('kim-capped.php?theme=dark&kim_id=' . $kimCats);
         $report->check(
             'Fanatically: past the group limit, "See all" goes to that listing\'s own list on the same page, with the page\'s own parameters, and back',
-            $capped->contains('<a href="' . $more . '">See all 2</a>') && $capped->contains('Bridge Kim One') && !$capped->contains('Bridge Kim Two')
-                && $seeAll->contains('Bridge Kim One') && $seeAll->contains('Bridge Kim Two') && !$seeAll->contains('See all')
+            count($catsNames) >= 2
+                && $capped->contains('<a href="' . $more . '">See all ' . count($catsNames) . '</a>')
+                && $capped->contains((string) $catsNames[0]) && !$capped->contains((string) $catsNames[1])
+                && $seeAll->contains((string) $catsNames[0]) && $seeAll->contains((string) $catsNames[1]) && !$seeAll->contains('See all')
                 && $seeAll->contains('href="/old-fanatically/kim-capped.php?theme=dark"')
                 && $seeAll->contains('<option value="' . $kimCats . '" selected>'),
             $capped->excerpt(400) . "\n---\n" . $seeAll->excerpt(400),
@@ -931,12 +936,135 @@ final class CompatBridgesCheck
             $ownId->excerpt(400) . "\n---\n" . $listing->excerpt(400),
         );
 
+        self::checkKimAtScale($report, $site, $get, $catsName);
+
         $page = $get('stats-extended.php');
         $report->check(
             "Fanatically: show-fanatically-stats-extended.php only leaves a comment",
             preg_match('/\[A\]<!-- Luster compat: show-fanatically-stats-extended\.php [^\n]*? -->\[B\]/', $page->body) === 1,
             $page->excerpt(600),
         );
+    }
+
+    /** Fanatically 1.2.3's templates/display/kim.php, as it ships (for the imported templates). */
+    private const FANATICALLY_KIM_PAGE = "<!--\n{content}  - All keep-in-mind items, grouped under fanlisting headings\n-->\n"
+        . "<div class=\"fan-kim-page\">\n\n  {if_items}\n  {content}\n  {/if_items}\n\n  {if_no_items}\n  {no_items}\n  {/if_no_items}\n\n</div>\n";
+
+    /** Fanatically 1.2.3's templates/display/kim-item.php, as it ships. */
+    private const FANATICALLY_KIM_ITEM = "<div class=\"fan-kim-item\">\n  <span class=\"fan-kim-name\">\n"
+        . "    {if_url}<a href=\"{url}\" target=\"_blank\" rel=\"noopener\">{name}</a>{/if_url}\n    {if_no_url}{name}{/if_no_url}\n"
+        . "  </span>\n  {if_notes}<span class=\"fan-kim-notes\">{notes}</span>{/if_notes}\n</div>\n";
+
+    /**
+     * Unit 6-7 (plan F): the KIM page at scale, followed over HTTP on the real bridge
+     * page. 25 more listings with one approved sign-up each, one of them with 51, and
+     * Cats' two: 26 listings. For Luster's own templates, for Fanatically's imported
+     * ones, and for a hand-made grouped template with no {pagination}:
+     *  - page 1 has 25 listings and a link to page 2, which has the rest;
+     *  - the big listing shows 50 names and "See all 51";
+     *  - that link opens its own list on the same page, whose page links reach the 51st.
+     * Everything is put back afterwards.
+     *
+     * @param \Closure(string): Page $get
+     */
+    private static function checkKimAtScale(Report $report, LusterSite $site, \Closure $get, string $catsName): void
+    {
+        $pdo   = $site->pdo();
+        $table = (string) ($site->rows('SELECT dbtable FROM owned WHERE subject = ?', [$catsName])[0]['dbtable'] ?? '');
+        $added = [];
+        $addListing = $pdo->prepare("INSERT INTO owned (title, subject, url, status, dbtable, additional) VALUES (?, ?, ?, 2, ?, '')");
+        $addKim     = $pdo->prepare('INSERT INTO lstr_kim_members (fanlisting_id, name, email, url, password, pending) VALUES (?, ?, ?, ?, ?, 0)');
+        $keys       = ['collective_kim_list_grouped_template', 'collective_kim_list_subject_template'];
+        $before     = [];
+        foreach ($keys as $key) {
+            $before[$key] = $site->value('SELECT setting_value FROM lstr_site_settings WHERE setting_key = ?', [$key]);
+        }
+
+        try {
+            for ($n = 1; $n <= 25; $n++) {
+                $subject = sprintf('KIM Scale %02d', $n);
+                $addListing->execute([$subject, $subject, 'https://example.com/scale-' . $n . '/', $table]);
+                $added[] = (int) $pdo->lastInsertId();
+            }
+            $big = $added[0];
+            for ($n = 1; $n <= 51; $n++) {
+                $addKim->execute([$big, sprintf('Scale Fan %02d', $n), sprintf('scale-fan-%02d@example.com', $n), $n % 2 === 1 ? 'https://example.com/fan-' . $n . '/' : '', 'x']);
+            }
+            foreach (array_slice($added, 1) as $id) {
+                $addKim->execute([$id, 'Scale One ' . $id, 'scale-one-' . $id . '@example.com', '', 'x']);
+            }
+
+            $translator = new \Luster\Import\FanaticallyTemplateTranslator();
+            $setups = [
+                "Luster's own templates" => [
+                    'heading'   => '<h3 class="fl-kim-heading">',
+                    'templates' => [],
+                ],
+                "Fanatically's imported templates" => [
+                    'heading'   => '<h3 class="fan-kim-heading">',
+                    'templates' => [
+                        'collective_kim_list_grouped_template' => $translator->composeKim('kim_grouped', self::FANATICALLY_KIM_PAGE, self::FANATICALLY_KIM_ITEM)->translatedContent,
+                        'collective_kim_list_subject_template' => $translator->composeKim('kim_subject', self::FANATICALLY_KIM_PAGE, self::FANATICALLY_KIM_ITEM)->translatedContent,
+                    ],
+                ],
+                'a hand-made grouped template with no {pagination}' => [
+                    'heading'   => '<h4 class="mine">',
+                    'templates' => [
+                        'collective_kim_list_grouped_template' => '{each_kim_listing}<h4 class="mine">{listing_subject}</h4>{each_kim_member}<i>{member_name}</i>{/each_kim_member}{/each_kim_listing}',
+                    ],
+                ],
+            ];
+
+            foreach ($setups as $setup => $spec) {
+                foreach ($keys as $key) {
+                    $pdo->prepare('DELETE FROM lstr_site_settings WHERE setting_key = ?')->execute([$key]);
+                    if (isset($spec['templates'][$key])) {
+                        $pdo->prepare('INSERT INTO lstr_site_settings (setting_key, setting_value) VALUES (?, ?)')->execute([$key, $spec['templates'][$key]]);
+                    }
+                }
+
+                $first  = $get('kim.php');
+                $second = $get('kim.php?page=2');
+                $seeAll = '/old-fanatically/kim.php?kim_id=' . $big;
+                $report->check(
+                    "Fanatically KIM page at scale, {$setup}: 25 listings on page 1 and a link to page 2, which has the rest",
+                    // Headings, not names alone: the sign-up form below lists every listing.
+                    substr_count($first->body, $spec['heading']) === 25 && $first->contains($spec['heading'] . 'KIM Scale 25')
+                        && !$first->contains($spec['heading'] . $catsName)
+                        && $first->contains('href="/old-fanatically/kim.php?page=2"')
+                        && $second->contains($spec['heading'] . $catsName) && $second->contains('Bridge Kim One')
+                        && !$second->contains($spec['heading'] . 'KIM Scale 01'),
+                    $first->excerpt(300) . "\n---\n" . $second->excerpt(300),
+                );
+                $report->check(
+                    "Fanatically KIM page at scale, {$setup}: the big listing shows 50 names and \"See all 51\"",
+                    preg_match('/\bScale Fan 50\b/', $first->body) === 1 && preg_match('/\bScale Fan 51\b/', $first->body) === 0
+                        && $first->contains('<a href="' . $seeAll . '">See all 51</a>'),
+                    $first->excerpt(600),
+                );
+
+                $own   = $site->browser->get($seeAll);
+                $third = $site->browser->get($seeAll . '&page=3');
+                $report->check(
+                    "Fanatically KIM page at scale, {$setup}: \"See all\" opens its own list on the same page, and its page links reach the 51st",
+                    preg_match('/\bScale Fan 25\b/', $own->body) === 1 && preg_match('/\bScale Fan 26\b/', $own->body) === 0
+                        && $own->contains('href="' . $seeAll . '&amp;page=2"')
+                        && preg_match('/\bScale Fan 51\b/', $third->body) === 1 && preg_match('/\bScale Fan 50\b/', $third->body) === 0,
+                    $own->excerpt(400) . "\n---\n" . $third->excerpt(400),
+                );
+            }
+        } finally {
+            foreach ($added as $id) {
+                $pdo->prepare('DELETE FROM lstr_kim_members WHERE fanlisting_id = ?')->execute([$id]);
+                $pdo->prepare('DELETE FROM owned WHERE listingid = ?')->execute([$id]);
+            }
+            foreach ($before as $key => $value) {
+                $pdo->prepare('DELETE FROM lstr_site_settings WHERE setting_key = ?')->execute([$key]);
+                if ($value !== false && $value !== null) {
+                    $pdo->prepare('INSERT INTO lstr_site_settings (setting_key, setting_value) VALUES (?, ?)')->execute([$key, $value]);
+                }
+            }
+        }
     }
 
     /** The old Fanatically pages, each next to the bridge files it includes. */
