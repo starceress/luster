@@ -110,6 +110,34 @@ final class FanaticallySourceKeyTest extends TestCase
         self::assertLessThanOrEqual(100, strlen(FanaticallySourceKey::codeRef($longest, PHP_INT_MAX)), 'lstr_codes.import_ref is 100');
     }
 
+    public function testOriginSourcesFitTheColumnAndNeverLookLikeFanaticallysOwnRecords(): void
+    {
+        $longest = str_repeat('a', 36);
+
+        self::assertSame('fn-la:moon-site', FanaticallySourceKey::originSource('listing_admin', 'moon-site'));
+        self::assertSame('fn-enth:moon-site', FanaticallySourceKey::originSource('enthusiast', 'moon-site'));
+        self::assertSame(44, strlen(FanaticallySourceKey::originSource('enthusiast', $longest)), 'lstr_listing_external_refs.source is 50');
+        foreach (array_keys(FanaticallySourceKey::ORIGIN_SCRIPTS) as $script) {
+            self::assertStringStartsNotWith('fanatically', FanaticallySourceKey::originSource($script, 'moon-site'));
+        }
+
+        $this->expectException(\InvalidArgumentException::class);
+        FanaticallySourceKey::originSource('native', 'moon-site');
+    }
+
+    public function testKnownSourcesLeavesOriginLinksOut(): void
+    {
+        $db = new PDO('sqlite::memory:');
+        $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        $db->exec("CREATE TABLE lstr_listing_external_refs (id INTEGER PRIMARY KEY AUTOINCREMENT, listing_id INTEGER NOT NULL,
+            source TEXT NOT NULL, external_id TEXT NOT NULL, UNIQUE (source, external_id))");
+        $db->exec("CREATE TABLE lstr_codes (id INTEGER PRIMARY KEY AUTOINCREMENT, import_ref TEXT NULL UNIQUE)");
+        $db->exec("INSERT INTO lstr_listing_external_refs (listing_id, source, external_id) VALUES
+            (1, 'fanatically:moon-site', '1'), (1, 'fn-la:moon-site', '7'), (2, 'fn-enth:sun-site', '3')");
+
+        self::assertSame([['key' => 'moon-site', 'listings' => 1, 'codes' => 0]], FanaticallySourceKey::knownSources($db));
+    }
+
     public function testKnownSourcesListsEarlierKeysWithTheirCounts(): void
     {
         $db = new PDO('sqlite::memory:');

@@ -56,6 +56,7 @@ final class ImportCheck
         self::fanatically($report, $server, $site);
         self::fanaticallyBridge($report, $site);
         self::fanaticallyTemplates($report, $server, $site);
+        self::fanaticallyOrigins($report, $server, $site);
         self::connectionPort($report, $server, $site);
 
         FreshInstallCheck::checkNothingWasLogged($report, $site);
@@ -1217,6 +1218,134 @@ final class ImportCheck
      * makes it: its 'fanatically:' start is compared with a bound SUBSTR length.
      * Listing numbers 9001-9003 are this check's own, removed again afterwards.
      */
+    /**
+     * Listings that came into Fanatically from Listing Admin or Enthusiast (Unit
+     * 6-8a). Their old numbers are saved as the site's origin links, read from the
+     * real 1.2.3 column types (an ENUM and an INT UNSIGNED), and rebuilt as a whole
+     * set on every import: a number two listings share belongs to the lowest
+     * Fanatically ID, a Skip-only import still moves one and removes a gone one, a
+     * step with errors and a refused owner each keep the old set, and with the
+     * columns gone (a version without them) nothing changes.
+     */
+    private static function fanaticallyOrigins(Report $report, DatabaseServer $server, LusterSite $site): void
+    {
+        $source = $server->connect($server->createDatabase('fnsourcec'));
+        LegacyTables::fanaticallyWithOrigins($source);
+        $key  = (string) FanaticallySourceKey::resolve('', 'https://c.example.com/fanatically', 'fanatic_')['key'];
+        $la   = FanaticallySourceKey::originSource('listing_admin', $key);
+        $enth = FanaticallySourceKey::originSource('enthusiast', $key);
+
+        // The import's own connection, so one statement can be made to fail, with
+        // its locks on it, as the import page has them.
+        /** @var HookedPdo $hooked */
+        $hooked  = $server->connect($site->database, HookedPdo::class);
+        $db      = new Database($site->config());
+        $prop    = new \ReflectionProperty(Database::class, 'pdo');
+        $prop->setAccessible(true);
+        $prop->setValue($db, $hooked);
+        $runLock = new MemberTableClaims($db, 'realdb-origins');
+        $locks   = new ImportLocks($db, $runLock, new MemberAddressLock($db, 'realdb-origins'), new MemberAddressHandover($db, $site->config()), new FieldRepo($db, $site->config()));
+        $options = ImportOptions::fromPost(['source' => 'fanatically', 'conflict_strategy' => 'skip', 'fn_table_prefix' => 'fanatic_', 'import_listings' => '1']);
+        $publicDir = $site->root . '/public';
+        $import  = static function () use ($source, $hooked, $runLock, $locks, $options, $publicDir): ImportResult {
+            $adapter = new FanaticallyImportSource($publicDir);
+            $adapter->useLocks($locks);
+            return $runLock->run(static fn(): ImportResult => $adapter->run($source, $hooked, $options));
+        };
+        $origins = static function () use ($site, $la, $enth): array {
+            $found = [$la => [], $enth => []];
+            foreach ($site->rows('SELECT source, external_id, listing_id FROM lstr_listing_external_refs WHERE source IN (?, ?) ORDER BY external_id', [$la, $enth]) as $row) {
+                $found[$row['source']][(string) $row['external_id']] = (int) $row['listing_id'];
+            }
+            return $found;
+        };
+        $listingOf = static fn(int $fanaticallyId): int => (int) $site->value(
+            'SELECT listing_id FROM lstr_listing_external_refs WHERE source = ? AND external_id = ?',
+            [FanaticallySourceKey::refSource($key), (string) $fanaticallyId]
+        );
+        $notes = static function (ImportResult $result): string {
+            foreach ($result->rows as $row) {
+                if ($row['type'] === 'Owned Listings') {
+                    return implode("\n", $row['warnings'] ?? []);
+                }
+            }
+            return '';
+        };
+        $label = 'Fanatically origins';
+
+        try {
+            $preview = (new FanaticallyImportSource($publicDir))->preview($source, $hooked, $options);
+            $previewNotes = implode("\n", array_merge(...array_map(static fn(array $row): array => $row['warnings'] ?? [], $preview->rows)));
+            $report->check("{$label}: the preview counts the listings from each script",
+                str_contains($previewNotes, 'listings that came into Fanatically from another script: 2 from Listing Admin and 1 from Enthusiast.'), $previewNotes);
+
+            $result = $import();
+            $report->check("{$label}: the first import has no errors", !$result->hasErrors(), $result->toText());
+            [$fnLa, $fnEnth, $fnShared] = [$listingOf(1), $listingOf(2), $listingOf(3)];
+            $report->check("{$label}: three listings of their own", count(array_unique([$fnLa, $fnEnth, $fnShared])) === 3 && min($fnLa, $fnEnth, $fnShared) > 0,
+                "{$fnLa}, {$fnEnth}, {$fnShared}");
+            $report->check("{$label}: each old number is saved with its listing, and a shared one with the lowest Fanatically ID",
+                $origins() === [$la => ['7' => $fnLa], $enth => ['3' => $fnEnth]], (string) json_encode($origins()));
+            $report->check("{$label}: the results name the listing that shares a number", str_contains($notes($result),
+                'Listing Admin listing #7 was on two Fanatically listings: "FN Origin LA" (#1) and "FN Origin Shared" (#3). Old pages for #7 show "FN Origin LA" (#1). '
+                . 'Set $luster_listing_id on the pages of "FN Origin Shared" (#3).'), $notes($result));
+
+            // In Fanatically, #7 is only on Shared now, and Enthusiast #3 is gone. Skip only.
+            $source->exec("UPDATE `fanatic_listings` SET data_source = 'native', ext_listing_id = 0 WHERE id IN (1, 2)");
+            $result = $import();
+            $report->check("{$label}: a Skip-only import has no errors", !$result->hasErrors(), $result->toText());
+            $report->check("{$label}: it moves an origin and removes a gone one", $origins() === [$la => ['7' => $fnShared], $enth => []], (string) json_encode($origins()));
+            $kept = $origins();
+
+            // A step with errors: Enth's own record can't be written this time.
+            $source->exec("UPDATE `fanatic_listings` SET data_source = 'enthusiast', ext_listing_id = 5 WHERE id = 2");
+            $failed = false;
+            $hooked->beforeStatement = static function (string $sql) use (&$failed): void {
+                if (!$failed && str_starts_with($sql, 'REPLACE INTO lstr_listing_external_refs')) {
+                    $failed = true;
+                    throw new \PDOException('the check refused this write');
+                }
+            };
+            $result = $import();
+            $hooked->beforeStatement = null;
+            $report->check("{$label}: the failed write is an error", $failed && $result->hasErrors(), $result->toText());
+            $report->check("{$label}: a step with errors keeps the old set", $origins() === $kept, (string) json_encode($origins()));
+            $report->check("{$label}: and says so", str_contains($notes($result), 'this step had errors.'), $notes($result));
+
+            // A refused owner: Shared (#3, the one #7 belongs to now) moves to LA's address.
+            $source->exec("UPDATE `fanatic_listings` SET url = 'https://c.example.com/la/' WHERE id = 3");
+            $result = $import();
+            $report->check("{$label}: a refused owner keeps the old set", $origins() === $kept, (string) json_encode($origins()));
+            $report->check("{$label}: and names it", str_contains($notes($result),
+                'Old pages for Listing Admin listing #7 belong to Fanatically listing "FN Origin Shared" (#3), which wasn\'t imported.'), $notes($result));
+
+            $source->exec("UPDATE `fanatic_listings` SET url = 'https://c.example.com/shared/' WHERE id = 3");
+            $result = $import();
+            $report->check("{$label}: once it's back, the next import saves the whole set", !$result->hasErrors()
+                && $origins() === [$la => ['7' => $fnShared], $enth => ['5' => $fnEnth]], $result->toText() . "\n" . json_encode($origins()));
+
+            // A Fanatically version without the two columns: nothing is read or written.
+            $source->exec('ALTER TABLE `fanatic_listings` DROP COLUMN `data_source`, DROP COLUMN `ext_listing_id`');
+            $before  = $origins();
+            $touched = [];
+            $hooked->beforeStatement = static function (string $sql) use (&$touched): void {
+                if (preg_match('/lstr_listing_external_refs\s+WHERE source IN/', $sql) === 1) {
+                    $touched[] = $sql;
+                }
+            };
+            $result = $import();
+            $hooked->beforeStatement = null;
+            $report->check("{$label}: without the columns, the import has no errors", !$result->hasErrors(), $result->toText());
+            $report->check("{$label}: and leaves the old numbers alone", $origins() === $before && $touched === [], (string) json_encode($origins()));
+            $report->check("{$label}: and says nothing about them",
+                !str_contains($notes($result), 'Listing Admin') && !str_contains($notes($result), 'Enthusiast'), $notes($result));
+        } catch (\Throwable $e) {
+            $report->fail("{$label}: the check ran", get_class($e) . ': ' . $e->getMessage() . ' at ' . $e->getFile() . ':' . $e->getLine());
+        } finally {
+            $hooked->beforeStatement = null;
+        }
+    }
+
     private static function fanaticallyBridge(Report $report, LusterSite $site): void
     {
         $records = [

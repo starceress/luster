@@ -221,4 +221,31 @@ final class LegacyTables
         $stmt = $pdo->prepare("INSERT INTO `{$p}codes` (id, listing_id, file_name, size_label, donor_name) VALUES (1, 1, 'fn-button.png', '88x31', ?), (2, 0, 'fn-button.png', '88x31', ?)");
         $stmt->execute(["Donor {$site}", "Donor {$site}"]);
     }
+
+    /**
+     * A third Fanatically site (address c.example.com) whose listings came into
+     * Fanatically from Listing Admin and Enthusiast, with the two columns
+     * Fanatically 1.2.3 installs for that, in their real types. Listing Admin #7
+     * is on two listings (#1 and #3), Enthusiast #3 on #2, and #4 is
+     * Fanatically's own.
+     */
+    public static function fanaticallyWithOrigins(PDO $pdo): void
+    {
+        self::fanatically($pdo, 'c');
+        $p = 'fanatic_';
+        $pdo->exec(
+            "ALTER TABLE `{$p}listings`
+                ADD COLUMN `data_source` ENUM('native','listing_admin','enthusiast') NOT NULL DEFAULT 'native',
+                ADD COLUMN `ext_listing_id` INT UNSIGNED NOT NULL DEFAULT 0"
+        );
+        $pdo->exec("DELETE FROM `{$p}listing_categories`");
+        $pdo->exec("DELETE FROM `{$p}listings`");
+        $pdo->exec(
+            "INSERT INTO `{$p}listings` (id, title, subject, url, description, data_source, ext_listing_id) VALUES
+                (1, 'FN Origin LA', 'FN Origin LA', 'https://c.example.com/la/', '', 'listing_admin', 7),
+                (2, 'FN Origin Enth', 'FN Origin Enth', 'https://c.example.com/enth/', '', 'enthusiast', 3),
+                (3, 'FN Origin Shared', 'FN Origin Shared', 'https://c.example.com/shared/', '', 'listing_admin', 7),
+                (4, 'FN Origin Native', 'FN Origin Native', 'https://c.example.com/native/', '', 'native', 0)"
+        );
+    }
 }

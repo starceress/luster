@@ -44,6 +44,18 @@ final class FanaticallySourceKey
     public const NO_ADDRESS_MESSAGE = "This Fanatically site has no Installation URL saved, so Luster can't tell it apart "
         . 'from another one. Type a Source ID on the Options step.';
 
+    /**
+     * The scripts Fanatically's own imports marked a listing as coming from (its
+     * listings' data_source), each with the start of the source its old numbers
+     * are saved under (originSource()) and the name shown for it.
+     *
+     * @var array<string, array{prefix: string, name: string}>
+     */
+    public const ORIGIN_SCRIPTS = [
+        'listing_admin' => ['prefix' => 'fn-la', 'name' => 'Listing Admin'],
+        'enthusiast'    => ['prefix' => 'fn-enth', 'name' => 'Enthusiast'],
+    ];
+
     /** How much of a saved address an error message shows. */
     private const SHOWN_ADDRESS_LENGTH = 80;
 
@@ -51,6 +63,24 @@ final class FanaticallySourceKey
     public static function refSource(string $key): string
     {
         return self::LEGACY_SOURCE . ':' . $key;
+    }
+
+    /**
+     * The lstr_listing_external_refs.source value for the old Listing Admin or
+     * Enthusiast numbers of one site's listings ('fn-la:<key>', 'fn-enth:<key>'),
+     * where external_id is the old number: at most 8 + 36 = 44 characters
+     * (column: 50). Nothing reads these as Fanatically's own records, which all
+     * start with 'fanatically'.
+     *
+     * @param string $script A key of ORIGIN_SCRIPTS
+     * @throws \InvalidArgumentException For any other script.
+     */
+    public static function originSource(string $script, string $key): string
+    {
+        if (!isset(self::ORIGIN_SCRIPTS[$script])) {
+            throw new \InvalidArgumentException("Fanatically doesn't mark listings as coming from '{$script}'.");
+        }
+        return self::ORIGIN_SCRIPTS[$script]['prefix'] . ':' . $key;
     }
 
     /** One code's lstr_codes.import_ref: at most 12 + 36 + 1 + 10 = 59 characters (column: 100). */

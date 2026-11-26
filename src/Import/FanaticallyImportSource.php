@@ -452,14 +452,23 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             }
         }
 
-        $prevMigratedCount = 0;
-        if ($options->importListings) {
+        if ($options->importListings && $caps['has_origins']) {
+            // Only for showing: what the import saves is read on its own (rebuildOrigins()).
+            $originCounts = [];
             try {
-                $st = $source->query("SELECT COUNT(*) FROM `{$p}listings` WHERE data_source != 'native'");
-                $prevMigratedCount = (int) ($st ? $st->fetchColumn() : 0);
+                $st = $source->query(
+                    "SELECT data_source, COUNT(*) AS listings FROM `{$p}listings`
+                      WHERE data_source IN ('listing_admin', 'enthusiast') AND ext_listing_id > 0
+                      GROUP BY data_source"
+                );
+                foreach ($st ? $st->fetchAll(PDO::FETCH_ASSOC) : [] as $countRow) {
+                    $originCounts[(string) $countRow['data_source']] = (int) $countRow['listings'];
+                }
             } catch (\Throwable) {}
-            if ($prevMigratedCount > 0) {
-                $transformedNotes[] = "Data transformed — {$prevMigratedCount} listing(s) were previously migrated from another script into Fanatically; they will be imported as native Luster listings.";
+            $counted = self::originCounts($originCounts, '%d from %s');
+            if ($counted !== '') {
+                $transformedNotes[] = "Data transformed — listings that came into Fanatically from another script: {$counted}. "
+                    . "They're imported as ordinary Luster listings, and Luster saves their old numbers with them.";
             }
         }
 
@@ -949,7 +958,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         $listingIdMap    = []; // fanatic listing_id → Luster registry pk
         $memberStorage   = []; // fanatic listing_id → member table, its columns, field plan
         if ($options->importListings) {
-            [$listRow, $listingIdMap, $listingDbtables, $imgList, $listingOutcomes] =
+            [$listRow, $listingIdMap, $listingDbtables, $imgList, $listingOutcomes, $listingsRead] =
                 $this->runListings($source, $target, $targetSchema, $options, $p, $caps, $categoryIdMap, $migrator, $listingState, $listingMatches, $categoryStep);
 
             // Previous owners next, while every listing's save is finished and
@@ -971,6 +980,15 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             $memberStorage = $provisioned['storage'];
             $listRow['warnings'] = array_merge($listRow['warnings'], $fieldNotes, $provisioned['warnings']);
             $listRow['errors']   = array_merge($listRow['errors'], $provisioned['errors']);
+
+            // The old Listing Admin and Enthusiast numbers Fanatically kept, last of
+            // all: once every error of the Listings step is in, member tables
+            // included, and in a transaction of their own, after the DDL.
+            if ($caps['has_origins'] && !$this->transactionLeftOpen && !$this->mustStop()) {
+                [$originNotes, $originErrors] = $this->rebuildOrigins($target, $listingsRead, $listingIdMap, $listRow['errors'] !== []);
+                $listRow['warnings'] = array_merge($listRow['warnings'], $originNotes);
+                $listRow['errors']   = array_merge($listRow['errors'], $originErrors);
+            }
 
             $rows[] = $listRow;
             if (self::hasSomethingToReport($ownersRow)) {
@@ -1675,7 +1693,9 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
      * @param array{hold: ?string, read: list<int>} $categoryStep How the Categories step went:
      *        'hold' is why listing categories can't change ('unticked', 'failed') or
      *        null, 'read' every Fanatically category id it read (R7).
-     * @return array{0:array,1:array<int,int>,2:array<int,string>,3:array,4:array<int,string>}
+     * @return array{0:array,1:array<int,int>,2:array<int,string>,3:array,4:array<int,string>,5:list<array<string,mixed>>}
+     *         The last is the Fanatically listings it read (none when the read failed),
+     *         for rebuildOrigins(), which run() calls once the step's errors are all in.
      */
     private function runListings(
         PDO $source, PDO $target, string $targetSchema,
@@ -1721,7 +1741,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                 ['type' => 'Owned Listings', 'imported' => 0, 'skipped' => 0, 'warnings' => [],
                  'errors' => ['Could not read listings: ' . $e->getMessage()], 'skipped_items' => [],
                  'image_copied' => 0, 'image_skipped' => 0, 'image_errors' => []],
-                [], [], ['copied' => 0, 'skipped' => 0, 'errors' => []], [],
+                [], [], ['copied' => 0, 'skipped' => 0, 'errors' => []], [], [],
             ];
         }
 
@@ -2091,6 +2111,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             $listingDbtables,
             $pictures->row(self::MISSING_PICTURES_ADVICE),
             $listingOutcomes,
+            $srcListings,
         ];
     }
 
@@ -5270,7 +5291,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
     // -----------------------------------------------------------------------
 
     /**
-     * @return array{has_listing_categories:bool,has_joined_categories:bool,has_wishlist:bool,has_kim:bool,has_adoption:bool,has_pending_update:bool,no_parent_id:bool}
+     * @return array{has_listing_categories:bool,has_joined_categories:bool,has_wishlist:bool,has_kim:bool,has_adoption:bool,has_pending_update:bool,no_parent_id:bool,has_origins:bool}
      */
     private function detectCapabilities(PDO $source, string $p): array
     {
@@ -5327,6 +5348,9 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             'has_adoption'           => $tableExists("{$p}adoption_applications"),
             'has_pending_update'     => $columnExists("{$p}members", 'pending_update'),
             'no_parent_id'           => !$columnExists("{$p}categories", 'parent_id'),
+            // Which script a listing came into Fanatically from, and its number
+            // there. Without both, the old numbers aren't touched (rebuildOrigins()).
+            'has_origins'            => $columnExists("{$p}listings", 'data_source') && $columnExists("{$p}listings", 'ext_listing_id'),
         ];
     }
 
@@ -8350,6 +8374,235 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                 . 'Members, codes and everything else from all of them go into it.';
         }
         return $notes;
+    }
+
+    /** How a note ends when the old Listing Admin and Enthusiast numbers stay as they were (rebuildOrigins()). */
+    private const ORIGINS_KEPT = "So Luster didn't update the old Listing Admin and Enthusiast numbers this time, "
+        . 'and the ones from the last import are kept.';
+
+    /**
+     * Saves the old Listing Admin and Enthusiast numbers Fanatically kept for its
+     * listings (data_source, ext_listing_id) as this site's origin links
+     * (FanaticallySourceKey::originSource(), external_id = the old number), so the
+     * old pages of a listing that went Listing Admin or Enthusiast -> Fanatically
+     * -> Luster can find it. At the end of every Listings step, Skip included: a
+     * listing whose own fields didn't change can still have a new origin (C16).
+     * run() calls it after the member tables are set up, so their errors count too.
+     *
+     * The links are rebuilt as a whole set, never one at a time with REPLACE,
+     * which would hand a number to whichever listing came last (C2):
+     * - a number belongs to the Luster listing of the Fanatically listing with
+     *   the lowest ID that carries it (the C9 rule), and the others with it are
+     *   named on the results page;
+     * - one transaction reads this site's links, deletes the ones whose number is
+     *   gone or whose listing changed, inserts the new ones with a plain INSERT,
+     *   and reads the set back to compare it.
+     *
+     * The previous set stays as it is, and the note says why, when the step had
+     * errors, when a listing's number can't be read, or when the listing a number
+     * belongs to wasn't imported. A data_source Luster doesn't know is left out
+     * with a note: no import ever saved one, so leaving it out loses nothing.
+     *
+     * @param list<array<string,mixed>> $srcListings  runListings()' read, ORDER BY id
+     * @param array<int,int>            $listingIdMap Fanatically listing id => the Luster listing it went into
+     * @param bool                      $stepFailed   Whether the Owned Listings row has errors
+     * @return array{0: list<string>, 1: list<string>} [notes, errors]
+     */
+    private function rebuildOrigins(PDO $target, array $srcListings, array $listingIdMap, bool $stepFailed): array
+    {
+        $labels   = self::listingLabels($srcListings);
+        $carriers = []; // script => [old number => Fanatically ids carrying it]
+        $notes    = [];
+        $unread   = [];
+        foreach ($srcListings as $row) {
+            $srcId  = (int) ($row['id'] ?? 0);
+            $named  = "Fanatically listing #{$srcId} (" . ($labels[$srcId] ?? 'Untitled') . ')';
+            if (!array_key_exists('data_source', $row) || !array_key_exists('ext_listing_id', $row)) {
+                $unread[] = $named;
+                continue;
+            }
+            $script = $row['data_source'];
+            if ($script === null || $script === '' || $script === 'native') {
+                continue;
+            }
+            if (!is_string($script) || !isset(FanaticallySourceKey::ORIGIN_SCRIPTS[$script])) {
+                $shown   = mb_substr(is_scalar($script) ? (string) $script : '?', 0, 30, 'UTF-8');
+                $notes[] = "{$named} came from \"{$shown}\", which Luster doesn't keep old numbers for. "
+                    . 'Set $luster_listing_id on its old pages.';
+                continue;
+            }
+            $number = self::originNumber($row['ext_listing_id']);
+            if ($number === null) {
+                $unread[] = $named;
+                continue;
+            }
+            if ($number > 0) {
+                $carriers[$script][$number][] = $srcId;
+            }
+        }
+
+        if ($stepFailed) {
+            if ($carriers !== [] || $unread !== []) {
+                $notes[] = 'Some listings came into Fanatically from Listing Admin or Enthusiast, and this step had errors. ' . self::ORIGINS_KEPT;
+            }
+            return [$notes, []];
+        }
+        if ($unread !== []) {
+            $notes[] = 'Luster couldn\'t read which script ' . implode(', ', $unread) . ' came from, or its number there. ' . self::ORIGINS_KEPT;
+            return [$notes, []];
+        }
+
+        $key        = $this->knownSourceKey();
+        $want       = []; // source => [old number => Luster listing id]
+        $unresolved = [];
+        $shared     = [];
+        $nameOf     = static fn(int $id): string => '"' . ($labels[$id] ?? 'Untitled') . "\" (#{$id})";
+        $listOf     = static function (array $ids) use ($nameOf): string {
+            $names = array_map($nameOf, $ids);
+            $last  = array_pop($names);
+            return $names === [] ? (string) $last : implode(', ', $names) . ' and ' . $last;
+        };
+        foreach (FanaticallySourceKey::ORIGIN_SCRIPTS as $script => $about) {
+            $source        = FanaticallySourceKey::originSource($script, $key);
+            $want[$source] = [];
+            $numbers       = $carriers[$script] ?? [];
+            ksort($numbers);
+            foreach ($numbers as $number => $srcIds) {
+                sort($srcIds);
+                $owner = $srcIds[0];
+                if (!isset($listingIdMap[$owner])) {
+                    $unresolved[] = "Old pages for {$about['name']} listing #{$number} belong to Fanatically listing {$nameOf($owner)}, which wasn't imported.";
+                    continue;
+                }
+                $want[$source][(string) $number] = (int) $listingIdMap[$owner];
+
+                // Only the ones in another Luster listing need their pages changed.
+                $elsewhere = array_values(array_filter(
+                    array_slice($srcIds, 1),
+                    static fn(int $id): bool => isset($listingIdMap[$id]) && (int) $listingIdMap[$id] !== (int) $listingIdMap[$owner]
+                ));
+                if ($elsewhere !== []) {
+                    $shared[] = "{$about['name']} listing #{$number} was on " . (count($srcIds) === 2 ? 'two' : count($srcIds))
+                        . " Fanatically listings: {$listOf($srcIds)}. Old pages for #{$number} show {$nameOf($owner)}. "
+                        . "Set \$luster_listing_id on the pages of {$listOf($elsewhere)}.";
+                }
+            }
+        }
+        if ($unresolved !== []) {
+            $notes[] = implode(' ', $unresolved) . ' ' . self::ORIGINS_KEPT
+                . (count($unresolved) === 1 ? " Import again once it's imported." : " Import again once they're imported.");
+            return [$notes, []];
+        }
+
+        try {
+            $target->beginTransaction();
+            $before  = self::readOrigins($target, array_keys($want));
+            $delete  = null;
+            $insert  = null;
+            $removed = 0;
+            foreach ($before as $source => $links) {
+                foreach ($links as $number => $listingId) {
+                    if (($want[$source][$number] ?? null) !== $listingId) {
+                        $delete ??= $target->prepare('DELETE FROM lstr_listing_external_refs WHERE source = :src AND external_id = :eid');
+                        $delete->execute(['src' => $source, 'eid' => (string) $number]);
+                        $removed += isset($want[$source][$number]) ? 0 : 1;
+                    }
+                }
+            }
+            foreach ($want as $source => $links) {
+                foreach ($links as $number => $listingId) {
+                    if (($before[$source][$number] ?? null) !== $listingId) {
+                        $insert ??= $target->prepare('INSERT INTO lstr_listing_external_refs (listing_id, source, external_id) VALUES (:lid, :src, :eid)');
+                        $insert->execute(['lid' => $listingId, 'src' => $source, 'eid' => (string) $number]);
+                    }
+                }
+            }
+            if (self::readOrigins($target, array_keys($want)) !== self::sortedOrigins($want)) {
+                throw new \RuntimeException("they didn't read back the way they were saved");
+            }
+            $target->commit();
+        } catch (\Throwable $e) {
+            $undone = $this->finishFailedTransaction($target)
+                ? ' The ones from the last import are kept.'
+                : " Luster couldn't finish undoing it either.";
+            return [$notes, ["Luster couldn't save the old Listing Admin and Enthusiast numbers Fanatically kept: " . $e->getMessage() . '.' . $undone]];
+        }
+
+        $saved = [];
+        foreach (FanaticallySourceKey::ORIGIN_SCRIPTS as $script => $about) {
+            $saved[$script] = count($want[FanaticallySourceKey::originSource($script, $key)]);
+        }
+        $counted = self::originCounts($saved, '%2$s (%1$d)');
+        if ($counted !== '') {
+            $notes[] = "Luster saved the old numbers Fanatically kept for listings that came from {$counted}.";
+        }
+        if ($removed > 0) {
+            $notes[] = "{$removed} old Listing Admin or Enthusiast number(s) an earlier import saved aren't in Fanatically any more, so Luster removed them.";
+        }
+        return [array_merge($notes, $shared), []];
+    }
+
+    /**
+     * This site's saved origin links, read strictly, in the order sortedOrigins() gives.
+     *
+     * @param list<string> $sources FanaticallySourceKey::originSource() values
+     * @return array<string, array<string,int>> source => [old number => Luster listing id]
+     */
+    private static function readOrigins(PDO $target, array $sources): array
+    {
+        $found = array_fill_keys($sources, []);
+        $st    = $target->prepare(
+            'SELECT source, external_id, listing_id FROM lstr_listing_external_refs
+              WHERE source IN (' . implode(', ', array_fill(0, count($sources), '?')) . ')'
+        );
+        if ($st === false || !$st->execute($sources)) {
+            throw new \RuntimeException("the database didn't answer");
+        }
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $found[(string) $row['source']][(string) $row['external_id']] = (int) $row['listing_id'];
+        }
+        return self::sortedOrigins($found);
+    }
+
+    /**
+     * @param array<string, array<string,int>> $origins
+     * @return array<string, array<string,int>> The same, sources and numbers in order
+     */
+    private static function sortedOrigins(array $origins): array
+    {
+        ksort($origins, SORT_STRING);
+        foreach ($origins as &$links) {
+            ksort($links, SORT_STRING);
+        }
+        unset($links);
+        return $origins;
+    }
+
+    /** A Fanatically ext_listing_id as a whole number, or null when it isn't one. */
+    private static function originNumber(mixed $value): ?int
+    {
+        if (is_int($value)) {
+            return $value >= 0 ? $value : null;
+        }
+        return is_string($value) && preg_match('/^[0-9]{1,10}$/', $value) === 1 ? (int) $value : null;
+    }
+
+    /**
+     * "2 from Listing Admin and 1 from Enthusiast" (or with another format), the
+     * scripts with none left out. Empty when there are none.
+     *
+     * @param array<string,int> $counts data_source => how many
+     * @param string            $format sprintf() format given the count, then the script's name
+     */
+    private static function originCounts(array $counts, string $format): string
+    {
+        $parts = [];
+        foreach (FanaticallySourceKey::ORIGIN_SCRIPTS as $script => $about) {
+            if (($counts[$script] ?? 0) > 0) {
+                $parts[] = sprintf($format, $counts[$script], $about['name']);
+            }
+        }
+        return implode(' and ', $parts);
     }
 
     /**
