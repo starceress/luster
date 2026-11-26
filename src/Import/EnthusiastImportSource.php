@@ -43,6 +43,21 @@ final class EnthusiastImportSource implements ImportSourceInterface, WritesMembe
     /** The report row naming every source listing that has no destination, and why. */
     private const NOT_IMPORTED_ROW = 'Listings not imported';
 
+    /**
+     * The lstr_listing_external_refs source of a listing's Enthusiast number
+     * (saveListingLinks()), which the Enthusiast bridge reads first
+     * (CompatBridge::lookUpEnthusiast()).
+     */
+    public const LINK_SOURCE = 'enthusiast';
+
+    /**
+     * An Enthusiast number that isn't a Luster listing, in the row's
+     * external_slug_or_url with listing_id 0 (saveListingLinks()): one the import
+     * didn't import, and one two imports' listings both have.
+     */
+    public const LINK_NOT_IMPORTED = 'not-imported';
+    public const LINK_TWO_LISTINGS = 'two-listings';
+
     /** Said whenever Luster reads member tables where they are, instead of copying them. */
     private const IN_PLACE_NOTE = 'These member tables are in this database, and Luster is already reading them directly, so keep this database and these tables. To stop using Enthusiast, remove only its PHP files.';
 
@@ -260,7 +275,15 @@ final class EnthusiastImportSource implements ImportSourceInterface, WritesMembe
         // Owned listings run before affiliates and joined so their inserted IDs are
         // available when per-listing affiliate/joined rows need to resolve fanlisting_id.
         if ($options->importOwnedListings) {
-            $rows[] = $this->runOwnedListings($source, $target, $schema, $options, $plan, $catIdMap);
+            $ownedRow = $this->runOwnedListings($source, $target, $schema, $options, $plan, $catIdMap);
+            // Then each listing's Enthusiast number goes with it, so the bridge's old
+            // pages ($listing = <number>) find it even when it got a new ID.
+            if ($plan !== null) {
+                [$linkNotes, $linkErrors] = $this->saveListingLinks($target, $plan);
+                $ownedRow['warnings'] = array_values(array_unique(array_merge($ownedRow['warnings'], $linkNotes)));
+                $ownedRow['errors']   = array_merge($ownedRow['errors'], $linkErrors);
+            }
+            $rows[] = $ownedRow;
         }
 
         // Build category name→new-id map for joined listings (after listings are settled).
@@ -1995,7 +2018,8 @@ final class EnthusiastImportSource implements ImportSourceInterface, WritesMembe
             // real id to the later phases.
             $idTaken = $srcId > 0 && isset($existingIds[$srcId]);
             if ($idTaken) {
-                $warnings[] = "Listing #{$srcId} ({$url}): ID already in use in target — auto-assigned a new ID.";
+                $warnings[] = "Listing #{$srcId} ({$url}): ID already in use in target — auto-assigned a new ID. "
+                    . 'Luster saves its Enthusiast number with it, so its old pages still find it.';
             }
 
             try {
@@ -2052,6 +2076,127 @@ final class EnthusiastImportSource implements ImportSourceInterface, WritesMembe
 
         return ['type' => 'Owned listings', 'imported' => $imported, 'skipped' => $skipped,
                 'warnings' => array_values(array_unique($warnings)), 'errors' => $errors, 'skipped_items' => $skippedItems];
+    }
+
+    /**
+     * Saves each listing's Enthusiast number for the Enthusiast bridge
+     * (lstr_listing_external_refs, source LINK_SOURCE, external_id = the Enthusiast
+     * listing number), so an old page's $listing = <number> finds its listing even
+     * when the import gave it a new ID, or matched it to a listing Luster already had,
+     * and never shows the wrong one (CompatBridge::lookUpEnthusiast()). One row per
+     * number, one of:
+     *  - a link: listing_id = the Luster listing it went into. Every listing this run
+     *    gave a row to: a new one, one matched by its address (Skip and Overwrite
+     *    alike, so importing again adds the numbers an older import didn't save), and
+     *    the same row in a shared registry;
+     *  - LINK_NOT_IMPORTED (listing_id 0): a listing this run didn't import, or whose
+     *    save failed, so a page naming it gets an error instead of whichever Luster
+     *    listing has that ID. A number with a link already keeps it, and importing it
+     *    later replaces the mark with its link;
+     *  - LINK_TWO_LISTINGS (listing_id 0): the number already leads to another
+     *    listing, from an earlier import (another Enthusiast install numbers from 1
+     *    too), so it's no longer either one's: pages naming it get an error and need
+     *    $luster_listing_id. It stays that way.
+     * Numbers this run doesn't have are left alone. All in one transaction, so a
+     * failure changes none of them.
+     *
+     * Known limit, left as it is on purpose (Star, Nov 26): the rows don't say which
+     * Enthusiast install a number came from. With two installs imported, where both
+     * have a listing with the same number and one of the two was refused, a link one
+     * install saved can still answer the other install's page (a refused number keeps
+     * an existing link, and a later import replaces a not-imported mark). The bridge
+     * guide says to set $luster_listing_id on those pages.
+     *
+     * @return array{0: list<string>, 1: list<string>} [notes, errors]
+     */
+    private function saveListingLinks(PDO $target, EnthusiastListingPlan $plan): array
+    {
+        $want    = []; // Enthusiast number => [Luster listing id, label]
+        $refused = []; // Enthusiast numbers this run didn't import
+        foreach ($plan->listings() as $entry) {
+            if ($entry->sourceId <= 0) {
+                continue;
+            }
+            if ($entry->hasTarget()) {
+                $want[(string) $entry->sourceId] = [(int) $entry->targetId, $entry->label()];
+            } elseif (!$entry->isImported()) {
+                $refused[] = (string) $entry->sourceId;
+            }
+        }
+        if ($want === [] && $refused === []) {
+            return [[], []];
+        }
+
+        $notes = [];
+        $saved = 0;
+        $two   = [];
+        try {
+            $target->beginTransaction();
+            $read = $target->prepare('SELECT external_id, listing_id, external_slug_or_url FROM lstr_listing_external_refs WHERE source = :src');
+            $read->execute(['src' => self::LINK_SOURCE]);
+            $have = [];
+            foreach ($read->fetchAll(PDO::FETCH_ASSOC) as $row) {
+                $have[(string) $row['external_id']] = [(int) $row['listing_id'], (string) $row['external_slug_or_url']];
+            }
+
+            $insert = null;
+            $update = null;
+            $write  = static function (string $number, int $listingId, string $mark, bool $new) use ($target, &$insert, &$update): void {
+                if ($new) {
+                    $insert ??= $target->prepare(
+                        'INSERT INTO lstr_listing_external_refs (listing_id, source, external_id, external_slug_or_url) VALUES (:lid, :src, :eid, :mark)'
+                    );
+                    $insert->execute(['lid' => $listingId, 'src' => self::LINK_SOURCE, 'eid' => $number, 'mark' => $mark]);
+                    return;
+                }
+                $update ??= $target->prepare(
+                    'UPDATE lstr_listing_external_refs SET listing_id = :lid, external_slug_or_url = :mark WHERE source = :src AND external_id = :eid'
+                );
+                $update->execute(['lid' => $listingId, 'mark' => $mark, 'src' => self::LINK_SOURCE, 'eid' => $number]);
+            };
+
+            foreach ($want as $number => [$listingId, $label]) {
+                $number = (string) $number;
+                [$haveId, $haveMark] = $have[$number] ?? [null, ''];
+                if ($haveId === null) {
+                    $write($number, $listingId, '', true);
+                    $saved++;
+                } elseif ($haveId === 0 && $haveMark === self::LINK_NOT_IMPORTED) {
+                    $write($number, $listingId, '', false);
+                    $saved++;
+                } elseif ($haveId !== $listingId && $haveId > 0) {
+                    $write($number, 0, self::LINK_TWO_LISTINGS, false);
+                    $two[] = "Enthusiast listing #{$number} is \"{$label}\" (#{$listingId}) here, and an earlier import saved it for listing #{$haveId}. "
+                        . "Another Enthusiast install numbers its listings from 1 too, so Luster can't tell which one an old page with \$listing = {$number} means: "
+                        . "those pages show an error until you set \$luster_listing_id on them.";
+                }
+                // The same link, or a number already two listings: nothing to change.
+            }
+            foreach ($refused as $number) {
+                if (!isset($have[$number])) {
+                    $write($number, 0, self::LINK_NOT_IMPORTED, true);
+                }
+            }
+            $target->commit();
+        } catch (\Throwable $e) {
+            $undone = true;
+            try {
+                if ($target->inTransaction()) {
+                    $target->rollBack();
+                }
+            } catch (\Throwable) {
+                $undone = false;
+            }
+            return [[], ["Luster couldn't save the listings' Enthusiast numbers: " . $e->getMessage() . '.'
+                . ($undone ? ' Nothing changed: numbers an earlier import saved still work, and the others go by the listing\'s ID until you import again.'
+                           : " Luster couldn't finish undoing it either.")]];
+        }
+
+        if ($saved > 0) {
+            array_unshift($notes, "Luster saved the Enthusiast numbers of {$saved} listing(s), so old pages with \$listing = <number> find them, "
+                . 'even one that got a new ID here.');
+        }
+        return [array_merge($notes, $two), []];
     }
 
     /**

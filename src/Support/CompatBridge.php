@@ -18,6 +18,7 @@ use Luster\Addons\Kim\KimMemberRepo;
 use Luster\Addons\Kim\KimPageLink;
 use Luster\Core\Application;
 use Luster\Core\View;
+use Luster\Import\EnthusiastImportSource;
 use Luster\Import\FanaticallySourceKey;
 use Luster\Import\ListingAdminSourceKey;
 use Luster\Models\Listing;
@@ -44,9 +45,10 @@ use Throwable;
  *       Enthusiast's $listing, where text names the listing's member table;
  *     - how a number is looked up depends on the set: Fanatically, Listing Admin
  *       and CodeSort numbers go through the links their imports saved, and an
- *       Enthusiast number is the Luster listing's own ID (Luster uses Enthusiast's
- *       listing table, and its import keeps Enthusiast's numbers unless one was
- *       already taken), which has to be there. A Listing Admin, Enthusiast or
+ *       Enthusiast number goes through the link its import saved, or with none is
+ *       the Luster listing's own ID (Luster uses Enthusiast's listing table, and
+ *       its import keeps Enthusiast's numbers unless one was already taken), which
+ *       has to be there (lookUpEnthusiast()). A Listing Admin, Enthusiast or
  *       CodeSort bridge set up for pages that went through Fanatically reads the
  *       number through the Fanatically import's links instead
  *       (lookUpViaFanatically());
@@ -884,13 +886,53 @@ final class CompatBridge
     }
 
     /**
-     * Enthusiast's number is the listing's own ID: Luster uses Enthusiast's
-     * listing table, and its import keeps Enthusiast's numbers unless one was
-     * already taken (it says so on the results page). It has to be there,
-     * whatever its status.
+     * Enthusiast's number, in this order (C20):
+     *  1. the listing the Enthusiast import saved that number with
+     *     (EnthusiastImportSource::LINK_SOURCE), which follows a listing that got a
+     *     new ID because its own was taken, or that went into a listing Luster
+     *     already had. A number the import saved as not imported, or as two
+     *     imports' listings, is an error: it isn't one Luster listing;
+     *  2. with no such link, the listing with that ID, as Luster on Enthusiast's own
+     *     listing table, or an import from before the links, always had it. It has to
+     *     be there, whatever its status, and it can't be a listing the import saved
+     *     under another Enthusiast number: that one is a different listing, so the
+     *     page gets an error instead of it.
+     * A failed read is an error, never a guess.
      */
     private static function lookUpEnthusiast(int $number): int|string
     {
+        try {
+            $pdo  = self::app()->getDatabase()->pdo();
+            $stmt = $pdo->prepare('SELECT listing_id, external_slug_or_url FROM lstr_listing_external_refs WHERE source = :src AND external_id = :eid');
+            $stmt->execute(['src' => EnthusiastImportSource::LINK_SOURCE, 'eid' => (string) $number]);
+            $linked = $stmt->fetch(\PDO::FETCH_ASSOC);
+            if ($linked !== false) {
+                if ((int) $linked['listing_id'] > 0) {
+                    return (int) $linked['listing_id'];
+                }
+
+                return (string) $linked['external_slug_or_url'] === EnthusiastImportSource::LINK_TWO_LISTINGS
+                    ? 'Enthusiast listing ' . $number . " is two different listings in Luster, from two imports, so Luster can't tell "
+                        . 'which one this page shows. Pick the listing with $luster_listing_id.'
+                    : 'listing not found: Enthusiast listing ' . $number . " wasn't imported into Luster (the Enthusiast import's results say why). "
+                        . 'Import it, or pick the listing with $luster_listing_id.';
+            }
+
+            $stmt = $pdo->prepare(
+                'SELECT external_id FROM lstr_listing_external_refs WHERE source = :src AND listing_id = :lid ORDER BY external_id LIMIT 1'
+            );
+            $stmt->execute(['src' => EnthusiastImportSource::LINK_SOURCE, 'lid' => $number]);
+            $savedAs = $stmt->fetchColumn();
+        } catch (Throwable $e) {
+            return self::linksUnreadable('enthusiast', $number, $e);
+        }
+
+        if ($savedAs !== false) {
+            return 'listing not found: Enthusiast listing ' . $number . ' has no link in Luster, and Luster\'s listing ' . $number
+                . ' is Enthusiast listing ' . $savedAs . ', a different one. Run the Enthusiast import again, '
+                . 'or pick the listing with $luster_listing_id.';
+        }
+
         try {
             $there = self::listings()->exists($number);
         } catch (Throwable $e) {

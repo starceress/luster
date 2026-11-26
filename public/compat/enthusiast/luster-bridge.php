@@ -19,8 +19,9 @@
  This file only gets things ready. Every wrapper loads it again, then asks
  Luster to draw that one include (Luster\Support\CompatBridge), which works out
  the listing from the page's $listing each time: the listing's number set by
- the fanlisting page's config.php (the same number in Luster, which the import
- keeps unless it was already taken), or its member table name (like 'huntrix').
+ the fanlisting page's config.php (the listing Luster's Enthusiast import saved
+ that number with, even one that got a new ID, or else the same number in
+ Luster), or its member table name (like 'huntrix').
  A listing picked by hand with
  $luster_listing_id always wins. So two includes on one page each show their
  own listing.

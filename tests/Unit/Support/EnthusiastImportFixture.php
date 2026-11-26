@@ -107,6 +107,8 @@ trait EnthusiastImportFixture
         $pdo->exec("CREATE TABLE lstr_listing_categories (fanlisting_id INTEGER NOT NULL, category_id INTEGER NOT NULL, PRIMARY KEY (fanlisting_id, category_id))");
         $pdo->exec("CREATE TABLE lstr_email_templates (id INTEGER PRIMARY KEY AUTOINCREMENT, fanlisting_id INTEGER NULL, type TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, subject TEXT NOT NULL DEFAULT '', body TEXT NOT NULL DEFAULT '')");
         $pdo->exec("CREATE TABLE lstr_affiliates (id INTEGER PRIMARY KEY AUTOINCREMENT, fanlisting_id INTEGER NULL, name TEXT NOT NULL DEFAULT '', url TEXT NOT NULL DEFAULT '', email TEXT NOT NULL DEFAULT '', image TEXT NULL, sort_order INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1)");
+        // Where the import saves each listing's Enthusiast number for the bridge (C20).
+        $pdo->exec("CREATE TABLE lstr_listing_external_refs (id INTEGER PRIMARY KEY AUTOINCREMENT, listing_id INTEGER NOT NULL, source TEXT NOT NULL, external_id TEXT NOT NULL, external_slug_or_url TEXT NOT NULL DEFAULT '', UNIQUE (source, external_id))");
         // What a new member's address clean-up empties.
         self::addAddressTables($pdo);
     }

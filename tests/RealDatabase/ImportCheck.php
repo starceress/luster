@@ -170,6 +170,15 @@ final class ImportCheck
             return;
         }
 
+        // C20: its Enthusiast number is saved with it, for the bridge's old pages.
+        $number = (string) $source->query("SELECT listingid FROM `owned` WHERE subject = 'Imported Moons'")->fetchColumn();
+        $links  = $site->rows("SELECT external_id, listing_id FROM lstr_listing_external_refs WHERE source = 'enthusiast'");
+        $report->check(
+            "Enthusiast: the listing's Enthusiast number is saved with it",
+            count($links) === 1 && (string) $links[0]['external_id'] === $number && (int) $links[0]['listing_id'] === (int) $row['listingid'],
+            json_encode($links) ?: ''
+        );
+
         $table = (string) $row['dbtable'];
         $count = (int) $site->value("SELECT COUNT(*) FROM `{$table}`");
         $report->check("Enthusiast: its members arrive in {$table}", $count === 2, "found {$count}");
@@ -192,6 +201,53 @@ final class ImportCheck
         $report->check('Enthusiast: the members page shows them', $page->status === 200 && $page->contains('Moon Fan'), $page->excerpt());
 
         self::enthusiastMemberLock($report, $site, $source, $choices, (int) $row['listingid'], $table);
+        self::enthusiastNumberMarks($report, $site, $source, $choices, (int) $row['listingid'], $number);
+    }
+
+    /**
+     * C20: the two marks an Enthusiast number can get instead of a link, on a real,
+     * strict server. A listing the import refuses (its table is one of Luster's own)
+     * is marked not imported. A number an earlier import saved for another listing
+     * (another install's, here a made-up #999999) becomes two listings and stays one.
+     * Everything is put back afterwards.
+     *
+     * @param array<string, string> $choices
+     */
+    private static function enthusiastNumberMarks(Report $report, LusterSite $site, \PDO $source, array $choices, int $listingId, string $number): void
+    {
+        $choices = ['source' => 'enthusiast', 'conflict_strategy' => 'skip', 'import_owned_listings' => '1', '_source_host' => $choices['_source_host']];
+        $source->exec("INSERT INTO `owned` (dbserver, dbuser, dbpassword, dbdatabase, dbtable, title, subject, email, url, catid, additional,
+                                            emailsignup, emailapproved, emailupdate, emaillostpass, listtemplate, opened, status)
+                       VALUES ('localhost', 'old', 'old', DATABASE(), 'lstr_admin_users', 'Refused', 'Refused Listing', 'owner@example.com',
+                               'https://example.com/refused/', '1', '', '', '', '', '', '', '2024-01-01', 2)");
+        $refused = (string) $source->lastInsertId();
+        $marks   = static fn(): array => $site->rows(
+            "SELECT external_id, listing_id, external_slug_or_url FROM lstr_listing_external_refs WHERE source = 'enthusiast' ORDER BY external_id"
+        );
+
+        try {
+            $site->pdo()->prepare("UPDATE lstr_listing_external_refs SET listing_id = 999999 WHERE source = 'enthusiast' AND external_id = ?")->execute([$number]);
+            $result = self::runAsImportPage(new EnthusiastImportSource(), $source, $site, $choices);
+            $rows   = $marks();
+            $byNumber = array_column($rows, null, 'external_id');
+            $report->check(
+                'Enthusiast: a refused listing is marked not imported, and a number another import saved becomes two listings',
+                ($byNumber[$refused]['external_slug_or_url'] ?? '') === EnthusiastImportSource::LINK_NOT_IMPORTED
+                    && (int) ($byNumber[$refused]['listing_id'] ?? -1) === 0
+                    && ($byNumber[$number]['external_slug_or_url'] ?? '') === EnthusiastImportSource::LINK_TWO_LISTINGS
+                    && (int) ($byNumber[$number]['listing_id'] ?? -1) === 0
+                    && str_contains($result->toText(), "Enthusiast listing #{$number} is "),
+                json_encode($rows) . "\n" . $result->toText()
+            );
+
+            self::runAsImportPage(new EnthusiastImportSource(), $source, $site, $choices);
+            $report->check('Enthusiast: importing again keeps both marks', $marks() === $rows, json_encode($marks()) ?: '');
+        } finally {
+            $source->prepare('DELETE FROM `owned` WHERE listingid = ?')->execute([$refused]);
+            $site->pdo()->prepare("DELETE FROM lstr_listing_external_refs WHERE source = 'enthusiast' AND external_id = ?")->execute([$refused]);
+            $site->pdo()->prepare("UPDATE lstr_listing_external_refs SET listing_id = ?, external_slug_or_url = '' WHERE source = 'enthusiast' AND external_id = ?")
+                ->execute([$listingId, $number]);
+        }
     }
 
     /**

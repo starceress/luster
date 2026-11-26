@@ -271,10 +271,11 @@ final class EnthusiastBridgeFileTest extends TestCase
 
     public function testAFailedReadIsAnError(): void
     {
-        foreach (['$listing = 10;', "\$listing = 'huntrix';"] as $listing) {
+        // A number reads the import's links first (C20), a member table name the listings.
+        foreach (['$listing = 10;' => "Luster couldn't read its listing links", "\$listing = 'huntrix';" => "Luster couldn't read its listings"] as $listing => $error) {
             $out = $this->page([$listing, $this->inc('join')], ["define('TEST_BROKEN_DB', true);"]);
             self::assertSame([], $this->drawn($out));
-            $this->assertError($out, "Luster couldn't read its listings");
+            $this->assertError($out, $error);
         }
         self::assertStringContainsString('no such table', $this->phpLog());
     }

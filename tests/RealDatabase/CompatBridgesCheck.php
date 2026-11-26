@@ -157,6 +157,7 @@ final class CompatBridgesCheck
             self::checkFanatically($report, $site);
             self::checkOthers($report, $site);
             self::checkThroughFanatically($report, $site, $cats, $dogs);
+            self::checkEnthusiastLinks($report, $site, $folders['enthusiast'], $cats, $dogs, $birds);
         } finally {
             $site->stopWebServer();
             $site->startWebServer();
@@ -806,6 +807,45 @@ final class CompatBridgesCheck
             $site->pdo()->prepare('DELETE FROM lstr_listing_external_refs WHERE source IN (?, ?, ?)')
                 ->execute(["fn-la:{$chain}", "fn-enth:{$chain}", "fanatically:{$chain}"]);
             $site->pdo()->prepare('DELETE FROM ' . ImportRecordRepo::TABLE . ' WHERE source = ?')->execute(['fanatically:bridge-records']);
+        }
+    }
+
+    /**
+     * C20: the Enthusiast import saves each listing's Enthusiast number with it, and
+     * the in-place Enthusiast bridge reads that first. Enthusiast #900 went into Dogs
+     * (a listing that got a new ID), and Birds was saved as Enthusiast #901, so an old
+     * page's $listing = <Birds' ID> means a different listing. Cats has no link, so its
+     * ID still finds it. The links are only here for this part.
+     */
+    private static function checkEnthusiastLinks(Report $report, LusterSite $site, string $folder, int $cats, int $dogs, int $birds): void
+    {
+        $site->pdo()->prepare(
+            "INSERT INTO lstr_listing_external_refs (listing_id, source, external_id, external_slug_or_url)
+             VALUES (?, 'enthusiast', '900', ''), (?, 'enthusiast', '901', ''), (0, 'enthusiast', '902', 'not-imported'), (0, 'enthusiast', '903', 'two-listings')"
+        )->execute([$dogs, $birds]);
+        try {
+            $title = "echo '[%s=' . \$luster_listing_title . ']';\n";
+            file_put_contents($folder . '/saved-numbers.php', "<?php\n"
+                . "\$listing = 900;\nrequire __DIR__ . '/show_stats.php';\n" . sprintf($title, 'FIRST')
+                . "\$listing = {$cats};\nrequire __DIR__ . '/show_stats.php';\n" . sprintf($title, 'SECOND')
+                . "\$listing = {$birds};\nrequire __DIR__ . '/show_stats.php';\n"
+                . "\$listing = 902;\nrequire __DIR__ . '/show_stats.php';\n"
+                . "\$listing = 903;\nrequire __DIR__ . '/show_stats.php';\necho '[PAGE-END]';\n");
+
+            $page = $site->browser->get('/old-enthusiast/saved-numbers.php');
+            $report->check(
+                "Enthusiast: the number the import saved finds its listing, a listing's own ID still works with no link, "
+                    . "and an ID saved under another number, a number that wasn't imported and one that's two listings are errors",
+                $page->contains('[FIRST=Dogs]') && $page->contains('[SECOND=Cats]')
+                    && substr_count($page->body, self::ERROR_LINE) === 3
+                    && $page->contains("Luster&#039;s listing {$birds} is Enthusiast listing 901, a different one")
+                    && $page->contains('Enthusiast listing 902 wasn&#039;t imported into Luster')
+                    && $page->contains('Enthusiast listing 903 is two different listings in Luster')
+                    && $page->contains('[PAGE-END]'),
+                $page->excerpt(900),
+            );
+        } finally {
+            $site->pdo()->prepare("DELETE FROM lstr_listing_external_refs WHERE source = 'enthusiast' AND external_id IN ('900', '901', '902', '903')")->execute();
         }
     }
 

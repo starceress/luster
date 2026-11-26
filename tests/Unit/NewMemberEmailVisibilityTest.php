@@ -126,6 +126,9 @@ final class NewMemberEmailVisibilityTest extends TestCase
         $tgt->exec("CREATE TABLE owned (listingid INTEGER PRIMARY KEY AUTOINCREMENT, dbtable TEXT NOT NULL DEFAULT '', title TEXT NOT NULL DEFAULT '',
             subject TEXT NOT NULL DEFAULT '', email TEXT NOT NULL DEFAULT '', url TEXT NOT NULL DEFAULT '', catid TEXT NOT NULL DEFAULT '',
             additional TEXT NOT NULL DEFAULT '', status INTEGER NOT NULL DEFAULT 2)");
+        // Where the import saves each listing's Enthusiast number (C20).
+        $tgt->exec("CREATE TABLE lstr_listing_external_refs (id INTEGER PRIMARY KEY AUTOINCREMENT, listing_id INTEGER NOT NULL,
+            source TEXT NOT NULL, external_id TEXT NOT NULL, external_slug_or_url TEXT NOT NULL DEFAULT '', UNIQUE (source, external_id))");
         // What a new member's address clean-up empties.
         self::addAddressTables($tgt);
         return $tgt;

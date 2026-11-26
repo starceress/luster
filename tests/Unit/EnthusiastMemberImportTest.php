@@ -1023,6 +1023,9 @@ final class EnthusiastMemberImportTest extends TestCase
             catid TEXT NOT NULL DEFAULT '', additional TEXT NOT NULL DEFAULT '', status INTEGER NOT NULL DEFAULT 2,
             emailsignup TEXT NOT NULL, emailapproved TEXT NOT NULL, emailupdate TEXT NOT NULL,
             emaillostpass TEXT NOT NULL, listtemplate TEXT NOT NULL)");
+        // Where the import saves each listing's Enthusiast number (C20).
+        $pdo->exec("CREATE TABLE lstr_listing_external_refs (id INTEGER PRIMARY KEY AUTOINCREMENT, listing_id INTEGER NOT NULL,
+            source TEXT NOT NULL, external_id TEXT NOT NULL, external_slug_or_url TEXT NOT NULL DEFAULT '', UNIQUE (source, external_id))");
     }
 
     private function createOwnedTable(PDO $pdo): void
