@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace Luster\Tests\RealDatabase;
 
+use Luster\Core\ListingLifecycleService;
 use Luster\Import\FanaticallyCategorySlugs;
 use Luster\Repositories\ImportRecordRepo;
+use Luster\Repositories\ListingLifecycleRepo;
+use Luster\Repositories\ListingRepo;
 use RuntimeException;
 use ZipArchive;
 
@@ -60,6 +63,11 @@ use ZipArchive;
  * number on an in-place and a chained page, Fanatically's own number when there's
  * no old one, CodeSort's two scripts, a refused Source ID, and the Fanatically
  * Bridge page the Migration & Bridges tile opens.
+ *
+ * The audit's last acceptance rows (unit 6-9, checkAcceptance()): stats, members,
+ * rules and join on one page, included by bare file name and by absolute path, with
+ * unrelated address parameters; a pending member kept private; the Rules add-on
+ * switched off; a Closed listing; and the delete page's sign-in and removal.
  */
 final class CompatBridgesCheck
 {
@@ -158,6 +166,7 @@ final class CompatBridgesCheck
             self::checkOthers($report, $site);
             self::checkThroughFanatically($report, $site, $cats, $dogs);
             self::checkEnthusiastLinks($report, $site, $folders['enthusiast'], $cats, $dogs, $birds);
+            self::checkAcceptance($report, $site, $folders['fanatically'], $dogs);
         } finally {
             $site->stopWebServer();
             $site->startWebServer();
@@ -846,6 +855,186 @@ final class CompatBridgesCheck
             );
         } finally {
             $site->pdo()->prepare("DELETE FROM lstr_listing_external_refs WHERE source = 'enthusiast' AND external_id IN ('900', '901', '902', '903')")->execute();
+        }
+    }
+
+    /**
+     * Unit 6-9: the audit's last bridge acceptance rows, on old Fanatically pages with
+     * Luster's setup line at the top, the way an owner would have them:
+     *  - one page with stats, members, rules and join for Dogs (Fanatically #8), two
+     *    includes written as a bare file name (found next to the page) and two as an
+     *    absolute path, opened with address parameters Luster doesn't use. Each part
+     *    is checked for what it draws for Dogs: the stats' member count, the members,
+     *    the rules text, and the join form's own listing;
+     *  - a pending member stays off that members list;
+     *  - the members list's own country and page links, two members a page: a country
+     *    shows only its members, and Next shows the rest;
+     *  - with the Rules add-on switched off, the rules include draws nothing and the
+     *    rest of the page still draws;
+     *  - a Closed listing (Fish, Fanatically #11) still shows its stats, members and
+     *    join form, and its join form turns a new member away;
+     *  - the delete page: a member signs in on Luster's update form there and removes
+     *    themselves, and every step comes back to the same old page.
+     * What it adds (members, rules, Fish's link and member) is taken away again; Fish
+     * itself stays, archived, as other checks' listings do.
+     */
+    private static function checkAcceptance(Report $report, LusterSite $site, string $folder, int $dogs): void
+    {
+        $pdo       = $site->pdo();
+        $dogsTable = (string) $site->value('SELECT dbtable FROM owned WHERE listingid = ?', [$dogs]);
+        $fish      = self::addListing($report, $site, 'Fish');
+        if ($fish === null) {
+            return;
+        }
+        $fishTable = (string) $site->value('SELECT dbtable FROM owned WHERE listingid = ?', [$fish]);
+        $add       = static function (string $table, string $email, string $name, int $pending, string $country = 'Norway', string $password = '') use ($pdo): void {
+            $pdo->prepare("INSERT INTO `{$table}` (email, name, country, pending, password) VALUES (?, ?, ?, ?, ?)")
+                ->execute([$email, $name, $country, $pending, $password === '' ? '' : password_hash($password, PASSWORD_ARGON2ID)]);
+        };
+        $add($dogsTable, 'bridge-accept-1@example.com', 'Accept Approved', 0, 'Norway', 'Bridge-pass-123');
+        $add($dogsTable, 'bridge-accept-2@example.com', 'Accept Pending', 1);
+        $add($dogsTable, 'bridge-accept-3@example.com', 'Accept North One', 0);
+        $add($dogsTable, 'bridge-accept-4@example.com', 'Accept North Two', 0);
+        $add($dogsTable, 'bridge-accept-5@example.com', 'Accept Swede', 0, 'Sweden');
+        $add($fishTable, 'bridge-fish-1@example.com', 'Fish Fan', 0);
+        $pdo->prepare('INSERT INTO lstr_listing_external_refs (listing_id, source, external_id) VALUES (?, ?, ?)')->execute([$fish, self::SOURCE, '11']);
+        (new ListingLifecycleService(new ListingRepo($site->luster(), $site->config()), new ListingLifecycleRepo($site->luster())))->archive($fish, 'closed');
+        $rulesWereOn = (int) $site->value("SELECT COUNT(*) FROM lstr_addons WHERE addon_key = 'Rules'") === 1;
+        if (!$rulesWereOn) {
+            $site->browser->get('/public/admin/addons');
+            $site->browser->post('/public/admin/addons/install', ['addon_key' => 'Rules']);
+        }
+        $pdo->prepare("INSERT INTO lstr_rules (fanlisting_id, body, enabled) VALUES (?, 'Bridge rules: be kind to the dogs.', 1)")->execute([$dogs]);
+
+        // What a page drew between two of its markers, and the stats before its marker
+        // with the tags and spaces gone ("Members:4total...").
+        $between = static fn(string $body, string $from, string $to): string => (string) strstr((string) strstr($body, $from), $to, true);
+        $stats   = static fn(string $body): string => (string) preg_replace('/\s+/', '', strip_tags((string) strstr($body, '[STATS=', true)));
+        $approved = static fn(string $table): int => (int) $site->value("SELECT COUNT(*) FROM `{$table}` WHERE pending = 0");
+        // A link the page drew, as an address on this site.
+        $link = static function (string $body, string $pattern): ?string {
+            if (preg_match($pattern, $body, $found) !== 1) {
+                return null;
+            }
+            $href = html_entity_decode($found[1], ENT_QUOTES);
+            return str_starts_with($href, '?') ? '/old-fanatically/accept-members.php' . $href
+                : (str_starts_with($href, '/') ? $href : '/old-fanatically/' . $href);
+        };
+        $ours = ['Accept Approved', 'Accept North One', 'Accept North Two', 'Accept Swede', 'Accept Pending'];
+        $shows = static fn(string $html): array => array_values(array_filter($ours, static fn(string $name): bool => str_contains($html, $name)));
+
+        try {
+            $head = self::setupLine($site) . "<!doctype html><title>An old page</title>\n<?php\n";
+            file_put_contents($folder . '/accept-one-page.php', $head . "\$fanatically_listing_id = 8;\n"
+                . "require 'show-fanatically-stats.php';\necho '[STATS=' . \$luster_listing_title . ']';\n"
+                . "require __DIR__ . '/show-fanatically-members.php';\necho '[MEMBERS-END]';\n"
+                . "require 'show-fanatically-rules.php';\necho '[RULES-END]';\n"
+                . "require __DIR__ . '/show-fanatically-join.php';\necho '[END]';\n");
+            file_put_contents($folder . '/accept-members.php', $head . "\$fanatically_listing_id = 8;\n\$luster_per_page = 2;\n"
+                . "require __DIR__ . '/show-fanatically-members.php';\necho '[END]';\n");
+            file_put_contents($folder . '/accept-closed.php', $head . "\$fanatically_listing_id = 11;\n"
+                . "require __DIR__ . '/show-fanatically-stats.php';\necho '[STATS=' . \$luster_listing_title . ']';\n"
+                . "require __DIR__ . '/show-fanatically-members.php';\necho '[MEMBERS-END]';\n"
+                . "require __DIR__ . '/show-fanatically-join.php';\necho '[END]';\n");
+            file_put_contents($folder . '/accept-delete.php', $head . "\$fanatically_listing_id = 8;\n"
+                . "require __DIR__ . '/show-fanatically-delete.php';\necho '[END]';\n");
+
+            // Sorted by name, Luster's own view that lists the names, plus parameters it doesn't use.
+            $onePage = '/old-fanatically/accept-one-page.php?sort=name&theme=dark&utm_source=newsletter&id=5';
+            $page    = $site->browser->get($onePage);
+            $members = $between($page->body, '[STATS=', '[MEMBERS-END]');
+            $report->check(
+                'Fanatically: stats, members, rules and join on one page, included by bare file name and by absolute path, '
+                    . "with address parameters Luster doesn't use, each draw Dogs' own",
+                $page->contains('[STATS=Dogs]') && str_contains($stats($page->body), 'Members:' . $approved($dogsTable) . 'total')
+                    && str_contains($members, 'Accept Approved')
+                    && str_contains($between($page->body, '[MEMBERS-END]', '[RULES-END]'), 'Bridge rules: be kind to the dogs.')
+                    && str_contains($between($page->body, '[RULES-END]', '[END]'), 'value="join:' . $dogs . '"')
+                    && !$page->contains(self::ERROR_LINE) && $page->contains('[END]'),
+                $page->excerpt(900),
+            );
+            $report->check(
+                'Fanatically: the members list shows the approved members and never the pending one',
+                $shows($members) === ['Accept Approved', 'Accept North One', 'Accept North Two', 'Accept Swede'] && !$page->contains('bridge-accept-2@'),
+                $members !== '' ? substr($members, 0, 900) : $page->excerpt(900),
+            );
+
+            // The members list's own links, two members a page: Norway's three take two pages.
+            $page   = $site->browser->get('/old-fanatically/accept-members.php?sort=country');
+            $sweden = $link($page->body, '/<a class="fl-member-name" href="([^"]+)">Sweden<\/a>/');
+            $norway = $link($page->body, '/<a class="fl-member-name" href="([^"]+)">Norway<\/a>/');
+            $swedes = $sweden !== null ? $shows($site->browser->get($sweden)->body) : null;
+            $first  = $norway !== null ? $site->browser->get($norway) : null;
+            $next   = $first !== null ? $link($first->body, '/<a class="fl-page-next" href="([^"]+)"/') : null;
+            $second = $next !== null ? $site->browser->get($next) : null;
+            $both   = array_merge($first !== null ? $shows($first->body) : [], $second !== null ? $shows($second->body) : []);
+            sort($both);
+            $report->check(
+                "Fanatically: the members list's own country and Next links stay on the old page: a country shows only its members, and Next the rest",
+                $swedes === ['Accept Swede'] && $first !== null && $second !== null
+                    && str_contains($first->url, '/old-fanatically/accept-members.php') && str_contains($second->url, '/old-fanatically/accept-members.php')
+                    && count($shows($first->body)) === 2 && count($shows($second->body)) === 1
+                    && $both === ['Accept Approved', 'Accept North One', 'Accept North Two'],
+                json_encode(['sweden' => $sweden, 'swedes' => $swedes, 'norway' => $norway, 'next' => $next,
+                    'first' => $first !== null ? $shows($first->body) : null, 'second' => $second !== null ? $shows($second->body) : null]) . "\n" . $page->excerpt(600),
+            );
+
+            $site->browser->get('/public/admin/addons');
+            $site->browser->post('/public/admin/addons/uninstall', ['addon_key' => 'Rules']);
+            $page  = $site->browser->get($onePage);
+            $rules = $between($page->body, '[MEMBERS-END]', '[RULES-END]');
+            $report->check(
+                'Fanatically: with the Rules add-on switched off, the rules include draws nothing and the rest of the page still draws',
+                trim(substr($rules, strlen('[MEMBERS-END]'))) === '' && !$page->contains('Bridge rules: be kind')
+                    && $page->contains('[STATS=Dogs]') && str_contains($stats($page->body), 'Members:' . $approved($dogsTable) . 'total')
+                    && str_contains($between($page->body, '[STATS=', '[MEMBERS-END]'), 'Accept Approved')
+                    && str_contains($between($page->body, '[RULES-END]', '[END]'), 'value="join:' . $dogs . '"')
+                    && !$page->contains(self::ERROR_LINE) && $page->contains('[END]'),
+                $page->excerpt(900),
+            );
+            $site->browser->get('/public/admin/addons');
+            $site->browser->post('/public/admin/addons/install', ['addon_key' => 'Rules']);
+
+            $page = $site->browser->get('/old-fanatically/accept-closed.php?sort=name');
+            $report->check(
+                'Fanatically: a Closed listing still shows its stats, members and join form',
+                $page->contains('[STATS=Fish]') && str_contains($stats($page->body), 'Members:1total')
+                    && str_contains($between($page->body, '[STATS=', '[MEMBERS-END]'), 'Fish Fan')
+                    && str_contains($between($page->body, '[MEMBERS-END]', '[END]'), 'value="join:' . $fish . '"')
+                    && !$page->contains(self::ERROR_LINE) && $page->contains('[END]'),
+                $page->excerpt(900),
+            );
+            $page = $site->browser->post('/old-fanatically/accept-closed.php', ['_luster_embed_form' => 'join:' . $fish]);
+            $report->check(
+                'Fanatically: the Closed listing turns a new member away, back on the same old page',
+                str_contains($page->url, '/old-fanatically/accept-closed.php') && $page->contains('This fanlisting is no longer accepting new members.')
+                    && (int) $site->value("SELECT COUNT(*) FROM `{$fishTable}`") === 1,
+                $page->excerpt(900),
+            );
+
+            $page   = $site->browser->get('/old-fanatically/accept-delete.php');
+            $marker = $page->hiddenValue('_luster_embed_form');
+            $page   = $site->browser->post('/old-fanatically/accept-delete.php', [
+                '_luster_embed_form' => $marker, 'email' => 'bridge-accept-1@example.com', 'password' => 'Bridge-pass-123',
+            ]);
+            $signedIn = $marker === 'update:' . $dogs && str_contains($page->url, '/old-fanatically/accept-delete.php') && $page->contains('name="delete_membership"');
+            $page     = $site->browser->post('/old-fanatically/accept-delete.php', ['_luster_embed_form' => $marker, 'delete_membership' => '1']);
+            $report->check(
+                "Fanatically: on the delete page a member signs in on Luster's update form and removes themselves, back on the same old page",
+                $signedIn && str_contains($page->url, '/old-fanatically/accept-delete.php') && $page->contains('[END]')
+                    && (int) $site->value("SELECT COUNT(*) FROM `{$dogsTable}` WHERE email = 'bridge-accept-1@example.com'") === 0,
+                $page->excerpt(900),
+            );
+        } finally {
+            $pdo->prepare("DELETE FROM `{$dogsTable}` WHERE email LIKE 'bridge-accept-%@example.com'")->execute();
+            $pdo->prepare("DELETE FROM `{$fishTable}` WHERE email = 'bridge-fish-1@example.com'")->execute();
+            $pdo->prepare('DELETE FROM lstr_rules WHERE fanlisting_id = ?')->execute([$dogs]);
+            $pdo->prepare('DELETE FROM lstr_listing_external_refs WHERE source = ? AND external_id = ?')->execute([self::SOURCE, '11']);
+            if (!$rulesWereOn) {
+                $pdo->exec("DELETE FROM lstr_addons WHERE addon_key = 'Rules'");
+            } elseif ((int) $site->value("SELECT COUNT(*) FROM lstr_addons WHERE addon_key = 'Rules'") === 0) {
+                $pdo->exec("INSERT INTO lstr_addons (addon_key) VALUES ('Rules')");
+            }
         }
     }
 
