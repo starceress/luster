@@ -171,6 +171,8 @@ return [
             SettingsController::class, 'previewCollectiveTemplate');
         $router->get('/admin/collective/snippets',
             SettingsController::class, 'collectiveSnippets');
+        $router->get('/admin/collective/fanatically-bridges',
+            SettingsController::class, 'fanaticallyBridges');
         $router->get('/admin/collective/settings',
             SettingsController::class, 'collectiveSettings');
         $router->post('/admin/collective/settings',

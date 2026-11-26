@@ -249,7 +249,7 @@ foreach (array_keys($quickActions) as $qaKey) {
           <span class="panel-header-icon"><?= View::icon('bridge') ?></span>
           <span class="collective-action-label">CodeSort Bridge</span>
         </a>
-        <a href="<?= $b ?>/admin/compat-bridge/fanatically" class="surface collective-action-tile">
+        <a href="<?= $b ?>/admin/collective/fanatically-bridges" class="surface collective-action-tile">
           <span class="panel-header-icon"><?= View::icon('bridge') ?></span>
           <span class="collective-action-label">Fanatically Bridge</span>
         </a>

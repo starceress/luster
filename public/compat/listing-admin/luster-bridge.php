@@ -12,6 +12,15 @@
  the import's results page) so the bridge only uses this install's listing
  links. Leave it blank otherwise.
 
+ LUSTER_LA_VIA_FANATICALLY is for Listing Admin pages whose listings went to
+ Fanatically and then to Luster. Set it to that Fanatically site's Source ID
+ (shown on the Fanatically import's results page), and the bridge reads $fKey
+ the way Fanatically's own files did: the Listing Admin number Fanatically
+ kept, then Fanatically's own listing number. It never uses the Listing Admin
+ import's links then, so leave LUSTER_LA_SOURCE blank. Downloading the bridge
+ from the links on Admin, Collective, Migration & Bridges fills it in. Leave it
+ blank for pages Luster's own Listing Admin import brought over.
+
  This file only gets things ready. Every wrapper loads it again, then asks
  Luster to draw that one include (Luster\Support\CompatBridge), which works out
  the listing from the page's $fKey (the listing number every Listing Admin page
@@ -28,6 +37,10 @@ if (!defined('LUSTER_PATH')) {
 
 if (!defined('LUSTER_LA_SOURCE')) {
     define('LUSTER_LA_SOURCE', '');
+}
+
+if (!defined('LUSTER_LA_VIA_FANATICALLY')) {
+    define('LUSTER_LA_VIA_FANATICALLY', '');
 }
 
 $luster_bridge_ready = false;

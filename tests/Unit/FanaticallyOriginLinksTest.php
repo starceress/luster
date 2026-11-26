@@ -92,6 +92,13 @@ final class FanaticallyOriginLinksTest extends TestCase
             self::LA   => ['7' => self::lusterIdOf($tgt, 1)],
         ], self::origins($tgt));
         self::assertContains('Luster saved the old numbers Fanatically kept for listings that came from Listing Admin (1) and Enthusiast (1).', $row['warnings']);
+        // Unit 6-8b: which bridges their old pages use, and where the downloads are.
+        self::assertContains(
+            'For their old pages, use the Listing Admin and Enthusiast bridges set up as "moved through Fanatically" for Source ID test-site, '
+            . 'and the CodeSort bridge the same way for CodeSort pages that show their codes. '
+            . 'The Fanatically Bridge page (Admin, Collective, Migration & Bridges) has the downloads, with the Source ID filled in.',
+            $row['warnings']
+        );
         // Fanatically's own records are still there, one per listing.
         self::assertSame(3, (int) $tgt->query("SELECT COUNT(*) FROM lstr_listing_external_refs WHERE source = 'fanatically:test-site'")->fetchColumn());
     }
@@ -421,6 +428,7 @@ final class FanaticallyOriginLinksTest extends TestCase
 
         self::assertSame([self::ENTH => ['3' => self::lusterIdOf($tgt, 2)], self::LA => []], self::origins($tgt));
         self::assertContains('Luster saved the old numbers Fanatically kept for listings that came from Enthusiast (1).', $row['warnings']);
+        self::assertSomeWarningContains($row['warnings'], 'For their old pages, use the Enthusiast bridge set up as "moved through Fanatically" for Source ID test-site,');
     }
 
     public function testAFailedSaveIsUndoneAndSaysSo(): void
@@ -508,7 +516,16 @@ final class FanaticallyOriginLinksTest extends TestCase
 
         self::assertContains(
             'Data transformed — listings that came into Fanatically from another script: 2 from Listing Admin and 1 from Enthusiast. '
-            . "They're imported as ordinary Luster listings, and Luster saves their old numbers with them.",
+            . "They're imported as ordinary Luster listings, and Luster saves their old numbers with them, so their old pages work with "
+            . 'the Listing Admin and Enthusiast bridges set up as "moved through Fanatically". The Fanatically Bridge page (Admin, Collective, Migration & Bridges) has the downloads.',
+            $this->previewWarnings($src, $tgt, $this->options(['import_listings' => '1']))
+        );
+
+        $this->setOrigin($src, 2, 'native', 0);
+        self::assertContains(
+            'Data transformed — listings that came into Fanatically from another script: 2 from Listing Admin. '
+            . "They're imported as ordinary Luster listings, and Luster saves their old numbers with them, so their old pages work with "
+            . 'the Listing Admin bridge set up as "moved through Fanatically". The Fanatically Bridge page (Admin, Collective, Migration & Bridges) has the downloads.',
             $this->previewWarnings($src, $tgt, $this->options(['import_listings' => '1']))
         );
     }

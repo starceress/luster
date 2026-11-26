@@ -62,6 +62,8 @@ use Luster\Support\ListingRowRenderer;
 use Luster\Support\MemberStatsService;
 use Luster\Support\VisitorChecks;
 use Luster\Support\CheckingLink;
+use Luster\Support\FanaticallyBridgeSources;
+use Luster\Import\ListingAdminSourceKey;
 use RuntimeException;
 
 /**
@@ -1704,6 +1706,50 @@ final class SettingsController extends AdminController
     }
 
     // -----------------------------------------------------------------------
+    // GET /admin/collective/fanatically-bridges
+    // -----------------------------------------------------------------------
+
+    /**
+     * The Fanatically Bridge page (Migration & Bridges' Fanatically Bridge tile):
+     * what a bridge is, in plain words, and every download a Fanatically user can
+     * need, for each Fanatically site imported here (FanaticallyBridgeSources):
+     * the Fanatically bridge itself, the Listing Admin, Enthusiast and CodeSort
+     * bridges in "moved through Fanatically" mode for pages from before
+     * Fanatically, and Luster's setup line. A refused download comes back here
+     * with its message (compatBridgeSetting()).
+     */
+    public function fanaticallyBridges(Request $request, array $params): Response
+    {
+        $session = $this->app->getSession();
+        $error   = (string) $session->get('lstr_flash_error', '');
+        $session->remove('lstr_flash_error');
+
+        // Only for showing the downloads: a failed read says so on the page.
+        $sites    = [];
+        $readable = true;
+        try {
+            $sites = FanaticallyBridgeSources::all($this->app->getDatabase()->pdo());
+        } catch (\Throwable) {
+            $readable = false;
+        }
+
+        $lusterBase = defined('LUSTER_BASE') ? \LUSTER_BASE : dirname(__DIR__, 3);
+        $embedPath  = realpath($lusterBase . '/public/embed');
+        $embedPath  = $embedPath !== false
+            ? rtrim(str_replace('\\', '/', $embedPath), '/')
+            : rtrim(str_replace('\\', '/', $lusterBase . '/public/embed'), '/');
+
+        return $this->adminLayout('admin/collective/fanatically-bridges.php', 'Fanatically Bridge', 'collective', [
+            'error'          => $error,
+            'bridge_sites'   => $sites,
+            'sites_readable' => $readable,
+            'embed_path'     => $embedPath,
+        ], '', [
+            $this->crumb('Collective', $this->adminUrl('/admin/collective')),
+        ]);
+    }
+
+    // -----------------------------------------------------------------------
     // GET /admin/collective/settings
     // -----------------------------------------------------------------------
 
@@ -2937,8 +2983,10 @@ final class SettingsController extends AdminController
     /**
      * Generates and streams a ZIP file containing the Enthusiast, Listing Admin,
      * CodeSort, or Fanatically compatibility bridge shims for the requested
-     * legacy-script set: luster-bridge.php with this Luster's folder filled in,
-     * then every other .php file in public/compat/<set>/, all at the top level.
+     * legacy-script set: luster-bridge.php with this Luster's folder filled in
+     * (and a Fanatically site's Source ID, when the address asks for one:
+     * compatBridgeSetting()), then every other .php file in public/compat/<set>/,
+     * all at the top level.
      *
      * Anything that goes wrong stops the download with an error page. A ZIP with
      * a file missing, or a bridge that still says %%LUSTER_PATH%%, is never sent.
@@ -2980,6 +3028,24 @@ final class SettingsController extends AdminController
             return Response::serverError('The bridge template has no LUSTER_PATH line to fill in.');
         }
 
+        [$setting, $key, $refusal] = $this->compatBridgeSetting($request, $set);
+        if ($refusal !== null) {
+            $this->app->getSession()->set('lstr_flash_error', $refusal);
+
+            return Response::redirect($this->app->getBaseUrl() . '/admin/collective/fanatically-bridges');
+        }
+        if ($key !== '') {
+            $bridgeSource = str_replace(
+                "define('{$setting}', '');",
+                "define('{$setting}', " . var_export($key, true) . ');',
+                $bridgeSource,
+                $filledIn,
+            );
+            if ($filledIn !== 1) {
+                return Response::serverError('The bridge template has no ' . $setting . ' line to fill in.');
+            }
+        }
+
         $tmp = sys_get_temp_dir() . '/luster_compat_bridge_' . $set . '_' . bin2hex(random_bytes(4)) . '.zip';
 
         try {
@@ -2995,6 +3061,63 @@ final class SettingsController extends AdminController
         }
 
         return Response::download($zipContents, 'luster-' . $set . '-bridge.zip', 'application/zip');
+    }
+
+    /**
+     * The Fanatically setting a bridge download fills in, from the address:
+     *  - ?via=<Source ID> for the Listing Admin, Enthusiast and CodeSort bridges,
+     *    for pages that went through that Fanatically site
+     *    (FanaticallyBridgeSources::VIA_SETTINGS);
+     *  - ?source=<Source ID> for the Fanatically bridge (LUSTER_FN_SOURCE).
+     * Left out or blank, the bridge comes as it always has. Anything else is
+     * refused, never quietly built without the setting: a value that isn't a
+     * Source ID, one with nothing imported here that this bridge reads
+     * (FanaticallyBridgeSources::linksFor()), links that can't be read, or the
+     * other set's parameter (C10). A refusal goes back to
+     * the Fanatically Bridge page, where the downloads are, with its message.
+     *
+     * @return array{0: string, 1: string, 2: ?string} The setting, the Source ID ('' for none), and why it's refused.
+     */
+    private function compatBridgeSetting(Request $request, string $set): array
+    {
+        $fanatically = $set === 'fanatically';
+        $setting     = $fanatically ? FanaticallyBridgeSources::FANATICALLY_SETTING : FanaticallyBridgeSources::VIA_SETTINGS[$set];
+        $param       = $fanatically ? 'source' : 'via';
+        $other       = $fanatically ? 'via' : 'source';
+        $name        = match ($set) {
+            'listing-admin' => 'Listing Admin',
+            'enthusiast'    => 'Enthusiast',
+            'codesort'      => 'CodeSort',
+            default         => 'Fanatically',
+        };
+
+        $wrong = $request->query($other);
+        if ($wrong !== null && $wrong !== '') {
+            return [$setting, '', "The {$name} bridge download takes ?{$param}=, not ?{$other}=, so it wasn't downloaded."];
+        }
+
+        $key = $request->query($param);
+        if ($key === null || $key === '') {
+            return [$setting, '', null];
+        }
+        if (!is_string($key) || !ListingAdminSourceKey::isValid($key)) {
+            return [$setting, '', "That isn't a valid Source ID, so the {$name} bridge wasn't downloaded. "
+                . "The Source ID is on the Fanatically import's results page."];
+        }
+
+        try {
+            $links = FanaticallyBridgeSources::linksFor($this->app->getDatabase()->pdo(), $set, $key);
+        } catch (\Throwable $e) {
+            error_log('[Luster] Bridge download: could not read the listing links: ' . $e->getMessage());
+
+            return [$setting, '', "Luster couldn't read its listing links to check Source ID {$key}, so the {$name} bridge wasn't downloaded. Try again."];
+        }
+        if ($links === 0) {
+            return [$setting, '', "Luster has nothing imported from a Fanatically site with Source ID {$key} that the {$name} bridge uses, "
+                . "so it wasn't downloaded. Check the Source ID on the Fanatically import's results page, or run that import first."];
+        }
+
+        return [$setting, $key, null];
     }
 
     /**

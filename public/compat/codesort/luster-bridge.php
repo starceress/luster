@@ -8,6 +8,16 @@
  compatibility wrappers. LUSTER_PATH must be set to the absolute server path
  of your Luster installation.
 
+ LUSTER_CS_VIA_FANATICALLY is for CodeSort pages whose listings went to
+ Fanatically and then to Luster. Set it to that Fanatically site's Source ID
+ (shown on the Fanatically import's results page), and the bridge reads
+ $listing the way Fanatically's own files did: the Listing Admin or Enthusiast
+ number Fanatically kept (when both are there, they have to be the same
+ listing), then Fanatically's own listing number. It never uses the CodeSort
+ import's links then. Downloading the bridge from the links on Admin,
+ Collective, Migration & Bridges fills it in. Leave it blank for pages Luster's
+ own CodeSort import brought over.
+
  This file only gets things ready. Every wrapper loads it again, then asks
  Luster to draw that one include (Luster\Support\CompatBridge), which works out
  the listing from the page's $listing each time, through the links the CodeSort
@@ -19,6 +29,10 @@
 
 if (!defined('LUSTER_PATH')) {
     define('LUSTER_PATH', '%%LUSTER_PATH%%');
+}
+
+if (!defined('LUSTER_CS_VIA_FANATICALLY')) {
+    define('LUSTER_CS_VIA_FANATICALLY', '');
 }
 
 $luster_bridge_ready = false;

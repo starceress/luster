@@ -118,6 +118,8 @@ final class FanaticallySourceIdentityTest extends TestCase
         self::assertSame(['fanatically:' . $key . '/1' => 1], $this->records($tgt));
         self::assertSomeWarningContains($row['warnings'], "Source ID for this Fanatically site: {$key}.");
         self::assertSomeWarningContains($row['warnings'], "set LUSTER_FN_SOURCE to \"{$key}\" in this site's luster-bridge.php");
+        // Unit 6-8b: the download can fill it in.
+        self::assertSomeWarningContains($row['warnings'], 'only use this site\'s listings. The Fanatically Bridge page (Admin, Collective, Migration & Bridges) has a download for each site with it filled in.');
     }
 
     public function testATypedSourceIdIsNamedOnThePreview(): void

@@ -54,6 +54,12 @@ use ZipArchive;
  *     application form, whatever $turnAff says;
  *   - a template with the apply tokens: the list keeps only the apply link, and
  *     a show-affiliates include after it still has its form.
+ *
+ * Pages that went through Fanatically (unit 6-8b, checkThroughFanatically()): the
+ * Listing Admin, Enthusiast and CodeSort ZIPs downloaded with ?via=, the same
+ * number on an in-place and a chained page, Fanatically's own number when there's
+ * no old one, CodeSort's two scripts, a refused Source ID, and the Fanatically
+ * Bridge page the Migration & Bridges tile opens.
  */
 final class CompatBridgesCheck
 {
@@ -150,6 +156,7 @@ final class CompatBridgesCheck
         try {
             self::checkFanatically($report, $site);
             self::checkOthers($report, $site);
+            self::checkThroughFanatically($report, $site, $cats, $dogs);
         } finally {
             $site->stopWebServer();
             $site->startWebServer();
@@ -661,6 +668,147 @@ final class CompatBridgesCheck
         }
     }
 
+    /**
+     * Unit 6-8b: pages that went from Listing Admin, Enthusiast or CodeSort to the
+     * Fanatically site "bridge-chain" and then to Luster, with their bridges
+     * downloaded in "moved through Fanatically" mode (?via=). The links, added only
+     * for this part and removed after it, so the Fanatically pages above keep one
+     * Fanatically site:
+     *  - Listing Admin #3: Cats in Luster's own Listing Admin import, Dogs through
+     *    Fanatically (the same number on an in-place and a chained page);
+     *  - Enthusiast #<Cats' ID>: Luster listing Cats in place, Dogs through Fanatically;
+     *  - Fanatically's own #912, with no old number: Cats;
+     *  - CodeSort #920: Cats through both Listing Admin and Enthusiast; #921: Cats
+     *    through Listing Admin and Dogs through Enthusiast, so two listings; #5:
+     *    Dogs in Luster's own CodeSort import only.
+     */
+    private static function checkThroughFanatically(Report $report, LusterSite $site, int $cats, int $dogs): void
+    {
+        $chain  = 'bridge-chain';
+        $insert = $site->pdo()->prepare('INSERT INTO lstr_listing_external_refs (listing_id, source, external_id) VALUES (?, ?, ?)');
+        foreach ([
+            [$dogs, "fn-la:{$chain}", '3'], [$dogs, "fn-enth:{$chain}", (string) $cats], [$cats, "fanatically:{$chain}", '912'],
+            [$cats, "fn-la:{$chain}", '920'], [$cats, "fn-enth:{$chain}", '920'], [$cats, "fn-la:{$chain}", '921'], [$dogs, "fn-enth:{$chain}", '921'],
+        ] as $link) {
+            $insert->execute($link);
+        }
+        try {
+            // A third site, "bridge-records", whose import brought only a joined listing:
+            // an import record and no listing link. Its Fanatically pages still read it.
+            (new ImportRecordRepo($site->pdo()))->save('fanatically:bridge-records', ImportRecordRepo::JOINED, '77', '',
+                (int) $site->value("SELECT id FROM lstr_joined WHERE name = 'Bridge Joined Other'"));
+
+            $page = $site->browser->get('/public/admin/collective');
+            $report->check(
+                "Migration & Bridges' Fanatically Bridge tile opens the Fanatically Bridge page",
+                $page->contains('/admin/collective/fanatically-bridges" class="surface collective-action-tile"'),
+                $page->excerpt(600),
+            );
+
+            $page = $site->browser->get('/public/admin/collective/fanatically-bridges');
+            $report->check(
+                "The Fanatically Bridge page offers each site's Fanatically bridge and its old pages' bridges, with its Source ID",
+                $page->status === 200
+                    && $page->contains('/admin/compat-bridge/fanatically?source=bridge-check"')
+                    && $page->contains('/admin/compat-bridge/fanatically?source=bridge-chain"')
+                    && $page->contains('/admin/compat-bridge/fanatically?source=bridge-records"')
+                    && $page->contains('/admin/compat-bridge/listing-admin?via=bridge-chain"')
+                    && $page->contains('/admin/compat-bridge/enthusiast?via=bridge-chain"')
+                    && $page->contains('/admin/compat-bridge/codesort?via=bridge-chain"')
+                    && !$page->contains('?via=bridge-check"') && !$page->contains('?via=bridge-records"')
+                    && $page->contains('/public/embed&#039;); require_once dirname(LUSTER_EMBED)'),
+                $page->excerpt(600),
+            );
+
+            $page = $site->browser->get('/public/admin/compat-bridge/fanatically?source=bridge-records');
+            $zip  = $site->root . '/records-bridge.zip';
+            file_put_contents($zip, $page->body);
+            $archive = new ZipArchive();
+            $bridge  = $archive->open($zip) === true ? (string) $archive->getFromName('luster-bridge.php') : '';
+            $archive->close();
+            unlink($zip);
+            $report->check(
+                'A site with only import records gets its Fanatically bridge, with its Source ID filled in',
+                $page->status === 200 && str_contains($bridge, "define('LUSTER_FN_SOURCE', 'bridge-records');"),
+                $page->excerpt(300),
+            );
+
+            $page = $site->browser->get('/public/admin/compat-bridge/listing-admin?via=nope-site');
+            $report->check(
+                'A Source ID with no Fanatically links is refused on the Fanatically Bridge page, not downloaded without it',
+                !str_starts_with($page->body, 'PK') && str_ends_with(rtrim($page->url, '/'), '/admin/collective/fanatically-bridges')
+                    && $page->contains('Luster has nothing imported from a Fanatically site with Source ID nope-site that the Listing Admin bridge uses, so it wasn'),
+                $page->excerpt(600),
+            );
+
+            $folders = [];
+            foreach (['listing-admin' => 'LUSTER_LA_VIA_FANATICALLY', 'enthusiast' => 'LUSTER_ENTH_VIA_FANATICALLY', 'codesort' => 'LUSTER_CS_VIA_FANATICALLY'] as $set => $setting) {
+                $folder = self::unpack($report, $site, $set, 'chain-' . $set, '?via=' . $chain);
+                if ($folder === null) {
+                    return;
+                }
+                $report->check(
+                    "The {$set} bridge ZIP fills in {$setting}",
+                    str_contains((string) file_get_contents($folder . '/luster-bridge.php'), "define('{$setting}', 'bridge-chain');"),
+                );
+                $folders[$set] = $folder;
+            }
+
+            $title = "echo '[%s=' . \$luster_listing_title . ']';\n";
+            file_put_contents($folders['listing-admin'] . '/stats.php', "<?php\n"
+                . "\$fKey = 3;\nrequire __DIR__ . '/show-stats.php';\n" . sprintf($title, 'FIRST')
+                . "\$fKey = 912;\nrequire __DIR__ . '/show-stats.php';\n" . sprintf($title, 'SECOND'));
+            file_put_contents($folders['enthusiast'] . '/stats.php', "<?php\n"
+                . "\$listing = {$cats};\nrequire __DIR__ . '/show_stats.php';\n" . sprintf($title, 'FIRST'));
+            file_put_contents($folders['enthusiast'] . '/luster-id.php', "<?php\n"
+                . "\$listing = {$dogs};\nrequire __DIR__ . '/show_stats.php';\necho '[PAGE-END]';\n");
+            file_put_contents($folders['codesort'] . '/codes.php', "<?php ob_start();\n"
+                . "\$listing = 920;\nrequire __DIR__ . '/show-codes.php';\necho '[A]';\n"
+                . "\$listing = 921;\nrequire __DIR__ . '/show-codes.php';\necho '[B]';\n"
+                . "\$listing = 5;\nrequire __DIR__ . '/show-codes.php';\necho '[PAGE-END]';\n");
+
+            $page = $site->browser->get('/chain-listing-admin/stats.php');
+            $report->check(
+                'Listing Admin through Fanatically: $fKey = 3 is the number Fanatically kept (Dogs, where the in-place page shows Cats), '
+                    . "and a number with none is Fanatically's own",
+                $page->contains('[FIRST=Dogs]') && $page->contains('[SECOND=Cats]'),
+                $page->excerpt(600),
+            );
+
+            $page = $site->browser->get('/chain-enthusiast/stats.php');
+            $report->check(
+                "Enthusiast through Fanatically: \$listing = Cats' ID is Enthusiast's number there, so Dogs",
+                $page->contains('[FIRST=Dogs]'),
+                $page->excerpt(600),
+            );
+
+            $page = $site->browser->get('/chain-enthusiast/luster-id.php');
+            $report->check(
+                "Enthusiast through Fanatically: Dogs' own ID is never read as a Luster listing",
+                substr_count($page->body, self::ERROR_LINE) === 1
+                    && $page->contains("Enthusiast listing {$dogs} has no link in Luster through Fanatically site bridge-chain")
+                    && $page->contains('[PAGE-END]'),
+                $page->excerpt(600),
+            );
+
+            $page = $site->browser->get('/chain-codesort/codes.php');
+            $first = (string) strstr($page->body, '[A]', true);
+            $report->check(
+                "CodeSort through Fanatically: one listing through both scripts shows, two listings and the CodeSort import's own link don't",
+                str_contains($first, 'fl-embed--codes') && !str_contains($first, 'bridge-dogs-codes')
+                    && substr_count($page->body, self::ERROR_LINE) === 2
+                    && $page->contains('CodeSort listing 921 leads to more than one listing through Fanatically site bridge-chain')
+                    && $page->contains('CodeSort listing 5 has no link in Luster through Fanatically site bridge-chain')
+                    && $page->contains('[PAGE-END]'),
+                $page->excerpt(900),
+            );
+        } finally {
+            $site->pdo()->prepare('DELETE FROM lstr_listing_external_refs WHERE source IN (?, ?, ?)')
+                ->execute(["fn-la:{$chain}", "fn-enth:{$chain}", "fanatically:{$chain}"]);
+            $site->pdo()->prepare('DELETE FROM ' . ImportRecordRepo::TABLE . ' WHERE source = ?')->execute(['fanatically:bridge-records']);
+        }
+    }
+
     /** Luster's one-time setup line, as the admin's Embed Codes page gives it. */
     private static function setupLine(LusterSite $site): string
     {
@@ -1128,11 +1276,14 @@ final class CompatBridgesCheck
         }
     }
 
-    /** Downloads a set's bridge ZIP from the admin and unpacks it into a folder of the site. */
-    private static function unpack(Report $report, LusterSite $site, string $set, string $folderName): ?string
+    /**
+     * Downloads a set's bridge ZIP from the admin and unpacks it into a folder of
+     * the site. $query is the address's query, like '?via=<Source ID>'.
+     */
+    private static function unpack(Report $report, LusterSite $site, string $set, string $folderName, string $query = ''): ?string
     {
-        $page = $site->browser->get('/public/admin/compat-bridge/' . $set);
-        if (!$report->check("The {$set} bridge ZIP downloads", $page->status === 200 && str_starts_with($page->body, "PK"), $page->excerpt(300))) {
+        $page = $site->browser->get('/public/admin/compat-bridge/' . $set . $query);
+        if (!$report->check("The {$set} bridge ZIP downloads" . ($query !== '' ? " with {$query}" : ''), $page->status === 200 && str_starts_with($page->body, "PK"), $page->excerpt(300))) {
             return null;
         }
 

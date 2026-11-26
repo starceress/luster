@@ -18,6 +18,7 @@ use Luster\Addons\Kim\KimMemberRepo;
 use Luster\Addons\Kim\KimPageLink;
 use Luster\Core\Application;
 use Luster\Core\View;
+use Luster\Import\FanaticallySourceKey;
 use Luster\Import\ListingAdminSourceKey;
 use Luster\Models\Listing;
 use Luster\Repositories\ErrorLogRepo;
@@ -45,7 +46,10 @@ use Throwable;
  *       and CodeSort numbers go through the links their imports saved, and an
  *       Enthusiast number is the Luster listing's own ID (Luster uses Enthusiast's
  *       listing table, and its import keeps Enthusiast's numbers unless one was
- *       already taken), which has to be there;
+ *       already taken), which has to be there. A Listing Admin, Enthusiast or
+ *       CodeSort bridge set up for pages that went through Fanatically reads the
+ *       number through the Fanatically import's links instead
+ *       (lookUpViaFanatically());
  *     - a number with no link, more than one possible listing, or a failed
  *       database read is an error, never a fallback to the collective or to
  *       another rule;
@@ -678,7 +682,7 @@ final class CompatBridge
 
         $sort = self::wholeNumber($_GET['sort'] ?? null);
         if ($sort !== null && $sort > 0) {
-            return self::lookUpListingAdmin($sort);
+            return self::lookUp('listing-admin', $sort);
         }
 
         return self::wholeNumber($_GET[self::KIM_ID] ?? null) ?? 0;
@@ -733,9 +737,19 @@ final class CompatBridge
         return get_debug_type($value);
     }
 
-    /** The old script's listing number, as a Luster listing ID or an error message. */
+    /**
+     * The old script's listing number, as a Luster listing ID or an error message.
+     * A Listing Admin, Enthusiast or CodeSort bridge set up for pages that went
+     * through Fanatically (FanaticallyBridgeSources::VIA_SETTINGS) looks it up
+     * there instead (lookUpViaFanatically()).
+     */
     private static function lookUp(string $set, int $number): int|string
     {
+        $via = FanaticallyBridgeSources::VIA_SETTINGS[$set] ?? null;
+        if ($via !== null && self::setting($via) !== '') {
+            return self::lookUpViaFanatically($set, $number, $via);
+        }
+
         return match ($set) {
             'fanatically'   => self::lookUpFanatically($number),
             'listing-admin' => self::lookUpListingAdmin($number),
@@ -768,6 +782,68 @@ final class CompatBridge
 
         return self::NEEDS_SETTING . 'Fanatically listing ' . $number . ' belongs to more than one imported Fanatically site. '
             . "Set LUSTER_FN_SOURCE in luster-bridge.php to this site's Source ID.";
+    }
+
+    /**
+     * A page that went from Listing Admin or Enthusiast (or CodeSort, which shows
+     * one of their listings' codes) to Fanatically and then to Luster, with its
+     * bridge's setting ($setting) holding that Fanatically site's Source ID. The
+     * number is looked up as Fanatically's own files for those pages did:
+     *  1. the old numbers Fanatically kept (the origin links, saved by the
+     *     Fanatically import): Listing Admin's for a Listing Admin page,
+     *     Enthusiast's for an Enthusiast page, and both for a CodeSort page, where
+     *     the answer has to be one listing (both may lead to it);
+     *  2. only when there's no such link at all, Fanatically's own listing number
+     *     on that site;
+     *  3. otherwise the listing isn't found.
+     * Never the links Luster's own imports saved, and never the number as a Luster
+     * listing's ID: a page whose $listing = 10 means Luster listing 10 in place, and
+     * Enthusiast listing 10 here. A failed read or two answers stops (C3, C4).
+     */
+    private static function lookUpViaFanatically(string $set, int $number, string $setting): int|string
+    {
+        $key = self::setting($setting);
+        if (!ListingAdminSourceKey::isValid($key)) {
+            return $setting . " in luster-bridge.php isn't a valid Source ID.";
+        }
+        if ($set === 'listing-admin' && self::setting('LUSTER_LA_SOURCE') !== '') {
+            return 'LUSTER_LA_SOURCE and ' . $setting . ' are both set in luster-bridge.php. '
+                . "Pages that went through Fanatically don't use the Listing Admin import's links, so leave LUSTER_LA_SOURCE blank.";
+        }
+
+        $sources = [];
+        foreach (FanaticallyBridgeSources::VIA_SCRIPTS[$set] as $script) {
+            $sources[] = FanaticallySourceKey::originSource($script, $key);
+        }
+
+        try {
+            $pdo  = self::app()->getDatabase()->pdo();
+            $stmt = $pdo->prepare(
+                'SELECT DISTINCT listing_id FROM lstr_listing_external_refs
+                  WHERE external_id = ? AND source IN (' . implode(', ', array_fill(0, count($sources), '?')) . ')'
+            );
+            $stmt->execute(array_merge([(string) $number], $sources));
+            $ids = array_values(array_unique(array_map('intval', $stmt->fetchAll(\PDO::FETCH_COLUMN))));
+            $own = $ids === [] ? FanaticallyBridgeResolver::matches($pdo, $number, $key) : [];
+        } catch (Throwable $e) {
+            return self::linksUnreadable($set, $number, $e);
+        }
+
+        if (count($ids) === 1) {
+            return $ids[0];
+        }
+        if (count($ids) > 1 || count($own) > 1) {
+            return self::NAMES[$set] . ' listing ' . $number . ' leads to more than one listing through Fanatically site ' . $key
+                . ($set === 'codesort' ? ' (Listing Admin listing ' . $number . ' and Enthusiast listing ' . $number . ' are different listings)' : '')
+                . '. Pick the listing with $luster_listing_id.';
+        }
+        if (count($own) === 1) {
+            return $own[0];
+        }
+
+        return 'listing not found: ' . self::NAMES[$set] . ' listing ' . $number . ' has no link in Luster through Fanatically site '
+            . $key . ', as an old number Fanatically kept or as a Fanatically listing. '
+            . 'Run the Fanatically import, or pick the listing with $luster_listing_id.';
     }
 
     /**

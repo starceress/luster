@@ -468,7 +468,8 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             $counted = self::originCounts($originCounts, '%d from %s');
             if ($counted !== '') {
                 $transformedNotes[] = "Data transformed — listings that came into Fanatically from another script: {$counted}. "
-                    . "They're imported as ordinary Luster listings, and Luster saves their old numbers with them.";
+                    . "They're imported as ordinary Luster listings, and Luster saves their old numbers with them, so their old pages work with "
+                    . self::originBridges($originCounts) . ' set up as "moved through Fanatically". The Fanatically Bridge page (Admin, Collective, Migration & Bridges) has the downloads.';
             }
         }
 
@@ -8141,7 +8142,8 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
     {
         return "Source ID for this Fanatically site: {$this->sourceKey}. If you import more than one Fanatically site into "
             . "this Luster, set LUSTER_FN_SOURCE to \"{$this->sourceKey}\" in this site's luster-bridge.php, so its pages "
-            . 'only use this site\'s listings.';
+            . 'only use this site\'s listings. The Fanatically Bridge page (Admin, Collective, Migration & Bridges) has a '
+            . 'download for each site with it filled in.';
     }
 
     /**
@@ -8535,6 +8537,9 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         $counted = self::originCounts($saved, '%2$s (%1$d)');
         if ($counted !== '') {
             $notes[] = "Luster saved the old numbers Fanatically kept for listings that came from {$counted}.";
+            $notes[] = 'For their old pages, use ' . self::originBridges($saved) . " set up as \"moved through Fanatically\" for Source ID {$key}, "
+                . 'and the CodeSort bridge the same way for CodeSort pages that show their codes. '
+                . 'The Fanatically Bridge page (Admin, Collective, Migration & Bridges) has the downloads, with the Source ID filled in.';
         }
         if ($removed > 0) {
             $notes[] = "{$removed} old Listing Admin or Enthusiast number(s) an earlier import saved aren't in Fanatically any more, so Luster removed them.";
@@ -8603,6 +8608,28 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             }
         }
         return implode(' and ', $parts);
+    }
+
+    /**
+     * The bridges the old pages of listings from these scripts use: "the Listing
+     * Admin bridge", or "the Listing Admin and Enthusiast bridges". Empty when
+     * there are none.
+     *
+     * @param array<string,int> $counts data_source => how many
+     */
+    private static function originBridges(array $counts): string
+    {
+        $names = [];
+        foreach (FanaticallySourceKey::ORIGIN_SCRIPTS as $script => $about) {
+            if (($counts[$script] ?? 0) > 0) {
+                $names[] = $about['name'];
+            }
+        }
+        return match (count($names)) {
+            0       => '',
+            1       => "the {$names[0]} bridge",
+            default => 'the ' . implode(' and ', $names) . ' bridges',
+        };
     }
 
     /**

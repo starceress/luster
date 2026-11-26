@@ -7,6 +7,15 @@
  Place this file alongside the Enthusiast show_*.php compatibility wrappers.
  LUSTER_PATH must be set to the absolute server path of your Luster installation.
 
+ LUSTER_ENTH_VIA_FANATICALLY is for Enthusiast pages whose listings went to
+ Fanatically and then to Luster. Set it to that Fanatically site's Source ID
+ (shown on the Fanatically import's results page), and the bridge reads a
+ number in $listing the way Fanatically's own files did: the Enthusiast number
+ Fanatically kept, then Fanatically's own listing number, never as a Luster
+ listing's ID. Downloading the bridge from the links on Admin, Collective,
+ Migration & Bridges fills it in. Leave it blank for pages Luster's own
+ Enthusiast import brought over, or that use Luster on Enthusiast's tables.
+
  This file only gets things ready. Every wrapper loads it again, then asks
  Luster to draw that one include (Luster\Support\CompatBridge), which works out
  the listing from the page's $listing each time: the listing's number set by
@@ -22,6 +31,10 @@
 
 if (!defined('LUSTER_PATH')) {
     define('LUSTER_PATH', '%%LUSTER_PATH%%');
+}
+
+if (!defined('LUSTER_ENTH_VIA_FANATICALLY')) {
+    define('LUSTER_ENTH_VIA_FANATICALLY', '');
 }
 
 $luster_bridge_ready = false;
