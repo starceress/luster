@@ -191,6 +191,27 @@ final class FanaticallyCollectiveCodesImportTest extends TestCase
         self::assertSame($before, $tgt->query('SELECT * FROM lstr_codes')->fetchAll(), 'The stored copy is left alone, and nothing is added');
     }
 
+    public function testAListingCodeWithTheSameNameDoesntMakeACollectiveOneAmbiguous(): void
+    {
+        $src = $this->makeSource();
+        $this->addSourceListing($src, 1, 'Moon FL', 'https://fans.test/moon');
+        $this->addCode($src, 0, 'big', 'code.png');
+        $this->addCode($src, 1, 'small', 'code.png');
+        $tgt = $this->makeOwnedTarget();
+        // A collective copy from an import before codes had IDs.
+        $tgt->exec("INSERT INTO lstr_codes (fanlisting_id, name, filename, width, height, import_source_file)
+            VALUES (NULL, 'code.png', 'old.png', 0, 0, 'code.png')");
+
+        $row = $this->resultRow($this->runImport($src, $tgt, $this->options(['import_codes' => '1', 'conflict_strategy' => 'overwrite'])), 'Codes');
+
+        self::assertSame([], $row['errors']);
+        self::assertSame(1, $row['updated'], 'Only one collective size, so the old copy is that code');
+        self::assertSame(
+            [self::fixtureRefSource() . ':1'],
+            $tgt->query('SELECT import_ref FROM lstr_codes WHERE fanlisting_id IS NULL')->fetchAll(PDO::FETCH_COLUMN),
+        );
+    }
+
     public function testEveryCopyUpdatesWhateverItsSize(): void
     {
         $src = $this->makeSource();

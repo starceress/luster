@@ -58,6 +58,7 @@ final class ImportCheck
         self::fanaticallyBridge($report, $site);
         self::fanaticallyTemplates($report, $server, $site);
         self::fanaticallyOrigins($report, $server, $site);
+        self::sourcePages($report, $server, $site);
         self::connectionPort($report, $server, $site);
 
         FreshInstallCheck::checkNothingWasLogged($report, $site);
@@ -1844,6 +1845,174 @@ final class ImportCheck
      * @param array<string, string> $choices What the owner picked in the wizard.
      * @param (\Closure(): void)|null $previewed Called once the preview has run.
      */
+    /**
+     * Source tables read in pages that can't skip a row (unit 7-1), on a real server.
+     * Enthusiast: which member tables are read by address, as INFORMATION_SCHEMA tells
+     * it (email alone the primary key or a unique index of its own), and a real import
+     * of Enthusiast's own table across two pages, with the first member deleted
+     * between them. Fanatically: members and codes across two pages with one deleted
+     * and one added between them, and the queued updates read only up to the
+     * members' bound. Its own sources, run after the other Fanatically sections.
+     */
+    private static function sourcePages(Report $report, DatabaseServer $server, LusterSite $site): void
+    {
+        // ── Enthusiast ──────────────────────────────────────────────────
+        $name   = $server->createDatabase('enthpages');
+        $source = $server->connect($name);
+        $other  = $server->connect($name);
+        LegacyTables::enthusiast($source, $name, 'PagedFans');
+        $source->exec("UPDATE `owned` SET title = 'Paged', subject = 'Paged Moons', url = 'https://example.com/paged-moons/'");
+        // fan001@ to fan502@, every other one with a capital, so the order is the
+        // server's own (moon1@ and moon2@ come after them).
+        $values = [];
+        for ($i = 1; $i <= 502; $i++) {
+            $values[] = sprintf("('%s%03d@example.com', 'Fan %d', 'Peru', 0, '', '2012-01-01')", $i % 2 === 1 ? 'Fan' : 'fan', $i, $i);
+        }
+        $source->exec('INSERT INTO `PagedFans` (email, name, country, pending, password, added) VALUES ' . implode(', ', $values));
+
+        $shapes = [
+            "Enthusiast's own table (email the primary key, and in a FULLTEXT index)" => ['PagedFans', null, true],
+            'a unique index on email alone'           => ['shape_unique', 'UNIQUE KEY `e` (`email`)', true],
+            'a unique index on the first 20 letters'  => ['shape_prefix', 'UNIQUE KEY `e` (`email`(20))', true],
+            'a unique index on email and name'        => ['shape_composite', 'UNIQUE KEY `e` (`email`, `name`)', false],
+            'an index on email that isn\'t unique'    => ['shape_index', 'KEY `e` (`email`)', false],
+            'no index at all'                         => ['shape_none', '', false],
+        ];
+        $decides = new \ReflectionMethod(EnthusiastImportSource::class, 'pagedByEmail');
+        $decides->setAccessible(true);
+        foreach ($shapes as $label => [$table, $key, $byEmail]) {
+            if ($key !== null) {
+                $source->exec("CREATE TABLE `{$table}` (`email` VARCHAR(64) NOT NULL DEFAULT '', `name` VARCHAR(128) NOT NULL DEFAULT ''"
+                    . ($key !== '' ? ", {$key}" : '') . ') ENGINE=InnoDB');
+            }
+            $answer = $decides->invoke(null, $source, $table);
+            $report->check("Source pages: Enthusiast, {$label}: " . ($byEmail ? 'read by address' : 'read by position'), $answer === $byEmail, var_export($answer, true));
+        }
+
+        /** @var HookedPdo $hooked */
+        $hooked  = $server->connect($name, HookedPdo::class);
+        $pages   = [];
+        $choices = ['source' => 'enthusiast', 'conflict_strategy' => 'skip', 'import_owned_listings' => '1', 'import_members' => '1', '_source_host' => $server->host];
+        try {
+            $result = self::runAsImportPage(new EnthusiastImportSource(), $hooked, $site, $choices, static function () use ($hooked, $other, &$pages): void {
+                // Armed after the Preview: the first member leaves between the two pages.
+                $hooked->beforeStatement = static function (string $sql) use ($other, &$pages): void {
+                    if (str_starts_with($sql, 'SELECT * FROM `PagedFans`')) {
+                        $pages[] = $sql;
+                        if (count($pages) === 2) {
+                            $other->exec("DELETE FROM `PagedFans` WHERE email = 'Fan001@example.com'");
+                        }
+                    }
+                };
+            });
+        } catch (\Throwable $e) {
+            $report->fail('Source pages: the Enthusiast import ran', get_class($e) . ': ' . $e->getMessage());
+            return;
+        } finally {
+            $hooked->beforeStatement = null;
+        }
+        $table = (string) $site->value("SELECT dbtable FROM owned WHERE subject = 'Paged Moons'");
+        $count = $table === '' ? -1 : (int) $site->value("SELECT COUNT(*) FROM `{$table}`");
+        $report->check(
+            'Source pages: Enthusiast, a member deleted between two pages makes the next one skip nobody',
+            !$result->hasErrors() && $count === 504 && $table !== ''
+                && (int) $site->value("SELECT COUNT(*) FROM `{$table}` WHERE email = 'fan501@example.com'") === 1,
+            "found {$count}\n" . $result->toText()
+        );
+        $report->check(
+            'Source pages: Enthusiast, its second page starts after the last address',
+            count($pages) === 2 && str_contains($pages[1], 'WHERE email > :last ORDER BY email'),
+            implode("\n", $pages)
+        );
+
+        // ── Fanatically ─────────────────────────────────────────────────
+        $name   = $server->createDatabase('fnpages');
+        $source = $server->connect($name);
+        $other  = $server->connect($name);
+        LegacyTables::fanatically($source, 'p');
+        $source->exec("UPDATE `fanatic_listings` SET title = 'FN Pages', subject = 'FN Pages', url = 'https://p.example.com/pages/'");
+        $source->exec('DELETE FROM `fanatic_codes`');
+        // fan-p@ (asking for a new name, from LegacyTables) and 501 more, then 502 codes.
+        $values = [];
+        for ($i = 2; $i <= 502; $i++) {
+            $values[] = sprintf("(1, 'Fan %d', 'fan%03d@example.com', 'Peru', '2016-06-06 00:00:00')", $i, $i);
+        }
+        $source->exec('INSERT INTO `fanatic_members` (listing_id, name, email, country, joined_at) VALUES ' . implode(', ', $values));
+        $values = [];
+        for ($i = 1; $i <= 502; $i++) {
+            $values[] = sprintf("(%d, 1, 'paged%03d.png', '88x31')", $i, $i);
+        }
+        $source->exec('INSERT INTO `fanatic_codes` (id, listing_id, file_name, size_label) VALUES ' . implode(', ', $values));
+
+        /** @var HookedPdo $hooked */
+        $hooked  = $server->connect($name, HookedPdo::class);
+        $seen    = ['members' => 0, 'codes' => 0];
+        $choices = [
+            'source' => 'fanatically', 'conflict_strategy' => 'skip', 'fn_table_prefix' => 'fanatic_',
+            'import_listings' => '1', 'import_members' => '1', 'import_codes' => '1',
+        ];
+        try {
+            $result = self::runAsImportPage(new FanaticallyImportSource($site->root . '/public'), $hooked, $site, $choices,
+                static function () use ($hooked, $other, &$seen): void {
+                    // Between each step's two pages: the second row leaves, and a new one
+                    // arrives (a member asking for an update, and a code).
+                    $hooked->beforeStatement = static function (string $sql) use ($other, &$seen): void {
+                        foreach (['members' => 'fanatic_members', 'codes' => 'fanatic_codes'] as $kind => $table) {
+                            if (str_starts_with($sql, "SELECT * FROM `{$table}`") && ++$seen[$kind] === 2) {
+                                $other->exec("DELETE FROM `{$table}` WHERE id = 2");
+                                $other->exec($kind === 'members'
+                                    ? "INSERT INTO `{$table}` (listing_id, name, email, pending_update) VALUES (1, 'Late', 'late@example.com', '{\"name\":\"Later\"}')"
+                                    : "INSERT INTO `{$table}` (listing_id, file_name, size_label) VALUES (1, 'late.png', '88x31')");
+                            }
+                        }
+                    };
+                });
+        } catch (\Throwable $e) {
+            $report->fail('Source pages: the Fanatically import ran', get_class($e) . ': ' . $e->getMessage());
+            return;
+        } finally {
+            $hooked->beforeStatement = null;
+        }
+        $rowOf = static function (string $type) use ($result): array {
+            foreach ($result->rows as $row) {
+                if ($row['type'] === $type) {
+                    return $row;
+                }
+            }
+            return ['created' => -1, 'updated' => -1, 'unchanged' => -1, 'not_imported' => -1, 'warnings' => [], 'errors' => ['no row']];
+        };
+        $four    = static fn(array $row): string => json_encode([$row['created'], $row['updated'], $row['unchanged'], $row['not_imported']]) ?: '';
+        $listing = (int) $site->value(
+            "SELECT listing_id FROM lstr_listing_external_refs WHERE source = ? AND external_id = '1'",
+            [FanaticallySourceKey::refSource((string) FanaticallySourceKey::resolve('', 'https://p.example.com/fanatically', 'fanatic_')['key'])]
+        );
+        $table   = (string) $site->value('SELECT dbtable FROM owned WHERE listingid = ?', [$listing]);
+        $members = $rowOf('Members');
+        $report->check(
+            'Source pages: Fanatically, a member deleted between two pages makes the next one skip nobody, and one added waits',
+            $members['errors'] === [] && $four($members) === '[502,0,0,0]' && $table !== ''
+                && (int) $site->value("SELECT COUNT(*) FROM `{$table}`") === 502
+                && (int) $site->value("SELECT COUNT(*) FROM `{$table}` WHERE email = 'late@example.com'") === 0
+                && str_contains(implode(' ', $members['warnings']), '1 member(s) were added to Fanatically after this step started'),
+            $four($members) . "\n" . $result->toText()
+        );
+        $queued = $site->rows('SELECT member_email FROM lstr_pending_updates WHERE fanlisting_id = ?', [$listing]);
+        $report->check(
+            "Source pages: Fanatically, the queued updates stop at the members' bound",
+            array_column($queued, 'member_email') === ['fan-p@example.com'] && $rowOf('Pending Member Updates')['errors'] === [],
+            json_encode($queued) ?: ''
+        );
+        $codes = $rowOf('Codes');
+        $names = array_column($site->rows('SELECT name FROM lstr_codes WHERE fanlisting_id = ?', [$listing]), 'name');
+        $report->check(
+            'Source pages: Fanatically, a code deleted between two pages makes the next one skip nobody, and one added waits',
+            $codes['errors'] === [] && $four($codes) === '[502,0,0,0]' && count($names) === 502
+                && in_array('paged501.png', $names, true) && !in_array('late.png', $names, true)
+                && str_contains(implode(' ', $codes['warnings']), '1 code(s) were added to Fanatically after this step started'),
+            $four($codes) . "\n" . $result->toText()
+        );
+    }
+
     private static function runAsImportPage(ImportSourceInterface $adapter, \PDO $source, LusterSite $site, array $choices, ?\Closure $previewed = null): ImportResult
     {
         $db      = $site->luster();

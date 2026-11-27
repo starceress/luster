@@ -486,7 +486,10 @@ final class FanaticallyListingCodesImportTest extends TestCase
         $tgt = $this->makeOwnedTarget();
         $src->failOn = '/SELECT id, listing_id, file_name, size_label FROM/';
 
-        self::assertSomeWarningContains($this->previewWarnings($src, $tgt, $this->options(self::SKIP)), "Couldn't read");
+        // The Preview has no numbers for the row, and says why.
+        $preview = $this->previewRow($src, $tgt, $this->options(self::SKIP), 'Codes');
+        self::assertTrue($preview['unread'] ?? false);
+        self::assertSomeWarningContains($preview['warnings'], "Luster couldn't read your codes");
 
         $row = $this->resultRow($this->runImport($src, $tgt, $this->options(self::SKIP)), 'Codes');
 
@@ -828,7 +831,7 @@ final class FanaticallyListingCodesImportTest extends TestCase
     // Without the listings
     // ------------------------------------------------------------------
 
-    public function testACodeAddedToTheSourceDuringTheImportGetsAnErrorRatherThanAGuess(): void
+    public function testACodeAddedToTheSourceDuringTheImportWaitsForTheNextOne(): void
     {
         $src = TracingPdo::memory();
         $this->makeSource($src);
@@ -844,11 +847,49 @@ final class FanaticallyListingCodesImportTest extends TestCase
         $tgt = $this->makeOwnedTarget();
 
         $row = $this->resultRow($this->runImport($src, $tgt, $this->options(self::SKIP)), 'Codes');
+        $src->beforeStatement = null;
 
-        self::assertSame(1, $row['imported']);
+        // It's above the codes the import planned, so it isn't read at all: no
+        // error, a note, and the next import brings it.
+        self::assertSame([], $row['errors']);
+        self::assertSame([1, 0, 0, 0], [$row['created'], $row['updated'], $row['unchanged'], $row['not_imported']], 'Only the planned code was read');
+        self::assertSomeWarningContains($row['warnings'], '1 code(s) were added to Fanatically after this step started');
+        self::assertSame(['first.png'], array_column($this->codes($tgt), 'name'));
+
+        $next = $this->resultRow($this->runImport($src, $tgt, $this->options(self::SKIP)), 'Codes');
+        self::assertSame([], $next['errors']);
+        self::assertSame([], $next['warnings']);
+        self::assertSame(['first.png', 'late.png'], array_column($this->codes($tgt), 'name'));
+    }
+
+    public function testACodeSlippedInAmongThePlannedOnesGetsAnErrorRatherThanAGuess(): void
+    {
+        // Codes 1 and 3 are planned. Code 2 comes back (put in by hand, with its
+        // old ID) after the plan, under a size nothing planned for: it's within the
+        // codes read, so it's read, and refused rather than guessed at.
+        $src = TracingPdo::memory();
+        $this->makeSource($src);
+        $this->addSourceListing($src, 1, 'Moon FL', 'https://fans.test/moon');
+        $this->addCode($src, 'first.png');
+        $this->addCode($src, 'gone.png');
+        $this->addCode($src, 'third.png');
+        $src->exec("DELETE FROM codes WHERE file_name = 'gone.png'");
+        $fired = false;
+        $src->beforeStatement = static function (string $sql) use ($src, &$fired): void {
+            if (!$fired && str_contains($sql, 'SELECT * FROM `codes`')) {
+                $fired = true;
+                $src->quiet("INSERT INTO codes (id, listing_id, size_label, file_name) VALUES (2, 1, 'Brand New', 'late.png')");
+            }
+        };
+        $tgt = $this->makeOwnedTarget();
+
+        $row = $this->resultRow($this->runImport($src, $tgt, $this->options(self::SKIP)), 'Codes');
+
+        self::assertSame(2, $row['imported']);
         self::assertCount(1, $row['errors']);
         self::assertStringContainsString('late.png', $row['errors'][0]);
-        self::assertSame(['first.png'], array_column($this->codes($tgt), 'name'));
+        self::assertStringContainsString('added to Fanatically during the import', $row['errors'][0]);
+        self::assertSame(['first.png', 'third.png'], array_column($this->codes($tgt), 'name'));
     }
 
     public function testACodeForAListingThatIsntImportedIsCountedAsSkipped(): void

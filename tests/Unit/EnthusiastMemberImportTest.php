@@ -612,6 +612,113 @@ final class EnthusiastMemberImportTest extends TestCase
     }
 
     // -----------------------------------------------------------------------
+    // runMembers — pages that can't skip a member
+    // -----------------------------------------------------------------------
+
+    /**
+     * A source whose member table is made by $ddl (its name is huntrix), with 502
+     * members, fan001@ to fan502@ (so their order by address is their number).
+     */
+    private function pagedSource(string $ddl): TracingPdo
+    {
+        $src = TracingPdo::memory();
+        $this->seedUnprefixedSource($src, 'huntrix');
+        $src->exec('DROP TABLE `huntrix`');
+        $src->exec($ddl);
+        $src->exec('BEGIN');
+        for ($i = 1; $i <= 502; $i++) {
+            $this->insertMember($src, 'huntrix', ['email' => sprintf('fan%03d@test.com', $i), 'name' => "Fan {$i}"]);
+        }
+        $src->exec('COMMIT');
+        return $src;
+    }
+
+    private const MEMBER_COLUMNS = "name TEXT NOT NULL DEFAULT '', country TEXT NOT NULL DEFAULT '', url TEXT NOT NULL DEFAULT '',
+        pending INTEGER NOT NULL DEFAULT 0, password TEXT NOT NULL DEFAULT '', showemail INTEGER NOT NULL DEFAULT 1,
+        showurl INTEGER NOT NULL DEFAULT 1, added TEXT NULL";
+
+    /** Deletes the first member just before the second page is read. */
+    private static function deleteTheFirstBeforeThePageAfter(TracingPdo $src): void
+    {
+        $pages = 0;
+        $src->beforeStatement = static function (string $sql) use ($src, &$pages): void {
+            if (str_starts_with($sql, 'SELECT * FROM `huntrix`') && ++$pages === 2) {
+                $src->quiet("DELETE FROM `huntrix` WHERE email = 'fan001@test.com'");
+            }
+        };
+    }
+
+    /** @return list<string> */
+    private static function memberPages(TracingPdo $src): array
+    {
+        return $src->statementsMatching('/^SELECT \* FROM `huntrix`/');
+    }
+
+    public function testAnEmailKeyedTableIsReadAfterTheLastAddressSoADeletedMemberCantMakeItSkipOne(): void
+    {
+        $src = $this->pagedSource('CREATE TABLE `huntrix` (email TEXT NOT NULL PRIMARY KEY, ' . self::MEMBER_COLUMNS . ')');
+        $tgt = $this->memberTarget();
+        self::deleteTheFirstBeforeThePageAfter($src);
+
+        $result = $this->runLocked($this->adapter(), $src, $tgt, $this->makeOptions());
+        $src->beforeStatement = null;
+
+        $this->assertSame(502, $this->findRow($result->rows, 'Members')['imported'], 'fan501@ too: the second page started after fan500@');
+        $this->assertSame(502, (int) $tgt->query('SELECT COUNT(*) FROM `huntrix`')->fetchColumn());
+        $pages = self::memberPages($src);
+        $this->assertCount(2, $pages);
+        $this->assertStringContainsString('WHERE email IS NOT NULL ORDER BY email LIMIT :lim', $pages[0]);
+        $this->assertStringContainsString('WHERE email > :last ORDER BY email LIMIT :lim', $pages[1]);
+    }
+
+    public function testAUniqueIndexOnEmailAloneIsEnoughToReadAfterTheLastAddress(): void
+    {
+        $src = $this->pagedSource('CREATE TABLE `huntrix` (email TEXT NOT NULL, ' . self::MEMBER_COLUMNS . ')');
+        $src->exec('CREATE UNIQUE INDEX huntrix_email ON `huntrix` (email)');
+        $tgt = $this->memberTarget();
+        self::deleteTheFirstBeforeThePageAfter($src);
+
+        $result = $this->runLocked($this->adapter(), $src, $tgt, $this->makeOptions());
+        $src->beforeStatement = null;
+
+        $this->assertSame(502, $this->findRow($result->rows, 'Members')['imported']);
+        $this->assertStringContainsString('WHERE email > :last', self::memberPages($src)[1]);
+    }
+
+    /** @return array<string, array{0: string, 1: list<string>}> */
+    public static function tablesWithoutAUniqueEmail(): array
+    {
+        return [
+            'no index at all'                 => ['CREATE TABLE `huntrix` (email TEXT NOT NULL, ' . self::MEMBER_COLUMNS . ')', []],
+            'email only part of a unique one' => ['CREATE TABLE `huntrix` (email TEXT NOT NULL, ' . self::MEMBER_COLUMNS . ', UNIQUE (email, name))', []],
+            'an index on email, not unique'   => ['CREATE TABLE `huntrix` (email TEXT NOT NULL, ' . self::MEMBER_COLUMNS . ')', ['CREATE INDEX huntrix_email ON `huntrix` (email)']],
+            'a unique index for some rows'    => ['CREATE TABLE `huntrix` (email TEXT NOT NULL, ' . self::MEMBER_COLUMNS . ')', ["CREATE UNIQUE INDEX huntrix_email ON `huntrix` (email) WHERE pending = 1"]],
+        ];
+    }
+
+    /**
+     * @dataProvider tablesWithoutAUniqueEmail
+     * @param list<string> $indexes
+     */
+    public function testATableWhereTwoMembersCouldShareAnAddressIsReadInOrderedPages(string $ddl, array $indexes): void
+    {
+        $src = $this->pagedSource($ddl);
+        foreach ($indexes as $index) {
+            $src->exec($index);
+        }
+        $tgt = $this->memberTarget();
+
+        $result = $this->runLocked($this->adapter(), $src, $tgt, $this->makeOptions());
+
+        $this->assertSame(502, $this->findRow($result->rows, 'Members')['imported']);
+        $pages = self::memberPages($src);
+        $this->assertCount(2, $pages);
+        foreach ($pages as $page) {
+            $this->assertStringContainsString('ORDER BY email LIMIT :lim OFFSET :off', $page);
+        }
+    }
+
+    // -----------------------------------------------------------------------
     // parseAdditionalFieldNames — unit tests (via the run path indirectly)
     // -----------------------------------------------------------------------
 

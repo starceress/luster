@@ -116,6 +116,12 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
     private const QUEUE_NEEDS_LOCKS =
         "Luster couldn't lock members' addresses for this step, so no queued updates were imported, to keep them from crossing with a fan's own update. Try the import again from the import page.";
 
+    /**
+     * Shown by the Members and queued updates steps when where the members end
+     * couldn't be read (membersBound()): what went wrong, then what wasn't read.
+     */
+    private const BOUND_UNREAD = "Luster couldn't find where your Fanatically members end (%s), so no %s were read. Try the import again.";
+
     /** Shown when lstr_pending_updates has no import_ref yet (Migration 115). */
     private const QUEUE_NEEDS_MIGRATION =
         "Queued updates can't be imported yet: run the migration page first (Luster needs Migration 115), then import again.";
@@ -1068,8 +1074,12 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         }
 
         // ── Phase 4: Members ──────────────────────────────────────────────
-        if ($options->importMembers && !empty($listingIdMap)) {
-            $rows[] = $this->runMembers($source, $target, $targetSchema, $options, $p, $caps, $listingIdMap, $memberStorage);
+        // Where Fanatically's members end, read once as the step starts. Members
+        // and their queued updates are read up to it and no further (membersBound()).
+        // Null: the Members step doesn't run.
+        $membersBound = $options->importMembers && !empty($listingIdMap) ? $this->membersBound($source, $p) : null;
+        if ($membersBound !== null) {
+            $rows[] = $this->runMembers($source, $target, $targetSchema, $options, $p, $caps, $listingIdMap, $memberStorage, $membersBound);
         }
 
         if ($this->mustStop()) {
@@ -1077,8 +1087,8 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         }
 
         // ── Phase 11: Pending Member Updates ─────────────────────────────
-        if ($options->importMembers && $caps['has_pending_update'] && !empty($listingIdMap)) {
-            $rows[] = $this->runPendingUpdates($source, $target, $targetSchema, $p, $listingIdMap, $memberStorage, $options);
+        if ($membersBound !== null && $caps['has_pending_update']) {
+            $rows[] = $this->runPendingUpdates($source, $target, $targetSchema, $p, $listingIdMap, $memberStorage, $options, $membersBound);
         }
 
         if ($this->mustStop()) {
@@ -2200,13 +2210,20 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
      *    import (runLockLost).
      * Without the locks, or with them on another connection, nothing is written.
      *
+     * Members are read in pages by ID, up to the bound read as the step started
+     * (membersBound()): each page starts after the last ID the one before it
+     * read, so a member deleted from an earlier page can't make the next one skip
+     * somebody, and one added while the import runs waits for the next import
+     * (the results say how many). No bound, no read.
+     *
      * @param array<int,int>                 $listingIdMap
      * @param array<int,array<string,mixed>> $memberStorage From provisionMemberStorage(), keyed by source listing id
+     * @param array{upTo: ?int, error: string} $bound       From membersBound()
      */
     private function runMembers(
         PDO $source, PDO $target, string $targetSchema,
         ImportOptions $options, string $p, array $caps,
-        array $listingIdMap, array $memberStorage
+        array $listingIdMap, array $memberStorage, array $bound
     ): array {
         $read          = 0; // every Fanatically member this step went through
         $tally         = ['created' => 0, 'updated' => 0, 'unchanged' => 0];
@@ -2234,18 +2251,27 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             MemberImportWrite::KEPT    => 'unchanged',
         ];
 
-        $offset = 0;
-        do {
+        // Without the bound nothing is read: reading on without it could take in
+        // members added while the import runs, and their queued updates with them.
+        if ($bound['error'] !== '') {
+            return self::countedRow('Members', 0, 0, 0, 0,
+                ['warnings' => [], 'errors' => [sprintf(self::BOUND_UNREAD, $bound['error'], 'members')], 'skipped_items' => []]);
+        }
+
+        $readFailed = false;
+        $lastId     = null; // the last ID the page before read; null on the first page
+        $chunk      = [];
+        while ($bound['upTo'] !== null) {
             try {
-                $st   = $source->prepare("SELECT * FROM `{$p}members` LIMIT :limit OFFSET :offset");
-                $st->bindValue(':limit',  self::CHUNK, PDO::PARAM_INT);
-                $st->bindValue(':offset', $offset,     PDO::PARAM_INT);
-                $st->execute();
-                $chunk = $st->fetchAll();
+                $chunk = self::sourcePage($source, "{$p}members", $lastId, $bound['upTo']);
                 $read += count($chunk);
             } catch (\Throwable $e) {
-                $errors[] = 'Could not read members: ' . $e->getMessage();
+                $errors[]   = 'Could not read members: ' . $e->getMessage();
+                $readFailed = true;
                 break;
+            }
+            if ($chunk !== []) {
+                $lastId = (int) $chunk[array_key_last($chunk)]['id'];
             }
 
             foreach ($chunk as $mem) {
@@ -2372,16 +2398,117 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                 }
             }
 
-            $offset += self::CHUNK;
-        } while (count($chunk) === self::CHUNK);
+            if (count($chunk) < self::CHUNK) {
+                break;
+            }
+        }
 
         if ($droppedValues > 0) {
             $warnings[] = "{$droppedValues} custom field value(s) weren't imported because their listing in Luster has no matching field. "
                 . '(A listing that was already in Luster keeps its own fields when you pick Skip.)';
         }
+        if (!$readFailed && !$this->mustStop()) {
+            $added = self::addedSinceNote(self::rowsAbove($source, "{$p}members", $bound['upTo']), 'member');
+            if ($added !== null) {
+                $warnings[] = $added;
+            }
+        }
 
         return self::countedRow('Members', $read, $tally['created'], $tally['updated'], $tally['unchanged'],
             ['warnings' => $warnings, 'errors' => $errors, 'skipped_items' => $skippedItems]);
+    }
+
+    /**
+     * Where Fanatically's members end, read once as the Members step starts: the
+     * highest member ID there is then. The Members step and the queued updates
+     * step both read up to it and no further, so a member added while the import
+     * runs waits for the next import, and so does their request. It fixes which
+     * members are read, not their values: one edited in Fanatically during the
+     * import may come over either way, which is what the quiet switch-over is for.
+     *
+     * @return array{upTo: ?int, error: string} upTo null with no error: there are
+     *         no members. An error (what went wrong): it couldn't be read, and
+     *         neither step reads without it (BOUND_UNREAD says so).
+     */
+    private function membersBound(PDO $source, string $p): array
+    {
+        try {
+            $st = $source->query("SELECT MAX(id) FROM `{$p}members`");
+            if ($st === false) {
+                throw new \RuntimeException("the database didn't answer");
+            }
+            $max = $st->fetchColumn();
+        } catch (\Throwable $e) {
+            return ['upTo' => null, 'error' => $e->getMessage()];
+        }
+
+        return ['upTo' => $max === null || $max === false ? null : (int) $max, 'error' => ''];
+    }
+
+    /**
+     * One page of a Fanatically table, in ID order, up to $upTo: the first page
+     * ($afterId null) from the start, each later one after the last ID the page
+     * before it read. Paging by ID instead of by position means a row deleted from
+     * an earlier page can't shift the next one, and a row added after the step
+     * began (above $upTo) isn't read.
+     *
+     * @return list<array<string,mixed>>
+     * @throws \Throwable If it can't be read.
+     */
+    private static function sourcePage(PDO $source, string $table, ?int $afterId, int $upTo): array
+    {
+        if ($afterId === null) {
+            $st = $source->prepare("SELECT * FROM `{$table}` WHERE id <= :upTo ORDER BY id LIMIT :limit");
+        } else {
+            $st = $source->prepare("SELECT * FROM `{$table}` WHERE id > :after AND id <= :upTo ORDER BY id LIMIT :limit");
+            $st->bindValue(':after', $afterId, PDO::PARAM_INT);
+        }
+        $st->bindValue(':upTo',  $upTo,       PDO::PARAM_INT);
+        $st->bindValue(':limit', self::CHUNK, PDO::PARAM_INT);
+        $st->execute();
+
+        return $st->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    /**
+     * How many rows of a Fanatically table are above the bound a step read up to
+     * (every row, when it had none to read): the ones added after the step began.
+     * Null when that can't be read.
+     */
+    private static function rowsAbove(PDO $source, string $table, ?int $upTo): ?int
+    {
+        try {
+            if ($upTo === null) {
+                $st = $source->query("SELECT COUNT(*) FROM `{$table}`");
+            } else {
+                $st = $source->prepare("SELECT COUNT(*) FROM `{$table}` WHERE id > :upTo");
+                $st->bindValue(':upTo', $upTo, PDO::PARAM_INT);
+                $st->execute();
+            }
+            $count = $st === false ? false : $st->fetchColumn();
+        } catch (\Throwable) {
+            return null;
+        }
+
+        return $count === false ? null : (int) $count;
+    }
+
+    /**
+     * The note for rows added to Fanatically after a step began (rowsAbove()), or
+     * null when there were none.
+     *
+     * @param string $what What the rows are, one of them ('member', 'code').
+     */
+    private static function addedSinceNote(?int $added, string $what): ?string
+    {
+        if ($added === 0) {
+            return null;
+        }
+        if ($added === null) {
+            return "Luster couldn't check whether any {$what}s were added to Fanatically while this step ran. Any that were come over on the next import.";
+        }
+
+        return "{$added} {$what}(s) were added to Fanatically after this step started, so they weren't imported this time. They come over on the next import.";
     }
 
     // -----------------------------------------------------------------------
@@ -2760,22 +2887,28 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         // Collective codes (Fanatically listing 0) whose name comes under more than
         // one size label that isn't WxH can't be told apart once stored. Worked out
         // before anything is written: name => labels, and whether Luster already had one.
-        $ambiguousCollective = $this->ambiguousCollectiveCodes($source, $p, $storedCollective);
+        $ambiguousCollective = $this->ambiguousCollectiveCodes($sourceCodes, $storedCollective);
 
-        $offset = 0;
-        do {
+        // Codes are read in pages by ID, up to the highest one planned above, so
+        // every code read has its size planned. A deleted code can't shift a page,
+        // and one added after the plan waits for the next import.
+        $upTo       = $sourceCodes === [] ? null : max(array_column($sourceCodes, 'id'));
+        $readFailed = false;
+        $lastId     = null; // the last ID the page before read; null on the first page
+        $chunk      = [];
+        while ($upTo !== null) {
             try {
-                $st = $source->prepare("SELECT * FROM `{$p}codes` ORDER BY id LIMIT :limit OFFSET :offset");
-                $st->bindValue(':limit',  self::CHUNK, PDO::PARAM_INT);
-                $st->bindValue(':offset', $offset,     PDO::PARAM_INT);
-                $st->execute();
-                $chunk = $st->fetchAll();
+                $chunk = self::sourcePage($source, "{$p}codes", $lastId, $upTo);
                 $read += count($chunk);
             } catch (\Throwable $e) {
                 $errors[] = 'Could not read codes: ' . $e->getMessage();
                 // The codes it didn't get to were read up front: they count as not imported.
-                $read = max($read, count($sourceCodes));
+                $read       = max($read, count($sourceCodes));
+                $readFailed = true;
                 break;
+            }
+            if ($chunk !== []) {
+                $lastId = (int) $chunk[array_key_last($chunk)]['id'];
             }
 
             foreach ($chunk as $code) {
@@ -2952,12 +3085,22 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                 }
             }
 
-            $offset += self::CHUNK;
-        } while (count($chunk) === self::CHUNK);
+            if (count($chunk) < self::CHUNK) {
+                break;
+            }
+        }
+
+        $warnings = [];
+        if (!$readFailed) {
+            $added = self::addedSinceNote(self::rowsAbove($source, "{$p}codes", $upTo), 'code');
+            if ($added !== null) {
+                $warnings[] = $added;
+            }
+        }
 
         return [
             self::countedRow('Codes', $read, $tally['created'], $tally['updated'], $tally['unchanged'],
-                ['warnings' => [], 'errors' => $errors, 'skipped_items' => $skippedItems]),
+                ['warnings' => $warnings, 'errors' => $errors, 'skipped_items' => $skippedItems]),
             $pictures->row(self::MISSING_PICTURES_ADVICE),
         ];
     }
@@ -3012,22 +3155,27 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             return $codesRow;
         }
 
-        // Collective codes: each decided the way the import decides it, in the same order.
-        $ambiguous       = $this->ambiguousCollectiveCodes($source, $p, $storedCollective);
+        // Collective codes: each decided the way the import decides it, in the same
+        // order, from the same list the import plans from (readSourceCodes()).
         $collectiveCodes = 0;
         $collectiveSkips = 0;
         $unsortable      = [];
         try {
-            foreach (self::strictRows($source, "SELECT id, file_name, size_label FROM `{$p}codes` WHERE listing_id = 0 ORDER BY id") as $row) {
+            $sourceCodes = $this->readSourceCodes($source, $p);
+            $ambiguous   = $this->ambiguousCollectiveCodes($sourceCodes, $storedCollective);
+            foreach ($sourceCodes as $code) {
+                if ($code['listing'] !== 0) {
+                    continue;
+                }
                 $collectiveCodes++;
-                $fileName = trim((string) ($row['file_name'] ?? ''));
+                $fileName = $code['file'];
                 if ($fileName === '') {
                     $collectiveSkips++;
                     continue;
                 }
-                $codeId   = (int) ($row['id'] ?? 0);
+                $codeId   = $code['id'];
                 $mine     = $recorded[$codeId] ?? null;
-                $decision = $this->collectiveCodeDecision($codeId, $mine, $fileName, trim((string) ($row['size_label'] ?? '')), $ambiguous, $storedCollective);
+                $decision = $this->collectiveCodeDecision($codeId, $mine, $fileName, $code['label'], $ambiguous, $storedCollective);
                 if ($decision['reason'] !== null) {
                     $collectiveSkips++;
                     if ($decision['unsortable']) {
@@ -3044,7 +3192,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             }
         } catch (\Throwable) {
             // How many of the codes are collective, and what happens to them, is unknown.
-            return self::unreadRow($codesRow, "read your collective codes (the codes with listing_id 0)");
+            return self::unreadRow($codesRow, "read your codes to work out which collective ones (listing_id 0) it would import");
         }
 
         if ($collectiveCodes > 0) {
@@ -3351,23 +3499,21 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
      * size (e.g. 88x31) isn't affected. 'existing' is worked out once, from
      * $stored (codes no import owns), before this import writes anything.
      *
+     * Worked out from the codes readSourceCodes() read, the same list the run
+     * plans everything else from, never from a read of its own.
+     *
+     * @param list<array{id: int, listing: int, label: string, file: string}> $sourceCodes From readSourceCodes()
      * @param list<array{id: int, name: string, src: ?string, w: int, h: int}> $stored
      * @return array<string, array{labels: list<string>, existing: bool}>
      */
-    private function ambiguousCollectiveCodes(PDO $source, string $p, array $stored): array
+    private function ambiguousCollectiveCodes(array $sourceCodes, array $stored): array
     {
         $labelsByName = [];
-        try {
-            $st = $source->query("SELECT file_name, size_label FROM `{$p}codes` WHERE listing_id = 0");
-            foreach ($st ? $st->fetchAll() : [] as $row) {
-                $label = trim((string) ($row['size_label'] ?? ''));
-                if ($this->parseSize($label) !== [0, 0]) {
-                    continue;
-                }
-                $labelsByName[trim((string) ($row['file_name'] ?? ''))][$label] = true;
+        foreach ($sourceCodes as $code) {
+            if ($code['listing'] !== 0 || $this->parseSize($code['label']) !== [0, 0]) {
+                continue;
             }
-        } catch (\Throwable) {
-            return [];
+            $labelsByName[$code['file']][$code['label']] = true;
         }
 
         $ambiguous = [];
@@ -4394,12 +4540,18 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
      * or can't be checked, the whole import stops (runLockLost). Without the locks
      * (useLocks()), nothing is written.
      *
+     * Only members up to the Members step's bound (membersBound()) are read, so a
+     * member added after that step began never has a request handled here, even
+     * when Luster already has someone at their address: they and their request
+     * come over together on the next import. Without the bound nothing is read.
+     *
      * @param array<int,int>                 $listingIdMap  fanatic listing_id → Luster registry pk
      * @param array<int,array<string,mixed>> $memberStorage From provisionMemberStorage(), keyed by source listing id
+     * @param array{upTo: ?int, error: string} $bound       The Members step's, from membersBound()
      */
     private function runPendingUpdates(
         PDO $source, PDO $target, string $targetSchema,
-        string $p, array $listingIdMap, array $memberStorage, ImportOptions $options
+        string $p, array $listingIdMap, array $memberStorage, ImportOptions $options, array $bound
     ): array {
         $row = [
             'type' => 'Pending Member Updates', 'imported' => 0, 'skipped' => 0,
@@ -4414,16 +4566,23 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
 
         [,, $isOwned] = $this->targetRegistryInfo($targetSchema);
 
+        if ($bound['error'] !== '') {
+            return $stopped($row, sprintf(self::BOUND_UNREAD, $bound['error'], 'queued updates'));
+        }
+        if ($bound['upTo'] === null) {
+            // There were no members when the Members step began.
+            return $row;
+        }
+
         // Every request is read first, so one that can't be read stops the step
         // before anything is written.
         try {
-            $st = $source->query(
+            $st = $source->prepare(
                 "SELECT id, listing_id, email, pending_update FROM `{$p}members`
-                  WHERE pending_update IS NOT NULL AND pending_update != '' ORDER BY id ASC"
+                  WHERE pending_update IS NOT NULL AND pending_update != '' AND id <= :upTo ORDER BY id ASC"
             );
-            if ($st === false) {
-                throw new \RuntimeException("the database didn't answer");
-            }
+            $st->bindValue(':upTo', $bound['upTo'], PDO::PARAM_INT);
+            $st->execute();
             $requests = $st->fetchAll(PDO::FETCH_ASSOC);
         } catch (\Throwable $e) {
             return $stopped($row, 'Could not read queued updates: ' . $e->getMessage());

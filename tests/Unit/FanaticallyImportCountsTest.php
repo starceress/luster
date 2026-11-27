@@ -353,7 +353,7 @@ final class FanaticallyImportCountsTest extends TestCase
         $tgt = $this->luster();
 
         // Every code was read up front; then the first batch can't be.
-        $src->failOn    = '/^SELECT \* FROM `codes` ORDER BY id LIMIT/';
+        $src->failOn    = '/^SELECT \* FROM `codes` WHERE id <= :upTo ORDER BY id LIMIT/';
         $src->failTimes = 1;
         $row = $this->resultRow($this->import($src, $tgt, 'overwrite'), 'Codes');
         $src->failOn = null;

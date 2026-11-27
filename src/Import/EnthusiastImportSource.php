@@ -2958,17 +2958,33 @@ final class EnthusiastImportSource implements ImportSourceInterface, WritesMembe
             $fieldTargets[strtolower($field['column'])] = $column;
         }
 
-        $offset = 0;
+        // Members are read in pages ordered by address. When no two can share an
+        // address, each page starts after the last address the one before it read,
+        // so a member deleted from an earlier page can't make the next one skip
+        // somebody. Otherwise (pagedByEmail() says why) pages go by position.
+        $byEmail = self::pagedByEmail($source, $srcDbtable);
+        $offset  = 0;
+        $last    = null; // the last address the page before read; null on the first page
         do {
             try {
-                $stmt = $source->prepare("SELECT * FROM `{$srcDbtable}` LIMIT :lim OFFSET :off");
+                if (!$byEmail) {
+                    $stmt = $source->prepare("SELECT * FROM `{$srcDbtable}` ORDER BY email LIMIT :lim OFFSET :off");
+                    $stmt->bindValue(':off', $offset, PDO::PARAM_INT);
+                } elseif ($last === null) {
+                    $stmt = $source->prepare("SELECT * FROM `{$srcDbtable}` WHERE email IS NOT NULL ORDER BY email LIMIT :lim");
+                } else {
+                    $stmt = $source->prepare("SELECT * FROM `{$srcDbtable}` WHERE email > :last ORDER BY email LIMIT :lim");
+                    $stmt->bindValue(':last', $last);
+                }
                 $stmt->bindValue(':lim', self::CHUNK, PDO::PARAM_INT);
-                $stmt->bindValue(':off', $offset,     PDO::PARAM_INT);
                 $stmt->execute();
                 $chunk = $stmt->fetchAll(PDO::FETCH_ASSOC);
             } catch (\Throwable $e) {
-                $errors[] = "Could not read `{$srcDbtable}` at offset {$offset}: " . $e->getMessage();
+                $errors[] = "Could not read `{$srcDbtable}`" . ($byEmail ? '' : " at offset {$offset}") . ': ' . $e->getMessage();
                 break;
+            }
+            if ($byEmail && $chunk !== []) {
+                $last = (string) (array_change_key_case($chunk[array_key_last($chunk)], CASE_LOWER)['email'] ?? '');
             }
 
             foreach ($chunk as $row) {
@@ -3050,6 +3066,60 @@ final class EnthusiastImportSource implements ImportSourceInterface, WritesMembe
 
             $offset += self::CHUNK;
         } while (count($chunk) === self::CHUNK);
+    }
+
+    /**
+     * Whether a source member table can be read in pages that each start after the
+     * last address the page before read: only when no two members can share an
+     * address, because email alone is the table's primary key or a unique index of
+     * its own. Enthusiast's own member tables are made that way (email is the
+     * primary key). An index on email and something else doesn't count: two rows
+     * could still have the same address.
+     *
+     * Any other table, or one Luster can't check, is read in pages by position
+     * (ordered by address), as before. Those can only shift if the table changes
+     * while it's read, which the quiet time of a switch-over rules out. Rows that
+     * tie on the order there have addresses the database counts as the same, and
+     * those all end up as one Luster member anyway.
+     */
+    private static function pagedByEmail(PDO $source, string $table): bool
+    {
+        try {
+            if ($source->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite') {
+                // SQLite (used in tests): its own list of a table's indexes.
+                $indexes = $source->query("PRAGMA index_list(`{$table}`)");
+                foreach ($indexes ? $indexes->fetchAll(PDO::FETCH_ASSOC) : [] as $index) {
+                    if ((int) ($index['unique'] ?? 0) !== 1 || (int) ($index['partial'] ?? 0) === 1) {
+                        continue;
+                    }
+                    $name    = str_replace('"', '""', (string) $index['name']);
+                    $columns = $source->query("PRAGMA index_info(\"{$name}\")");
+                    $columns = $columns ? $columns->fetchAll(PDO::FETCH_ASSOC) : [];
+                    if (count($columns) === 1 && strtolower((string) ($columns[0]['name'] ?? '')) === 'email') {
+                        return true;
+                    }
+                }
+                return false;
+            }
+
+            // One row per index: how many columns it has, and whether it's unique.
+            $stmt = $source->prepare(
+                'SELECT INDEX_NAME, COUNT(*) AS columns_in_it, MAX(COLUMN_NAME) AS one_column, MIN(NON_UNIQUE) AS non_unique
+                   FROM INFORMATION_SCHEMA.STATISTICS
+                  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :t
+                  GROUP BY INDEX_NAME'
+            );
+            $stmt->execute(['t' => $table]);
+            foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $index) {
+                if ((int) $index['columns_in_it'] === 1 && (int) $index['non_unique'] === 0
+                    && strtolower((string) $index['one_column']) === 'email') {
+                    return true;
+                }
+            }
+            return false;
+        } catch (\Throwable) {
+            return false;
+        }
     }
 
     /**
