@@ -655,7 +655,8 @@ final class FanaticallyMemberProvisioningTest extends TestCase
         $this->addSourceListing($src, 2, 'Moon FL again', 'https://fans.test/moon');
         $adapter = $this->adapterForSite();
         $options = $this->options(['import_listings' => '1', 'conflict_strategy' => 'overwrite']);
-        $caps    = (new \ReflectionMethod($adapter, 'detectCapabilities'))->invoke($adapter, $src, '');
+        $states  = (new \ReflectionMethod($adapter, 'capabilityStates'))->invoke($adapter, $src, '');
+        $caps    = (new \ReflectionMethod($adapter, 'capabilityFlags'))->invoke(null, $states);
         $state   = (new \ReflectionMethod($adapter, 'readListingTargetState'))->invoke($adapter, $tgt, 'enthusiast_unprefixed', true, false);
         [, , , $matches] = (new \ReflectionMethod($adapter, 'readCustomFieldPlans'))->invoke($adapter, $src, $tgt, '', $options, $state['index']);
 

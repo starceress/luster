@@ -154,6 +154,31 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
     private const RECORDS_NEED_MIGRATION =
         "Luster needs a database update before it can keep track of what it imports from Fanatically, so importing again updates things instead of adding copies. Run the migration page first (Luster needs Migration 115), then import again.";
 
+    /**
+     * The optional parts of a Fanatically database capabilityStates() checks, and how
+     * capabilityRefusal() names one it couldn't check. {p} is the table prefix.
+     */
+    private const CAPABILITY_PARTS = [
+        'listing_categories' => 'a table of listing categories ({p}listing_categories)',
+        'joined_categories'  => 'a table of joined listing categories ({p}joined_categories)',
+        'wishlist'           => 'a Wishlist table ({p}wishlist)',
+        'kim'                => 'a KIM table ({p}kim)',
+        'adoption'           => 'an adoption applications table ({p}adoption_applications)',
+        'pending_update'     => 'queued member updates (the pending_update column in {p}members)',
+        'parent_id'          => 'sub-categories (the parent_id column in {p}categories)',
+        'origins'            => 'the old Listing Admin and Enthusiast numbers (the data_source and ext_listing_id columns in {p}listings)',
+        'fff_ids'            => 'FansFansFans IDs (the fansfansfans_id column in {p}listings)',
+    ];
+
+    /** Starts every Preview note whose number Luster couldn't read (unreadNote()). */
+    private const COULDNT_CHECK = "Couldn't check — ";
+
+    /** unreadNote()'s ending on a row with no numbers. */
+    private const UNREAD_ROW = 'so this row has no numbers';
+
+    /** unreadNote()'s ending on a note that would have had a number. */
+    private const UNREAD_COUNT = "so it can't say how many there are";
+
     /** Shown when the Fanatically listings themselves couldn't be read. */
     private const SOURCE_LISTINGS_UNREADABLE =
         "Luster couldn't read your Fanatically listings, so it couldn't work out their custom fields. Check the connection details and try the import again.";
@@ -332,8 +357,8 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         if ($p !== '') {
             self::assertValidPrefix($p);
         }
-        $rows = [];
-        $caps = $this->detectCapabilities($source, $p);
+        $rows   = [];
+        $states = $this->capabilityStates($source, $p);
 
         if ($this->detectTargetSchema($target) !== 'enthusiast_unprefixed') {
             return new ImportPreview([[
@@ -341,6 +366,16 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                 'warnings' => ["Can't import — " . self::ENTH_LAYOUT_UNSUPPORTED],
             ]], 'fanatically_1x', false);
         }
+
+        // A part Luster couldn't check stops here, the same as in run().
+        $capsRefusal = self::capabilityRefusal($states, $p);
+        if ($capsRefusal !== null) {
+            return new ImportPreview([[
+                'type' => 'Fanatically database', 'found' => 0, 'import' => 0, 'skip' => 0,
+                'warnings' => ["Can't import — " . $capsRefusal],
+            ]], 'fanatically_1x', false);
+        }
+        $caps = self::capabilityFlags($states);
 
         // Which Fanatically site this is, before anything else reads Luster's records.
         $keyRefusal = $this->resolveSourceKey($source, $p, $options);
@@ -407,47 +442,48 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         // ── Data dropped ─────────────────────────────────────────────────
         $droppedNotes = [];
 
+        // A count that can't be read is null, and its note says so instead of
+        // leaving the note out (which would read as "there are none").
         $pendingUpdateCount = 0;
         if ($caps['has_pending_update']) {
-            try {
-                $st = $source->query("SELECT COUNT(*) FROM `{$p}members` WHERE pending_update IS NOT NULL AND pending_update != ''");
-                $pendingUpdateCount = (int) ($st ? $st->fetchColumn() : 0);
-            } catch (\Throwable) {}
+            $pendingUpdateCount = self::previewCount($source, "SELECT COUNT(*) FROM `{$p}members` WHERE pending_update IS NOT NULL AND pending_update != ''");
         }
-        if ($pendingUpdateCount > 0 && !$options->importMembers) {
-            $droppedNotes[] = "Data dropped — {$pendingUpdateCount} member(s) have queued update requests (pending_update). Enable Members to migrate them to the pending updates queue.";
-        }
-
-        $fansCount = 0;
-        try {
-            $st = $source->query("SELECT COUNT(*) FROM `{$p}listings` WHERE fansfansfans_id IS NOT NULL AND fansfansfans_id != ''");
-            $fansCount = (int) ($st ? $st->fetchColumn() : 0);
-        } catch (\Throwable) {}
-        if ($fansCount > 0) {
-            $droppedNotes[] = "Data dropped — {$fansCount} listing(s) have FansFansFans IDs that have no Luster target.";
+        if (!$options->importMembers) {
+            if ($pendingUpdateCount === null) {
+                $droppedNotes[] = self::unreadNote('count the queued update requests (pending_update) in your members', self::UNREAD_COUNT);
+            } elseif ($pendingUpdateCount > 0) {
+                $droppedNotes[] = "Data dropped — {$pendingUpdateCount} member(s) have queued update requests (pending_update). Enable Members to migrate them to the pending updates queue.";
+            }
         }
 
-        $kimZeroCount = 0;
         if ($caps['has_kim'] && $options->importKim) {
-            try {
-                $st = $source->query("SELECT COUNT(*) FROM `{$p}kim` WHERE listing_id = 0 OR listing_id IS NULL");
-                $kimZeroCount = (int) ($st ? $st->fetchColumn() : 0);
-            } catch (\Throwable) {}
-        }
-        if ($kimZeroCount > 0) {
-            $droppedNotes[] = "Data dropped — {$kimZeroCount} KIM entry(ies) with listing_id=0 (collective/unassigned) have no Luster target and will be skipped.";
+            $kimZeroCount = self::previewCount($source, "SELECT COUNT(*) FROM `{$p}kim` WHERE listing_id = 0 OR listing_id IS NULL");
+            if ($kimZeroCount === null) {
+                $droppedNotes[] = self::unreadNote('count the KIM entries with no fanlisting (listing_id=0), which are skipped', self::UNREAD_COUNT);
+            } elseif ($kimZeroCount > 0) {
+                $droppedNotes[] = "Data dropped — {$kimZeroCount} KIM entry(ies) with listing_id=0 (collective/unassigned) have no Luster target and will be skipped.";
+            }
         }
 
         // ── Data transformed ─────────────────────────────────────────────
         $transformedNotes = [];
 
-        $blankPwCount = 0;
+        // Run saves each listing's FansFansFans ID as one of its links (upsertExternalRef()).
+        if ($options->importListings && $caps['has_fff_ids']) {
+            $fansCount = self::previewCount($source, "SELECT COUNT(*) FROM `{$p}listings` WHERE fansfansfans_id IS NOT NULL AND fansfansfans_id != ''");
+            if ($fansCount === null) {
+                $transformedNotes[] = self::unreadNote('count the listings with FansFansFans IDs', self::UNREAD_COUNT);
+            } elseif ($fansCount > 0) {
+                $transformedNotes[] = "Data kept — {$fansCount} listing(s) have FansFansFans IDs. Luster keeps each one with its listing, "
+                    . "though it doesn't show or use them.";
+            }
+        }
+
         if ($options->importMembers) {
-            try {
-                $st = $source->query("SELECT COUNT(*) FROM `{$p}members` WHERE password_hash IS NULL OR password_hash = ''");
-                $blankPwCount = (int) ($st ? $st->fetchColumn() : 0);
-            } catch (\Throwable) {}
-            if ($blankPwCount > 0) {
+            $blankPwCount = self::previewCount($source, "SELECT COUNT(*) FROM `{$p}members` WHERE password_hash IS NULL OR password_hash = ''");
+            if ($blankPwCount === null) {
+                $transformedNotes[] = self::unreadNote('count the members with blank passwords, who have to use forgot-password to log in', self::UNREAD_COUNT);
+            } elseif ($blankPwCount > 0) {
                 $transformedNotes[] = "Data transformed — {$blankPwCount} member(s) have blank passwords and must use forgot-password to log in.";
             }
         }
@@ -456,16 +492,18 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             // Only for showing: what the import saves is read on its own (rebuildOrigins()).
             $originCounts = [];
             try {
-                $st = $source->query(
+                foreach (self::strictRows($source,
                     "SELECT data_source, COUNT(*) AS listings FROM `{$p}listings`
                       WHERE data_source IN ('listing_admin', 'enthusiast') AND ext_listing_id > 0
                       GROUP BY data_source"
-                );
-                foreach ($st ? $st->fetchAll(PDO::FETCH_ASSOC) : [] as $countRow) {
+                ) as $countRow) {
                     $originCounts[(string) $countRow['data_source']] = (int) $countRow['listings'];
                 }
-            } catch (\Throwable) {}
-            $counted = self::originCounts($originCounts, '%d from %s');
+            } catch (\Throwable) {
+                $originCounts = null;
+                $transformedNotes[] = self::unreadNote('count the listings that came into Fanatically from Listing Admin or Enthusiast', self::UNREAD_COUNT);
+            }
+            $counted = $originCounts === null ? '' : self::originCounts($originCounts, '%d from %s');
             if ($counted !== '') {
                 $transformedNotes[] = "Data transformed — listings that came into Fanatically from another script: {$counted}. "
                     . "They're imported as ordinary Luster listings, and Luster saves their old numbers with them, so their old pages work with "
@@ -473,13 +511,11 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             }
         }
 
-        $aflCount = 0;
         if ($options->importListings) {
-            try {
-                $st = $source->query("SELECT COUNT(*) FROM `{$p}listings` WHERE approved_by = 'afl'");
-                $aflCount = (int) ($st ? $st->fetchColumn() : 0);
-            } catch (\Throwable) {}
-            if ($aflCount > 0) {
+            $aflCount = self::previewCount($source, "SELECT COUNT(*) FROM `{$p}listings` WHERE approved_by = 'afl'");
+            if ($aflCount === null) {
+                $transformedNotes[] = self::unreadNote("count the listings approved by 'afl' (which become 'tafl')", self::UNREAD_COUNT);
+            } elseif ($aflCount > 0) {
                 $transformedNotes[] = "Data transformed — {$aflCount} listing(s) have approved_by='afl' which will be mapped to 'tafl'.";
             }
         }
@@ -497,13 +533,11 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             }
         }
 
-        $upcomingJoinedCount = 0;
         if ($options->importJoined) {
-            try {
-                $st = $source->query("SELECT COUNT(*) FROM `{$p}joined` WHERE status = 'upcoming'");
-                $upcomingJoinedCount = (int) ($st ? $st->fetchColumn() : 0);
-            } catch (\Throwable) {}
-            if ($upcomingJoinedCount > 0) {
+            $upcomingJoinedCount = self::previewCount($source, "SELECT COUNT(*) FROM `{$p}joined` WHERE status = 'upcoming'");
+            if ($upcomingJoinedCount === null) {
+                $transformedNotes[] = self::unreadNote("count the joined listings marked 'upcoming' (which come over as active)", self::UNREAD_COUNT);
+            } elseif ($upcomingJoinedCount > 0) {
                 $transformedNotes[] = "Data transformed — {$upcomingJoinedCount} joined listing(s) have status='upcoming'; Luster has no upcoming state so they will be imported as active/approved.";
             }
         }
@@ -515,13 +549,10 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             $conditionalNotes[] = 'Needs decision — categories.parent_id not present; all categories will be imported as top-level.';
         }
 
-        $smtpKeys = 0;
-        try {
-            $st = $source->prepare("SELECT COUNT(*) FROM `{$p}settings` WHERE setting_key LIKE 'smtp_%'");
-            $st->execute();
-            $smtpKeys = (int) $st->fetchColumn();
-        } catch (\Throwable) {}
-        if ($smtpKeys > 0) {
+        $smtpKeys = self::previewCount($source, "SELECT COUNT(*) FROM `{$p}settings` WHERE setting_key LIKE 'smtp_%'");
+        if ($smtpKeys === null) {
+            $conditionalNotes[] = self::unreadNote('check your Fanatically settings for email (SMTP) passwords', "so it can't say whether there are any. They're never imported either way");
+        } elseif ($smtpKeys > 0) {
             $conditionalNotes[] = 'Needs decision — SMTP, admin credentials, and API key found in source settings are excluded from import for security.';
         }
 
@@ -573,15 +604,21 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                     $listRow['warnings'][] = (string) $match['refusal'];
                 }
             }
-            $listRow['import'] = max(0, $listRow['import'] - $refused);
-            $listRow['skip']  += $refused;
+            if (empty($listRow['unread'])) {
+                $listRow['import'] = max(0, $listRow['import'] - $refused);
+                $listRow['skip']  += $refused;
+            }
             // Which listing a shared one takes its fields from (C9), and under Skip
-            // the blanks it fills in (S3). Advice only: a failed read leaves them out.
+            // the blanks it fills in (S3). Advice only: a failed read leaves them out,
+            // and says so.
             try {
-                $st          = $source->query("SELECT * FROM `{$p}listings` ORDER BY id ASC");
-                $listingRows = $st ? $st->fetchAll(PDO::FETCH_ASSOC) : [];
+                $listingRows = self::strictRows($source, "SELECT * FROM `{$p}listings` ORDER BY id ASC");
             } catch (\Throwable) {
                 $listingRows = [];
+                $listRow['warnings'][] = self::unreadNote(
+                    'read the listings themselves',
+                    "so the notes about shared listings, the blanks Skip fills in and the listings' categories are missing"
+                );
             }
             $listRow['warnings'] = array_merge($listRow['warnings'], self::sharedListingNotes($listingMatches, self::listingLabels($listingRows)));
             if ($options->conflictStrategy === 'skip') {
@@ -599,7 +636,16 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             $rows[] = $this->previewTable($source, "{$p}members", 'Members', [
                 'Members are stored centrally in Fanatically and will be split into per-listing tables in Luster.',
             ]);
-            if ($caps['has_pending_update'] && $pendingUpdateCount > 0) {
+            if ($pendingUpdateCount === null) {
+                $rows[] = [
+                    'type'     => 'Pending Member Updates',
+                    'found'    => 0,
+                    'import'   => 0,
+                    'skip'     => 0,
+                    'unread'   => true,
+                    'warnings' => [self::unreadNote('count the queued update requests (pending_update) in your members', self::UNREAD_ROW)],
+                ];
+            } elseif ($caps['has_pending_update'] && $pendingUpdateCount > 0) {
                 $rows[] = [
                     'type'     => 'Pending Member Updates',
                     'found'    => $pendingUpdateCount,
@@ -620,16 +666,21 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             // Same reading of listing_ids the import uses.
             $malformed = 0;
             try {
-                $st = $source->query("SELECT listing_ids FROM `{$p}affiliates`");
-                foreach ($st ? $st->fetchAll(PDO::FETCH_COLUMN) : [] as $rawIds) {
-                    if ($this->parseAffiliateListingIds($rawIds)[0] === 'malformed') {
+                foreach (self::strictRows($source, "SELECT listing_ids FROM `{$p}affiliates`") as $idsRow) {
+                    if ($this->parseAffiliateListingIds($idsRow['listing_ids'] ?? null)[0] === 'malformed') {
                         $malformed++;
                     }
                 }
-            } catch (\Throwable) {}
+            } catch (\Throwable) {
+                // Which ones can't come over is unknown, so the numbers are too.
+                $affRow = self::unreadRow($affRow, "read the affiliates' lists of fanlistings (listing_ids)");
+            }
             if ($malformed > 0) {
-                $affRow['import']    -= $malformed;
-                $affRow['skip']      += $malformed;
+                // An unread row has no numbers to take them from (unreadRow()).
+                if (empty($affRow['unread'])) {
+                    $affRow['import'] -= $malformed;
+                    $affRow['skip']   += $malformed;
+                }
                 $affRow['warnings'][] = $this->malformedAffiliatesNote($malformed, true);
             }
             $rows[] = $affRow;
@@ -861,20 +912,32 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         $this->transactionLeftOpen = false;
         $this->runLockLost         = false;
         $this->runLockLostMessage  = self::RUN_LOCK_LOST;
-        $caps   = $this->detectCapabilities($source, $p);
+        $states = $this->capabilityStates($source, $p);
 
         $targetSchema = $this->detectTargetSchema($target);
 
-        // Refused before anything is written: see ENTH_LAYOUT_UNSUPPORTED.
+        // Refused before anything is written: see ENTH_LAYOUT_UNSUPPORTED. So is a part
+        // of the Fanatically database Luster couldn't check (capabilityStates()), which
+        // is never skipped as if it weren't there.
+        $earlyRefusal = null;
         if ($targetSchema !== 'enthusiast_unprefixed') {
+            $earlyRefusal = ['Database layout', self::ENTH_LAYOUT_UNSUPPORTED];
+        } else {
+            $capsRefusal = self::capabilityRefusal($states, $p);
+            if ($capsRefusal !== null) {
+                $earlyRefusal = ['Fanatically database', $capsRefusal];
+            }
+        }
+        if ($earlyRefusal !== null) {
             if ($options->zipPath !== '' && is_file($options->zipPath)) {
                 @unlink($options->zipPath);
             }
             return new ImportResult(self::withZeroCounts([[
-                'type' => 'Database layout', 'imported' => 0, 'skipped' => 0, 'warnings' => [],
-                'errors' => [self::ENTH_LAYOUT_UNSUPPORTED . ' Nothing was imported.'], 'skipped_items' => [],
+                'type' => $earlyRefusal[0], 'imported' => 0, 'skipped' => 0, 'warnings' => [],
+                'errors' => [$earlyRefusal[1] . ' Nothing was imported.'], 'skipped_items' => [],
             ]]), [], microtime(true) - $start, 'fanatically_1x');
         }
+        $caps = self::capabilityFlags($states);
 
         // Where listings go is read from Luster's own database once, strictly, and
         // every listing's custom-field names are worked out from that (reserved
@@ -2151,6 +2214,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         $warnings      = [];
         $skippedItems  = [];
         $droppedValues = 0;
+        $listingTitles = null; // source listing id => title, read the first time a member has no email
 
         [, , $isOwned] = $this->targetRegistryInfo($targetSchema);
 
@@ -2186,8 +2250,23 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
 
             foreach ($chunk as $mem) {
                 $srcListingId = (int) ($mem['listing_id'] ?? 0);
+
+                // Every Luster member needs an address. One without is listed by its
+                // number and listing, so it can be found in Fanatically.
+                $email = strtolower(trim((string) ($mem['email'] ?? '')));
+                if ($email === '') {
+                    $listingTitles ??= $this->sourceListingTitles($source, $p);
+                    $title          = (string) ($listingTitles[$srcListingId] ?? '');
+                    $skippedItems[] = [
+                        'label'  => 'Member #' . (int) ($mem['id'] ?? 0) . ' on '
+                            . ($title !== '' ? "'{$title}'" : "Fanatically listing #{$srcListingId}"),
+                        'reason' => 'No email address',
+                    ];
+                    continue;
+                }
+
                 if (!isset($listingIdMap[$srcListingId])) {
-                    $skippedItems[] = ['label' => $mem['email'] ?? '?', 'reason' => 'Listing not imported'];
+                    $skippedItems[] = ['label' => $email, 'reason' => 'Listing not imported'];
                     continue;
                 }
 
@@ -2196,18 +2275,13 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                 $storage = $memberStorage[$srcListingId] ?? null;
                 if ($storage === null || !$storage['usable']) {
                     $skippedItems[] = [
-                        'label'  => $mem['email'] ?? '?',
+                        'label'  => $email,
                         'reason' => (string) ($storage['reason'] ?? 'The listing has no member table'),
                     ];
                     continue;
                 }
                 $memberTable = (string) $storage['table'];
                 $columns     = $storage['columns'];
-
-                $email = strtolower(trim((string) ($mem['email'] ?? '')));
-                if ($email === '') {
-                    continue;
-                }
 
                 $approved = (int) ($mem['is_approved'] ?? 1) === 1;
 
@@ -2912,6 +2986,10 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         $codesRow = $this->previewTable($source, "{$p}codes", 'Codes', [
             'Fanatically stores codes in a flat table. Size labels and donor fields will be normalized into lstr_code_sizes and lstr_code_donors.',
         ]);
+        if (!empty($codesRow['unread'])) {
+            // Nothing below has a number to take from.
+            return $codesRow;
+        }
 
         // A failed check isn't a missing column, so it doesn't get that advice.
         try {
@@ -2940,8 +3018,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         $collectiveSkips = 0;
         $unsortable      = [];
         try {
-            $st = $source->query("SELECT id, file_name, size_label FROM `{$p}codes` WHERE listing_id = 0 ORDER BY id");
-            foreach ($st ? $st->fetchAll() : [] as $row) {
+            foreach (self::strictRows($source, "SELECT id, file_name, size_label FROM `{$p}codes` WHERE listing_id = 0 ORDER BY id") as $row) {
                 $collectiveCodes++;
                 $fileName = trim((string) ($row['file_name'] ?? ''));
                 if ($fileName === '') {
@@ -2965,7 +3042,10 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                     $collectiveSkips++;
                 }
             }
-        } catch (\Throwable) {}
+        } catch (\Throwable) {
+            // How many of the codes are collective, and what happens to them, is unknown.
+            return self::unreadRow($codesRow, "read your collective codes (the codes with listing_id 0)");
+        }
 
         if ($collectiveCodes > 0) {
             $codesRow['warnings'][] = "{$collectiveCodes} collective code(s) (Fanatically's \"Collective\") will be imported as collective codes, "
@@ -4003,20 +4083,6 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         $errors       = [];
         $skippedItems = [];
 
-        $existingSet = []; // key → kim member id
-        try {
-            $st = $target->query('SELECT id, fanlisting_id, email FROM lstr_kim_members');
-            foreach ($st ? $st->fetchAll() : [] as $row) {
-                $key = ((int) ($row['fanlisting_id'] ?? 0)) . ':' . strtolower((string) ($row['email'] ?? ''));
-                $existingSet[$key] = (int) $row['id'];
-            }
-        } catch (\Throwable) {}
-
-        $insStmt = $target->prepare(
-            'INSERT INTO lstr_kim_members (fanlisting_id, name, email, url, password, pending, added_at)
-             VALUES (:fid, :name, :email, :url, :password, :pending, :added_at)'
-        );
-
         try {
             $st   = $source->query("SELECT * FROM `{$p}kim` ORDER BY id ASC");
             $rows = $st ? $st->fetchAll() : [];
@@ -4026,6 +4092,27 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                 'errors' => ['Could not read KIM entries: ' . $e->getMessage()], 'skipped_items' => [],
             ];
         }
+
+        // Luster's KIM list, read strictly: taken as empty, everyone already on it
+        // would be added again. Every entry read counts as not imported.
+        $existingSet = []; // key → kim member id
+        try {
+            foreach (self::strictRows($target, 'SELECT id, fanlisting_id, email FROM lstr_kim_members') as $row) {
+                $key = ((int) ($row['fanlisting_id'] ?? 0)) . ':' . strtolower((string) ($row['email'] ?? ''));
+                $existingSet[$key] = (int) $row['id'];
+            }
+        } catch (\Throwable $e) {
+            return self::countedRow('KIM List', count($rows), 0, 0, 0, [
+                'warnings'      => [],
+                'errors'        => ["Luster couldn't read its KIM list (" . $e->getMessage() . '), so no KIM entries were imported. Try the import again.'],
+                'skipped_items' => [],
+            ]);
+        }
+
+        $insStmt = $target->prepare(
+            'INSERT INTO lstr_kim_members (fanlisting_id, name, email, url, password, pending, added_at)
+             VALUES (:fid, :name, :email, :url, :password, :pending, :added_at)'
+        );
 
         // Luster's KIM list has no notes field. Every entry's note is listed on the
         // results page (and in its downloadable report) instead, whether or not the
@@ -5292,39 +5379,53 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
     // -----------------------------------------------------------------------
 
     /**
-     * @return array{has_listing_categories:bool,has_joined_categories:bool,has_wishlist:bool,has_kim:bool,has_adoption:bool,has_pending_update:bool,no_parent_id:bool,has_origins:bool}
+     * Whether each optional part of the Fanatically database is there: 'present',
+     * 'absent', or 'unreadable' when the check itself failed. A failed check is
+     * never taken as "absent", which would skip that part's Preview row and Run step
+     * without a word. capabilityRefusal() stops the import on any unreadable one,
+     * and only then does capabilityFlags() turn the answers into yes/no.
+     *
+     * @return array<string, 'present'|'absent'|'unreadable'> keyed by self::CAPABILITY_PARTS
      */
-    private function detectCapabilities(PDO $source, string $p): array
+    private function capabilityStates(PDO $source, string $p): array
     {
-        $tableExists = function (string $table) use ($source): bool {
+        $tableState = function (string $table) use ($source): string {
             try {
                 $driver = $source->getAttribute(PDO::ATTR_DRIVER_NAME);
                 if ($driver === 'sqlite') {
                     $st = $source->prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=:t");
-                    $st->execute(['t' => $table]);
-                    return $st->fetchColumn() !== false;
+                    if ($st === false || !$st->execute(['t' => $table])) {
+                        return 'unreadable';
+                    }
+                    return $st->fetchColumn() !== false ? 'present' : 'absent';
                 }
                 $st = $source->query("SHOW TABLES LIKE '{$table}'");
-                return $st && $st->fetchColumn() !== false;
+                if ($st === false) {
+                    return 'unreadable';
+                }
+                return $st->fetchColumn() !== false ? 'present' : 'absent';
             } catch (\Throwable) {
-                return false;
+                return 'unreadable';
             }
         };
 
-        $columnExists = function (string $table, string $column) use ($source): bool {
+        $columnState = function (string $table, string $column) use ($source): string {
             try {
                 $driver = $source->getAttribute(PDO::ATTR_DRIVER_NAME);
                 if ($driver === 'sqlite') {
                     $st = $source->query("PRAGMA table_info(`{$table}`)");
-                    foreach ($st ? $st->fetchAll() : [] as $row) {
+                    if ($st === false) {
+                        return 'unreadable';
+                    }
+                    foreach ($st->fetchAll() as $row) {
                         if (($row['name'] ?? '') === $column) {
-                            return true;
+                            return 'present';
                         }
                     }
-                    return false;
+                    return 'absent';
                 }
                 if (!preg_match('/^[A-Za-z0-9_]+$/', $table) || !preg_match('/^[A-Za-z0-9_]+$/', $column)) {
-                    return false;
+                    return 'unreadable';
                 }
                 $st = $source->prepare(
                     'SELECT 1
@@ -5334,24 +5435,84 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                        AND COLUMN_NAME = :column
                      LIMIT 1'
                 );
-                $st->execute(['table' => $table, 'column' => $column]);
-                return $st->fetchColumn() !== false;
+                if ($st === false || !$st->execute(['table' => $table, 'column' => $column])) {
+                    return 'unreadable';
+                }
+                return $st->fetchColumn() !== false ? 'present' : 'absent';
             } catch (\Throwable) {
-                return false;
+                return 'unreadable';
             }
         };
 
+        // Which script a listing came into Fanatically from, and its number there.
+        // Without both, the old numbers aren't touched (rebuildOrigins()).
+        $origins = $columnState("{$p}listings", 'data_source');
+        if ($origins === 'present') {
+            $origins = $columnState("{$p}listings", 'ext_listing_id');
+        }
+
         return [
-            'has_listing_categories' => $tableExists("{$p}listing_categories"),
-            'has_joined_categories'  => $tableExists("{$p}joined_categories"),
-            'has_wishlist'           => $tableExists("{$p}wishlist"),
-            'has_kim'                => $tableExists("{$p}kim"),
-            'has_adoption'           => $tableExists("{$p}adoption_applications"),
-            'has_pending_update'     => $columnExists("{$p}members", 'pending_update'),
-            'no_parent_id'           => !$columnExists("{$p}categories", 'parent_id'),
-            // Which script a listing came into Fanatically from, and its number
-            // there. Without both, the old numbers aren't touched (rebuildOrigins()).
-            'has_origins'            => $columnExists("{$p}listings", 'data_source') && $columnExists("{$p}listings", 'ext_listing_id'),
+            'listing_categories' => $tableState("{$p}listing_categories"),
+            'joined_categories'  => $tableState("{$p}joined_categories"),
+            'wishlist'           => $tableState("{$p}wishlist"),
+            'kim'                => $tableState("{$p}kim"),
+            'adoption'           => $tableState("{$p}adoption_applications"),
+            'pending_update'     => $columnState("{$p}members", 'pending_update'),
+            'parent_id'          => $columnState("{$p}categories", 'parent_id'),
+            'origins'            => $origins,
+            'fff_ids'            => $columnState("{$p}listings", 'fansfansfans_id'),
+        ];
+    }
+
+    /**
+     * Why the import can't go on when an optional part couldn't be checked, naming
+     * each one, or null when every part was answered.
+     *
+     * @param array<string, string> $states capabilityStates()
+     */
+    private static function capabilityRefusal(array $states, string $p): ?string
+    {
+        $parts = [];
+        foreach (self::CAPABILITY_PARTS as $part => $description) {
+            if (($states[$part] ?? 'unreadable') === 'unreadable') {
+                $parts[] = str_replace('{p}', $p, $description);
+            }
+        }
+        if ($parts === []) {
+            return null;
+        }
+        $last  = array_pop($parts);
+        $named = $parts === [] ? $last : implode(', ', $parts) . ' or ' . $last;
+
+        return "Luster couldn't check whether your Fanatically database has {$named}, so it can't tell what there is to import. "
+            . 'Check that the connection still works and try again.';
+    }
+
+    /**
+     * The yes/no answers the import steps read. Only for answers capabilityRefusal()
+     * passed: an unreadable part has no yes or no, so it throws.
+     *
+     * @param array<string, string> $states capabilityStates()
+     * @return array{has_listing_categories:bool,has_joined_categories:bool,has_wishlist:bool,has_kim:bool,has_adoption:bool,has_pending_update:bool,no_parent_id:bool,has_origins:bool,has_fff_ids:bool}
+     */
+    private static function capabilityFlags(array $states): array
+    {
+        foreach (array_keys(self::CAPABILITY_PARTS) as $part) {
+            if (!in_array($states[$part] ?? null, ['present', 'absent'], true)) {
+                throw new \LogicException("The {$part} check has no answer; capabilityRefusal() comes first.");
+            }
+        }
+
+        return [
+            'has_listing_categories' => $states['listing_categories'] === 'present',
+            'has_joined_categories'  => $states['joined_categories'] === 'present',
+            'has_wishlist'           => $states['wishlist'] === 'present',
+            'has_kim'                => $states['kim'] === 'present',
+            'has_adoption'           => $states['adoption'] === 'present',
+            'has_pending_update'     => $states['pending_update'] === 'present',
+            'no_parent_id'           => $states['parent_id'] === 'absent',
+            'has_origins'            => $states['origins'] === 'present',
+            'has_fff_ids'            => $states['fff_ids'] === 'present',
         ];
     }
 
@@ -9234,15 +9395,63 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         return $warns;
     }
 
-    /** @return array{type:string,found:int,import:int,skip:int,warnings:string[]} */
+    /**
+     * A Preview row counting a whole table. When the count can't be read, the row
+     * has no numbers and says so (unreadRow()), so it never reads as "nothing to import".
+     *
+     * @return array{type:string,found:int,import:int,skip:int,warnings:string[],unread?:true}
+     */
     private function previewTable(PDO $source, string $table, string $label, array $warnings = []): array
     {
-        try {
-            $st    = $source->query("SELECT COUNT(*) FROM `{$table}`");
-            $found = (int) ($st ? $st->fetchColumn() : 0);
-        } catch (\Throwable) {
-            $found = 0;
+        $row   = ['type' => $label, 'found' => 0, 'import' => 0, 'skip' => 0, 'warnings' => $warnings];
+        $found = self::previewCount($source, "SELECT COUNT(*) FROM `{$table}`");
+        if ($found === null) {
+            return self::unreadRow($row, "read {$table}");
         }
-        return ['type' => $label, 'found' => $found, 'import' => $found, 'skip' => 0, 'warnings' => $warnings];
+        $row['found']  = $found;
+        $row['import'] = $found;
+        return $row;
+    }
+
+    /** A Preview count, or null when it couldn't be read (never 0 for "couldn't"). */
+    private static function previewCount(PDO $source, string $sql): ?int
+    {
+        try {
+            $st = $source->query($sql);
+            if ($st === false) {
+                return null;
+            }
+            $count = $st->fetchColumn();
+            return $count === false ? null : (int) $count;
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    /**
+     * A Preview note for something Luster couldn't read: "Couldn't check — Luster
+     * couldn't <what>, <so>." $so says what's missing because of it: UNREAD_ROW on
+     * a row with no numbers, UNREAD_COUNT on a note that would have had one.
+     */
+    private static function unreadNote(string $what, string $so): string
+    {
+        return self::COULDNT_CHECK . "Luster couldn't {$what}, {$so}. The import reads it again, and its results say if it still can't.";
+    }
+
+    /**
+     * $row with no numbers, marked 'unread' (the Preview shows "?" for each), and a
+     * note saying what Luster couldn't read.
+     *
+     * @param array{type:string,found:int,import:int,skip:int,warnings:string[]} $row
+     * @return array{type:string,found:int,import:int,skip:int,warnings:string[],unread:true}
+     */
+    private static function unreadRow(array $row, string $what): array
+    {
+        $row['found']      = 0;
+        $row['import']     = 0;
+        $row['skip']       = 0;
+        $row['unread']     = true;
+        $row['warnings'][] = self::unreadNote($what, self::UNREAD_ROW);
+        return $row;
     }
 }

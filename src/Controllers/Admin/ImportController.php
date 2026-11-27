@@ -1222,12 +1222,7 @@ final class ImportController extends AdminController
             return Response::redirect($this->app->getBaseUrl() . '/admin/import');
         }
 
-        $text = $result->toText();
-        header('Content-Type: text/plain; charset=UTF-8');
-        header('Content-Disposition: attachment; filename="luster-import-report.txt"');
-        header('Content-Length: ' . strlen($text));
-        echo $text;
-        exit();
+        return Response::download($result->toText(), 'luster-import-report.txt', 'text/plain; charset=UTF-8');
     }
 
     // -----------------------------------------------------------------------

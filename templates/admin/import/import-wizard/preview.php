@@ -91,6 +91,8 @@ $src = View::e($source);
     $totalFound  = (int) array_sum(array_column($preview->rows, 'found'));
     $totalImport = $preview->totalToImport();
     $totalSkip   = (int) array_sum(array_column($preview->rows, 'skip'));
+    // A row Luster couldn't count has no numbers ("?"), so the totals leave it out.
+    $anyUnread   = in_array(true, array_column($preview->rows, 'unread'), true);
   ?>
 
 
@@ -101,7 +103,13 @@ $src = View::e($source);
         <span class="stat-label">Found</span>
       </div>
       <div class="stat-value"><?= number_format($totalFound) ?></div>
-      <div class="stat-pills"><span class="badge badge-inactive">Rows found in the old data</span></div>
+      <div class="stat-pills">
+        <?php if ($anyUnread): ?>
+          <span class="badge badge-pending">Some counts couldn't be read, see the notes</span>
+        <?php else: ?>
+          <span class="badge badge-inactive">Rows found in the old data</span>
+        <?php endif; ?>
+      </div>
     </div>
     <div class="stat-card">
       <div class="stat-header">
@@ -110,7 +118,9 @@ $src = View::e($source);
       </div>
       <div class="stat-value"><?= number_format($totalImport) ?></div>
       <div class="stat-pills">
-        <?php if ($totalFound > 0): ?>
+        <?php if ($anyUnread): ?>
+          <span class="badge badge-pending">Not counting the rows marked ?</span>
+        <?php elseif ($totalFound > 0): ?>
           <span class="badge badge-current"><?= number_format(round($totalImport / $totalFound * 100)) ?>% will be added or updated</span>
         <?php else: ?>
           <span class="badge badge-inactive">Nothing to import</span>
@@ -124,7 +134,9 @@ $src = View::e($source);
       </div>
       <div class="stat-value"><?= number_format($totalSkip) ?></div>
       <div class="stat-pills">
-        <?php if ($totalSkip > 0): ?>
+        <?php if ($anyUnread): ?>
+          <span class="badge badge-pending">Not counting the rows marked ?</span>
+        <?php elseif ($totalSkip > 0): ?>
           <span class="badge badge-pending">Already in Luster, or see notes</span>
         <?php else: ?>
           <span class="badge badge-current">None</span>
@@ -228,9 +240,15 @@ $src = View::e($source);
           <?php foreach ($preview->rows as $row): ?>
           <tr>
             <td style="font-weight:600"><?= View::e($row['type']) ?></td>
+            <?php if (!empty($row['unread'])): ?>
+            <td><span class="text-dim">?</span></td>
+            <td><span class="text-dim">?</span></td>
+            <td><span class="text-dim">?</span></td>
+            <?php else: ?>
             <td><?= (int)$row['found']  === 0 ? '<span class="text-dim">' . number_format($row['found'])  . '</span>' : number_format($row['found']) ?></td>
             <td><?= (int)$row['import'] === 0 ? '<span class="text-dim">' . number_format($row['import']) . '</span>' : number_format($row['import']) ?></td>
             <td><?= (int)$row['skip']   === 0 ? '<span class="text-dim">' . number_format($row['skip'])   . '</span>' : number_format($row['skip']) ?></td>
+            <?php endif; ?>
             <td class="table-cell-notes">
               <span class="text-muted"><?= implode('<br>', array_map([View::class, 'e'], $row['warnings'])) ?: '&mdash;' ?></span>
             </td>
@@ -241,7 +259,7 @@ $src = View::e($source);
     </div>
     <div class="card-body"><div class="callout callout-warn">
       <?= View::icon('alert') ?>
-      <span>Running the import will write <strong><?= number_format($totalImport) ?> record(s)</strong> to Luster. The old source files and old database are not modified.</span>
+      <span>Running the import will write <strong><?= number_format($totalImport) ?> record(s)</strong> to Luster<?= $anyUnread ? ', plus whatever is in the rows marked ? (Luster couldn\'t count those)' : '' ?>. The old source files and old database are not modified.</span>
     </div></div>
 
     <form id="js-import-run-form" method="POST" action="<?= $b ?>/admin/import/<?= $src ?>/run">

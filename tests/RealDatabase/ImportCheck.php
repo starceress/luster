@@ -54,6 +54,7 @@ final class ImportCheck
         self::sqlDumps($report, $site);
         self::importMembers($report, $site);
         self::fanatically($report, $server, $site);
+        self::fanaticallyChecks($report, $server, $site);
         self::fanaticallyBridge($report, $site);
         self::fanaticallyTemplates($report, $server, $site);
         self::fanaticallyOrigins($report, $server, $site);
@@ -886,6 +887,56 @@ final class ImportCheck
      * stays), and never blanks one Fanatically can't give. A listing with no
      * settings row gets one for its picture.
      */
+    /**
+     * Fanatically's optional parts (KIM, Wishlist, queued updates and so on) checked on
+     * a real server, where they're asked with SHOW TABLES and INFORMATION_SCHEMA, not
+     * SQLite's own tables. Every part gets an answer, and a check the server refuses
+     * stops the Preview and Run, naming the part, instead of skipping it.
+     */
+    private static function fanaticallyChecks(Report $report, DatabaseServer $server, LusterSite $site): void
+    {
+        $database = $server->createDatabase('fnsourced');
+        LegacyTables::fanatically($server->connect($database), 'd');
+        $options = ImportOptions::fromPost([
+            'source' => 'fanatically', 'conflict_strategy' => 'skip', 'fn_table_prefix' => 'fanatic_',
+            'import_listings' => '1', 'import_members' => '1', 'import_wishlist' => '1', 'fn_import_adoption' => '1',
+        ]);
+        $target  = $site->luster()->pdo();
+        $adapter = new FanaticallyImportSource($site->root . '/public');
+        $notes   = static fn(array $rows): array => array_merge(...array_map(static fn(array $row): array => $row['warnings'], $rows));
+
+        $rows  = $adapter->preview($server->connect($database), $target, $options)->rows;
+        $types = array_column($rows, 'type');
+        $report->check('Fanatically checks: every optional part gets an answer', !in_array('Fanatically database', $types, true), implode("\n", $notes($rows)));
+        $report->check('Fanatically checks: its Wishlist and adoption tables are found', in_array('Wishlist', $types, true) && in_array('Adoption Applications', $types, true), implode(', ', $types));
+        $unread = array_filter($notes($rows), static fn(string $note): bool => str_starts_with($note, "Couldn't check"));
+        $report->check('Fanatically checks: every Preview count is read', $unread === [] && !in_array(true, array_column($rows, 'unread'), true), implode("\n", $unread));
+
+        // The server refuses the column checks: queued updates can't be checked.
+        /** @var HookedPdo $refusing */
+        $refusing = $server->connect($database, HookedPdo::class);
+        $refusing->beforeStatement = static function (string $sql): void {
+            if (str_contains($sql, 'INFORMATION_SCHEMA.COLUMNS')) {
+                throw new \PDOException('Refused for the check');
+            }
+        };
+        $rows = $adapter->preview($refusing, $target, $options)->rows;
+        $report->check(
+            'Fanatically checks: a check the server refuses stops the Preview, naming the part',
+            count($rows) === 1 && $rows[0]['type'] === 'Fanatically database'
+                && str_contains($rows[0]['warnings'][0] ?? '', 'queued member updates (the pending_update column in fanatic_members)'),
+            implode("\n", $notes($rows))
+        );
+        $listingsBefore = (int) $site->value('SELECT COUNT(*) FROM owned');
+        $result = $adapter->run($refusing, $target, $options);
+        $report->check(
+            'Fanatically checks: and stops Run before anything is written',
+            count($result->rows) === 1 && $result->rows[0]['type'] === 'Fanatically database'
+                && (int) $site->value('SELECT COUNT(*) FROM owned') === $listingsBefore,
+            $result->toText()
+        );
+    }
+
     private static function fanaticallyPictures(
         Report $report,
         LusterSite $site,
