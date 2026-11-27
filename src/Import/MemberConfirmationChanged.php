@@ -17,7 +17,7 @@ use RuntimeException;
  * The import's Preview listed the listings a tick covers, and they've changed since. A
  * yes only covers what was shown, so the owner goes back to look again.
  */
-final class MemberConfirmationChanged extends RuntimeException
+final class MemberConfirmationChanged extends RuntimeException implements SafeMessage
 {
     public function __construct()
     {

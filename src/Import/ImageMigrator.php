@@ -539,7 +539,13 @@ final class ImageMigrator
      */
     private function ensureDir(string $subDir): string
     {
-        return \Luster\Core\UploadDirectoryGuard::ensure($this->uploadsBase . '/' . $subDir);
+        try {
+            return \Luster\Core\UploadDirectoryGuard::ensure($this->uploadsBase . '/' . $subDir);
+        } catch (\RuntimeException $e) {
+            // The guard's own message names the folder's full server path, which an
+            // import's results never show: they name it from the uploads folder.
+            throw new ImportFailure("Luster couldn't make its uploads/{$subDir} folder", $e);
+        }
     }
 
     /**

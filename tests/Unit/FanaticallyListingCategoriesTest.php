@@ -6,6 +6,7 @@ namespace Luster\Tests\Unit;
 
 use Luster\Import\ImportResult;
 use Luster\Tests\Unit\Support\FanaticallyImportFixture;
+use Luster\Tests\Unit\Support\ImportErrorText;
 use Luster\Tests\Unit\Support\TracingPdo;
 use PDO;
 use PHPUnit\Framework\TestCase;
@@ -319,9 +320,9 @@ final class FanaticallyListingCategoriesTest extends TestCase
         $src->failOn = null;
 
         self::assertSame([
-            "Luster couldn't read which categories your Fanatically listings are in (Simulated failure for: SELECT listing_id, category_id FROM `listing_categories`), "
+            "Luster couldn't read which categories your Fanatically listings are in (" . ImportErrorText::DATABASE . '), '
                 . "so no listing's categories were changed. Import again to update them.",
-        ], $row['errors']);
+        ], ImportErrorText::blanked($row['errors']));
         self::assertSame([['Mine'], ['Mine'], 'Mine'], self::categoriesOf($tgt, $moon));
     }
 
@@ -420,9 +421,9 @@ final class FanaticallyListingCategoriesTest extends TestCase
         $src->failOn = null;
 
         self::assertSame([
-            "Listing 'Moon': Luster couldn't check one of its categories in Fanatically (Simulated failure for: SELECT id FROM `categories`), "
+            "Listing 'Moon': Luster couldn't check one of its categories in Fanatically (" . ImportErrorText::DATABASE . '), '
                 . "so they weren't changed. Import again to update them.",
-        ], $row['errors']);
+        ], ImportErrorText::blanked($row['errors']));
         self::assertSame([['Mine'], ['Mine'], 'Mine'], self::categoriesOf($tgt, $moon));
     }
 
@@ -534,9 +535,9 @@ final class FanaticallyListingCategoriesTest extends TestCase
         $tgt->failOn = null;
 
         self::assertSame([
-            "Listing 'Moon': Luster couldn't save its categories (Simulated failure for: UPDATE `owned` SET `catid` = :c0, `category_id` = :c1 WHERE `listingid` = :id), "
+            "Listing 'Moon': Luster couldn't save its categories (" . ImportErrorText::DATABASE . '), '
                 . "so they're as they were. Import again to update them.",
-        ], $row['errors']);
+        ], ImportErrorText::blanked($row['errors']));
         self::assertSame([['Mine'], ['Mine'], 'Mine'], self::categoriesOf($tgt, $moon));
     }
 
@@ -555,9 +556,9 @@ final class FanaticallyListingCategoriesTest extends TestCase
         $tgt->failWhen = null;
 
         self::assertSame([
-            "Listing 'Moon': Luster couldn't save its categories (Simulated failure for: INSERT INTO lstr_listing_categories (fanlisting_id, category_id) VALUES (:fid, :cid)), "
+            "Listing 'Moon': Luster couldn't save its categories (" . ImportErrorText::DATABASE . '), '
                 . "and couldn't put them back as they were. Check its categories in Luster, then import again.",
-        ], $row['errors']);
+        ], ImportErrorText::blanked($row['errors']));
         self::assertSame([[], ['Mine'], 'Mine'], self::categoriesOf($tgt, $moon), 'What the message warns about');
     }
 

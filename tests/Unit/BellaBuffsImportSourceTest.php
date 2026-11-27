@@ -12,6 +12,7 @@ use Luster\Import\ImportOptions;
 use Luster\Import\ImportResult;
 use Luster\Support\MemberAddressLock;
 use Luster\Tests\Unit\Support\RunsLockedImports;
+use Luster\Tests\Unit\Support\ImportErrorText;
 use Luster\Tests\Unit\Support\SqliteNamedLocks;
 use Luster\Tests\Unit\Support\TracingPdo;
 use PDO;
@@ -1069,5 +1070,21 @@ final class BellaBuffsImportSourceTest extends TestCase
 
         $this->assertSame([[], 1], [$approved['errors'], $approved['imported']]);
         $this->assertSame('', $pdo->query("SELECT oldfield FROM keptfl WHERE email = 'first@example.test'")->fetchColumn());
+    }
+
+    // -----------------------------------------------------------------------
+    // Error text (unit 7-2a)
+    // -----------------------------------------------------------------------
+
+    public function testAFailedSaveLeavesNoServerDetailsInTheResults(): void
+    {
+        [$pdo, $options] = $this->lockedBbSite();
+        // A real server's error can name the database, the user, the host and a path.
+        ImportErrorText::plant($pdo, '/^INSERT INTO `testfl`/');
+
+        $text = $this->runLocked(new BellaBuffsImportSource(), $pdo, $pdo, $options)->toText();
+
+        $this->assertSame([], ImportErrorText::serverDetailsIn($text), $text);
+        $this->assertStringContainsString('first@example.test: ' . ImportErrorText::PLANTED, $text);
     }
 }

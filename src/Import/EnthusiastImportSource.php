@@ -99,7 +99,7 @@ final class EnthusiastImportSource implements ImportSourceInterface, WritesMembe
             $this->openConnection($credentials);
             return null;
         } catch (\Throwable $e) {
-            return $e->getMessage();
+            return ImportError::message($e);
         }
     }
 
@@ -555,7 +555,7 @@ final class EnthusiastImportSource implements ImportSourceInterface, WritesMembe
         } catch (\Throwable $e) {
             return [
                 'row'   => ['type' => 'Categories', 'imported' => 0, 'skipped' => 0,
-                            'warnings' => [], 'errors' => ['Could not read source categories: ' . $e->getMessage()],
+                            'warnings' => [], 'errors' => ['Could not read source categories: ' . ImportError::detail($e)],
                             'skipped_items' => []],
                 'idMap' => [],
             ];
@@ -629,7 +629,7 @@ final class EnthusiastImportSource implements ImportSourceInterface, WritesMembe
                            ->execute(['source' => $catSource, 'id' => $existId]);
                     $skipped++;
                 } catch (\Throwable $e) {
-                    $errors[] = "Category '{$name}': " . $e->getMessage();
+                    $errors[] = "Category '{$name}': " . ImportError::detail($e);
                 }
                 continue;
             }
@@ -657,7 +657,7 @@ final class EnthusiastImportSource implements ImportSourceInterface, WritesMembe
                 $existingNames['any:' . strtolower($name)] = $newId;
                 $imported++;
             } catch (\Throwable $e) {
-                $errors[] = "Category '{$name}': " . $e->getMessage();
+                $errors[] = "Category '{$name}': " . ImportError::detail($e);
             }
         }
 
@@ -785,7 +785,7 @@ final class EnthusiastImportSource implements ImportSourceInterface, WritesMembe
         } catch (\Throwable $e) {
             return [
                 'row' => ['type' => 'Affiliates', 'imported' => 0, 'skipped' => 0, 'warnings' => [],
-                          'errors' => ['Could not read source affiliates: ' . $e->getMessage()],
+                          'errors' => ['Could not read source affiliates: ' . ImportError::detail($e)],
                           'image_copied' => 0, 'image_skipped' => 0, 'image_errors' => [],
                           'skipped_items' => []],
                 'imageMap' => [],
@@ -865,7 +865,7 @@ final class EnthusiastImportSource implements ImportSourceInterface, WritesMembe
                     }
                     $skipped++;
                 } catch (\Throwable $e) {
-                    $errors[] = "Affiliate '{$url}': " . $e->getMessage();
+                    $errors[] = "Affiliate '{$url}': " . ImportError::detail($e);
                 }
                 continue;
             }
@@ -901,7 +901,7 @@ final class EnthusiastImportSource implements ImportSourceInterface, WritesMembe
                     ];
                 }
             } catch (\Throwable $e) {
-                $errors[] = "Affiliate '{$url}': " . $e->getMessage();
+                $errors[] = "Affiliate '{$url}': " . ImportError::detail($e);
             }
         }
 
@@ -960,7 +960,7 @@ final class EnthusiastImportSource implements ImportSourceInterface, WritesMembe
                 $catLoadError = null;
                 break;
             } catch (\Throwable $e) {
-                $catLoadError = $e->getMessage();
+                $catLoadError = ImportError::detail($e);
             }
         }
         if ($catLoadError !== null) {
@@ -993,7 +993,7 @@ final class EnthusiastImportSource implements ImportSourceInterface, WritesMembe
         } catch (\Throwable $e) {
             return [
                 'row' => ['type' => 'Joined listings', 'imported' => 0, 'skipped' => 0,
-                          'warnings' => [], 'errors' => ['Could not read source joined: ' . $e->getMessage()],
+                          'warnings' => [], 'errors' => ['Could not read source joined: ' . ImportError::detail($e)],
                           'image_copied' => 0, 'image_skipped' => 0, 'image_errors' => [],
                           'skipped_items' => []],
                 'imageMap' => [],
@@ -1094,7 +1094,7 @@ final class EnthusiastImportSource implements ImportSourceInterface, WritesMembe
                     ]);
                     $skipped++;
                 } catch (\Throwable $e) {
-                    $errors[] = "Joined '{$url}': " . $e->getMessage();
+                    $errors[] = "Joined '{$url}': " . ImportError::detail($e);
                 }
                 continue;
             }
@@ -1167,7 +1167,7 @@ final class EnthusiastImportSource implements ImportSourceInterface, WritesMembe
                     ];
                 }
             } catch (\Throwable $e) {
-                $errors[] = "Joined '{$url}': " . $e->getMessage();
+                $errors[] = "Joined '{$url}': " . ImportError::detail($e);
             }
         }
 
@@ -1214,7 +1214,7 @@ final class EnthusiastImportSource implements ImportSourceInterface, WritesMembe
         } catch (\Throwable $e) {
             return [
                 'row' => ['type' => 'Listing settings', 'imported' => 0, 'skipped' => 0,
-                          'warnings' => [], 'errors' => ['Could not read source listings: ' . $e->getMessage()],
+                          'warnings' => [], 'errors' => ['Could not read source listings: ' . ImportError::detail($e)],
                           'image_copied' => 0, 'image_skipped' => 0, 'image_errors' => [],
                           'skipped_items' => []],
                 'imageMap' => [],
@@ -1433,7 +1433,7 @@ final class EnthusiastImportSource implements ImportSourceInterface, WritesMembe
                     ];
                 }
             } catch (\Throwable $e) {
-                $errors[] = "Listing #{$listingId} (target #{$targetListingId}): " . $e->getMessage();
+                $errors[] = "Listing #{$listingId} (target #{$targetListingId}): " . ImportError::detail($e);
             }
         }
 
@@ -1482,7 +1482,7 @@ final class EnthusiastImportSource implements ImportSourceInterface, WritesMembe
             $srcRows = $stmt->fetchAll();
         } catch (\Throwable $e) {
             return ['type' => 'Email templates', 'imported' => 0, 'skipped' => 0,
-                    'warnings' => [], 'errors' => ['Could not read source listings: ' . $e->getMessage()],
+                    'warnings' => [], 'errors' => ['Could not read source listings: ' . ImportError::detail($e)],
                     'skipped_items' => []];
         }
 
@@ -1599,7 +1599,7 @@ final class EnthusiastImportSource implements ImportSourceInterface, WritesMembe
                         $imported++;
                     }
                 } catch (\Throwable $e) {
-                    $errors[] = "Template listing#{$listingId} (target#{$targetListingId})/{$lstrType}: " . $e->getMessage();
+                    $errors[] = "Template listing#{$listingId} (target#{$targetListingId})/{$lstrType}: " . ImportError::detail($e);
                 }
             }
         }
@@ -1710,7 +1710,7 @@ final class EnthusiastImportSource implements ImportSourceInterface, WritesMembe
                     $updateStmt->execute(['name' => $name, 'subject' => $subject, 'body' => $body]);
                     $skipped++;
                 } catch (\Throwable $e) {
-                    $errors[] = "Saved template '{$name}': " . $e->getMessage();
+                    $errors[] = "Saved template '{$name}': " . ImportError::detail($e);
                 }
                 continue;
             }
@@ -1720,7 +1720,7 @@ final class EnthusiastImportSource implements ImportSourceInterface, WritesMembe
                 $existingNames[$name] = true;
                 $imported++;
             } catch (\Throwable $e) {
-                $errors[] = "Saved template '{$name}': " . $e->getMessage();
+                $errors[] = "Saved template '{$name}': " . ImportError::detail($e);
             }
         }
 
@@ -1771,7 +1771,7 @@ final class EnthusiastImportSource implements ImportSourceInterface, WritesMembe
             $srcRows = $stmt->fetchAll();
         } catch (\Throwable $e) {
             return ['type' => 'Owned listings', 'imported' => 0, 'skipped' => 0,
-                    'warnings' => [], 'errors' => ['Could not read source listings: ' . $e->getMessage()],
+                    'warnings' => [], 'errors' => ['Could not read source listings: ' . ImportError::detail($e)],
                     'skipped_items' => []];
         }
 
@@ -1788,14 +1788,14 @@ final class EnthusiastImportSource implements ImportSourceInterface, WritesMembe
                 try {
                     $target->exec("ALTER TABLE `owned` ADD COLUMN `category_id` INT UNSIGNED NULL");
                 } catch (\Throwable $e) {
-                    $warnings[] = 'Schema bootstrap (category_id): ' . $e->getMessage();
+                    $warnings[] = 'Schema bootstrap (category_id): ' . ImportError::detail($e);
                 }
             }
             if (!$this->tableHasColumn($target, 'owned', 'opened')) {
                 try {
                     $target->exec("ALTER TABLE `owned` ADD COLUMN `opened` DATE NULL");
                 } catch (\Throwable $e) {
-                    $warnings[] = 'Schema bootstrap (opened): ' . $e->getMessage();
+                    $warnings[] = 'Schema bootstrap (opened): ' . ImportError::detail($e);
                 }
             }
             try {
@@ -1807,7 +1807,7 @@ final class EnthusiastImportSource implements ImportSourceInterface, WritesMembe
                     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
                 );
             } catch (\Throwable $e) {
-                $warnings[] = 'Schema bootstrap (lstr_listing_categories): ' . $e->getMessage();
+                $warnings[] = 'Schema bootstrap (lstr_listing_categories): ' . ImportError::detail($e);
             }
         }
 
@@ -1841,7 +1841,7 @@ final class EnthusiastImportSource implements ImportSourceInterface, WritesMembe
         } catch (\RuntimeException $e) {
             return [
                 'type' => 'Owned listings', 'imported' => 0, 'skipped' => 0,
-                'warnings' => [], 'errors' => ["Could not read Luster's listing table: " . $e->getMessage()],
+                'warnings' => [], 'errors' => ["Could not read Luster's listing table: " . ImportError::detail($e)],
                 'skipped_items' => [],
             ];
         }
@@ -2006,7 +2006,7 @@ final class EnthusiastImportSource implements ImportSourceInterface, WritesMembe
                     $this->prepareMemberTable($target, $planned, [], $errors, $warnings);
                     $skipped++;
                 } catch (\Throwable $e) {
-                    $errors[] = "Listing '" . ($url !== '' ? $url : $planned->label()) . "': " . $e->getMessage();
+                    $errors[] = "Listing '" . ($url !== '' ? $url : $planned->label()) . "': " . ImportError::detail($e);
                     $plan->markFailed($srcId, '"' . $planned->label() . '" wasn\'t imported: saving it failed, and the error is in the Owned listings row.');
                 }
                 continue;
@@ -2043,7 +2043,7 @@ final class EnthusiastImportSource implements ImportSourceInterface, WritesMembe
                 $this->prepareMemberTable($target, $planned, $planned->fields->columns(), $errors, $warnings);
                 $imported++;
             } catch (\Throwable $e) {
-                $errors[] = "Listing '{$url}': " . $e->getMessage();
+                $errors[] = "Listing '{$url}': " . ImportError::detail($e);
                 $plan->markFailed($srcId, $this->failedSaveReason($target, $planned));
             }
         }
@@ -2187,7 +2187,7 @@ final class EnthusiastImportSource implements ImportSourceInterface, WritesMembe
             } catch (\Throwable) {
                 $undone = false;
             }
-            return [[], ["Luster couldn't save the listings' Enthusiast numbers: " . $e->getMessage() . '.'
+            return [[], ["Luster couldn't save the listings' Enthusiast numbers: " . ImportError::detail($e) . '.'
                 . ($undone ? ' Nothing changed: numbers an earlier import saved still work, and the others go by the listing\'s ID until you import again.'
                            : " Luster couldn't finish undoing it either.")]];
         }
@@ -2224,7 +2224,7 @@ final class EnthusiastImportSource implements ImportSourceInterface, WritesMembe
         $stmt->execute(['id' => $listingId]);
         $value = $stmt->fetchColumn();
         if ($value === false) {
-            throw new RuntimeException("Listing #{$listingId} couldn't be read.");
+            throw new ImportFailure("Listing #{$listingId} couldn't be read.");
         }
         return (string) $value;
     }
@@ -2263,7 +2263,7 @@ final class EnthusiastImportSource implements ImportSourceInterface, WritesMembe
                 $this->addMemberColumn($target, $planned->targetTable, $new['column']);
                 $columns[] = $new['column'];
             } catch (\Throwable $e) {
-                $errors[]         = "Field \"{$new['name']}\" wasn't added to \"{$planned->label()}\": its column couldn't be created. " . $e->getMessage();
+                $errors[]         = "Field \"{$new['name']}\" wasn't added to \"{$planned->label()}\": its column couldn't be created. " . ImportError::detail($e);
                 $failed[$new['name']] = true;
             }
         }
@@ -2309,7 +2309,7 @@ final class EnthusiastImportSource implements ImportSourceInterface, WritesMembe
             $this->createMemberTable($target, (string) $planned->targetTable, $columns);
             return true;
         } catch (\Throwable $e) {
-            $errors[] = "\"{$planned->label()}\": its member table `{$planned->targetTable}` couldn't be created, so its public page won't work until that table exists. " . $e->getMessage();
+            $errors[] = "\"{$planned->label()}\": its member table `{$planned->targetTable}` couldn't be created, so its public page won't work until that table exists. " . ImportError::detail($e);
             return false;
         }
     }
@@ -2330,7 +2330,7 @@ final class EnthusiastImportSource implements ImportSourceInterface, WritesMembe
             }
             $columns = EnthusiastListingPlan::columnsOf($target, (string) $planned->targetTable);
         } catch (\Throwable $e) {
-            $errors[] = "\"{$planned->label()}\": its fields couldn't be checked. " . $e->getMessage();
+            $errors[] = "\"{$planned->label()}\": its fields couldn't be checked. " . ImportError::detail($e);
             return;
         }
 
@@ -2351,7 +2351,7 @@ final class EnthusiastImportSource implements ImportSourceInterface, WritesMembe
                 $this->addMemberColumn($target, (string) $planned->targetTable, $newColumn);
                 $columns[] = $newColumn;
             } catch (\Throwable $e) {
-                $errors[] = "Field \"{$name}\" on \"{$planned->label()}\" has no column, and one couldn't be added. " . $e->getMessage();
+                $errors[] = "Field \"{$name}\" on \"{$planned->label()}\" has no column, and one couldn't be added. " . ImportError::detail($e);
             }
         }
     }
@@ -2382,7 +2382,7 @@ final class EnthusiastImportSource implements ImportSourceInterface, WritesMembe
     private function addMemberColumn(PDO $target, string $table, string $column): void
     {
         if (preg_match('/^[a-zA-Z0-9_]+$/', $table) !== 1 || preg_match('/^[a-zA-Z0-9_]+$/', $column) !== 1) {
-            throw new RuntimeException("`{$table}`.`{$column}` isn't a valid column name.");
+            throw new ImportFailure("`{$table}`.`{$column}` isn't a valid column name.");
         }
         $target->exec("ALTER TABLE `{$table}` ADD COLUMN `{$column}` TEXT NULL");
     }
@@ -2932,7 +2932,7 @@ final class EnthusiastImportSource implements ImportSourceInterface, WritesMembe
                 $columns,
             );
         } catch (\Throwable $e) {
-            $errors[] = "\"{$entry->label()}\": its member table couldn't be read, so no members were copied. " . $e->getMessage();
+            $errors[] = "\"{$entry->label()}\": its member table couldn't be read, so no members were copied. " . ImportError::detail($e);
             return;
         }
 
@@ -2980,7 +2980,7 @@ final class EnthusiastImportSource implements ImportSourceInterface, WritesMembe
                 $stmt->execute();
                 $chunk = $stmt->fetchAll(PDO::FETCH_ASSOC);
             } catch (\Throwable $e) {
-                $errors[] = "Could not read `{$srcDbtable}`" . ($byEmail ? '' : " at offset {$offset}") . ': ' . $e->getMessage();
+                $errors[] = "Could not read `{$srcDbtable}`" . ($byEmail ? '' : " at offset {$offset}") . ': ' . ImportError::detail($e);
                 break;
             }
             if ($byEmail && $chunk !== []) {
@@ -3043,7 +3043,7 @@ final class EnthusiastImportSource implements ImportSourceInterface, WritesMembe
                     );
                 } catch (\Throwable $e) {
                     // This member wasn't added or updated; the rest go on.
-                    $errors[] = "Member {$email} in `{$dbtable}`: " . $e->getMessage();
+                    $errors[] = "Member {$email} in `{$dbtable}`: " . ImportError::detail($e);
                     continue;
                 }
 
@@ -3193,7 +3193,7 @@ final class EnthusiastImportSource implements ImportSourceInterface, WritesMembe
     private function createMemberTable(PDO $target, string $dbtable, array $fieldNames): void
     {
         if (preg_match('/^[a-zA-Z0-9_]+$/', $dbtable) !== 1) {
-            throw new RuntimeException("`{$dbtable}` isn't a valid table name.");
+            throw new ImportFailure("`{$dbtable}` isn't a valid table name.");
         }
 
         $extraCols = '';
@@ -3361,16 +3361,16 @@ final class EnthusiastImportSource implements ImportSourceInterface, WritesMembe
             $configuredUrl = $imageSettings[$urlKey] ?? '';
 
             $newFilename   = null;
-            $triedPaths    = [];
+            $tried         = []; // what was tried, by kind: never the path or address itself
 
             // Try server path first
             if ($configuredDir !== '') {
                 $tryPath = $configuredDir . '/' . $imageFilename;
-                $triedPaths[] = $tryPath;
+                $tried['folder'] = "Enthusiast's image folder";
                 $newFilename  = $migrator->copyFromPath($tryPath, $targetSubDir, $prefix);
             } elseif ($options->imagePath !== '') {
                 $tryPath = $options->imagePath . '/' . self::IMG_SUBDIRS[$targetSubDir] . '/' . $imageFilename;
-                $triedPaths[] = $tryPath;
+                $tried['folder'] = 'the Server Path';
                 $newFilename  = $migrator->copyFromPath($tryPath, $targetSubDir, $prefix);
             }
 
@@ -3378,11 +3378,11 @@ final class EnthusiastImportSource implements ImportSourceInterface, WritesMembe
             if ($newFilename === null) {
                 if ($configuredUrl !== '') {
                     $tryUrl       = $configuredUrl . '/' . rawurlencode($imageFilename);
-                    $triedPaths[] = $tryUrl;
+                    $tried['url'] = "Enthusiast's image address";
                     $newFilename  = $migrator->fetchFromUrl($tryUrl, $targetSubDir, $prefix);
                 } elseif ($options->imageUrl !== '') {
                     $tryUrl       = $options->imageUrl . '/' . self::IMG_SUBDIRS[$targetSubDir] . '/' . rawurlencode($imageFilename);
-                    $triedPaths[] = $tryUrl;
+                    $tried['url'] = 'the Site URL';
                     $newFilename  = $migrator->fetchFromUrl($tryUrl, $targetSubDir, $prefix);
                 }
             }
@@ -3391,8 +3391,8 @@ final class EnthusiastImportSource implements ImportSourceInterface, WritesMembe
                 $copied++;
             } else {
                 $skipped++;
-                $tried = $triedPaths !== [] ? ' (tried: ' . implode(', ', $triedPaths) . ')' : ' (no path or URL configured)';
-                $errors[] = "Image not copied: {$imageFilename}{$tried}";
+                $where    = $tried !== [] ? ' (tried ' . implode(', then ', $tried) . ')' : ' (no path or URL configured)';
+                $errors[] = 'Image not copied: ' . PictureLabel::of($imageFilename) . $where;
             }
         } elseif ($options->imageMode === 'zip') {
             if ($this->activeZip !== null) {
@@ -3402,7 +3402,7 @@ final class EnthusiastImportSource implements ImportSourceInterface, WritesMembe
                     $copied++;
                 } else {
                     $skipped++;
-                    $errors[] = "Image not found in ZIP: {$imageFilename}";
+                    $errors[] = 'Image not found in ZIP: ' . PictureLabel::of($imageFilename);
                 }
             } else {
                 // No ZIP opened — skip (legacy deferred mode or ZIP could not be opened).

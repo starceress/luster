@@ -14,7 +14,6 @@ namespace Luster\Import;
 
 use Luster\Repositories\ImportRecordRepo;
 use PDO;
-use RuntimeException;
 
 /**
  * Three kinds of save, each undone its own way:
@@ -72,7 +71,7 @@ final class RecordedRowWriter
             try {
                 $recordBefore = $this->records->find($record['source'], $record['entity'], $record['external_id'], $record['placement']);
             } catch (\Throwable $e) {
-                return self::result(self::NOT_SAVED, $rowId ?? 0, "Luster couldn't read its import record (" . $e->getMessage() . ')');
+                return self::result(self::NOT_SAVED, $rowId ?? 0, "Luster couldn't read its import record (" . ImportError::detail($e) . ')');
             }
         }
 
@@ -88,13 +87,13 @@ final class RecordedRowWriter
                 $this->run("INSERT INTO `{$table}` ({$cols}) VALUES ({$marks})", $columns);
                 $id = (int) $this->target->lastInsertId();
                 if ($id <= 0) {
-                    throw new RuntimeException("the database didn't say which row it added");
+                    throw new ImportFailure("the database didn't say which row it added");
                 }
                 $touched = true;
             } elseif ($columns !== null) {
                 $before = $this->readRow($table, $rowId, array_keys($columns));
                 if ($before === null) {
-                    throw new RuntimeException("it isn't in Luster anymore");
+                    throw new ImportFailure("it isn't in Luster anymore");
                 }
                 $touched = true;
                 $set     = implode(', ', array_map(static fn(string $c): string => "`{$c}` = :{$c}", array_keys($columns)));
@@ -106,7 +105,7 @@ final class RecordedRowWriter
             $this->target->commit();
             return self::result(self::SAVED, $id, '');
         } catch (\Throwable $e) {
-            $error = $e->getMessage();
+            $error = ImportError::detail($e);
         }
 
         if (!$this->rollBack()) {
@@ -146,7 +145,7 @@ final class RecordedRowWriter
                 return null;
             }
         } catch (\Throwable $e) {
-            return "Luster couldn't check row #{$id} afterwards (" . $e->getMessage() . ')';
+            return "Luster couldn't check row #{$id} afterwards (" . ImportError::detail($e) . ')';
         }
 
         $error = '';
@@ -158,13 +157,13 @@ final class RecordedRowWriter
                 $this->run("UPDATE `{$table}` SET {$set} WHERE `id` = :__id", $before + ['__id' => $id]);
             }
         } catch (\Throwable $e) {
-            $error = ' (' . $e->getMessage() . ')';
+            $error = ' (' . ImportError::detail($e) . ')';
         }
 
         try {
             $now = $this->readRow($table, $id, $columns);
         } catch (\Throwable $e) {
-            return "Luster couldn't check row #{$id} afterwards (" . $e->getMessage() . ')';
+            return "Luster couldn't check row #{$id} afterwards (" . ImportError::detail($e) . ')';
         }
         if ($isBack($now)) {
             return null;
@@ -197,7 +196,7 @@ final class RecordedRowWriter
                 return null;
             }
         } catch (\Throwable $e) {
-            return "Luster couldn't put its import record back (" . $e->getMessage() . ')';
+            return "Luster couldn't put its import record back (" . ImportError::detail($e) . ')';
         }
         return "Luster couldn't put its import record back";
     }
@@ -213,7 +212,7 @@ final class RecordedRowWriter
         $cols = implode(', ', array_map(static fn(string $c): string => "`{$c}`", $columns));
         $stmt = $this->target->prepare("SELECT {$cols} FROM `{$table}` WHERE `id` = :id");
         if ($stmt === false || !$stmt->execute(['id' => $id])) {
-            throw new RuntimeException("couldn't read it back");
+            throw new ImportFailure("couldn't read it back");
         }
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         $stmt->closeCursor();
@@ -225,7 +224,7 @@ final class RecordedRowWriter
     {
         $stmt = $this->target->prepare($sql);
         if ($stmt === false || !$stmt->execute($params)) {
-            throw new RuntimeException("the database didn't accept it");
+            throw new ImportFailure("the database didn't accept it");
         }
     }
 

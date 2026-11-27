@@ -16,6 +16,6 @@ namespace Luster\Import;
  * back, and its message, written for the owner, says what changed. The saved
  * preview stays, so the owner can look again and import.
  */
-final class TemplateRescueConflict extends \RuntimeException
+final class TemplateRescueConflict extends \RuntimeException implements SafeMessage
 {
 }

@@ -95,7 +95,7 @@ final class ListingAdminImportSource implements ImportSourceInterface, WritesMem
     private static function assertValidPrefix(string $prefix): void
     {
         if (!preg_match('/^[a-zA-Z0-9_]+$/', $prefix)) {
-            throw new \RuntimeException(
+            throw new ImportFailure(
                 "Invalid table prefix: '{$prefix}'. Only [a-zA-Z0-9_] allowed."
             );
         }
@@ -116,7 +116,7 @@ final class ListingAdminImportSource implements ImportSourceInterface, WritesMem
             $this->openConnection($credentials);
             return null;
         } catch (\Throwable $e) {
-            return $e->getMessage();
+            return ImportError::message($e);
         }
     }
 
@@ -461,7 +461,7 @@ final class ListingAdminImportSource implements ImportSourceInterface, WritesMem
         // Same check as the Options step: a wrong prefix shows why, not a page of zeros.
         $missing = $this->missingTables($source, $options);
         if ($missing !== []) {
-            throw new \RuntimeException(self::missingTablesMessage($missing, $laP));
+            throw new ImportFailure(self::missingTablesMessage($missing, $laP));
         }
 
         // Resolved before anything else so a bad or unclear Source ID stops the preview up front.
@@ -546,7 +546,7 @@ final class ListingAdminImportSource implements ImportSourceInterface, WritesMem
         // Same check as the Options step and preview(), before anything is written.
         $missing = $this->missingTables($source, $options);
         if ($missing !== []) {
-            throw new \RuntimeException(self::missingTablesMessage($missing, $laP));
+            throw new ImportFailure(self::missingTablesMessage($missing, $laP));
         }
 
         // Resolved before any writes so a bad or unclear Source ID can't leave a half-run import.
@@ -759,7 +759,7 @@ final class ListingAdminImportSource implements ImportSourceInterface, WritesMem
             $srcRows = $stmt->fetchAll();
         } catch (\Throwable $e) {
             return ['type' => 'Categories', 'imported' => 0, 'skipped' => 0,
-                    'warnings' => [], 'errors' => ['Could not read source categories: ' . $e->getMessage()],
+                    'warnings' => [], 'errors' => ['Could not read source categories: ' . ImportError::detail($e)],
                     'skipped_items' => []];
         }
 
@@ -826,7 +826,7 @@ final class ListingAdminImportSource implements ImportSourceInterface, WritesMem
                            ->execute(['source' => $catSource, 'id' => $existId]);
                     $skipped++;
                 } catch (\Throwable $e) {
-                    $errors[] = "Category '{$name}': " . $e->getMessage();
+                    $errors[] = "Category '{$name}': " . ImportError::detail($e);
                 }
                 continue;
             }
@@ -849,7 +849,7 @@ final class ListingAdminImportSource implements ImportSourceInterface, WritesMem
                 $existingNames['any:' . strtolower($name)]  = $newId;
                 $imported++;
             } catch (\Throwable $e) {
-                $errors[] = "Category '{$name}': " . $e->getMessage();
+                $errors[] = "Category '{$name}': " . ImportError::detail($e);
             }
         }
 
@@ -939,7 +939,7 @@ final class ListingAdminImportSource implements ImportSourceInterface, WritesMem
         } catch (\Throwable $e) {
             return [
                 'row' => ['type' => 'Listings', 'imported' => 0, 'skipped' => 0, 'warnings' => [],
-                          'errors' => ['Could not read source listings: ' . $e->getMessage()],
+                          'errors' => ['Could not read source listings: ' . ImportError::detail($e)],
                           'image_copied' => 0, 'image_skipped' => 0, 'image_errors' => [],
                           'skipped_items' => []],
                 'idMap' => [], 'imageMap' => [],
@@ -1102,7 +1102,7 @@ final class ListingAdminImportSource implements ImportSourceInterface, WritesMem
                     ];
                 }
             } catch (\Throwable $e) {
-                $errors[] = "Listing '{$subject}': " . $e->getMessage();
+                $errors[] = "Listing '{$subject}': " . ImportError::detail($e);
                 unset($existingDbtables[$dbtable]);
             }
         }
@@ -1191,7 +1191,7 @@ final class ListingAdminImportSource implements ImportSourceInterface, WritesMem
                 $stmt->execute();
                 $chunk = $stmt->fetchAll();
             } catch (\Throwable $e) {
-                $errors[] = 'Could not read members chunk at offset ' . $offset . ': ' . $e->getMessage();
+                $errors[] = 'Could not read members chunk at offset ' . $offset . ': ' . ImportError::detail($e);
                 break;
             }
 
@@ -1222,7 +1222,7 @@ final class ListingAdminImportSource implements ImportSourceInterface, WritesMem
                         ];
                     } catch (\Throwable $e) {
                         $tableOf[$laListingId] = null;
-                        $errors[] = "Member table {$dbtable} couldn't be read, so its members weren't imported: " . $e->getMessage();
+                        $errors[] = "Member table {$dbtable} couldn't be read, so its members weren't imported: " . ImportError::detail($e);
                     }
                 }
                 $table = $tableOf[$laListingId];
@@ -1294,7 +1294,7 @@ final class ListingAdminImportSource implements ImportSourceInterface, WritesMem
                     );
                 } catch (\Throwable $e) {
                     // This member wasn't added or updated; the rest go on.
-                    $errors[] = "Member {$email} in {$dbtable}: " . $e->getMessage();
+                    $errors[] = "Member {$email} in {$dbtable}: " . ImportError::detail($e);
                     continue;
                 }
 
@@ -1380,7 +1380,7 @@ final class ListingAdminImportSource implements ImportSourceInterface, WritesMem
         } catch (\Throwable $e) {
             return [
                 'row' => ['type' => 'Affiliates', 'imported' => 0, 'skipped' => 0, 'warnings' => [],
-                          'errors' => ['Could not read affiliates: ' . $e->getMessage()],
+                          'errors' => ['Could not read affiliates: ' . ImportError::detail($e)],
                           'image_copied' => 0, 'image_skipped' => 0, 'image_errors' => [],
                           'skipped_items' => []],
                 'imageMap' => [],
@@ -1452,7 +1452,7 @@ final class ListingAdminImportSource implements ImportSourceInterface, WritesMem
                         $upd->execute($params);
                         $skipped++;
                     } catch (\Throwable $e) {
-                        $errors[] = "Affiliate '{$url}': " . $e->getMessage();
+                        $errors[] = "Affiliate '{$url}': " . ImportError::detail($e);
                     }
                     continue;
                 }
@@ -1493,7 +1493,7 @@ final class ListingAdminImportSource implements ImportSourceInterface, WritesMem
                         ];
                     }
                 } catch (\Throwable $e) {
-                    $errors[] = "Affiliate '{$url}': " . $e->getMessage();
+                    $errors[] = "Affiliate '{$url}': " . ImportError::detail($e);
                 }
             }
         }
@@ -1578,7 +1578,7 @@ final class ListingAdminImportSource implements ImportSourceInterface, WritesMem
         } catch (\Throwable $e) {
             return [
                 'row' => ['type' => 'Joined listings', 'imported' => 0, 'skipped' => 0, 'warnings' => [],
-                          'errors' => ['Could not read joined listings: ' . $e->getMessage()],
+                          'errors' => ['Could not read joined listings: ' . ImportError::detail($e)],
                           'image_copied' => 0, 'image_skipped' => 0, 'image_errors' => [],
                           'skipped_items' => []],
                 'imageMap' => [],
@@ -1627,7 +1627,7 @@ final class ListingAdminImportSource implements ImportSourceInterface, WritesMem
                     $upd->execute(['name' => $name, 'url' => $url]);
                     $skipped++;
                 } catch (\Throwable $e) {
-                    $errors[] = "Joined '{$url}': " . $e->getMessage();
+                    $errors[] = "Joined '{$url}': " . ImportError::detail($e);
                 }
                 continue;
             }
@@ -1695,7 +1695,7 @@ final class ListingAdminImportSource implements ImportSourceInterface, WritesMem
                     ];
                 }
             } catch (\Throwable $e) {
-                $errors[] = "Joined '{$url}': " . $e->getMessage();
+                $errors[] = "Joined '{$url}': " . ImportError::detail($e);
             }
         }
 
@@ -1749,7 +1749,7 @@ final class ListingAdminImportSource implements ImportSourceInterface, WritesMem
                 $stmt->execute();
                 $chunk = $stmt->fetchAll();
             } catch (\Throwable $e) {
-                $errors[] = "Couldn't read Listing Admin's updates ({$options->laTablePrefix}updates): " . $e->getMessage();
+                $errors[] = "Couldn't read Listing Admin's updates ({$options->laTablePrefix}updates): " . ImportError::detail($e);
                 break;
             }
 
@@ -1771,7 +1771,7 @@ final class ListingAdminImportSource implements ImportSourceInterface, WritesMem
                     ]);
                     $imported++;
                 } catch (\Throwable $e) {
-                    $errors[] = "Update row #{$row['uID']}: " . $e->getMessage();
+                    $errors[] = "Update row #{$row['uID']}: " . ImportError::detail($e);
                     $skipped++;
                 }
             }
@@ -1829,7 +1829,7 @@ final class ListingAdminImportSource implements ImportSourceInterface, WritesMem
             $srcRows = $stmt->fetchAll();
         } catch (\Throwable $e) {
             return ['type' => 'KIM List', 'imported' => 0, 'skipped' => 0,
-                    'warnings' => [], 'errors' => ["Couldn't read Listing Admin's KIM list ({$options->laTablePrefix}kim): " . $e->getMessage()],
+                    'warnings' => [], 'errors' => ["Couldn't read Listing Admin's KIM list ({$options->laTablePrefix}kim): " . ImportError::detail($e)],
                     'skipped_items' => []];
         }
 
@@ -1892,7 +1892,7 @@ final class ListingAdminImportSource implements ImportSourceInterface, WritesMem
                         ]);
                         $skipped++;
                     } catch (\Throwable $e) {
-                        $errors[] = "KIM {$email}: " . $e->getMessage();
+                        $errors[] = "KIM {$email}: " . ImportError::detail($e);
                     }
                     continue;
                 }
@@ -1911,7 +1911,7 @@ final class ListingAdminImportSource implements ImportSourceInterface, WritesMem
                     $existingPairs[$pairKey] = true;
                     $imported++;
                 } catch (\Throwable $e) {
-                    $errors[] = "KIM {$email}: " . $e->getMessage();
+                    $errors[] = "KIM {$email}: " . ImportError::detail($e);
                 }
             }
         }
@@ -1980,7 +1980,7 @@ final class ListingAdminImportSource implements ImportSourceInterface, WritesMem
             $srcRows = $stmt->fetchAll();
         } catch (\Throwable $e) {
             return ['type' => 'Join Rules', 'imported' => 0, 'skipped' => 0,
-                    'warnings' => [], 'errors' => ['Could not read join rules: ' . $e->getMessage()],
+                    'warnings' => [], 'errors' => ['Could not read join rules: ' . ImportError::detail($e)],
                     'skipped_items' => []];
         }
 
@@ -2021,7 +2021,7 @@ final class ListingAdminImportSource implements ImportSourceInterface, WritesMem
                 $insStmt->execute(['fid' => $listingId, 'body' => $body]);
                 $imported++;
             } catch (\Throwable $e) {
-                $errors[] = "Join rules for listing #{$listingId}: " . $e->getMessage();
+                $errors[] = "Join rules for listing #{$listingId}: " . ImportError::detail($e);
             }
         }
 
@@ -2078,7 +2078,7 @@ final class ListingAdminImportSource implements ImportSourceInterface, WritesMem
             $srcRows = $stmt->fetchAll();
         } catch (\Throwable $e) {
             return ['type' => 'Wishlist', 'imported' => 0, 'skipped' => 0,
-                    'warnings' => [], 'errors' => ['Could not read wishlist table: ' . $e->getMessage()],
+                    'warnings' => [], 'errors' => ['Could not read wishlist table: ' . ImportError::detail($e)],
                     'skipped_items' => []];
         }
 
@@ -2149,7 +2149,7 @@ final class ListingAdminImportSource implements ImportSourceInterface, WritesMem
                     ]);
                     $skipped++;
                 } catch (\Throwable $e) {
-                    $errors[] = "Wishlist '{$url}': " . $e->getMessage();
+                    $errors[] = "Wishlist '{$url}': " . ImportError::detail($e);
                 }
                 continue;
             }
@@ -2166,7 +2166,7 @@ final class ListingAdminImportSource implements ImportSourceInterface, WritesMem
                 $existingUrls[$url] = true;
                 $imported++;
             } catch (\Throwable $e) {
-                $errors[] = "Wishlist '{$url}': " . $e->getMessage();
+                $errors[] = "Wishlist '{$url}': " . ImportError::detail($e);
             }
         }
 
@@ -2347,13 +2347,13 @@ final class ListingAdminImportSource implements ImportSourceInterface, WritesMem
     private static function memberColumns(PDO $pdo, string $table): array
     {
         if (!preg_match('/^[A-Za-z0-9_]+$/', $table)) {
-            throw new \RuntimeException("'{$table}' isn't a table name Luster can read.");
+            throw new ImportFailure("'{$table}' isn't a table name Luster can read.");
         }
 
         if ($pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite') {
             $stmt = $pdo->query("PRAGMA table_info(`{$table}`)");
             if ($stmt === false) {
-                throw new \RuntimeException("Couldn't read the columns of {$table}.");
+                throw new ImportFailure("Couldn't read the columns of {$table}.");
             }
             $names = array_column($stmt->fetchAll(PDO::FETCH_ASSOC), 'name');
         } else {
@@ -3138,7 +3138,7 @@ final class ListingAdminImportSource implements ImportSourceInterface, WritesMem
                 $copied++;
             } else {
                 $skipped++;
-                $errors[] = "Image not copied: {$imageFilename}";
+                $errors[] = 'Image not copied: ' . PictureLabel::of($imageFilename);
             }
             return $newFilename;
         }
@@ -3150,7 +3150,7 @@ final class ListingAdminImportSource implements ImportSourceInterface, WritesMem
                     $copied++;
                 } else {
                     $skipped++;
-                    $errors[] = "Image not found in ZIP: {$imageFilename}";
+                    $errors[] = 'Image not found in ZIP: ' . PictureLabel::of($imageFilename);
                 }
                 return $newFilename;
             }
@@ -3321,7 +3321,7 @@ final class ListingAdminImportSource implements ImportSourceInterface, WritesMem
         } catch (\Throwable $e) {
             return [
                 'type' => 'Bridge listing links', 'imported' => 0, 'skipped' => 0, 'warnings' => [],
-                'errors' => ['Bridge links could not be saved (run the migration page, then import again): ' . $e->getMessage()],
+                'errors' => ['Bridge links could not be saved (run the migration page, then import again): ' . ImportError::detail($e)],
                 'skipped_items' => [],
             ];
         }
@@ -3365,7 +3365,7 @@ final class ListingAdminImportSource implements ImportSourceInterface, WritesMem
                     ];
                 }
             } catch (\Throwable $e) {
-                $errors[] = "Listing Admin listing #{$laId}: " . $e->getMessage();
+                $errors[] = "Listing Admin listing #{$laId}: " . ImportError::detail($e);
             }
         }
 
@@ -3478,7 +3478,7 @@ final class ListingAdminImportSource implements ImportSourceInterface, WritesMem
             $srcCodes = $source->query("SELECT cID, fNiq, cFile FROM `{$sp}codes`")->fetchAll(PDO::FETCH_ASSOC);
         } catch (\Throwable $e) {
             return ['type' => 'Codes', 'found' => 0, 'import' => 0, 'skip' => 0, 'warnings' => [
-                "Couldn't read Listing Admin's codes ({$options->laTablePrefix}codes): " . $e->getMessage(),
+                "Couldn't read Listing Admin's codes ({$options->laTablePrefix}codes): " . ImportError::detail($e),
             ]];
         }
 
@@ -3613,7 +3613,7 @@ final class ListingAdminImportSource implements ImportSourceInterface, WritesMem
         try {
             $source->query("SELECT cID, fNiq, cFile FROM `{$sp}codes` LIMIT 1");
         } catch (\Throwable $e) {
-            $row['errors'][] = "Couldn't read Listing Admin's codes ({$options->laTablePrefix}codes): " . $e->getMessage();
+            $row['errors'][] = "Couldn't read Listing Admin's codes ({$options->laTablePrefix}codes): " . ImportError::detail($e);
             return ['row' => $row, 'images' => $images];
         }
         if ($sourceKey === null) {
@@ -3651,7 +3651,7 @@ final class ListingAdminImportSource implements ImportSourceInterface, WritesMem
                 $stmt->execute();
                 $chunk = $stmt->fetchAll(PDO::FETCH_ASSOC);
             } catch (\Throwable $e) {
-                $row['errors'][] = 'Could not read codes: ' . $e->getMessage();
+                $row['errors'][] = 'Could not read codes: ' . ImportError::detail($e);
                 break;
             }
 
@@ -3702,7 +3702,7 @@ final class ListingAdminImportSource implements ImportSourceInterface, WritesMem
         array &$state, array &$row, array &$images
     ): void {
         $cFile     = trim((string) ($code['cFile'] ?? ''));
-        $label     = 'Code #' . (int) $code['cID'] . ($cFile !== '' ? " ({$cFile})" : '');
+        $label     = 'Code #' . (int) $code['cID'] . ($cFile !== '' ? ' (' . PictureLabel::of($cFile) . ')' : '');
         $overwrite = $options->conflictStrategy === 'overwrite';
 
         $existing = $this->findImportedCode($target, $importRef);
@@ -3733,7 +3733,7 @@ final class ListingAdminImportSource implements ImportSourceInterface, WritesMem
                 $this->deleteCodeImage($copied['filename']);
                 $images['skipped'] += $repairCounts['copied'] + $repairCounts['skipped'];
                 $images['errors']   = array_merge($images['errors'], $repairCounts['errors']);
-                $row['errors'][]    = "{$label}: " . $e->getMessage();
+                $row['errors'][]    = "{$label}: " . ImportError::detail($e);
                 return;
             }
             $images['copied']  += $repairCounts['copied'];
@@ -3844,7 +3844,7 @@ final class ListingAdminImportSource implements ImportSourceInterface, WritesMem
             }
             $images['skipped'] += $imageCounts['copied'] + $imageCounts['skipped'];
             $images['errors']   = array_merge($images['errors'], $imageCounts['errors']);
-            $row['errors'][]    = "{$label}: " . $e->getMessage();
+            $row['errors'][]    = "{$label}: " . ImportError::detail($e);
             return;
         }
 
@@ -3871,7 +3871,7 @@ final class ListingAdminImportSource implements ImportSourceInterface, WritesMem
         if (count($row['skipped_items']) < self::SKIP_CAP) {
             $file = trim((string) ($code['cFile'] ?? ''));
             $row['skipped_items'][] = [
-                'label'  => 'Code #' . (int) $code['cID'] . ($file !== '' ? " ({$file})" : ''),
+                'label'  => 'Code #' . (int) $code['cID'] . ($file !== '' ? ' (' . PictureLabel::of($file) . ')' : ''),
                 'reason' => $reason,
             ];
         }

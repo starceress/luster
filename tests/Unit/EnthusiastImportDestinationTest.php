@@ -135,7 +135,7 @@ final class EnthusiastImportDestinationTest extends TestCase
 
         $result = $this->runImport($src, $tgt, self::ALL);
 
-        self::assertStringContainsString('refused', implode(' ', $this->row($result, 'Owned listings')['errors']));
+        self::assertStringContainsString('a database error', implode(' ', $this->row($result, 'Owned listings')['errors']));
         self::assertFalse($this->tableExists($tgt, 'moon'));
         self::assertSame(0, $this->rowCount($tgt, 'lstr_fanlisting_settings'));
         self::assertSame(0, $this->rowCount($tgt, 'lstr_email_templates'));
@@ -396,7 +396,7 @@ final class EnthusiastImportDestinationTest extends TestCase
 
         $result = $this->runImport($src, $tgt, ['conflict_strategy' => 'overwrite'] + self::ALL);
 
-        self::assertStringContainsString('refused', implode(' ', $this->row($result, 'Owned listings')['errors']));
+        self::assertStringContainsString('a database error', implode(' ', $this->row($result, 'Owned listings')['errors']));
         self::assertSame(0, $this->rowCount($tgt, 'nine'));
         self::assertSame(0, $this->rowCount($tgt, 'lstr_fanlisting_settings'));
         self::assertSame(0, $this->rowCount($tgt, 'lstr_email_templates'));

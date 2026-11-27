@@ -11,9 +11,10 @@ declare(strict_types=1);
 
 namespace Luster\Support;
 
+use Luster\Import\SafeMessage;
 use RuntimeException;
 
-final class MemberTablesBusy extends RuntimeException
+final class MemberTablesBusy extends RuntimeException implements SafeMessage
 {
     public const MESSAGE = "An import or another listing's setup is working with member tables right now, so nothing was changed. Please try again in a moment.";
 

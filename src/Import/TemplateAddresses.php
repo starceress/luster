@@ -259,7 +259,7 @@ final class TemplateAddresses
         while ($at <= strlen($text)) {
             $found = preg_match($pattern, $text, $m, PREG_OFFSET_CAPTURE, $at);
             if ($found === false) {
-                throw new \RuntimeException('Luster couldn\'t read a template\'s addresses (' . preg_last_error_msg() . ').');
+                throw new ImportFailure('Luster couldn\'t read a template\'s addresses (' . preg_last_error_msg() . ').');
             }
             if ($found === 0) {
                 return;

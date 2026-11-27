@@ -124,7 +124,7 @@ final class FanaticallySourceKey
     {
         if ($override !== '') {
             if (!ListingAdminSourceKey::isValid($override)) {
-                throw new RuntimeException(ListingAdminSourceKey::INVALID_ID_MESSAGE);
+                throw new ImportFailure(ListingAdminSourceKey::INVALID_ID_MESSAGE);
             }
             return ['key' => $override, 'origin' => 'override'];
         }

@@ -102,10 +102,10 @@ final class SourceConnection
 
         // A semicolon would start another DSN setting.
         if (str_contains($host, ';') || str_contains($name, ';')) {
-            throw new RuntimeException("The database host and name can't have a semicolon in them.");
+            throw new ImportFailure("The database host and name can't have a semicolon in them.");
         }
         if ($port < 1 || $port > 65535) {
-            throw new RuntimeException(self::PORT_RANGE);
+            throw new ImportFailure(self::PORT_RANGE);
         }
 
         // "localhost" would mean the socket file, which has no port (see the class notes).

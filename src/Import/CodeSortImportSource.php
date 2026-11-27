@@ -77,7 +77,7 @@ final class CodeSortImportSource implements ImportSourceInterface
             $this->openConnection($credentials);
             return null;
         } catch (\Throwable $e) {
-            return $e->getMessage();
+            return ImportError::message($e);
         }
     }
 
@@ -501,7 +501,7 @@ final class CodeSortImportSource implements ImportSourceInterface
                 $catListings[(int) $row['cat_id']] = $lstrLid;
                 $imported++;
             } catch (\Throwable $e) {
-                $errors[] = "Code category \"{$name}\": " . $e->getMessage();
+                $errors[] = "Code category \"{$name}\": " . ImportError::detail($e);
             }
         }
 
@@ -618,7 +618,7 @@ final class CodeSortImportSource implements ImportSourceInterface
                     $sizeMap[$csId][$lstrLid] = $newId;
                     $imported++;
                 } catch (\Throwable $e) {
-                    $errors[] = "Code size \"{$label}\": " . $e->getMessage();
+                    $errors[] = "Code size \"{$label}\": " . ImportError::detail($e);
                 }
             }
         }
@@ -733,7 +733,7 @@ final class CodeSortImportSource implements ImportSourceInterface
                     $donorMap[$csId][$lstrLid] = $newId;
                     $imported++;
                 } catch (\Throwable $e) {
-                    $errors[] = "Code donor \"{$name}\": " . $e->getMessage();
+                    $errors[] = "Code donor \"{$name}\": " . ImportError::detail($e);
                 }
             }
         }
@@ -1048,7 +1048,7 @@ final class CodeSortImportSource implements ImportSourceInterface
             if ($newFilename === null
                 && ($options->imageMode === 'auto' || ($options->imageMode === 'zip' && $this->activeZip !== null))
             ) {
-                $imageError = "{$file}: couldn't be copied from the image path, web address or ZIP";
+                $imageError = PictureLabel::of($file) . ": couldn't be copied from the image path, web address or ZIP";
             }
         }
 
@@ -1091,7 +1091,7 @@ final class CodeSortImportSource implements ImportSourceInterface
             if ($newFilename !== null) {
                 $this->deleteCodeImage($newFilename);
             }
-            $row['errors'][] = self::codeLabel($code) . ': ' . $e->getMessage();
+            $row['errors'][] = self::codeLabel($code) . ': ' . ImportError::detail($e);
             if ($imageError !== null) {
                 $images['errors'][] = $imageError;
             }
@@ -1164,7 +1164,7 @@ final class CodeSortImportSource implements ImportSourceInterface
             if ($target->inTransaction()) {
                 $target->rollBack();
             }
-            $row['errors'][] = self::codeLabel($code) . ': ' . $e->getMessage();
+            $row['errors'][] = self::codeLabel($code) . ': ' . ImportError::detail($e);
             return;
         }
 
@@ -1196,7 +1196,7 @@ final class CodeSortImportSource implements ImportSourceInterface
                         'id'  => $existing['id'],
                     ]);
             } catch (\Throwable $e) {
-                $row['errors'][] = self::codeLabel($code) . ': ' . $e->getMessage();
+                $row['errors'][] = self::codeLabel($code) . ': ' . ImportError::detail($e);
                 return;
             }
             $this->skipCode($row, $code, 'Linked to a code from an earlier CodeSort import');
@@ -1258,7 +1258,7 @@ final class CodeSortImportSource implements ImportSourceInterface
         }
         if (!$this->codeImageIsPresent($stored)) {
             $title = $ctx['titles'][$listingId] ?? "Listing #{$listingId}";
-            $row['missing_images'][] = "{$title}: {$stored} (code #{$codeId})";
+            $row['missing_images'][] = "{$title}: " . PictureLabel::of($stored) . " (code #{$codeId})";
         }
     }
 
@@ -1375,7 +1375,7 @@ final class CodeSortImportSource implements ImportSourceInterface
     private static function codeLabel(array $code): string
     {
         $file = (string) $code['code_image'];
-        return 'CodeSort code #' . (int) $code['code_id'] . ($file !== '' ? " ({$file})" : '');
+        return 'CodeSort code #' . (int) $code['code_id'] . ($file !== '' ? ' (' . PictureLabel::of($file) . ')' : '');
     }
 
     /** @param array<string,mixed> $code One CodeSort codes row. */

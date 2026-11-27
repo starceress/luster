@@ -449,7 +449,7 @@ final class FanaticallyOriginLinksTest extends TestCase
 
         self::assertSame($before, self::origins($tgt));
         self::assertCount(1, $row['errors']);
-        self::assertStringStartsWith("Luster couldn't save the old Listing Admin and Enthusiast numbers Fanatically kept: Simulated failure", $row['errors'][0]);
+        self::assertStringStartsWith("Luster couldn't save the old Listing Admin and Enthusiast numbers Fanatically kept: a database error; reference ", $row['errors'][0]);
         self::assertStringEndsWith(' The ones from the last import are kept.', $row['errors'][0]);
         self::assertFalse($tgt->inTransaction());
     }

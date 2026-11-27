@@ -59,6 +59,7 @@ final class ImportCheck
         self::fanaticallyTemplates($report, $server, $site);
         self::fanaticallyOrigins($report, $server, $site);
         self::sourcePages($report, $server, $site);
+        self::errorText($report, $server, $site);
         self::connectionPort($report, $server, $site);
 
         FreshInstallCheck::checkNothingWasLogged($report, $site);
@@ -2011,6 +2012,81 @@ final class ImportCheck
                 && str_contains(implode(' ', $codes['warnings']), '1 code(s) were added to Fanatically after this step started'),
             $four($codes) . "\n" . $result->toText()
         );
+    }
+
+    /**
+     * Error text in import results (unit 7-2a), with a real server's own messages,
+     * which name the user, the host and the database. The Connect check says a wrong
+     * password and a database that isn't there in plain words, without them; a member
+     * table that goes missing during an Enthusiast import is described in the results
+     * without the database's name; and PHP's error log has each real message under
+     * the reference the words give, never the password.
+     */
+    private static function errorText(Report $report, DatabaseServer $server, LusterSite $site): void
+    {
+        $log    = (string) tempnam(sys_get_temp_dir(), 'lstr_realdb_errors_');
+        $before = ini_set('error_log', $log);
+        $logged = static fn(): string => (string) file_get_contents($log);
+        $shows  = static function (string $text, array $secrets): array {
+            return array_values(array_filter($secrets, static fn(string $secret): bool => $secret !== '' && str_contains($text, $secret)));
+        };
+        $reference = static fn(string $text): string => preg_match("/reference ([0-9A-F]{6}) in your server's PHP error log/", $text, $m) === 1 ? $m[1] : 'none';
+
+        try {
+            $name     = $server->createDatabase('errtext');
+            $password = 'wrong-' . bin2hex(random_bytes(6));
+            $login    = ['host' => $server->host, 'port' => (string) $server->port, 'name' => $name, 'user' => $server->user, 'pass' => $password];
+            $secrets  = [$server->user . '@', "'{$server->user}'", $name, $password];
+
+            $wrong = (string) (new EnthusiastImportSource())->testConnection($login);
+            $report->check(
+                'Error text: a wrong password is said in plain words, without the user, host or database',
+                str_starts_with($wrong, 'The database refused the user name or password; reference ') && $shows($wrong, $secrets) === [],
+                $wrong
+            );
+            $missing = (string) (new FanaticallyImportSource())->testConnection(['name' => $name . '_gone', 'pass' => $server->password] + $login);
+            $report->check(
+                "Error text: a database that isn't there is said in plain words, without its name",
+                str_starts_with($missing, "The database doesn't exist, or that user can't open it; reference ") && $shows($missing, [$name]) === [],
+                $missing
+            );
+            $report->check(
+                "Error text: PHP's error log has the server's own words under each reference, and never the password",
+                str_contains($logged(), "Import error {$reference($wrong)}: PDOException: ") && str_contains($logged(), 'Access denied')
+                    && str_contains($logged(), "Import error {$reference($missing)}: PDOException: ") && str_contains($logged(), "{$name}_gone")
+                    && !str_contains($logged(), $password),
+                $logged()
+            );
+
+            // A listing whose member table goes missing just as the import reads it.
+            $source = $server->connect($name);
+            $other  = $server->connect($name);
+            LegacyTables::enthusiast($source, $name, 'GoneFans');
+            $source->exec("UPDATE `owned` SET title = 'Gone', subject = 'Gone Moons', url = 'https://example.com/gone-moons/'");
+            /** @var HookedPdo $hooked */
+            $hooked  = $server->connect($name, HookedPdo::class);
+            $choices = ['source' => 'enthusiast', 'conflict_strategy' => 'skip', 'import_owned_listings' => '1', 'import_members' => '1', '_source_host' => $server->host];
+            $result  = self::runAsImportPage(new EnthusiastImportSource(), $hooked, $site, $choices, static function () use ($hooked, $other): void {
+                $hooked->beforeStatement = static function (string $sql) use ($other): void {
+                    if (str_starts_with($sql, 'SELECT * FROM `GoneFans`')) {
+                        $other->exec('DROP TABLE IF EXISTS `GoneFans`');
+                    }
+                };
+            });
+            $hooked->beforeStatement = null;
+            $text = $result->toText();
+            $report->check(
+                "Error text: a real missing table is described in the results, without the database's name",
+                str_contains($text, 'Could not read `GoneFans`: a database error, SQLSTATE 42S02, error 1146; reference ') && $shows($text, [$name]) === []
+                    && str_contains($logged(), "Import error {$reference($text)}: PDOException: ") && stripos($logged(), "{$name}.GoneFans") !== false,
+                $text
+            );
+        } catch (\Throwable $e) {
+            $report->fail('Error text: the checks ran', get_class($e) . ': ' . $e->getMessage());
+        } finally {
+            ini_set('error_log', (string) $before);
+            unlink($log);
+        }
     }
 
     private static function runAsImportPage(ImportSourceInterface $adapter, \PDO $source, LusterSite $site, array $choices, ?\Closure $previewed = null): ImportResult

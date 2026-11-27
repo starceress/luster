@@ -27,6 +27,8 @@ use Luster\Import\FanaticallyStockTemplates;
 use Luster\Import\FanaticallyTemplateTranslator;
 use Luster\Import\FanUpdateImportSource;
 use Luster\Import\ImageMigrator;
+use Luster\Import\ImportError;
+use Luster\Import\ImportFailure;
 use Luster\Import\ImportLocks;
 use Luster\Import\ListingAdminImportSource;
 use Luster\Import\CodeSortSourceKey;
@@ -581,7 +583,7 @@ final class ImportController extends AdminController
             $pdo    = $adapter->openConnection($credentials);
             $schema = $adapter->detectSchema($pdo);
         } catch (\Throwable $e) {
-            return Response::json(['ok' => false, 'message' => $e->getMessage()]);
+            return Response::json(['ok' => false, 'message' => ImportError::message($e)]);
         }
 
         if ($source === 'listing-admin') {
@@ -659,7 +661,7 @@ final class ImportController extends AdminController
         try {
             $parsed = LegacyConfigReader::parse($path);
         } catch (\RuntimeException $e) {
-            return Response::json(['ok' => false, 'message' => $e->getMessage()]);
+            return Response::json(['ok' => false, 'message' => ImportError::message($e)]);
         }
 
         $found = count(array_filter(array_values($parsed), fn($v) => $v !== null));
@@ -942,13 +944,13 @@ final class ImportController extends AdminController
             } else {
                 $guardError = $this->validateStoredCredentials($credentials);
                 if ($guardError !== null) {
-                    throw new \RuntimeException($guardError);
+                    throw new ImportFailure($guardError);
                 }
                 $pdo         = $adapter->openConnection($credentials);
                 $previewData = $adapter->preview($pdo, $targetPdo, $options);
             }
         } catch (\Throwable $e) {
-            $error = 'Could not run preview: ' . $e->getMessage();
+            $error = 'Could not run preview: ' . ImportError::detail($e);
         }
 
         // Build summary data for the summary card
@@ -1080,7 +1082,7 @@ final class ImportController extends AdminController
             } else {
                 $guardError = $this->validateStoredCredentials($credentials);
                 if ($guardError !== null) {
-                    throw new \RuntimeException($guardError);
+                    throw new ImportFailure($guardError);
                 }
                 $sourcePdo = $adapter->openConnection($credentials);
                 $targetPdo = $this->app->getDatabase()->pdo();
@@ -1112,9 +1114,9 @@ final class ImportController extends AdminController
         } catch (MemberConfirmationChanged | MemberTablesBusy $e) {
             // Nothing was written. An uploaded file's tables stay, to look at again.
             $backToPreview = true;
-            $error = $e->getMessage();
+            $error = ImportError::message($e);
         } catch (\Throwable $e) {
-            $error = $e->getMessage();
+            $error = ImportError::message($e);
 
             error_log('[Luster] Import failed: ' . $e::class . ': ' . $e->getMessage() . "\n" . $e->getTraceAsString());
             try {
@@ -1284,7 +1286,7 @@ final class ImportController extends AdminController
         try {
             $tables = $loader->load($fileInfo['tmp_name'], $pdo, $tempPrefix);
         } catch (\RuntimeException $e) {
-            $session->set('lstr_flash_error', 'SQL dump error: ' . $e->getMessage());
+            $session->set('lstr_flash_error', 'SQL dump error: ' . ImportError::detail($e));
             return Response::redirect($baseUrl . "/admin/import/{$source}/connect");
         }
 
@@ -1346,7 +1348,7 @@ final class ImportController extends AdminController
             }
             $missing = $adapter->missingTables($pdo, $options);
         } catch (\Throwable $e) {
-            return 'Could not check the Listing Admin tables: ' . $e->getMessage();
+            return 'Could not check the Listing Admin tables: ' . ImportError::detail($e);
         }
 
         return $missing === [] ? '' : ListingAdminImportSource::missingTablesMessage($missing, $options->laTablePrefix);
@@ -1398,7 +1400,7 @@ final class ImportController extends AdminController
             'codesort'      => new CodeSortImportSource(),
             'bellabuffs'    => new BellaBuffsImportSource(),
             'fanatically'   => new FanaticallyImportSource(),
-            default         => throw new \RuntimeException("Unknown import source: {$source}"),
+            default         => throw new ImportFailure("Unknown import source: {$source}"),
         };
     }
 
@@ -1923,7 +1925,7 @@ final class ImportController extends AdminController
         // A short write (a full disk) is as bad as a failed one.
         $write = static function ($file, string $text): void {
             if (fwrite($file, $text) !== strlen($text)) {
-                throw new \RuntimeException('Luster couldn\'t save the preview.');
+                throw new ImportFailure('Luster couldn\'t save the preview.');
             }
         };
         $meta = null;
@@ -1935,7 +1937,7 @@ final class ImportController extends AdminController
             // well below it; this is the backstop.
             $meta = fopen($this->tplRescueMetaPath($handle), 'xb');
             if ($meta === false) {
-                throw new \RuntimeException('Luster couldn\'t save the preview.');
+                throw new ImportFailure('Luster couldn\'t save the preview.');
             }
             $text   = '{"admin_id":' . (int) $session->get('lstr_admin_id') . ',"created_at":' . time() . ',"rows":[';
             $bytes  = strlen($text);
@@ -1976,7 +1978,7 @@ final class ImportController extends AdminController
                 return Response::redirect($b . '/admin/import/fanatically/templates');
             }
             if (!$closed) {
-                throw new \RuntimeException('Luster couldn\'t save the preview.');
+                throw new ImportFailure('Luster couldn\'t save the preview.');
             }
         } catch (\Throwable $e) {
             foreach ([$out, $meta] as $file) {
@@ -1985,7 +1987,7 @@ final class ImportController extends AdminController
                 }
             }
             $this->tplRescueRemoveUpload($lock, $handle);
-            $session->set('lstr_flash_error', 'Luster couldn\'t save the preview (' . $e->getMessage() . '). Check that storage/cache can be written to, then upload the ZIP again.');
+            $session->set('lstr_flash_error', 'Luster couldn\'t save the preview (' . ImportError::detail($e) . '). Check that storage/cache can be written to, then upload the ZIP again.');
             return Response::redirect($b . '/admin/import/fanatically/templates');
         }
 
@@ -2071,7 +2073,7 @@ final class ImportController extends AdminController
             $current = $this->tplRescueCurrent($db, $destinations, $listingNames, $pins);
         } catch (\Throwable $e) {
             $current   = [];
-            $readError = 'Luster couldn\'t read your current templates, so nothing can be imported right now (' . $e->getMessage() . ').';
+            $readError = 'Luster couldn\'t read your current templates, so nothing can be imported right now (' . ImportError::detail($e) . ').';
         }
         foreach ($destinations as $id => $dest) {
             $destinations[$id] += ['label' => $this->tplRescueDestinationLabel($dest, $listingNames), 'blocked' => null] + ($current[$id] ?? [
@@ -2203,7 +2205,7 @@ final class ImportController extends AdminController
         try {
             $this->saveTplRescueMeta((string) $session->get('lstr_tpl_rescue_handle'), $payload);
         } catch (\Throwable $e) {
-            $session->set('lstr_flash_error', 'Luster couldn\'t save the folder matches (' . $e->getMessage() . '). Check that storage/cache can be written to, then try again.');
+            $session->set('lstr_flash_error', 'Luster couldn\'t save the folder matches (' . ImportError::detail($e) . '). Check that storage/cache can be written to, then try again.');
             return Response::redirect($b . '/admin/import/fanatically/templates/preview');
         }
 
@@ -2569,7 +2571,7 @@ final class ImportController extends AdminController
             // with its transaction open.
             if (!$this->tplRescueRollBack($db)) {
                 // The preview stays, so the owner can look again.
-                $session->set('lstr_flash_error', 'Saving the templates failed (' . $e->getMessage() . '), and Luster couldn\'t be sure it undid everything. Check these before importing again: ' . $this->tplRescueNameList(array_values($labels)) . '.');
+                $session->set('lstr_flash_error', 'Saving the templates failed (' . ImportError::detail($e) . '), and Luster couldn\'t be sure it undid everything. Check these before importing again: ' . $this->tplRescueNameList(array_values($labels)) . '.');
                 return Response::redirect($preview);
             }
             if ($e instanceof \UnexpectedValueException || $e instanceof \JsonException) {
@@ -2580,8 +2582,8 @@ final class ImportController extends AdminController
                 return Response::redirect($b . '/admin/import/fanatically/templates');
             }
             $session->set('lstr_flash_error', $e instanceof TemplateRescueConflict
-                ? $e->getMessage()
-                : 'Nothing was imported, because saving the templates failed: ' . $e->getMessage());
+                ? ImportError::detail($e)
+                : 'Nothing was imported, because saving the templates failed: ' . ImportError::detail($e));
             return Response::redirect($preview);
         }
 
@@ -2609,7 +2611,7 @@ final class ImportController extends AdminController
             // forgets the upload, and its files are left for the sweep.
             error_log('[Luster] Template rescue: the report of an import couldn\'t be saved: ' . $e->getMessage());
             $session->remove('lstr_tpl_rescue_handle');
-            $session->set('lstr_flash_success', $line . ' Luster couldn\'t save the report of this import (' . $e->getMessage() . '), so its list of what\'s left to copy by hand is gone. Upload the ZIP again to see it.');
+            $session->set('lstr_flash_success', $line . ' Luster couldn\'t save the report of this import (' . ImportError::detail($e) . '), so its list of what\'s left to copy by hand is gone. Upload the ZIP again to see it.');
             return Response::redirect($b . '/admin/import/fanatically/templates');
         }
 
@@ -2736,7 +2738,7 @@ final class ImportController extends AdminController
                     self::TPL_RESCUE_REPORT_TEXT_BYTES,
                 ));
             } catch (\Throwable $e) {
-                $this->app->getSession()->set('lstr_flash_error', 'Luster couldn\'t put the download together (' . $e->getMessage() . '). Each file still has its own Download on this page.');
+                $this->app->getSession()->set('lstr_flash_error', 'Luster couldn\'t put the download together (' . ImportError::detail($e) . '). Each file still has its own Download on this page.');
                 return Response::redirect($this->tplRescueReportUrl($handle));
             }
 
@@ -2791,18 +2793,18 @@ final class ImportController extends AdminController
 
         $zip = new \ZipArchive();
         if ($zip->open($path, \ZipArchive::CREATE | \ZipArchive::EXCL) !== true) {
-            throw new \RuntimeException('it couldn\'t be started in storage/cache');
+            throw new ImportFailure('it couldn\'t be started in storage/cache');
         }
         foreach ($this->tplRescueEntries($handle) as $id => $entry) {
             if (!isset($wanted[$id])) {
                 continue;
             }
             if (($entry['path'] ?? null) !== ($payload['rows'][$id]['source_path'] ?? false)) {
-                throw new \UnexpectedValueException('a saved file doesn\'t match the report');
+                throw new ImportFailure('a saved file doesn\'t match the report');
             }
             // A saved line without its text is damaged: never an empty file in its place.
             if (!is_string($entry['content'] ?? null)) {
-                throw new \UnexpectedValueException('a saved file is missing its text');
+                throw new ImportFailure('a saved file is missing its text');
             }
             $zip->addFromString((string) $entry['path'], $entry['content']);
             unset($wanted[$id]);
@@ -2810,11 +2812,11 @@ final class ImportController extends AdminController
         // Each one must have turned up. Saved texts that stop early would otherwise
         // make a ZIP without them, while its report.txt still lists them.
         if ($wanted !== []) {
-            throw new \UnexpectedValueException('a saved file is missing');
+            throw new ImportFailure('a saved file is missing');
         }
         $zip->addFromString('report.txt', $report);
         if (!$zip->close()) {
-            throw new \RuntimeException('it couldn\'t be written to storage/cache');
+            throw new ImportFailure('it couldn\'t be written to storage/cache');
         }
     }
 
@@ -5275,7 +5277,7 @@ final class ImportController extends AdminController
     private function saveTplRescueMeta(string $handle, array $payload): void
     {
         if (preg_match('/^[0-9a-f]{32}$/', $handle) !== 1) {
-            throw new \RuntimeException('no preview');
+            throw new ImportFailure('no preview');
         }
         $meta = json_encode($payload, self::TPL_RESCUE_JSON);
         $path = $this->tplRescueMetaPath($handle);
@@ -5284,10 +5286,10 @@ final class ImportController extends AdminController
             if (is_file($temp) && !unlink($temp)) {
                 error_log('[Luster] Template rescue: could not remove ' . basename($temp));
             }
-            throw new \RuntimeException('the disk may be full');
+            throw new ImportFailure('the disk may be full');
         }
         if (!rename($temp, $path)) {
-            throw new \RuntimeException('it couldn\'t replace the old one');
+            throw new ImportFailure('it couldn\'t replace the old one');
         }
     }
 }

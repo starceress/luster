@@ -148,7 +148,7 @@ final class RecordedRowWriterTest extends TestCase
         $result = self::writer($pdo)->save('lstr_wishlist', null, ['subject' => 'Sun', 'url' => 'https://sun.test'], self::RECORD);
 
         self::assertSame(RecordedRowWriter::STOP, $result['outcome']);
-        self::assertStringStartsWith("Luster couldn't remove the new row again (Simulated failure", $result['left'][0]);
+        self::assertStringStartsWith("Luster couldn't remove the new row again (a database error; reference ", $result['left'][0]);
         self::assertStringEndsWith(": it's still there as #2", $result['left'][0]);
     }
 

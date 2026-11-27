@@ -472,4 +472,19 @@ final class BellaBuffsCodesImportTest extends TestCase
 
         self::assertStringContainsString("Couldn't read", implode(' ', $this->preview($pdo, $this->options())['warnings']));
     }
+
+    public function testACodeNamedByAFullServerPathIsShownByItsFileName(): void
+    {
+        // BellaBuffs saves a file name. One with folders in it, and one too long to keep
+        // track of, are each named by their file name.
+        file_put_contents($this->buttonsFile, "/home/private-account/public_html/buttons/heart.png,88,31,no,,\n"
+            . '/home/private-account/' . str_repeat('a', 260) . "/star.png,88,31,no,,\n");
+        $pdo = $this->target();
+
+        $text = (new BellaBuffsImportSource())->run($pdo, $pdo, $this->options())->toText();
+
+        self::assertStringNotContainsString('private-account', $text);
+        self::assertStringContainsString('…/heart.png', $text);
+        self::assertStringContainsString('SKIPPED: …/star.png — Its filename is longer than 255 characters', $text);
+    }
 }

@@ -40,17 +40,17 @@ final class LegacyConfigReader
     public static function parse(string $filePath): array
     {
         if (!is_file($filePath) || !is_readable($filePath)) {
-            throw new \RuntimeException('File not found or not readable.');
+            throw new ImportFailure('File not found or not readable.');
         }
 
         $size = filesize($filePath);
         if ($size === false || $size > self::MAX_FILE_BYTES) {
-            throw new \RuntimeException('File is too large (max 1 MB).');
+            throw new ImportFailure('File is too large (max 1 MB).');
         }
 
         $content = file_get_contents($filePath, false, null, 0, self::MAX_FILE_BYTES);
         if ($content === false) {
-            throw new \RuntimeException('Could not read the file.');
+            throw new ImportFailure('Could not read the file.');
         }
         $content = self::codeOnly($content);
 
@@ -95,7 +95,7 @@ final class LegacyConfigReader
     private static function codeOnly(string $content): string
     {
         if (!function_exists('token_get_all')) {
-            throw new \RuntimeException("Detect needs PHP's tokenizer, which this server doesn't have. Type the details in instead.");
+            throw new ImportFailure("Detect needs PHP's tokenizer, which this server doesn't have. Type the details in instead.");
         }
 
         $code = '';

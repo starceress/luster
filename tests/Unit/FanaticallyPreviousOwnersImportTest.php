@@ -9,6 +9,7 @@ use Luster\Import\ImportOptions;
 use Luster\Import\ImportResult;
 use Luster\Support\PreviousOwnersRenderer;
 use Luster\Tests\Unit\Support\FanaticallyImportFixture;
+use Luster\Tests\Unit\Support\ImportErrorText;
 use PDO;
 use PHPUnit\Framework\TestCase;
 
@@ -603,7 +604,7 @@ final class FanaticallyPreviousOwnersImportTest extends TestCase
         $tgt->failWhen   = null;
         $tgt->failCommit = false;
 
-        self::assertStringStartsWith("Listing 'Moon': Luster couldn't save its previous owners (Simulated failure for: COMMIT), so they're as they were.", $row['errors'][0]);
+        self::assertStringStartsWith("Listing 'Moon': Luster couldn't save its previous owners (" . ImportErrorText::DATABASE . "), so they're as they were.", ImportErrorText::blanked($row['errors'][0]));
         self::assertSame([['Kai', 'https://kai.test/'], ['Mo', '']], $this->ownersOf($tgt, $id));
     }
 

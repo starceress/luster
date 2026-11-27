@@ -44,7 +44,7 @@ final class FanUpdateImportSource implements ImportSourceInterface
     private static function assertValidPrefix(string $prefix): void
     {
         if (!preg_match('/^[a-zA-Z0-9_]+$/', $prefix)) {
-            throw new \RuntimeException(
+            throw new ImportFailure(
                 "Invalid table prefix: '{$prefix}'. Only [a-zA-Z0-9_] allowed."
             );
         }
@@ -65,7 +65,7 @@ final class FanUpdateImportSource implements ImportSourceInterface
             $this->openConnection($credentials);
             return null;
         } catch (\Throwable $e) {
-            return $e->getMessage();
+            return ImportError::message($e);
         }
     }
 

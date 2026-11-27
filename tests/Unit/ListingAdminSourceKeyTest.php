@@ -424,17 +424,24 @@ final class ListingAdminSourceKeyTest extends TestCase
         // The install's old bridge links really are there: a failed read must not look like "never imported".
         $target = self::target([self::L => [2, 0]]);
         $target->failOn = $failOn;
+        $log    = tempnam(sys_get_temp_dir(), 'lstr_la_key_log_');
+        $before = ini_set('error_log', (string) $log);
 
         try {
             self::keyFor($target, '//Example.COM/fan/admin');
             self::fail('A failed read must stop the import');
         } catch (RuntimeException $e) {
             self::assertStringStartsWith(
-                "Luster couldn't check which Source ID earlier imports of this install used (Simulated failure for: ",
+                "Luster couldn't check which Source ID earlier imports of this install used (a database error; reference ",
                 $e->getMessage()
             );
             self::assertStringEndsWith('Try again, or enter the Source ID on the Options step.', $e->getMessage());
-            self::assertInstanceOf(PDOException::class, $e->getPrevious());
+            // The database's own words are in the error log, under the reference the message gives.
+            self::assertSame(1, preg_match('/reference ([0-9A-F]{6}) /', $e->getMessage(), $m));
+            self::assertStringContainsString("Import error {$m[1]}: PDOException: Simulated failure for: ", (string) file_get_contents((string) $log));
+        } finally {
+            ini_set('error_log', (string) $before);
+            unlink((string) $log);
         }
         self::assertNotSame([], $target->statementsMatching($failOn), 'The failure came from the read being tested');
     }

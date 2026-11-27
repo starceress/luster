@@ -15,6 +15,7 @@ use Luster\Repositories\ImportRecordRepo;
 use Luster\Repositories\JoinedListingRepo;
 use Luster\Support\FanaticallyBridgeResolver;
 use Luster\Tests\Unit\Support\FanaticallyImportFixture;
+use Luster\Tests\Unit\Support\ImportErrorText;
 use PDO;
 use PHPUnit\Framework\TestCase;
 
@@ -478,9 +479,9 @@ final class FanaticallyImportRecordsTest extends TestCase
 
         self::assertSame(['A' => null, 'B' => null, 'C' => 'A'], $parents, 'As it was: one level');
         self::assertSame([
-            "Categories: Luster couldn't set their parent categories (Simulated failure for: UPDATE lstr_categories SET parent_id = :pid WHERE id = :id), "
+            "Categories: Luster couldn't set their parent categories (" . ImportErrorText::DATABASE . '), '
                 . "so they're all where they were. Import again to place them.",
-        ], $row['errors']);
+        ], ImportErrorText::blanked($row['errors']));
         self::assertSame([], $row['warnings'], "The notes would say where they went, and they didn't");
     }
 
@@ -491,9 +492,9 @@ final class FanaticallyImportRecordsTest extends TestCase
 
         self::assertSame(['A' => 'B', 'B' => null, 'C' => 'A'], $parents);
         self::assertSame([
-            "Categories: Luster couldn't set their parent categories (Simulated failure for: UPDATE lstr_categories SET parent_id = :pid WHERE id = :id), "
+            "Categories: Luster couldn't set their parent categories (" . ImportErrorText::DATABASE . '), '
                 . "and couldn't put them all back: A is under B now. Check your categories in Luster, then import again.",
-        ], $row['errors']);
+        ], ImportErrorText::blanked($row['errors']));
     }
 
     public function testCategoryParentsWhoseUndoIsLeftOpenStopTheImport(): void
@@ -651,7 +652,7 @@ final class FanaticallyImportRecordsTest extends TestCase
         $row = $this->resultRow($this->import($src, $tgt, 'site-a', 'skip', ['import_wishlist' => '1']), 'Wishlist');
         $tgt->failOn = null;
 
-        self::assertStringStartsWith("Wish 'Moon': Simulated failure", $row['errors'][0]);
+        self::assertStringStartsWith("Wish 'Moon': a database error; reference ", $row['errors'][0]);
         self::assertStringEndsWith(", so it wasn't imported.", $row['errors'][0]);
         self::assertSame([], self::rowsOf($tgt, 'SELECT id FROM lstr_wishlist'));
 
@@ -698,7 +699,7 @@ final class FanaticallyImportRecordsTest extends TestCase
 
         $row = $this->resultRow($this->import($src, $tgt, 'site-a', 'skip', [$step => '1']), $type);
 
-        self::assertStringContainsString('what earlier imports brought in (Simulated failure', $row['errors'][0]);
+        self::assertStringContainsString('what earlier imports brought in (a database error; reference ', $row['errors'][0]);
         self::assertSame([], self::rowsOf($tgt, "SELECT id FROM {$table}"));
     }
 

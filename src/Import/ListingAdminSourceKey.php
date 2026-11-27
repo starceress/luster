@@ -130,16 +130,15 @@ final class ListingAdminSourceKey
             try {
                 $inUse = self::usage($target, $candidates);
             } catch (\Throwable $e) {
-                throw new RuntimeException(
+                // The cause is in the words already (its detail), so it isn't passed on as well.
+                throw new ImportFailure(
                     "Luster couldn't check which Source ID earlier imports of this install used ("
-                    . $e->getMessage() . '). Try again, or enter the Source ID on the Options step.',
-                    0,
-                    $e
+                    . ImportError::detail($e) . '). Try again, or enter the Source ID on the Options step.'
                 );
             }
 
             if (count($inUse) > 1) {
-                throw new RuntimeException(self::severalKeysMessage($inUse));
+                throw new ImportFailure(self::severalKeysMessage($inUse));
             }
             // (string): PHP turns an all-digit array key like '123456789012' into an int.
             return ['key' => $inUse === [] ? $candidates[0] : (string) array_key_first($inUse), 'origin' => $origin];
@@ -189,7 +188,7 @@ final class ListingAdminSourceKey
     private static function typed(string $override): array
     {
         if (!self::isValid($override)) {
-            throw new RuntimeException(self::INVALID_ID_MESSAGE);
+            throw new ImportFailure(self::INVALID_ID_MESSAGE);
         }
         return ['key' => $override, 'origin' => 'override'];
     }
@@ -292,7 +291,7 @@ final class ListingAdminSourceKey
     {
         $stmt = $target->prepare($sql);
         if ($stmt === false || !$stmt->execute($params)) {
-            throw new RuntimeException('The database read failed.');
+            throw new ImportFailure('The database read failed.');
         }
         return $stmt;
     }

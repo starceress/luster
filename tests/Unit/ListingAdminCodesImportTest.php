@@ -952,7 +952,7 @@ final class ListingAdminCodesImportTest extends TestCase
         $codes = $this->codes($tgt);
 
         $this->assertSame(1, $row['imported']);
-        $this->assertStringContainsString('forced category failure', implode(' ', $row['errors']));
+        $this->assertStringContainsString('a database error', implode(' ', $row['errors']));
         $this->assertSame([$this->ref(102)], array_keys($codes));
         $this->assertCount(1, $this->uploadedCodeFiles(), "The failed code's copied image is removed");
 
@@ -1159,7 +1159,7 @@ final class ListingAdminCodesImportTest extends TestCase
 
         $this->assertNotNull($images);
         $this->assertSame([0, 1], [$images['copied'], $images['skipped']]);
-        $this->assertStringContainsString('forced repair failure', implode(' ', $this->codesRow($result)['errors']));
+        $this->assertStringContainsString('a database error', implode(' ', $this->codesRow($result)['errors']));
         $this->assertSame([], $this->uploadedCodeFiles(), 'The copied file is removed again');
         $this->assertNull($this->codes($tgt)[$this->ref(1)]['import_source_file'], 'Still waiting for its image');
     }
@@ -1329,5 +1329,36 @@ final class ListingAdminCodesImportTest extends TestCase
 
         $key = (string) ListingAdminSourceKey::resolve('', self::ADM_HTTP, '', '')['key'];
         $this->assertSame([['key' => $key, 'listings' => 1, 'codes' => 2]], ListingAdminSourceKey::knownSources($tgt));
+    }
+
+    public function testACodeNamedByAFullServerPathIsShownByItsFileNameOnARepeatToo(): void
+    {
+        $src = $this->laSource();
+        $tgt = $this->target();
+        $this->laListing($src, 1, 'http://fl.example.com');
+        $this->lusterListing($tgt, 'http://fl.example.com');
+        $this->laCode($src, ['cID' => 1, 'fNiq' => 1, 'cFile' => '/home/private-account/public_html/codes/heart.png', 'cSize' => 1]);
+
+        $first = $this->adapter()->run($src, $tgt, $this->options())->toText();
+        $again = $this->adapter()->run($src, $tgt, $this->options())->toText();
+
+        $this->assertStringNotContainsString('private-account', $first . $again);
+        $this->assertStringContainsString('Image not copied: …/heart.png', $first);
+        $this->assertStringContainsString('Code #1 (…/heart.png)', $again, 'Its label on the repeat');
+    }
+
+    public function testACodeThatCantBeSavedIsNamedByItsFileName(): void
+    {
+        $src = $this->laSource();
+        $tgt = $this->target();
+        $this->laListing($src, 1, 'http://fl.example.com');
+        $this->lusterListing($tgt, 'http://fl.example.com');
+        $this->laCode($src, ['cID' => 1, 'fNiq' => 1, 'cFile' => '/home/private-account/public_html/codes/heart.png', 'cSize' => 1]);
+        $tgt->exec("CREATE TRIGGER refuse_codes BEFORE INSERT ON lstr_codes BEGIN SELECT RAISE(ABORT, 'refused'); END");
+
+        $row = $this->codesRow($this->adapter()->run($src, $tgt, $this->options()));
+
+        $this->assertStringNotContainsString('private-account', implode("\n", $row['errors']));
+        $this->assertStringStartsWith('Code #1 (…/heart.png): a database error', $row['errors'][0] ?? '');
     }
 }

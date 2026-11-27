@@ -295,6 +295,70 @@ final class FanaticallyImagesTest extends TestCase
         self::assertStringContainsString('too long or too many folders deep', self::notCopied($result)[0]);
     }
 
+    /** @return array<string, array{string, string}> What Fanatically saved, and the label the results give it. */
+    public static function storedPictures(): array
+    {
+        return [
+            'a Unix server path'            => ['/home/private-account/public_html/fan/images/hidden.png', '…/hidden.png'],
+            'a Windows server path'         => ['C:/private-account/htdocs/fan/images/hidden.png', '…/hidden.png'],
+            'a Windows path, backslashes'   => ['C:\\private-account\\htdocs\\fan\\images\\hidden.png', '…/hidden.png'],
+            'a network share'               => ['\\\\fileserver\\private-account\\hidden.png', '…/hidden.png'],
+            'a path that climbs out'        => ['../../private-account/hidden.png', '…/hidden.png'],
+            'a file:// address'             => ['file:///home/private-account/hidden.png', '…/hidden.png'],
+            'an address with a login'       => ['https://img-user:img-secret@93.184.215.14/private/hidden.png?token=private-token#frag', 'https://93.184.215.14/private/hidden.png'],
+            'a protocol-relative address'   => ['//img-user:img-secret@cdn.example/hidden.png?token=private-token', '//cdn.example/hidden.png'],
+            'file: with one slash'          => ['file:/home/private-account/hidden.png', '…/hidden.png'],
+            'https:/ with a login'          => ['https:/img-user:img-secret@93.184.215.14/hidden.png?token=private-token', 'a web address, …/hidden.png'],
+        ];
+    }
+
+    /** Parts of storedPictures()' values that must never be in the results. */
+    private const PRIVATE_PARTS = ['private-account', 'img-user', 'img-secret', 'private-token', 'fileserver', '#frag', 'public_html'];
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('storedPictures')]
+    public function testAPictureNamedByAFullPathOrAPrivateAddressIsShownSafely(string $stored, string $label): void
+    {
+        foreach (['a ZIP' => fn(): array => ['_zip_path' => $this->zip(['images/joined/other.png' => self::picture('x')])],
+                  'a Server Path' => fn(): array => ['image_path' => $this->siteDir]] as $mode => $options) {
+            $src = $this->site();
+            $src->prepare("INSERT INTO joined (id, subject, url, image_file) VALUES (1, 'Joined', 'https://joined.test', ?)")->execute([$stored]);
+
+            $result = $this->import($src, $this->luster(), ['import_joined' => '1'] + $options());
+            $text   = $result->toText();
+
+            foreach (self::PRIVATE_PARTS as $part) {
+                self::assertStringNotContainsString($part, $text, "{$mode}: {$part}");
+            }
+            $lines = self::notCopied($result);
+            self::assertCount(1, $lines, $mode);
+            self::assertStringContainsString($label, $lines[0], $mode);
+        }
+    }
+
+    public function testAVeryLongPictureNameIsCutInItsLine(): void
+    {
+        $name = 'images/joined/' . str_repeat('a', 300) . '.png';
+        $src  = $this->site();
+        $src->prepare("INSERT INTO joined (id, subject, url, image_file) VALUES (1, 'Joined', 'https://joined.test', ?)")->execute([$name]);
+
+        $lines = self::notCopied($this->import($src, $this->luster(), ['import_joined' => '1', '_zip_path' => $this->zip(['images/joined/x.png' => self::picture('x')])]));
+
+        self::assertCount(1, $lines);
+        self::assertStringContainsString(mb_substr($name, 0, 119) . '…', $lines[0]);
+        self::assertStringNotContainsString($name, $lines[0]);
+    }
+
+    public function testAPictureAddressKeepsItsLoginForTheDownloadItself(): void
+    {
+        // Only the label loses the private parts: the download still asks for the saved address.
+        $src = $this->site();
+        $src->exec("INSERT INTO joined (id, subject, url, image_file) VALUES (1, 'Joined', 'https://joined.test', 'https://img-user:img-secret@93.184.215.14/hidden.png?token=private-token')");
+
+        $this->import($src, $this->luster(), ['import_joined' => '1']);
+
+        self::assertContains('https://img-user:img-secret@93.184.215.14/hidden.png?token=private-token', $this->requests);
+    }
+
     public function testAnUploadsFolderThatCantBeMadeDoesntStopTheImport(): void
     {
         $src = $this->site();
@@ -315,7 +379,8 @@ final class FanaticallyImagesTest extends TestCase
 
         $lines = self::notCopied($result);
         self::assertCount(1, $lines);
-        self::assertStringStartsWith("Listing 'Moon': images/listings/moon.png couldn't be copied: Failed to create upload directory", $lines[0]);
+        self::assertStringStartsWith("Listing 'Moon': images/listings/moon.png couldn't be copied: Luster couldn't make its uploads/listings folder (an unexpected error; reference ", $lines[0]);
+        self::assertStringNotContainsString(str_replace('\\', '/', $this->publicDir), str_replace('\\', '/', $lines[0]), "The folder's full server path isn't shown");
         self::assertSame(1, (int) $tgt->query('SELECT COUNT(*) FROM owned')->fetchColumn());
         self::assertSame(self::picture('joined'), $this->stored('joined', $tgt->query('SELECT image FROM lstr_joined')->fetchColumn() ?: null),
             'The steps after it still ran, pictures included');

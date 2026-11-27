@@ -103,7 +103,7 @@ final class BellaBuffsImportSource implements ImportSourceInterface, WritesMembe
      */
     public function openConnection(array $credentials): PDO
     {
-        throw new RuntimeException(
+        throw new ImportFailure(
             'BellaBuffs imports are file-based and do not open a source database.'
         );
     }
@@ -145,7 +145,7 @@ final class BellaBuffsImportSource implements ImportSourceInterface, WritesMembe
         } catch (RuntimeException $e) {
             return new ImportPreview(
                 [['type' => 'Members', 'found' => 0, 'import' => 0, 'skip' => 0,
-                  'warnings' => [$e->getMessage()]]],
+                  'warnings' => [ImportError::message($e)]]],
                 'bellabuffs_flatfile',
                 false
             );
@@ -383,7 +383,7 @@ final class BellaBuffsImportSource implements ImportSourceInterface, WritesMembe
         try {
             $required = RequiredColumns::missingFrom($pdo, $dbtable, $columns);
         } catch (\Throwable $e) {
-            return self::membersRow($label, 0, 0, ["Member table {$dbtable} couldn't be read, so these members weren't imported: " . $e->getMessage()], []);
+            return self::membersRow($label, 0, 0, ["Member table {$dbtable} couldn't be read, so these members weren't imported: " . ImportError::detail($e)], []);
         }
 
         foreach ($members as $m) {
@@ -415,7 +415,7 @@ final class BellaBuffsImportSource implements ImportSourceInterface, WritesMembe
                 );
             } catch (\Throwable $e) {
                 // This member wasn't added; the rest go on.
-                $errors[] = $m['email'] . ': ' . $e->getMessage();
+                $errors[] = $m['email'] . ': ' . ImportError::detail($e);
                 continue;
             }
 
@@ -528,7 +528,7 @@ final class BellaBuffsImportSource implements ImportSourceInterface, WritesMembe
                 ]);
                 $imported++;
             } catch (\Throwable $e) {
-                $errors[] = ($aff['url'] ?: '?') . ': ' . $e->getMessage();
+                $errors[] = ($aff['url'] ?: '?') . ': ' . ImportError::detail($e);
             }
         }
 
@@ -580,7 +580,7 @@ final class BellaBuffsImportSource implements ImportSourceInterface, WritesMembe
                 'imported'      => 0,
                 'skipped'       => 0,
                 'warnings'      => [],
-                'errors'        => ["Couldn't check how Luster keeps track of imported codes, so no codes were imported. " . $e->getMessage()],
+                'errors'        => ["Couldn't check how Luster keeps track of imported codes, so no codes were imported. " . ImportError::detail($e)],
                 'skipped_items' => [],
             ], []];
         }
@@ -609,7 +609,7 @@ final class BellaBuffsImportSource implements ImportSourceInterface, WritesMembe
                 $cantTrack = CodeIdentity::cantTrack($origName, $hasSourceColumn);
                 if ($cantTrack !== null) {
                     $skipped++;
-                    $skippedItems[] = ['label' => $origName, 'reason' => $cantTrack];
+                    $skippedItems[] = ['label' => PictureLabel::of($origName), 'reason' => $cantTrack];
                     continue;
                 }
 
@@ -620,14 +620,14 @@ final class BellaBuffsImportSource implements ImportSourceInterface, WritesMembe
                 $decision = CodeIdentity::decide($origName, $hasSourceColumn, isset($colliding[$dimensions][$origName]), $known[$dimensions]);
                 if ($decision['action'] === CodeIdentity::SKIP) {
                     $skipped++;
-                    $skippedItems[] = ['label' => $origName, 'reason' => (string) $decision['reason']];
+                    $skippedItems[] = ['label' => PictureLabel::of($origName), 'reason' => (string) $decision['reason']];
                     continue;
                 }
 
                 $existingId = $decision['id'];
                 if ($existingId !== null && $options->conflictStrategy !== 'overwrite') {
                     $skipped++;
-                    $skippedItems[] = ['label' => $origName, 'reason' => self::CODE_ALREADY_EXISTS];
+                    $skippedItems[] = ['label' => PictureLabel::of($origName), 'reason' => self::CODE_ALREADY_EXISTS];
                     continue;
                 }
 
@@ -641,13 +641,13 @@ final class BellaBuffsImportSource implements ImportSourceInterface, WritesMembe
                         $imgCopied++;
                     } else {
                         $imgFailed++;
-                        $imgErrors[] = 'Image not copied: ' . $origName;
+                        $imgErrors[] = 'Image not copied: ' . PictureLabel::of($origName);
                     }
                 }
 
                 if ($newFilename === null) {
                     $skipped++;
-                    $skippedItems[] = ['label' => $origName, 'reason' => self::CODE_IMAGE_MISSING];
+                    $skippedItems[] = ['label' => PictureLabel::of($origName), 'reason' => self::CODE_IMAGE_MISSING];
                     continue;
                 }
 
@@ -708,7 +708,7 @@ final class BellaBuffsImportSource implements ImportSourceInterface, WritesMembe
                 }
                 $imported++;
             } catch (\Throwable $e) {
-                $errors[] = ($btn['filename'] ?: '?') . ': ' . $e->getMessage();
+                $errors[] = PictureLabel::of($btn['filename'] ?: '?') . ': ' . ImportError::detail($e);
             }
         }
 
@@ -746,19 +746,19 @@ final class BellaBuffsImportSource implements ImportSourceInterface, WritesMembe
         $row = $stmt->fetch();
 
         if (!is_array($row) || !isset($row['dbtable'])) {
-            throw new RuntimeException("Listing #{$listingId} not found in `owned` table.");
+            throw new ImportFailure("Listing #{$listingId} not found in `owned` table.");
         }
 
         $dbtable = (string) $row['dbtable'];
         if (!preg_match('/^[A-Za-z0-9_]+$/', $dbtable)) {
-            throw new RuntimeException("Invalid member table name '{$dbtable}' for listing #{$listingId}.");
+            throw new ImportFailure("Invalid member table name '{$dbtable}' for listing #{$listingId}.");
         }
 
         // Verify the table exists before writing to it
         try {
             $pdo->query("SELECT 1 FROM `{$dbtable}` LIMIT 1");
         } catch (\Throwable) {
-            throw new RuntimeException("Member table `{$dbtable}` does not exist or is not accessible.");
+            throw new ImportFailure("Member table `{$dbtable}` does not exist or is not accessible.");
         }
 
         return [(int) $row['listingid'], $dbtable];
@@ -829,7 +829,7 @@ final class BellaBuffsImportSource implements ImportSourceInterface, WritesMembe
             $cantTrack = CodeIdentity::cantTrack($file, $hasSourceColumn);
             if ($cantTrack !== null) {
                 $skip++;
-                $warnings[] = "Code \"{$file}\" will be skipped. {$cantTrack}";
+                $warnings[] = 'Code "' . PictureLabel::of($file) . "\" will be skipped. {$cantTrack}";
                 continue;
             }
 
@@ -838,7 +838,7 @@ final class BellaBuffsImportSource implements ImportSourceInterface, WritesMembe
             $decision = CodeIdentity::decide($file, $hasSourceColumn, isset($colliding[$dimensions][$file]), $known[$dimensions]);
             if ($decision['action'] === CodeIdentity::SKIP) {
                 $skip++;
-                $warnings[] = "Code \"{$file}\" will be skipped. {$decision['reason']}";
+                $warnings[] = 'Code "' . PictureLabel::of($file) . "\" will be skipped. {$decision['reason']}";
                 continue;
             }
             if ($decision['id'] !== null && $options->conflictStrategy !== 'overwrite') {
@@ -935,7 +935,7 @@ final class BellaBuffsImportSource implements ImportSourceInterface, WritesMembe
         if ($pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite') {
             $stmt = $pdo->query('PRAGMA table_info(`lstr_codes`)');
             if ($stmt === false) {
-                throw new RuntimeException("Couldn't read the columns of lstr_codes.");
+                throw new ImportFailure("Couldn't read the columns of lstr_codes.");
             }
 
             return in_array('import_source_file', array_column($stmt->fetchAll(), 'name'), true);
@@ -947,7 +947,7 @@ final class BellaBuffsImportSource implements ImportSourceInterface, WritesMembe
              LIMIT 1"
         );
         if ($stmt === false || !$stmt->execute()) {
-            throw new RuntimeException("Couldn't read the columns of lstr_codes.");
+            throw new ImportFailure("Couldn't read the columns of lstr_codes.");
         }
 
         return $stmt->fetchColumn() !== false;

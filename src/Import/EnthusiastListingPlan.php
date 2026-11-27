@@ -418,7 +418,7 @@ final class EnthusiastListingPlan
         try {
             $rows = $target->query('SELECT listingid, url, dbtable FROM owned ORDER BY listingid ASC')->fetchAll(PDO::FETCH_ASSOC);
         } catch (\Throwable $e) {
-            throw new RuntimeException("Luster couldn't read its own listing table, so nothing was imported: " . $e->getMessage(), 0, $e);
+            throw new ImportFailure("Luster couldn't read its own listing table, so nothing was imported", $e);
         }
 
         $byId = [];
@@ -447,7 +447,7 @@ final class EnthusiastListingPlan
         try {
             return $source->query("SELECT * FROM `{$table}` ORDER BY `{$idColumn}` ASC")->fetchAll(PDO::FETCH_ASSOC);
         } catch (\Throwable $e) {
-            $error = $e->getMessage();
+            $error = ImportError::detail($e);
             return [];
         }
     }
@@ -466,7 +466,7 @@ final class EnthusiastListingPlan
                 : 'SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE()';
             $names = $target->query($sql)->fetchAll(PDO::FETCH_COLUMN);
         } catch (\Throwable $e) {
-            throw new RuntimeException("Luster couldn't read its own table list, so nothing was imported: " . $e->getMessage(), 0, $e);
+            throw new ImportFailure("Luster couldn't read its own table list, so nothing was imported", $e);
         }
 
         $out = [];
@@ -507,7 +507,7 @@ final class EnthusiastListingPlan
     public static function columnsOf(PDO $pdo, string $table): array
     {
         if (preg_match('/^[a-zA-Z0-9_]+$/', $table) !== 1) {
-            throw new RuntimeException("`{$table}` isn't a valid table name.");
+            throw new ImportFailure("`{$table}` isn't a valid table name.");
         }
 
         try {
@@ -522,7 +522,7 @@ final class EnthusiastListingPlan
 
             return array_map('strval', $stmt->fetchAll(PDO::FETCH_COLUMN));
         } catch (\Throwable $e) {
-            throw new RuntimeException("Couldn't read the columns of `{$table}`: " . $e->getMessage(), 0, $e);
+            throw new ImportFailure("Couldn't read the columns of `{$table}`", $e);
         }
     }
 

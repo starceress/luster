@@ -7,6 +7,7 @@ namespace Luster\Tests\Unit;
 use Luster\Import\ImportOptions;
 use Luster\Import\ListingAdminImportSource;
 use Luster\Tests\Unit\Support\RunsLockedImports;
+use Luster\Tests\Unit\Support\ImportErrorText;
 use Luster\Tests\Unit\Support\SqliteNamedLocks;
 use Luster\Tests\Unit\Support\TracingPdo;
 use PDO;
@@ -2545,5 +2546,48 @@ final class ListingAdminImportTest extends TestCase
         $this->assertSame(['resets' => 1, 'waiting' => 1, 'held' => 1, 'tokens' => 1], $this->laLeftAt($tgt, 'first@example.test'), 'nothing cleared for them');
         $this->assertNull(self::laStoppedWith($result));
         $this->assertSame(1, $this->laAffiliates($tgt));
+    }
+
+    // -----------------------------------------------------------------------
+    // Error text (unit 7-2a)
+    // -----------------------------------------------------------------------
+
+    public function testFailedReadsLeaveNoServerDetailsInTheResults(): void
+    {
+        $src = TracingPdo::memory();
+        $tgt = $this->makePdo();
+        $this->seedLaSource($src);
+        $this->seedTarget($tgt);
+        $this->insertJoined($src, 'http://joined.example/', jStatus: 0);
+        // A real server's error can name the database, the user, the host and a path.
+        ImportErrorText::plant($src, '/^SELECT \* FROM `affiliates`|^SELECT \* FROM `joined`/');
+
+        $result = $this->adapter()->run($src, $tgt, $this->makeOptions(['import_affiliates' => '1', 'import_joined' => '1']));
+        $text   = $result->toText();
+
+        $this->assertSame([], ImportErrorText::serverDetailsIn($text), $text);
+        $this->assertStringContainsString('Could not read affiliates: ' . ImportErrorText::PLANTED, $text);
+        $this->assertStringContainsString('Could not read joined listings: ' . ImportErrorText::PLANTED, $text);
+    }
+
+    public function testAPictureThatWasntCopiedIsNamedWithoutItsServerPath(): void
+    {
+        $src = $this->makePdo();
+        $tgt = $this->makePdo();
+        $this->seedLaSource($src);
+        $this->seedTarget($tgt);
+        $src->exec("INSERT INTO affiliates (fNiq, aSubject, aURL, aImage, aEmail) VALUES ('0', 'Friend', 'https://friend.example/', '/home/private-account/public_html/friend.png', 'f@example.com')");
+
+        // Nothing there, and the address is a private one Luster refuses before asking.
+        $text = $this->adapter()->run($src, $tgt, $this->makeOptions([
+            'import_affiliates' => '1',
+            'image_path'        => 'C:/private-account/htdocs/fan',
+            'image_url'         => 'https://img-user:img-secret@127.0.0.1/private?token=private-token',
+        ]))->toText();
+
+        foreach (['private-account', 'img-user', 'img-secret', 'private-token', 'public_html'] as $part) {
+            $this->assertStringNotContainsString($part, $text);
+        }
+        $this->assertStringContainsString('Image not copied: …/friend.png', $text);
     }
 }

@@ -6,6 +6,7 @@ namespace Luster\Tests\Unit;
 
 use Luster\Import\CodeSortImportSource;
 use Luster\Import\ImportOptions;
+use Luster\Tests\Unit\Support\ImportErrorText;
 use PDO;
 use PHPUnit\Framework\TestCase;
 
@@ -993,13 +994,13 @@ final class CodeSortImportTest extends TestCase
         $codeErrors  = $this->rowOf($result, 'Codes')['errors'];
         $this->assertCount(1, $sizeErrors);
         $this->assertStringStartsWith('Code size "Bad": ', $sizeErrors[0]);
-        $this->assertStringContainsString('size refused', $sizeErrors[0]);
+        $this->assertStringContainsString('a database error', $sizeErrors[0]);
         $this->assertCount(1, $donorErrors);
         $this->assertStringStartsWith('Code donor "Bad Donor": ', $donorErrors[0]);
-        $this->assertStringContainsString('donor refused', $donorErrors[0]);
+        $this->assertStringContainsString('a database error', $donorErrors[0]);
         $this->assertCount(1, $codeErrors);
         $this->assertStringStartsWith('CodeSort code #2 (bad.png): ', $codeErrors[0]);
-        $this->assertStringContainsString('code refused', $codeErrors[0]);
+        $this->assertStringContainsString('a database error', $codeErrors[0]);
         $this->assertSame(1, $this->rowOf($result, 'Codes')['imported']);
 
         // No image source was given, so neither image could be copied.
@@ -1743,7 +1744,7 @@ final class CodeSortImportTest extends TestCase
         $this->assertSame(1, $codes['imported']);
         $this->assertCount(1, $codes['errors']);
         $this->assertStringStartsWith('CodeSort code #1 (bad.png): ', $codes['errors'][0]);
-        $this->assertStringContainsString('link refused', $codes['errors'][0]);
+        $this->assertStringContainsString('a database error', $codes['errors'][0]);
         $this->assertSame(0, (int) $tgt->query("SELECT COUNT(*) FROM lstr_codes WHERE import_ref = 'codesort:test-codes:1'")->fetchColumn());
 
         $good = $tgt->query("SELECT filename, sort_order FROM lstr_codes WHERE import_ref = 'codesort:test-codes:2'")->fetch();
@@ -1987,5 +1988,55 @@ final class CodeSortImportTest extends TestCase
         $back = $render(['cs_source_id' => 'old-codes', 'cs_match_earlier' => '1', 'import_codes' => '1']);
         $this->assertStringContainsString('value="old-codes"', $back);
         $this->assertMatchesRegularExpression('/name="cs_match_earlier" value="1" id="ck-cs-match-earlier"\s*checked>/', $back);
+    }
+
+    // -----------------------------------------------------------------------
+    // Error text (unit 7-2a)
+    // -----------------------------------------------------------------------
+
+    public function testAFailedSaveLeavesNoServerDetailsInTheResults(): void
+    {
+        $src = $this->makePdo();
+        $tgt = $this->makePdo();
+        $this->seedDefaultSource($src);
+        $this->seedTarget($tgt, listingId: 1);
+        $src->exec("INSERT INTO codes (code_fl, code_image, code_approved) VALUES (1, 'heart50.png', 'y')");
+        // A real server's error can name the database, the user, the host and a path.
+        $tgt->exec("CREATE TRIGGER refuse_codes BEFORE INSERT ON lstr_codes BEGIN SELECT RAISE(ABORT, '" . ImportErrorText::TRIGGER_MESSAGE . "'); END");
+
+        $text = $this->adapter()->run($src, $tgt, $this->makeOptions(['import_codes' => '1']))->toText();
+
+        $this->assertSame([], ImportErrorText::serverDetailsIn($text), $text);
+        $this->assertStringContainsString('CodeSort code #1 (heart50.png): a database error, SQLSTATE 23000, error 19; reference ', $text);
+    }
+
+    public function testAPictureThatWasntCopiedIsNamedWithoutItsServerPath(): void
+    {
+        $src = $this->makePdo();
+        $tgt = $this->makePdo();
+        $this->seedDefaultSource($src);
+        $this->seedTarget($tgt, listingId: 1);
+        $src->exec("INSERT INTO codes (code_fl, code_image, code_approved) VALUES (1, '/home/private-account/public_html/codes/heart.png', 'y')");
+
+        $result = $this->adapter()->run($src, $tgt, $this->makeOptions(['import_codes' => '1']));
+        $text   = $result->toText();
+
+        $this->assertStringNotContainsString('private-account', $text);
+        $this->assertSame(["…/heart.png: couldn't be copied from the image path, web address or ZIP"], $result->imageRows[0]['errors']);
+    }
+
+    public function testACodeNamedByAFullServerPathIsShownByItsFileNameOnARepeatToo(): void
+    {
+        $src = $this->makePdo();
+        $tgt = $this->makePdo();
+        $this->seedDefaultSource($src);
+        $this->seedTarget($tgt, listingId: 1);
+        $src->exec("INSERT INTO codes (code_fl, code_image, code_approved) VALUES (1, '/home/private-account/public_html/codes/heart.png', 'y')");
+
+        $this->adapter()->run($src, $tgt, $this->makeOptions(['import_codes' => '1']));
+        $again = $this->adapter()->run($src, $tgt, $this->makeOptions(['import_codes' => '1']))->toText();
+
+        $this->assertStringNotContainsString('private-account', $again);
+        $this->assertStringContainsString('CodeSort code #1 (…/heart.png)', $again);
     }
 }

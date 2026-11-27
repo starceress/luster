@@ -60,6 +60,13 @@ final class TracingPdo extends PDO
     public ?array $failErrorInfo = null;
 
     /**
+     * The message every simulated failure has, in place of "Simulated failure for:
+     * <the SQL>": for what a real server's message can hold (a user, a host, a
+     * database's name, a path). Null keeps the usual one.
+     */
+    public ?string $failMessage = null;
+
+    /**
      * Lock name => what GET_LOCK answers for it: 0 a timeout, null an error. Any
      * other name gets the lock.
      *
@@ -200,7 +207,7 @@ final class TracingPdo extends PDO
 
     private function failure(string $sql): PDOException
     {
-        $e = new PDOException('Simulated failure for: ' . $sql);
+        $e = new PDOException($this->failMessage ?? 'Simulated failure for: ' . $sql);
         if ($this->failErrorInfo !== null) {
             $e->errorInfo = $this->failErrorInfo;
         }

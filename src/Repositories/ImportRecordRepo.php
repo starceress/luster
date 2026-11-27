@@ -12,6 +12,7 @@ declare(strict_types=1);
 namespace Luster\Repositories;
 
 use Luster\Core\Database;
+use Luster\Import\ImportFailure;
 use PDO;
 use RuntimeException;
 
@@ -85,7 +86,7 @@ final class ImportRecordRepo
         try {
             $stmt = $this->pdo->prepare('SELECT 1 FROM `' . self::TABLE . '` LIMIT 0');
             if ($stmt === false || !$stmt->execute()) {
-                throw new RuntimeException("Couldn't check for the import records table.");
+                throw new ImportFailure("Couldn't check for the import records table.");
             }
             $stmt->closeCursor();
             return $this->available = true;
@@ -483,7 +484,7 @@ final class ImportRecordRepo
     {
         $stmt = $this->pdo->prepare($sql);
         if ($stmt === false || !$stmt->execute($params)) {
-            throw new RuntimeException("Couldn't read the import records.");
+            throw new ImportFailure("Couldn't read the import records.");
         }
         $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
         $stmt->closeCursor();
@@ -495,7 +496,7 @@ final class ImportRecordRepo
     {
         $stmt = $this->pdo->prepare($sql);
         if ($stmt === false || !$stmt->execute($params)) {
-            throw new RuntimeException("Couldn't save the import record.");
+            throw new ImportFailure("Couldn't save the import record.");
         }
     }
 

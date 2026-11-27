@@ -304,7 +304,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
     private static function assertValidPrefix(string $prefix): void
     {
         if (!preg_match('/^[a-zA-Z0-9_]+$/', $prefix)) {
-            throw new \RuntimeException(
+            throw new ImportFailure(
                 "Invalid table prefix: '{$prefix}'. Only [a-zA-Z0-9_] allowed."
             );
         }
@@ -335,7 +335,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             }
             return null;
         } catch (\Throwable $e) {
-            return $e->getMessage();
+            return ImportError::message($e);
         }
     }
 
@@ -1318,7 +1318,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         try {
             $rows = self::strictRows($source, "SELECT * FROM `{$p}categories` ORDER BY id ASC");
         } catch (\Throwable $e) {
-            return $stopped('Could not read source categories: ' . $e->getMessage());
+            return $stopped('Could not read source categories: ' . ImportError::detail($e));
         }
 
         // Which networks the listings in each category belong to (for seed matching)
@@ -1352,7 +1352,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             $mine    = $records->forSource($this->listingRefSource(), ImportRecordRepo::CATEGORY);
             $held    = $records->heldTargets(ImportRecordRepo::CATEGORY);
         } catch (\Throwable $e) {
-            return $stopped("Luster couldn't read its categories or what earlier imports brought in (" . $e->getMessage() . '), so no categories were imported. Try the import again.', count($rows));
+            return $stopped("Luster couldn't read its categories or what earlier imports brought in (" . ImportError::detail($e) . '), so no categories were imported. Try the import again.', count($rows));
         }
         $writer    = new RecordedRowWriter($target, $records);
         $overwrite = $options->conflictStrategy !== 'skip';
@@ -1521,7 +1521,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                 ? "SELECT id, name FROM `{$p}categories` ORDER BY name ASC"
                 : "SELECT id, name, parent_id FROM `{$p}categories` ORDER BY parent_id ASC, name ASC");
         } catch (\Throwable $e) {
-            return $note($e->getMessage());
+            return $note(ImportError::detail($e));
         }
         $slugs = FanaticallyCategorySlugs::slugs(array_map(static fn(array $row): array => [
             'id'        => (int) $row['id'],
@@ -1537,7 +1537,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             try {
                 $records->save($this->listingRefSource(), ImportRecordRepo::CATEGORY_SLUG, FanaticallyCategorySlugs::recordId($slug), '', $map[$srcId]);
             } catch (\Throwable $e) {
-                return $note($e->getMessage());
+                return $note(ImportError::detail($e));
             }
         }
 
@@ -1684,19 +1684,19 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         $parentOf = static function (int $id) use ($target, $name): ?int {
             $st = $target->prepare('SELECT parent_id FROM lstr_categories WHERE id = :id');
             if ($st === false || !$st->execute(['id' => $id])) {
-                throw new \RuntimeException("the database didn't answer");
+                throw new ImportFailure("the database didn't answer");
             }
             $row = $st->fetch(PDO::FETCH_ASSOC);
             $st->closeCursor();
             if ($row === false) {
-                throw new \RuntimeException("{$name($id)} isn't in Luster anymore");
+                throw new ImportFailure("{$name($id)} isn't in Luster anymore");
             }
             return $row['parent_id'] !== null ? (int) $row['parent_id'] : null;
         };
         $setParent = static function (int $id, ?int $parentId) use ($target): void {
             $st = $target->prepare('UPDATE lstr_categories SET parent_id = :pid WHERE id = :id');
             if ($st === false || !$st->execute(['pid' => $parentId, 'id' => $id])) {
-                throw new \RuntimeException("the database didn't accept it");
+                throw new ImportFailure("the database didn't accept it");
             }
         };
 
@@ -1712,7 +1712,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             $target->commit();
             return null;
         } catch (\Throwable $e) {
-            $error = $e->getMessage();
+            $error = ImportError::detail($e);
         }
 
         if ($target->inTransaction()) {
@@ -1739,7 +1739,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             try {
                 $now = $parentOf($id);
             } catch (\Throwable $e) {
-                $left[] = "Luster couldn't check where {$name($id)} is (" . $e->getMessage() . ')';
+                $left[] = "Luster couldn't check where {$name($id)} is (" . ImportError::detail($e) . ')';
                 continue;
             }
             if ($now !== $parentId) {
@@ -1813,7 +1813,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         } catch (\Throwable $e) {
             return [
                 ['type' => 'Owned Listings', 'imported' => 0, 'skipped' => 0, 'warnings' => [],
-                 'errors' => ['Could not read listings: ' . $e->getMessage()], 'skipped_items' => [],
+                 'errors' => ['Could not read listings: ' . ImportError::detail($e)], 'skipped_items' => [],
                  'image_copied' => 0, 'image_skipped' => 0, 'image_errors' => []],
                 [], [], ['copied' => 0, 'skipped' => 0, 'errors' => []], [], [],
             ];
@@ -1856,7 +1856,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                 }
             } catch (\Throwable $e) {
                 $lcJunction     = null;
-                $categoryHold ??= 'unread: ' . $e->getMessage();
+                $categoryHold ??= 'unread: ' . ImportError::detail($e);
             }
         }
 
@@ -2146,7 +2146,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                         $url, (string) $srcId, $refMeta
                     );
                 }
-                $errors[] = "Listing '{$title}': " . $e->getMessage() . $undone;
+                $errors[] = "Listing '{$title}': " . ImportError::detail($e) . $undone;
                 if (!$registryWritten) {
                     // The field plans were worked out expecting this listing to be
                     // saved (a new listing, or its new address), and later rows were
@@ -2266,7 +2266,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                 $chunk = self::sourcePage($source, "{$p}members", $lastId, $bound['upTo']);
                 $read += count($chunk);
             } catch (\Throwable $e) {
-                $errors[]   = 'Could not read members: ' . $e->getMessage();
+                $errors[]   = 'Could not read members: ' . ImportError::detail($e);
                 $readFailed = true;
                 break;
             }
@@ -2380,7 +2380,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                     );
                 } catch (\Throwable $e) {
                     // This member wasn't added or updated; the rest go on.
-                    $errors[] = "Member '{$email}': " . $e->getMessage();
+                    $errors[] = "Member '{$email}': " . ImportError::detail($e);
                     continue;
                 }
 
@@ -2435,11 +2435,11 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         try {
             $st = $source->query("SELECT MAX(id) FROM `{$p}members`");
             if ($st === false) {
-                throw new \RuntimeException("the database didn't answer");
+                throw new ImportFailure("the database didn't answer");
             }
             $max = $st->fetchColumn();
         } catch (\Throwable $e) {
-            return ['upTo' => null, 'error' => $e->getMessage()];
+            return ['upTo' => null, 'error' => ImportError::detail($e)];
         }
 
         return ['upTo' => $max === null || $max === false ? null : (int) $max, 'error' => ''];
@@ -2538,7 +2538,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             $st   = $source->query("SELECT * FROM `{$p}affiliates` ORDER BY id ASC");
             $rows = $st ? $st->fetchAll() : [];
         } catch (\Throwable $e) {
-            return $stopped('Could not read affiliates: ' . $e->getMessage());
+            return $stopped('Could not read affiliates: ' . ImportError::detail($e));
         }
 
         // Luster's affiliates, and which of them earlier imports brought in. Read
@@ -2559,7 +2559,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             $mine    = $records->forSource($this->listingRefSource(), ImportRecordRepo::AFFILIATE);
             $held    = $records->heldTargets(ImportRecordRepo::AFFILIATE);
         } catch (\Throwable $e) {
-            return $stopped("Luster couldn't read its affiliates or what earlier imports brought in (" . $e->getMessage() . '), so no affiliates were imported. Try the import again.',
+            return $stopped("Luster couldn't read its affiliates or what earlier imports brought in (" . ImportError::detail($e) . '), so no affiliates were imported. Try the import again.',
                 $this->affiliateUnits($rows, $listingIdMap));
         }
         $writer = new RecordedRowWriter($target, $records);
@@ -2855,7 +2855,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         try {
             $hasColumns = $this->hasCodeRefColumns($target);
         } catch (\Throwable $e) {
-            return $this->codesStepStopped(self::CODES_CHECK_FAILED . ' ' . $e->getMessage());
+            return $this->codesStepStopped(self::CODES_CHECK_FAILED . ' ' . ImportError::detail($e));
         }
         if (!$hasColumns) {
             return $this->codesStepStopped(self::CODES_NEED_MIGRATION);
@@ -2864,7 +2864,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             $sourceCodes        = $this->readSourceCodes($source, $p);
             $codesByDestination = $this->codesByDestination($sourceCodes, $listingIdMap);
         } catch (\Throwable $e) {
-            return $this->codesStepStopped('Could not read codes: ' . $e->getMessage());
+            return $this->codesStepStopped('Could not read codes: ' . ImportError::detail($e));
         }
         try {
             // This site's codes, by their Fanatically ID.
@@ -2874,7 +2874,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             // leaves the list.
             $storedCollective = $this->unownedCollectiveCodes($target);
         } catch (\Throwable $e) {
-            return $this->codesStepStopped(self::CODES_UNREADABLE . ' ' . $e->getMessage(), count($sourceCodes));
+            return $this->codesStepStopped(self::CODES_UNREADABLE . ' ' . ImportError::detail($e), count($sourceCodes));
         }
 
         // How each listing's codes line up with its sizes, worked out when first needed.
@@ -2901,7 +2901,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                 $chunk = self::sourcePage($source, "{$p}codes", $lastId, $upTo);
                 $read += count($chunk);
             } catch (\Throwable $e) {
-                $errors[] = 'Could not read codes: ' . $e->getMessage();
+                $errors[] = 'Could not read codes: ' . ImportError::detail($e);
                 // The codes it didn't get to were read up front: they count as not imported.
                 $read       = max($read, count($sourceCodes));
                 $readFailed = true;
@@ -2931,7 +2931,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                     if ($outcome['outcome'] !== 'not_imported') {
                         $tally[$outcome['outcome']]++;
                     } elseif ($outcome['reason'] !== '') {
-                        $skippedItems[] = ['label' => $fileName, 'reason' => $outcome['reason']];
+                        $skippedItems[] = ['label' => PictureLabel::of($fileName), 'reason' => $outcome['reason']];
                     }
                     if ($outcome['error'] !== '') {
                         $errors[] = $outcome['error'];
@@ -2941,7 +2941,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
 
                 $newListingId = $listingIdMap[$srcListingId] ?? null;
                 if ($newListingId === null) {
-                    $skippedItems[] = ['label' => (string) ($code['file_name'] ?? '?'), 'reason' => 'Listing not imported'];
+                    $skippedItems[] = ['label' => PictureLabel::of((string) ($code['file_name'] ?? '?')), 'reason' => 'Listing not imported'];
                     continue;
                 }
 
@@ -2953,14 +2953,14 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                     ?? CodeIdentity::cantTrack($fileName, true)
                     ?? $this->codeSizeProblem($sizeLabel);
                 if ($cantImport !== null) {
-                    $skippedItems[] = ['label' => $fileName, 'reason' => $cantImport];
+                    $skippedItems[] = ['label' => PictureLabel::of($fileName), 'reason' => $cantImport];
                     continue;
                 }
 
                 // This site's own code, from an earlier import. Skip leaves it as it is.
                 $mine = $recorded[$srcCodeId] ?? null;
                 if ($mine !== null && $mine['listing'] === null) {
-                    $skippedItems[] = ['label' => $fileName, 'reason' => self::CODE_IS_COLLECTIVE_HERE];
+                    $skippedItems[] = ['label' => PictureLabel::of($fileName), 'reason' => self::CODE_IS_COLLECTIVE_HERE];
                     continue;
                 }
                 if ($mine !== null && $options->conflictStrategy === 'skip') {
@@ -2975,13 +2975,13 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                 try {
                     $listingPlans[$newListingId] ??= $this->planListingCodes($target, $newListingId, $codesByDestination[$newListingId] ?? []);
                     $sizeKey = $listingPlans[$newListingId]['sizes'][$sizeLabel]
-                        ?? throw new \RuntimeException('This code was added to Fanatically during the import.');
+                        ?? throw new ImportFailure('This code was added to Fanatically during the import.');
                     $sizeId = $this->upsertCodeSize($target, $newListingId, $sizeLabel, $codeSizeIdMap);
                     if ($mine === null) {
                         $knownCodes[$newListingId][$sizeKey] ??= $this->codesForSize($target, $newListingId, $sizeId);
                     }
                 } catch (\Throwable $e) {
-                    $errors[] = "Code '{$fileName}': " . $e->getMessage();
+                    $errors[] = "Code '" . PictureLabel::of($fileName) . "': " . ImportError::detail($e);
                     continue;
                 }
 
@@ -2994,7 +2994,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                         $knownCodes[$newListingId][$sizeKey],
                     );
                     if ($decision['action'] === CodeIdentity::SKIP) {
-                        $skippedItems[] = ['label' => $fileName, 'reason' => (string) $decision['reason']];
+                        $skippedItems[] = ['label' => PictureLabel::of($fileName), 'reason' => (string) $decision['reason']];
                         continue;
                     }
                     $existingCodeId = $decision['id'];
@@ -3009,7 +3009,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                     try {
                         $this->updateCode($target, $existingCodeId, [], $ref);
                     } catch (\Throwable $e) {
-                        $errors[] = "Code '{$fileName}': " . $e->getMessage();
+                        $errors[] = "Code '" . PictureLabel::of($fileName) . "': " . ImportError::detail($e);
                         continue;
                     }
                     $knownCodes[$newListingId][$sizeKey] = self::withoutCode($knownCodes[$newListingId][$sizeKey], $existingCodeId);
@@ -3077,7 +3077,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                     }
                     $tally[$existingCodeId !== null ? 'updated' : 'created']++;
                 } catch (\Throwable $e) {
-                    $errors[] = "Code '{$fileName}': " . $e->getMessage();
+                    $errors[] = "Code '" . PictureLabel::of($fileName) . "': " . ImportError::detail($e);
                     if ($copiedFile !== null) {
                         // One statement, so a failure changed nothing.
                         $this->dropStoredPicture($target, $copiedFile, 'lstr_codes', 'filename', 'codes', true, $pictures);
@@ -3271,14 +3271,14 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                 ?? $this->codeSizeProblem($code['label']);
             if ($cantImport !== null) {
                 $skipped++;
-                $warnings[] = "Code \"{$file}\" will be skipped. {$cantImport}";
+                $warnings[] = 'Code "' . PictureLabel::of($file) . "\" will be skipped. {$cantImport}";
                 continue;
             }
 
             $mine = $recorded[$code['id']] ?? null;
             if ($mine !== null && $mine['listing'] === null) {
                 $skipped++;
-                $warnings[] = "Code \"{$file}\" will be skipped. " . self::CODE_IS_COLLECTIVE_HERE;
+                $warnings[] = 'Code "' . PictureLabel::of($file) . '" will be skipped. ' . self::CODE_IS_COLLECTIVE_HERE;
                 continue;
             }
             if ($mine !== null) {
@@ -3295,7 +3295,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             $decision = CodeIdentity::decide($file, true, isset($plans[$destination]['colliding'][$sizeKey][$file]), $known[$destination][$sizeKey]);
             if ($decision['action'] === CodeIdentity::SKIP) {
                 $skipped++;
-                $warnings[] = "Code \"{$file}\" will be skipped. {$decision['reason']}";
+                $warnings[] = 'Code "' . PictureLabel::of($file) . "\" will be skipped. {$decision['reason']}";
             } elseif ($decision['action'] === CodeIdentity::EXISTING) {
                 $known[$destination][$sizeKey] = self::withoutCode($known[$destination][$sizeKey], (int) $decision['id']);
                 if ($options->conflictStrategy === 'skip') {
@@ -3345,7 +3345,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
     {
         $st = $source->query("SELECT id, listing_id, file_name, size_label FROM `{$p}codes` ORDER BY id");
         if ($st === false) {
-            throw new \RuntimeException("Couldn't read {$p}codes.");
+            throw new ImportFailure("Couldn't read {$p}codes.");
         }
 
         $codes = [];
@@ -3547,7 +3547,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
               WHERE fanlisting_id IS NULL AND size_id IS NULL AND import_ref IS NULL ORDER BY id'
         );
         if ($st === false) {
-            throw new \RuntimeException("Couldn't read Luster's collective codes.");
+            throw new ImportFailure("Couldn't read Luster's collective codes.");
         }
 
         $stored = [];
@@ -3686,7 +3686,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                 try {
                     $this->updateCode($target, $existingCodeId, [], $claimRef);
                 } catch (\Throwable $e) {
-                    return ['outcome' => 'not_imported', 'reason' => '', 'error' => "Collective code '{$fileName}': " . $e->getMessage()];
+                    return ['outcome' => 'not_imported', 'reason' => '', 'error' => "Collective code '" . PictureLabel::of($fileName) . "': " . ImportError::detail($e)];
                 }
                 $stored = self::withoutCode($stored, $existingCodeId);
             }
@@ -3744,7 +3744,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             if ($copiedFile !== null) {
                 $this->dropStoredPicture($target, $copiedFile, 'lstr_codes', 'filename', 'codes', true, $pictures);
             }
-            return ['outcome' => 'not_imported', 'reason' => '', 'error' => "Collective code '{$fileName}': " . $e->getMessage()];
+            return ['outcome' => 'not_imported', 'reason' => '', 'error' => "Collective code '" . PictureLabel::of($fileName) . "': " . ImportError::detail($e)];
         }
 
         return ['outcome' => $existingCodeId !== null ? 'updated' : 'created', 'reason' => '', 'error' => ''];
@@ -3835,13 +3835,13 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             return;
         }
         if ($claimRef !== null) {
-            throw new \RuntimeException(self::CODE_CLAIM_LOST);
+            throw new ImportFailure(self::CODE_CLAIM_LOST);
         }
         // With a new file, no row means the code is gone, and the caller removes the
         // file (dropStoredPicture()). Without one, a code whose values were all the
         // same also counts as no row, so a check tells the two apart.
         if (array_key_exists('filename', $columns) || !$this->codeStillThere($target, $id)) {
-            throw new \RuntimeException(self::CODE_GONE);
+            throw new ImportFailure(self::CODE_GONE);
         }
     }
 
@@ -3897,7 +3897,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             $st   = $source->query("SELECT * FROM `{$p}joined` ORDER BY id ASC");
             $rows = $st ? $st->fetchAll() : [];
         } catch (\Throwable $e) {
-            return $stopped('Could not read joined listings: ' . $e->getMessage());
+            return $stopped('Could not read joined listings: ' . ImportError::detail($e));
         }
 
         // Each joined listing's categories, when Fanatically has the table. Read
@@ -3909,7 +3909,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                     $joinedCatJunction[(int) $row['joined_id']][] = (int) $row['category_id'];
                 }
             } catch (\Throwable $e) {
-                return $stopped("Couldn't read which categories your joined listings are in (" . $e->getMessage() . '), so no joined listings were imported. Try the import again.', count($rows));
+                return $stopped("Couldn't read which categories your joined listings are in (" . ImportError::detail($e) . '), so no joined listings were imported. Try the import again.', count($rows));
             }
         }
 
@@ -3936,7 +3936,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             $mine    = $records->forSource($this->listingRefSource(), ImportRecordRepo::JOINED);
             $held    = $records->heldTargets(ImportRecordRepo::JOINED);
         } catch (\Throwable $e) {
-            return $stopped("Luster couldn't read its joined listings, its categories or what earlier imports brought in (" . $e->getMessage() . '), so no joined listings were imported. Try the import again.', count($rows));
+            return $stopped("Luster couldn't read its joined listings, its categories or what earlier imports brought in (" . ImportError::detail($e) . '), so no joined listings were imported. Try the import again.', count($rows));
         }
         $writer = new RecordedRowWriter($target, $records);
 
@@ -4099,7 +4099,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         } catch (\Throwable $e) {
             return [
                 ['type' => 'Wishlist', 'imported' => 0, 'skipped' => 0, 'warnings' => [],
-                 'errors' => ['Could not read wishlist: ' . $e->getMessage()], 'skipped_items' => []],
+                 'errors' => ['Could not read wishlist: ' . ImportError::detail($e)], 'skipped_items' => []],
                 ['copied' => 0, 'skipped' => 0, 'errors' => []],
             ];
         }
@@ -4123,7 +4123,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             // The wishes it had read count as not imported.
             return [
                 self::countedRow('Wishlist', count($rows), 0, 0, 0, ['warnings' => [],
-                 'errors' => ["Luster couldn't read its wishlist or what earlier imports brought in (" . $e->getMessage() . '), so no wishes were imported. Try the import again.'],
+                 'errors' => ["Luster couldn't read its wishlist or what earlier imports brought in (" . ImportError::detail($e) . '), so no wishes were imported. Try the import again.'],
                  'skipped_items' => []]),
                 ['copied' => 0, 'skipped' => 0, 'errors' => []],
             ];
@@ -4235,7 +4235,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         } catch (\Throwable $e) {
             return [
                 'type' => 'KIM List', 'imported' => 0, 'skipped' => 0, 'warnings' => [],
-                'errors' => ['Could not read KIM entries: ' . $e->getMessage()], 'skipped_items' => [],
+                'errors' => ['Could not read KIM entries: ' . ImportError::detail($e)], 'skipped_items' => [],
             ];
         }
 
@@ -4250,7 +4250,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         } catch (\Throwable $e) {
             return self::countedRow('KIM List', count($rows), 0, 0, 0, [
                 'warnings'      => [],
-                'errors'        => ["Luster couldn't read its KIM list (" . $e->getMessage() . '), so no KIM entries were imported. Try the import again.'],
+                'errors'        => ["Luster couldn't read its KIM list (" . ImportError::detail($e) . '), so no KIM entries were imported. Try the import again.'],
                 'skipped_items' => [],
             ]);
         }
@@ -4301,7 +4301,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                     ]);
                     $tally['updated']++;
                 } catch (\Throwable $e) {
-                    $errors[] = "KIM '{$email}': " . $e->getMessage();
+                    $errors[] = "KIM '{$email}': " . ImportError::detail($e);
                 }
                 continue;
             }
@@ -4319,7 +4319,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                 $existingSet[$key] = (int) $target->lastInsertId();
                 $tally['created']++;
             } catch (\Throwable $e) {
-                $errors[] = "KIM '{$email}': " . $e->getMessage();
+                $errors[] = "KIM '{$email}': " . ImportError::detail($e);
             }
         }
 
@@ -4406,7 +4406,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         } catch (\Throwable $e) {
             return [
                 'type' => 'Adoption Applications', 'imported' => 0, 'skipped' => 0, 'warnings' => [],
-                'errors' => ['Could not read adoption applications: ' . $e->getMessage()], 'skipped_items' => [],
+                'errors' => ['Could not read adoption applications: ' . ImportError::detail($e)], 'skipped_items' => [],
             ];
         }
 
@@ -4429,7 +4429,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         } catch (\Throwable $e) {
             // The applications it had read count as not imported.
             return self::countedRow('Adoption Applications', count($rows), 0, 0, 0, ['warnings' => [],
-                'errors' => ["Luster couldn't read its adoption applications or what earlier imports brought in (" . $e->getMessage() . '), so none were imported. Try the import again.'],
+                'errors' => ["Luster couldn't read its adoption applications or what earlier imports brought in (" . ImportError::detail($e) . '), so none were imported. Try the import again.'],
                 'skipped_items' => [],
             ]);
         }
@@ -4585,7 +4585,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             $st->execute();
             $requests = $st->fetchAll(PDO::FETCH_ASSOC);
         } catch (\Throwable $e) {
-            return $stopped($row, 'Could not read queued updates: ' . $e->getMessage());
+            return $stopped($row, 'Could not read queued updates: ' . ImportError::detail($e));
         }
         if ($requests === []) {
             return $row;
@@ -4598,7 +4598,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         try {
             $hasRef = $this->tableHasColumn($target, 'lstr_pending_updates', 'import_ref', true);
         } catch (\Throwable $e) {
-            return $stopped($row, "Luster couldn't check how it keeps track of imported requests (" . $e->getMessage() . '), so no queued updates were imported. Try the import again.', count($requests));
+            return $stopped($row, "Luster couldn't check how it keeps track of imported requests (" . ImportError::detail($e) . '), so no queued updates were imported. Try the import again.', count($requests));
         }
         if (!$hasRef) {
             return $stopped($row, self::QUEUE_NEEDS_MIGRATION, count($requests));
@@ -4670,7 +4670,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             } catch (\Throwable $e) {
                 // A read under the lock failed. Nothing was written for this member,
                 // and nothing more is in this step.
-                $row['errors'][] = "Queued update for {$label}: Luster couldn't read what it needed (" . $e->getMessage()
+                $row['errors'][] = "Queued update for {$label}: Luster couldn't read what it needed (" . ImportError::detail($e)
                     . "), so it wasn't imported, and neither were the requests after it. Try the import again.";
                 break;
             }
@@ -4893,7 +4893,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         } catch (\Throwable $e) {
             return [
                 'type' => 'Site Settings', 'imported' => 0, 'skipped' => 0, 'warnings' => [],
-                'errors' => ['Could not read settings: ' . $e->getMessage()], 'skipped_items' => [],
+                'errors' => ['Could not read settings: ' . ImportError::detail($e)], 'skipped_items' => [],
             ];
         }
 
@@ -4918,7 +4918,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                 $chk->execute(['k' => $lusterKey]);
                 $current = $chk->fetch();
             } catch (\Throwable $e) {
-                $errors[] = "Setting '{$key}': " . $e->getMessage();
+                $errors[] = "Setting '{$key}': " . ImportError::detail($e);
                 continue;
             }
 
@@ -4933,7 +4933,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                         ->execute(['v' => $value, 'k' => $lusterKey]);
                     $tally['updated']++;
                 } catch (\Throwable $e) {
-                    $errors[] = "Setting '{$key}': " . $e->getMessage();
+                    $errors[] = "Setting '{$key}': " . ImportError::detail($e);
                 }
             } else {
                 try {
@@ -4941,7 +4941,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                         ->execute(['k' => $lusterKey, 'v' => $value]);
                     $tally['created']++;
                 } catch (\Throwable $e) {
-                    $errors[] = "Setting '{$key}': " . $e->getMessage();
+                    $errors[] = "Setting '{$key}': " . ImportError::detail($e);
                 }
             }
         }
@@ -5149,7 +5149,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                 } catch (\Throwable $e) {
                     // One picture's trouble (a ZIP that can't be read, say) is that
                     // picture's reason, never the end of the import.
-                    $found = [null, self::shown($where) . " couldn't be copied: " . $e->getMessage()];
+                    $found = [null, self::shown($where) . " couldn't be copied: " . ImportError::detail($e)];
                 }
             }
 
@@ -5201,7 +5201,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         try {
             $file = $migrator->storeBytes($bytes, $folder, 'fn_');
         } catch (\Throwable $e) {
-            $tally->notCopied($label, self::shown($where) . " couldn't be copied: " . $e->getMessage());
+            $tally->notCopied($label, self::shown($where) . " couldn't be copied: " . ImportError::detail($e));
             return null;
         }
         if ($file === null) {
@@ -5276,7 +5276,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
 
     private static function codeLabel(string $fileName, int $codeId, string $sizeLabel, bool $collective): string
     {
-        return ($collective ? 'Collective code' : 'Code') . " '{$fileName}' (#{$codeId}" . ($sizeLabel !== '' ? ", {$sizeLabel}" : '') . ')';
+        return ($collective ? 'Collective code' : 'Code') . " '" . PictureLabel::of($fileName) . "' (#{$codeId}" . ($sizeLabel !== '' ? ", {$sizeLabel}" : '') . ')';
     }
 
     /** @param array<string, mixed> $joined */
@@ -5348,7 +5348,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             }
             $tally->errors[] = "{$label}: Luster couldn't find its record to save the picture to.";
         } catch (\Throwable $e) {
-            $tally->errors[] = "{$label}: Luster couldn't save its picture (" . $e->getMessage() . ').';
+            $tally->errors[] = "{$label}: Luster couldn't save its picture (" . ImportError::detail($e) . ').';
         }
         $this->dropStoredPicture($target, $file, $table, $column, $folder, true, $tally);
     }
@@ -5509,10 +5509,10 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         return [null, $last];
     }
 
-    /** What Fanatically saved, short enough for a message. */
+    /** What Fanatically saved, for a picture message: safe to show (PictureLabel), and short. */
     private static function shown(FanaticallyImagePlaces $where): string
     {
-        return mb_strimwidth($where->stored, 0, 120, '…');
+        return mb_strimwidth(PictureLabel::of($where->stored), 0, 120, '…');
     }
 
     /**
@@ -6412,7 +6412,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         } catch (\Throwable $e) {
             $entry['reason'] = "The listing's member table couldn't be set up";
             return ['entry' => $entry, 'warnings' => [],
-                    'errors' => ["{$label}: its member table couldn't be set up ({$e->getMessage()}), so its members weren't imported."]];
+                    'errors' => ["{$label}: its member table couldn't be set up (" . ImportError::detail($e) . "), so its members weren't imported."]];
         }
 
         if (!$this->persistCustomFieldDefinitions($target, $newId, $isOwned, $fields)) {
@@ -6578,7 +6578,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         $titleCol = $isOwned ? 'title' : 'name';
         $stmt     = $target->query("SELECT {$pkCol}, url, {$dtCol}, {$titleCol} FROM `{$regTable}`");
         if ($stmt === false) {
-            throw new \RuntimeException("Couldn't read {$regTable}.");
+            throw new ImportFailure("Couldn't read {$regTable}.");
         }
         foreach ($stmt->fetchAll() as $row) {
             $rid     = (int) $row[$pkCol];
@@ -6610,7 +6610,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
     {
         $stmt = $target->prepare('SELECT listing_id, external_id FROM lstr_listing_external_refs WHERE source = :src');
         if ($stmt === false || !$stmt->execute(['src' => $refSource])) {
-            throw new \RuntimeException("Couldn't read lstr_listing_external_refs.");
+            throw new ImportFailure("Couldn't read lstr_listing_external_refs.");
         }
         $records = [];
         foreach ($stmt->fetchAll() as $row) {
@@ -6661,7 +6661,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         if ($target->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite') {
             $st = $target->query('PRAGMA table_info(`lstr_listing_previous_owners`)');
             if ($st === false) {
-                throw new \RuntimeException("Couldn't read lstr_listing_previous_owners.");
+                throw new ImportFailure("Couldn't read lstr_listing_previous_owners.");
             }
             return $st->fetchAll(PDO::FETCH_ASSOC) === [] ? 'missing' : 'present';
         }
@@ -6671,7 +6671,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
               WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'lstr_listing_previous_owners'"
         );
         if ($st === false || !$st->execute()) {
-            throw new \RuntimeException("Couldn't read lstr_listing_previous_owners.");
+            throw new ImportFailure("Couldn't read lstr_listing_previous_owners.");
         }
         return (int) $st->fetchColumn() > 0 ? 'present' : 'missing';
     }
@@ -7100,7 +7100,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         try {
             $before = $this->readPreviousOwnerRows($target, $listingId);
         } catch (\Throwable $e) {
-            return $out('unread', $e->getMessage());
+            return $out('unread', ImportError::detail($e));
         }
         if ($before === $want) {
             return $out('unchanged');
@@ -7109,11 +7109,11 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         $error = '';
         try {
             if (!$target->beginTransaction()) {
-                throw new \RuntimeException("the database didn't start the save");
+                throw new ImportFailure("the database didn't start the save");
             }
             $st = $target->prepare('DELETE FROM lstr_listing_previous_owners WHERE fanlisting_id = :fid');
             if ($st === false || !$st->execute(['fid' => $listingId])) {
-                throw new \RuntimeException("the database didn't accept it");
+                throw new ImportFailure("the database didn't accept it");
             }
             foreach ($want as $i => [$name, $url]) {
                 $st = $target->prepare(
@@ -7121,12 +7121,12 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                      VALUES (:fid, :name, :url, :sort)'
                 );
                 if ($st === false || !$st->execute(['fid' => $listingId, 'name' => $name, 'url' => $url, 'sort' => $i])) {
-                    throw new \RuntimeException("the database didn't accept it");
+                    throw new ImportFailure("the database didn't accept it");
                 }
             }
             $target->commit();
         } catch (\Throwable $e) {
-            $error = $e->getMessage();
+            $error = ImportError::detail($e);
             if (!$this->finishFailedTransaction($target)) {
                 return $out('left_open', $error);
             }
@@ -7135,7 +7135,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         try {
             $now = $this->readPreviousOwnerRows($target, $listingId);
         } catch (\Throwable $e) {
-            return $out('unverified', $error, $e->getMessage());
+            return $out('unverified', $error, ImportError::detail($e));
         }
         return match (true) {
             $now === $want   => $out('saved', $error),
@@ -7157,7 +7157,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
               WHERE fanlisting_id = :fid ORDER BY sort_order ASC, id ASC'
         );
         if ($st === false || !$st->execute(['fid' => $listingId])) {
-            throw new \RuntimeException("the database didn't answer");
+            throw new ImportFailure("the database didn't answer");
         }
         return array_map(
             static fn(array $r): array => [(string) $r['owner_name'], (string) $r['owner_url']],
@@ -7195,7 +7195,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         if ($target->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite') {
             $st = $target->query('PRAGMA table_info(`lstr_listing_lifecycle`)');
             if ($st === false) {
-                throw new \RuntimeException("Couldn't read lstr_listing_lifecycle.");
+                throw new ImportFailure("Couldn't read lstr_listing_lifecycle.");
             }
             $columns = $st->fetchAll(PDO::FETCH_ASSOC);
             if ($columns === []) {
@@ -7214,7 +7214,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
               WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'lstr_listing_lifecycle' AND COLUMN_NAME = 'archived_at'"
         );
         if ($st === false || !$st->execute()) {
-            throw new \RuntimeException("Couldn't read lstr_listing_lifecycle.");
+            throw new ImportFailure("Couldn't read lstr_listing_lifecycle.");
         }
         $nullable = $st->fetchColumn();
         return match (true) {
@@ -7275,7 +7275,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         $run        = static function (string $sql, array $params) use ($target): \PDOStatement {
             $st = $target->prepare($sql);
             if ($st === false || !$st->execute($params)) {
-                throw new \RuntimeException("the database didn't accept it");
+                throw new ImportFailure("the database didn't accept it");
             }
             return $st;
         };
@@ -7286,7 +7286,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                 ['id' => $listingId]
             )->fetch(PDO::FETCH_ASSOC);
         } catch (\Throwable $e) {
-            throw new \RuntimeException("Luster couldn't check whether it's closed or adopted out (" . $e->getMessage() . ")", 0, $e);
+            throw new ImportFailure("Luster couldn't check whether it's closed or adopted out", $e);
         }
 
         if ($stored === false) {
@@ -7301,7 +7301,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                     ['id' => $listingId, 'status' => $sourceStatus, 'trouble' => $hasAddress ? 0 : 1]
                 );
             } catch (\Throwable $e) {
-                throw new \RuntimeException("Luster couldn't mark it {$labels[$sourceStatus]} (" . $e->getMessage() . ")", 0, $e);
+                throw new ImportFailure("Luster couldn't mark it {$labels[$sourceStatus]}", $e);
             }
             return '';
         }
@@ -7321,7 +7321,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                     ['id' => $listingId, 'status' => $sourceStatus]
                 );
             } catch (\Throwable $e) {
-                throw new \RuntimeException("Luster couldn't change it to {$labels[$sourceStatus]} (" . $e->getMessage() . ")", 0, $e);
+                throw new ImportFailure("Luster couldn't change it to {$labels[$sourceStatus]}", $e);
             }
             $date = (string) ($stored['archived_at'] ?? '');
             return "{$title}: now {$labels[$sourceStatus]} instead of {$storedLabel}, to match Fanatically. "
@@ -7334,7 +7334,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             try {
                 $run('DELETE FROM `lstr_listing_lifecycle` WHERE fanlisting_id = :id', ['id' => $listingId]);
             } catch (\Throwable $e) {
-                throw new \RuntimeException("Luster couldn't reopen it (" . $e->getMessage() . ")", 0, $e);
+                throw new ImportFailure("Luster couldn't reopen it", $e);
             }
             return "{$title}: reopened, because it isn't closed or adopted out in Fanatically.";
         }
@@ -7393,7 +7393,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         $cols = implode(', ', array_map(static fn(string $c): string => "`{$c}`", $this->registryColumns($isOwned)));
         $st   = $target->prepare("SELECT {$cols} FROM `{$regTable}` WHERE `{$pkCol}` = :id");
         if ($st === false || !$st->execute(['id' => $listingId])) {
-            throw new \RuntimeException("couldn't read the listing back");
+            throw new ImportFailure("couldn't read the listing back");
         }
         $row = $st->fetch(PDO::FETCH_ASSOC);
         return $row === false ? null : $row;
@@ -7418,7 +7418,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         try {
             $now = $this->registryRow($target, $regTable, $pkCol, $isOwned, $listingId);
         } catch (\Throwable $e) {
-            return ['outcome' => 'unknown', 'row' => null, 'error' => $e->getMessage()];
+            return ['outcome' => 'unknown', 'row' => null, 'error' => ImportError::detail($e)];
         }
         if ($isBack($now)) {
             return ['outcome' => 'restored', 'row' => null, 'error' => ''];
@@ -7439,16 +7439,16 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                 $st = $target->prepare("UPDATE `{$regTable}` SET " . implode(', ', $set) . " WHERE `{$pkCol}` = :id");
             }
             if ($st === false || !$st->execute($params)) {
-                throw new \RuntimeException("the database didn't accept it");
+                throw new ImportFailure("the database didn't accept it");
             }
         } catch (\Throwable $e) {
-            $error = $e->getMessage();
+            $error = ImportError::detail($e);
         }
 
         try {
             $now = $this->registryRow($target, $regTable, $pkCol, $isOwned, $listingId);
         } catch (\Throwable $e) {
-            return ['outcome' => 'unknown', 'row' => null, 'error' => $error !== '' ? $error : $e->getMessage()];
+            return ['outcome' => 'unknown', 'row' => null, 'error' => $error !== '' ? $error : ImportError::detail($e)];
         }
         if ($isBack($now)) {
             return ['outcome' => 'restored', 'row' => null, 'error' => ''];
@@ -7545,7 +7545,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         try {
             $st = $target->prepare('SELECT lifecycle_status FROM `lstr_listing_lifecycle` WHERE fanlisting_id = :id');
             if ($st === false || !$st->execute(['id' => $listingId])) {
-                throw new \RuntimeException("couldn't read it");
+                throw new ImportFailure("couldn't read it");
             }
             $found = $st->fetchColumn();
         } catch (\Throwable) {
@@ -7655,7 +7655,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                             }
                         } catch (\Throwable $e) {
                             $fanaticallyNow = null;
-                            $nowUnread      = $e->getMessage();
+                            $nowUnread      = ImportError::detail($e);
                         }
                     }
                     if ($nowUnread !== null) {
@@ -7681,7 +7681,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             try {
                 $before = $this->listingCategoriesNow($target, $regTable, $pkCol, $isOwned, $listingId);
             } catch (\Throwable $e) {
-                $errors[] = "Listing '{$name}': Luster couldn't read its categories (" . $e->getMessage() . "), so they weren't changed. Import again to update them.";
+                $errors[] = "Listing '{$name}': Luster couldn't read its categories (" . ImportError::detail($e) . "), so they weren't changed. Import again to update them.";
                 continue;
             }
             $replace = !$skip && ($listingOutcomes[$written[0]] ?? '') === 'updated';
@@ -7776,7 +7776,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
     {
         $st = $target->prepare('SELECT category_id FROM lstr_listing_categories WHERE fanlisting_id = :id');
         if ($st === false || !$st->execute(['id' => $listingId])) {
-            throw new \RuntimeException("the database didn't answer");
+            throw new ImportFailure("the database didn't answer");
         }
         $junction = self::sortedIds(array_map('intval', $st->fetchAll(PDO::FETCH_COLUMN)));
 
@@ -7784,12 +7784,12 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         $cols    = implode(', ', array_map(static fn(string $c): string => "`{$c}`", $columns));
         $st      = $target->prepare("SELECT {$cols} FROM `{$regTable}` WHERE `{$pkCol}` = :id");
         if ($st === false || !$st->execute(['id' => $listingId])) {
-            throw new \RuntimeException("the database didn't answer");
+            throw new ImportFailure("the database didn't answer");
         }
         $row = $st->fetch(PDO::FETCH_ASSOC);
         $st->closeCursor();
         if ($row === false) {
-            throw new \RuntimeException("the listing isn't in Luster anymore");
+            throw new ImportFailure("the listing isn't in Luster anymore");
         }
         $registry = [];
         foreach ($columns as $column) {
@@ -7839,12 +7839,12 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         $write = function (array $junction, array $registry) use ($target, $regTable, $pkCol, $listingId): void {
             $st = $target->prepare('DELETE FROM lstr_listing_categories WHERE fanlisting_id = :id');
             if ($st === false || !$st->execute(['id' => $listingId])) {
-                throw new \RuntimeException("the database didn't accept it");
+                throw new ImportFailure("the database didn't accept it");
             }
             foreach ($junction as $categoryId) {
                 $st = $target->prepare('INSERT INTO lstr_listing_categories (fanlisting_id, category_id) VALUES (:fid, :cid)');
                 if ($st === false || !$st->execute(['fid' => $listingId, 'cid' => $categoryId])) {
-                    throw new \RuntimeException("the database didn't accept it");
+                    throw new ImportFailure("the database didn't accept it");
                 }
             }
             $set    = [];
@@ -7855,7 +7855,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             }
             $st = $target->prepare("UPDATE `{$regTable}` SET " . implode(', ', $set) . " WHERE `{$pkCol}` = :id");
             if ($st === false || !$st->execute($params)) {
-                throw new \RuntimeException("the database didn't accept it");
+                throw new ImportFailure("the database didn't accept it");
             }
         };
 
@@ -7865,7 +7865,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             $target->commit();
             return '';
         } catch (\Throwable $e) {
-            $error = $e->getMessage();
+            $error = ImportError::detail($e);
         }
 
         if (!$this->finishFailedTransaction($target)) {
@@ -7881,7 +7881,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             }
             $back = $this->listingCategoriesNow($target, $regTable, $pkCol, $isOwned, $listingId) === $before;
         } catch (\Throwable $e) {
-            return "Luster couldn't save its categories ({$error}), and couldn't check they're as they were (" . $e->getMessage()
+            return "Luster couldn't save its categories ({$error}), and couldn't check they're as they were (" . ImportError::detail($e)
                 . '). Check its categories in Luster, then import again.';
         }
         return $back
@@ -8033,7 +8033,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             ? $target->query("SELECT name FROM sqlite_master WHERE type = 'table'")
             : $target->query('SHOW TABLES');
         if ($st === false) {
-            throw new \RuntimeException("Couldn't list the database's tables.");
+            throw new ImportFailure("Couldn't list the database's tables.");
         }
         return array_map('strval', $st->fetchAll(PDO::FETCH_COLUMN));
     }
@@ -8079,7 +8079,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         if ($target->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite') {
             $st = $target->query("PRAGMA table_info(`{$table}`)");
             if ($st === false) {
-                throw new \RuntimeException("Couldn't read the columns of {$table}.");
+                throw new ImportFailure("Couldn't read the columns of {$table}.");
             }
             $names = array_column($st->fetchAll(PDO::FETCH_ASSOC), 'name');
         } else {
@@ -8088,7 +8088,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                   WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :t'
             );
             if ($st === false || !$st->execute(['t' => $table])) {
-                throw new \RuntimeException("Couldn't read the columns of {$table}.");
+                throw new ImportFailure("Couldn't read the columns of {$table}.");
             }
             $names = $st->fetchAll(PDO::FETCH_COLUMN);
         }
@@ -8280,7 +8280,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         try {
             $resolved = FanaticallySourceKey::resolve($options->fnSourceId, $siteUrl, $options->fnTablePrefix);
         } catch (\RuntimeException $e) {
-            return $e->getMessage();
+            return ImportError::message($e);
         }
 
         if ($resolved['key'] === null) {
@@ -8446,7 +8446,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
     {
         $st = $pdo->query($sql);
         if ($st === false) {
-            throw new \RuntimeException("the database didn't answer");
+            throw new ImportFailure("the database didn't answer");
         }
         return $st->fetchAll(PDO::FETCH_ASSOC);
     }
@@ -8597,7 +8597,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                 $st->execute(['opened' => $openedDate, 'id' => $listingId]);
                 $filled = $st->rowCount() > 0;
             } catch (\Throwable $e) {
-                $failed[] = 'its opened date (' . $e->getMessage() . ')';
+                $failed[] = 'its opened date (' . ImportError::detail($e) . ')';
             }
         }
         if ($description !== '') {
@@ -8617,7 +8617,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                     $filled = $filled || $st->rowCount() > 0;
                 }
             } catch (\Throwable $e) {
-                $failed[] = 'its description (' . $e->getMessage() . ')';
+                $failed[] = 'its description (' . ImportError::detail($e) . ')';
             }
         }
         return [
@@ -8840,14 +8840,14 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                 }
             }
             if (self::readOrigins($target, array_keys($want)) !== self::sortedOrigins($want)) {
-                throw new \RuntimeException("they didn't read back the way they were saved");
+                throw new ImportFailure("they didn't read back the way they were saved");
             }
             $target->commit();
         } catch (\Throwable $e) {
             $undone = $this->finishFailedTransaction($target)
                 ? ' The ones from the last import are kept.'
                 : " Luster couldn't finish undoing it either.";
-            return [$notes, ["Luster couldn't save the old Listing Admin and Enthusiast numbers Fanatically kept: " . $e->getMessage() . '.' . $undone]];
+            return [$notes, ["Luster couldn't save the old Listing Admin and Enthusiast numbers Fanatically kept: " . ImportError::detail($e) . '.' . $undone]];
         }
 
         $saved = [];
@@ -8881,7 +8881,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
               WHERE source IN (' . implode(', ', array_fill(0, count($sources), '?')) . ')'
         );
         if ($st === false || !$st->execute($sources)) {
-            throw new \RuntimeException("the database didn't answer");
+            throw new ImportFailure("the database didn't answer");
         }
         foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $row) {
             $found[(string) $row['source']][(string) $row['external_id']] = (int) $row['listing_id'];
@@ -9450,7 +9450,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         if ($pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite') {
             $stmt = $pdo->query("PRAGMA table_info(`{$table}`)");
             if ($stmt === false) {
-                throw new \RuntimeException("Couldn't read the columns of {$table}.");
+                throw new ImportFailure("Couldn't read the columns of {$table}.");
             }
             foreach ($stmt->fetchAll() as $row) {
                 if (($row['name'] ?? '') === $column) {
@@ -9469,7 +9469,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
              LIMIT 1'
         );
         if ($stmt === false || !$stmt->execute(['table' => $table, 'column' => $column])) {
-            throw new \RuntimeException("Couldn't read the columns of {$table}.");
+            throw new ImportFailure("Couldn't read the columns of {$table}.");
         }
         return $stmt->fetchColumn() !== false;
     }

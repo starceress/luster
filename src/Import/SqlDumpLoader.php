@@ -56,7 +56,7 @@ final class SqlDumpLoader
 
         $content = file_get_contents($filePath);
         if ($content === false) {
-            throw new \RuntimeException('Could not read the uploaded SQL file.');
+            throw new ImportFailure('Could not read the uploaded SQL file.');
         }
 
         $statements = $this->splitStatements($content);
@@ -109,7 +109,7 @@ final class SqlDumpLoader
                 // start with an opening paren. Reject AS SELECT, LIKE, SELECT, and
                 // any form that doesn't have a column-definition block.
                 if (!preg_match('/^CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?[`"]?[a-zA-Z0-9_]+[`"]?\s*\(/i', $stmt)) {
-                    throw new \RuntimeException("Rejected unsafe CREATE TABLE for `{$origName}`: only CREATE TABLE name (...) is allowed.");
+                    throw new ImportFailure("Rejected unsafe CREATE TABLE for `{$origName}`: only CREATE TABLE name (...) is allowed.");
                 }
 
                 $prefixedSql = $this->rewriteTableName($stmt, $origName, $tempPrefix . $origName);
@@ -119,7 +119,7 @@ final class SqlDumpLoader
                     // ??=: a repeated CREATE TABLE IF NOT EXISTS keeps its rows.
                     $held[$origName] ??= 0;
                 } catch (\PDOException $e) {
-                    throw new \RuntimeException("Failed to create table `{$origName}`: " . $e->getMessage());
+                    throw new ImportFailure("Failed to create table `{$origName}`", $e);
                 }
                 continue;
             }
@@ -351,22 +351,22 @@ final class SqlDumpLoader
     private function validateFile(string $filePath): void
     {
         if (!is_file($filePath) || !is_readable($filePath)) {
-            throw new \RuntimeException('Uploaded file is not readable.');
+            throw new ImportFailure('Uploaded file is not readable.');
         }
 
         $size = filesize($filePath);
         if ($size === false || $size > self::MAX_FILE_BYTES) {
             $mb = round(self::MAX_FILE_BYTES / 1_048_576);
-            throw new \RuntimeException("SQL file exceeds the {$mb} MB size limit.");
+            throw new ImportFailure("SQL file exceeds the {$mb} MB size limit.");
         }
         if ($size === 0) {
-            throw new \RuntimeException('Uploaded SQL file is empty.');
+            throw new ImportFailure('Uploaded SQL file is empty.');
         }
 
         $finfo = new \finfo(FILEINFO_MIME_TYPE);
         $mime  = $finfo->file($filePath);
         if (!in_array($mime, self::ALLOWED_MIME, true)) {
-            throw new \RuntimeException("Invalid file type ({$mime}). Upload a plain-text .sql file.");
+            throw new ImportFailure("Invalid file type ({$mime}). Upload a plain-text .sql file.");
         }
     }
 
