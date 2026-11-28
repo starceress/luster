@@ -164,12 +164,35 @@ final class ImportResult
 
     private function hasPictureErrors(): bool
     {
-        foreach ($this->imageRows as $row) {
-            if (!empty($row['errors']) || (int) ($row['cut']['errors'] ?? 0) > 0) {
-                return true;
-            }
+        return $this->pictureErrors() > 0;
+    }
+
+    /**
+     * How many pictures weren't copied: each image row's skipped count, plus the
+     * codes a data row lists as having no image (CodeSort checks each code's image
+     * itself). Never a data problem (dataErrors()).
+     */
+    public function picturesNotCopied(): int
+    {
+        $count = $this->totalImagesFailed();
+        foreach ($this->rows as $row) {
+            $count += count($row['missing_images'] ?? []) + (int) ($row['cut']['missing_images'] ?? 0);
         }
-        return false;
+        return $count;
+    }
+
+    /**
+     * How many error lines the image rows have, cut ones included. Most importers
+     * write one for each picture they didn't copy, so this is never added to
+     * picturesNotCopied(): the result page shows them as the lines they are.
+     */
+    public function pictureErrors(): int
+    {
+        $count = 0;
+        foreach ($this->imageRows as $row) {
+            $count += count($row['errors'] ?? []) + (int) ($row['cut']['errors'] ?? 0);
+        }
+        return $count;
     }
 
     /**

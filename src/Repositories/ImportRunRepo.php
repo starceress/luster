@@ -4,9 +4,11 @@
  Copyright (c) 2026 Star (https://dreamesque.net)
 
  lstr_import_runs (Migration 117): one row per import, written when it starts and
- finalized when it ends, holding its saved report (Import\ImportReport, as JSON).
- Every method throws on a failed read or write: Import\ImportRuns decides what a
- failure means (no saved report, never a refused import).
+ finalized when it ends, holding its saved report (Import\ImportReport, as JSON)
+ and its totals (Migration 118). A template import's row is written once, already
+ finished, with its coverage. Every method throws on a failed read or write:
+ Import\ImportRuns decides what a failure means (no saved report, never a refused
+ import).
 */
 
 declare(strict_types=1);
@@ -19,12 +21,41 @@ final class ImportRunRepo
 {
     public const TABLE = 'lstr_import_runs';
 
+    /** The source of a template import's row (ImportController::templateApply()). */
+    public const TEMPLATES = 'fanatically-templates';
+
+    /** A run's totals (Migration 118): NULL while it runs, or when it gave back no result. */
+    public const TOTALS = ['imported', 'skipped', 'problems', 'pictures_missing'];
+
+    /** What a list of runs reads: never a report, coverage or checks. */
+    private const LISTED = 'r.id, r.source, r.source_key, r.admin_id, r.started_at, r.finished_at, r.outcome,
+                            r.imported, r.skipped, r.problems, r.pictures_missing, r.lease';
+
     public function __construct(private readonly Database $db) {}
 
-    /** Whether Migration 117 has made the table. Throws when that can't be told (Database::tableExists()). */
+    /**
+     * Whether reports can be kept: Migration 117's table, with Migration 118's totals.
+     * Throws when that can't be told.
+     */
     public function ready(): bool
     {
-        return $this->db->tableExists(self::TABLE);
+        if (!$this->db->tableExists(self::TABLE)) {
+            return false;
+        }
+        if ($this->db->isSqlite()) {
+            $stmt  = $this->db->pdo()->query('PRAGMA table_info(lstr_import_runs)');
+            $names = array_column($stmt->fetchAll(\PDO::FETCH_ASSOC), 'name');
+        } else {
+            $stmt = $this->db->prepare(
+                'SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+                  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :table'
+            );
+            $stmt->execute(['table' => self::TABLE]);
+            $names = $stmt->fetchAll(\PDO::FETCH_COLUMN);
+        }
+        $stmt->closeCursor();
+
+        return array_diff(self::TOTALS, array_map('strval', $names)) === [];
     }
 
     /**
@@ -42,29 +73,54 @@ final class ImportRunRepo
     }
 
     /**
-     * Finalizes a running row: its outcome, the Source ID it ran under and its report.
-     * True only when exactly that row changed; a row already finalized is left as it is.
+     * Finalizes a running row: its outcome, the Source ID it ran under, its report and
+     * its totals (null for a run with no result). True only when exactly that row
+     * changed; a row already finalized is left as it is.
+     *
+     * @param array{imported:int,skipped:int,problems:int,pictures_missing:int}|null $totals
      */
-    public function finish(int $id, string $outcome, string $sourceKey, string $report): bool
+    public function finish(int $id, string $outcome, string $sourceKey, string $report, ?array $totals = null): bool
     {
         $stmt = $this->db->prepare(
             'UPDATE lstr_import_runs
-                SET outcome = :outcome, finished_at = NOW(), source_key = :source_key, report = :report
+                SET outcome = :outcome, finished_at = NOW(), source_key = :source_key, report = :report,
+                    imported = :imported, skipped = :skipped, problems = :problems, pictures_missing = :pictures_missing
               WHERE id = :id AND finished_at IS NULL'
         );
-        $stmt->execute(['outcome' => $outcome, 'source_key' => $sourceKey, 'report' => $report, 'id' => $id]);
+        $stmt->execute(['outcome' => $outcome, 'source_key' => $sourceKey, 'report' => $report, 'id' => $id] + self::totalParams($totals));
         return $stmt->rowCount() === 1;
+    }
+
+    /**
+     * A row written once, already finished: a template import's, with its coverage
+     * (every destination it saved). Gives its id.
+     *
+     * @param array{imported:int,skipped:int,problems:int,pictures_missing:int}|null $totals
+     */
+    public function record(string $source, int $adminId, string $outcome, string $report, string $coverage, ?array $totals): int
+    {
+        $stmt = $this->db->prepare(
+            'INSERT INTO lstr_import_runs
+                    (source, source_key, admin_id, started_at, finished_at, outcome, report, coverage, lease,
+                     imported, skipped, problems, pictures_missing)
+             VALUES (:source, \'\', :admin, NOW(), NOW(), :outcome, :report, :coverage, \'\',
+                     :imported, :skipped, :problems, :pictures_missing)'
+        );
+        $stmt->execute(['source' => $source, 'admin' => $adminId, 'outcome' => $outcome, 'report' => $report, 'coverage' => $coverage]
+            + self::totalParams($totals));
+        return (int) $this->db->lastInsertId();
     }
 
     /**
      * One row, or null when there's none.
      *
-     * @return array{id:int,source:string,source_key:string,admin_id:int,started_at:string,finished_at:string|null,outcome:string,report:string|null,lease:string}|null
+     * @return array<string,mixed>|null typed()'s shape
      */
     public function find(int $id): ?array
     {
         $stmt = $this->db->prepare(
-            'SELECT id, source, source_key, admin_id, started_at, finished_at, outcome, report, lease
+            'SELECT id, source, source_key, admin_id, started_at, finished_at, outcome, report, lease,
+                    imported, skipped, problems, pictures_missing
                FROM lstr_import_runs WHERE id = :id'
         );
         $stmt->execute(['id' => $id]);
@@ -104,11 +160,97 @@ final class ImportRunRepo
     }
 
     /**
+     * One page of runs, newest first, with who ran them (their username now, '' when
+     * the account is gone). Never their reports.
+     *
+     * @return list<array<string,mixed>> typed()'s shape with report null, plus 'username'
+     */
+    public function page(int $limit, int $offset): array
+    {
+        $stmt = $this->db->prepare(
+            'SELECT ' . self::LISTED . ', u.username
+               FROM lstr_import_runs r
+          LEFT JOIN lstr_admin_users u ON u.id = r.admin_id
+           ORDER BY r.id DESC
+              LIMIT :limit OFFSET :offset'
+        );
+        $stmt->bindValue('limit', $limit, \PDO::PARAM_INT);
+        $stmt->bindValue('offset', $offset, \PDO::PARAM_INT);
+        $stmt->execute();
+        $rows = [];
+        foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+            $rows[] = self::typed($row + ['report' => null]) + ['username' => (string) ($row['username'] ?? '')];
+        }
+        return $rows;
+    }
+
+    /** How many runs there are. */
+    public function count(): int
+    {
+        $stmt = $this->db->prepare('SELECT COUNT(*) FROM lstr_import_runs');
+        $stmt->execute();
+        $count = (int) $stmt->fetchColumn();
+        $stmt->closeCursor();
+        return $count;
+    }
+
+    /** Deletes a run's row, report and all. True only when that row was there. */
+    public function delete(int $id): bool
+    {
+        $stmt = $this->db->prepare('DELETE FROM lstr_import_runs WHERE id = :id');
+        $stmt->execute(['id' => $id]);
+        return $stmt->rowCount() === 1;
+    }
+
+    /**
+     * Every finished template import's coverage, oldest first: what each one saved.
+     *
+     * @return list<array{id:int,finished_at:string|null,coverage:string}>
+     */
+    public function templateCoverage(): array
+    {
+        $stmt = $this->db->prepare(
+            'SELECT id, finished_at, coverage FROM lstr_import_runs
+              WHERE source = :source AND outcome = :outcome AND coverage IS NOT NULL
+           ORDER BY id'
+        );
+        $stmt->execute(['source' => self::TEMPLATES, 'outcome' => 'finished']);
+        $rows = [];
+        foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+            $rows[] = [
+                'id'          => (int) $row['id'],
+                'finished_at' => $row['finished_at'] === null ? null : (string) $row['finished_at'],
+                'coverage'    => (string) $row['coverage'],
+            ];
+        }
+        return $rows;
+    }
+
+    /**
+     * @param array{imported:int,skipped:int,problems:int,pictures_missing:int}|null $totals
+     * @return array<string, int|null>
+     */
+    private static function totalParams(?array $totals): array
+    {
+        $params = [];
+        foreach (self::TOTALS as $name) {
+            $params[$name] = $totals === null ? null : (int) $totals[$name];
+        }
+        return $params;
+    }
+
+    /**
      * @param array<string,mixed> $row
-     * @return array{id:int,source:string,source_key:string,admin_id:int,started_at:string,finished_at:string|null,outcome:string,report:string|null,lease:string}
+     * @return array{id:int,source:string,source_key:string,admin_id:int,started_at:string,finished_at:string|null,outcome:string,report:string|null,lease:string,totals:array{imported:int,skipped:int,problems:int,pictures_missing:int}|null}
+     *         totals null while it runs, or for a run with no result
      */
     private static function typed(array $row): array
     {
+        $totals = [];
+        foreach (self::TOTALS as $name) {
+            $totals[$name] = isset($row[$name]) ? (int) $row[$name] : null;
+        }
+
         return [
             'id'          => (int) $row['id'],
             'source'      => (string) $row['source'],
@@ -119,6 +261,7 @@ final class ImportRunRepo
             'outcome'     => (string) $row['outcome'],
             'report'      => $row['report'] === null ? null : (string) $row['report'],
             'lease'       => (string) ($row['lease'] ?? ''),
+            'totals'      => in_array(null, $totals, true) ? null : $totals,
         ];
     }
 }

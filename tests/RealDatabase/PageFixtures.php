@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Luster\Tests\RealDatabase;
 
+use Luster\Import\ImportReport;
+use Luster\Import\ImportResult;
 use Luster\Repositories\TemplateRevisionRepo;
 
 /**
@@ -98,6 +100,25 @@ final class PageFixtures
         }
 
         $ids['reset_token'] = self::addAdminResetToken($site, (int) $ids['admin']);
+
+        // A finished import with its saved report, for the import history's pages.
+        $run = (new ImportReport(
+            ImportReport::header('enthusiast', 'Enthusiast', (int) $ids['admin'], 'check', 'sql_file', ['Members'], 'skip', 'none', [], '2024-05-03T12:00:00Z'),
+            ImportReport::FINISHED,
+            new ImportResult([['type' => 'Members', 'imported' => 1, 'skipped' => 0, 'warnings' => [], 'errors' => [], 'skipped_items' => []]], [], 1.0, 'enthusiast_unprefixed'),
+        ))->finishedAt('2024-05-03T12:01:00Z');
+        $ids['import_run'] = self::insert($site, 'lstr_import_runs', [
+            'source'           => 'enthusiast',
+            'admin_id'         => (int) $ids['admin'],
+            'started_at'       => '2024-05-03 12:00:00',
+            'finished_at'      => '2024-05-03 12:01:00',
+            'outcome'          => 'finished',
+            'report'           => $run->encode(),
+            'imported'         => 1,
+            'skipped'          => 0,
+            'problems'         => 0,
+            'pictures_missing' => 0,
+        ]);
 
         return $ids;
     }

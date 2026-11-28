@@ -13,6 +13,7 @@ $b = rtrim(View::e($base_url), '/');
 
 <div class="toolbar import-wizard-toolbar">
   <div class="actions-row actions-row--right">
+    <a href="<?= $b ?>/admin/import/history" class="btn btn-quaternary btn-sm"><?= View::icon('report') ?>Import History</a>
     <a href="<?= $b ?>/admin/import/settings" class="btn btn-quaternary btn-sm"><?= View::icon('gear') ?>Import Settings</a>
   </div>
 </div>

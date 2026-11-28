@@ -193,6 +193,7 @@ final class PagesCheck
             str_starts_with($route, '/admin/kim/')            => $ids['kim'],
             str_starts_with($route, '/admin/newsfeed/entry/') => $ids['newsfeed'],
             str_starts_with($route, '/admin/wishlist/')       => $ids['wishlist'],
+            str_starts_with($route, '/admin/import/runs/')    => $ids['import_run'],
             default                                           => $ids['listing'],
         };
 

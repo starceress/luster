@@ -49,6 +49,7 @@ use Luster\Import\SourceConnection;
 use Luster\Import\SqlDumpLoader;
 use Luster\Import\TemplateRescueConflict;
 use Luster\Import\TemplateAddresses;
+use Luster\Import\TemplateCoverage;
 use Luster\Import\TemplateRescueGroups;
 use Luster\Import\TemplateRescueReportText;
 use Luster\Import\TemplateRescueScope;
@@ -57,6 +58,7 @@ use Luster\Import\ZipTemplateReader;
 use Luster\Repositories\ActivityRepo;
 use Luster\Repositories\EmailTemplateRepo;
 use Luster\Repositories\ErrorLogRepo;
+use Luster\Repositories\ImportRunRepo;
 use Luster\Repositories\ListingRepo;
 use Luster\Repositories\ListingSettingsRepo;
 use Luster\Repositories\SiteSettingsRepo;
@@ -1323,7 +1325,7 @@ final class ImportController extends AdminController
      * this one. So nothing is swapped in. Its own report is shown, and that row is
      * named ('other') so the page can say Luster couldn't tell which came first.
      *
-     * @return array{report: ImportReport|null, state: string, error: string, saved: bool, why: string, other: ?int}|null
+     * @return array{report: ImportReport|null, state: string, error: string, saved: bool, why: string, other: ?int, id: ?int, row: array<string,mixed>|null}|null
      *         null when this session has no run of $source
      */
     private function currentRun(string $source): ?array
@@ -1368,6 +1370,8 @@ final class ImportController extends AdminController
                 'saved'  => false,
                 'why'    => (string) ($pointer['why'] ?? ''),
                 'other'  => $unplaced && $after !== null ? $this->newestRunSince($adminId, $source, $after) : null,
+                'id'     => $runId,
+                'row'    => null,
             ];
         }
 
@@ -1387,7 +1391,7 @@ final class ImportController extends AdminController
     /**
      * A run from its row (ImportRuns::load()).
      *
-     * @return array{report: ImportReport|null, state: string, error: string, saved: bool, why: string, other: ?int}
+     * @return array{report: ImportReport|null, state: string, error: string, saved: bool, why: string, other: ?int, id: ?int, row: array<string,mixed>|null}
      */
     private function savedRun(int $id): array
     {
@@ -1395,12 +1399,12 @@ final class ImportController extends AdminController
             $loaded = $this->runs()->load($id);
         } catch (\Throwable $e) {
             error_log('[Luster] Import history: run #' . $id . ' could not be read: ' . $e::class . ': ' . $e->getMessage());
-            return ['report' => null, 'state' => '', 'error' => "Luster couldn't read this import's report.", 'saved' => true, 'why' => '', 'other' => null];
+            return ['report' => null, 'state' => '', 'error' => "Luster couldn't read this import's report.", 'saved' => true, 'why' => '', 'other' => null, 'id' => $id, 'row' => null];
         }
         if ($loaded === null) {
-            return ['report' => null, 'state' => '', 'error' => "Luster couldn't find this import's report.", 'saved' => true, 'why' => '', 'other' => null];
+            return ['report' => null, 'state' => '', 'error' => "Luster couldn't find this import's report.", 'saved' => true, 'why' => '', 'other' => null, 'id' => $id, 'row' => null];
         }
-        return ['report' => $loaded['report'], 'state' => $loaded['state'], 'error' => $loaded['error'], 'saved' => true, 'why' => '', 'other' => null];
+        return ['report' => $loaded['report'], 'state' => $loaded['state'], 'error' => $loaded['error'], 'saved' => true, 'why' => '', 'other' => null, 'id' => $id, 'row' => $loaded['row']];
     }
 
     // -----------------------------------------------------------------------
@@ -1413,9 +1417,9 @@ final class ImportController extends AdminController
      *
      * A run the importer gave a result for shows the result page; one with none (it
      * failed, it was refused before it started, or its row still says running) shows
-     * the run's status page, with what its lock says. With no run at all, it goes to
-     * /connect, the wizard's retry path. A run that said to go back to the Preview
-     * sends you there, once.
+     * the run's status page, with what its lock says (runPage()). With no run at all,
+     * it goes to /connect, the wizard's retry path. A run that said to go back to the
+     * Preview sends you there, once.
      */
     public function result(Request $request, array $params): Response
     {
@@ -1439,32 +1443,102 @@ final class ImportController extends AdminController
             return Response::redirect($baseUrl . "/admin/import/{$source}/connect");
         }
 
-        $report  = $current['report'];
-        $crumbs  = [
+        return $this->runPage($current, $source, true, [
             $this->crumb('Import Data', $this->adminUrl('/admin/import')),
             $this->crumb($this->sourceName($source)),
-        ];
+        ]);
+    }
+
+    /**
+     * One run's page, for the wizard's step 5 and for the history: the result page
+     * when the importer gave a result (its banner follows the outcome), else the
+     * run's status page. A Fanatically run's page also has the Templates line.
+     *
+     * @param array{report: ImportReport|null, state: string, error: string, saved: bool, why: string, other: ?int, id: ?int} $current
+     * @param list<array{label:string,url?:string|null}> $crumbs
+     */
+    private function runPage(array $current, string $source, bool $inWizard, array $crumbs): Response
+    {
+        $report   = $current['report'];
+        $runId    = $current['saved'] ? $current['id'] : null;
         $notSaved = $current['saved'] ? '' : ($current['why'] === ImportRun::NO_TABLE ? ImportRun::NO_TABLE : 'not_saved');
-
-        if ($report !== null && $report->result !== null) {
-            return $this->adminLayout('admin/import/import-wizard/result.php', 'Import Complete', 'import', [
-                'source'      => $source,
-                'source_name' => $this->sourceName($source),
-                'result'      => $report->result,
-                'not_saved'   => $notSaved,
-                'other_run'   => $current['other'],
-            ], '', $crumbs);
-        }
-
-        return $this->adminLayout('admin/import/import-wizard/run-status.php', 'Import Results', 'import', [
+        $data     = [
             'source'      => $source,
             'source_name' => $this->sourceName($source),
+            'report'      => $report,
             'outcome'     => $report?->outcome ?? '',
             'error'       => $report !== null ? $report->error : $current['error'],
             'state'       => $current['state'],
             'not_saved'   => $notSaved,
             'other_run'   => $current['other'],
-        ], '', $crumbs);
+            'run_id'      => $runId,
+            'in_wizard'   => $inWizard,
+            'report_url'  => $runId !== null ? '/admin/import/runs/' . $runId . '/report' : '/admin/import/' . $source . '/report',
+        ];
+
+        if ($report !== null && $report->result !== null) {
+            $data['result']    = $report->result;
+            $data['templates'] = $source === 'fanatically' ? $this->templateLine($report->result) : null;
+            return $this->adminLayout('admin/import/import-wizard/result.php', 'Import Results', 'import', $data, '', $crumbs);
+        }
+
+        return $this->adminLayout('admin/import/import-wizard/run-status.php', 'Import Results', 'import', $data, '', $crumbs);
+    }
+
+    /**
+     * The Templates line of a Fanatically import's page (plan B, and G.5's rule):
+     * for each listing it brought (its listing map), the last template import that
+     * saved a template for that listing, and for the site-wide templates the last
+     * one that saved any. A listing with none has no saved record: none was made, or
+     * its record was deleted. A template upload isn't tied to one data import, so
+     * every template import's coverage counts.
+     *
+     * A report too big for its budget keeps only part of its listing map
+     * (ImportReport::encode()): then the line is about the listings the report kept,
+     * and says how many more it left out ('cut'), which it never counts either way.
+     *
+     * @return array{readable: bool, listings: int, cut: int, covered: list<array{title: string, run: int, date: ?string}>, none: list<string>, site: ?array{run: int, date: ?string}}
+     */
+    private function templateLine(ImportResult $result): array
+    {
+        $listings = [];
+        foreach ($result->listingMap as $entry) {
+            if ($entry['luster_id'] !== null && $entry['outcome'] !== 'not_imported') {
+                $listings[(int) $entry['luster_id']] = (string) $entry['title'];
+            }
+        }
+
+        try {
+            $imports = $this->runs()->templateCoverage();
+        } catch (\Throwable $e) {
+            error_log('[Luster] Import history: template imports could not be read: ' . $e::class . ': ' . $e->getMessage());
+            return ['readable' => false, 'listings' => count($listings), 'cut' => $result->listingMapCut, 'covered' => [], 'none' => [], 'site' => null];
+        }
+
+        // Oldest first, so the last one that reached a place is the one kept.
+        $byListing = [];
+        $site      = null;
+        foreach ($imports as $import) {
+            $at = ['run' => $import['id'], 'date' => $import['finished_at']];
+            foreach (array_keys($import['coverage']->listings()) as $listingId) {
+                $byListing[$listingId] = $at;
+            }
+            if ($import['coverage']->siteWide()) {
+                $site = $at;
+            }
+        }
+
+        $covered = [];
+        $none    = [];
+        foreach ($listings as $listingId => $title) {
+            if (isset($byListing[$listingId])) {
+                $covered[] = ['title' => $title] + $byListing[$listingId];
+            } else {
+                $none[] = $title;
+            }
+        }
+
+        return ['readable' => true, 'listings' => count($listings), 'cut' => $result->listingMapCut, 'covered' => $covered, 'none' => $none, 'site' => $site];
     }
 
     // -----------------------------------------------------------------------
@@ -1487,6 +1561,140 @@ final class ImportController extends AdminController
         }
 
         return Response::download($current['report']->toText($current['state']), 'luster-import-report.txt', 'text/plain; charset=UTF-8');
+    }
+
+    // -----------------------------------------------------------------------
+    // Import history
+    // GET  /admin/import/history
+    // GET  /admin/import/runs/{id}
+    // GET  /admin/import/runs/{id}/report
+    // POST /admin/import/runs/{id}/delete
+    // -----------------------------------------------------------------------
+
+    /** How many runs one page of the history shows. */
+    private const HISTORY_PER_PAGE = 50;
+
+    /**
+     * Every import Luster kept, newest first, 50 a page: when, what, how it ended,
+     * its totals, who ran it, and links to its page and report. Template imports are
+     * in it too. Every admin sees every import, as with the activity log.
+     */
+    public function history(Request $request, array $params): Response
+    {
+        $session = $this->app->getSession();
+        $success = (string) ($session->get('lstr_flash_success') ?? '');
+        $error   = (string) ($session->get('lstr_flash_error') ?? '');
+        $session->remove('lstr_flash_success');
+        $session->remove('lstr_flash_error');
+
+        $page = filter_var($request->query('page', '1'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        $page = is_int($page) ? $page : 1;
+
+        $history    = null;
+        $unreadable = false;
+        try {
+            $history = $this->runs()->history($page, self::HISTORY_PER_PAGE);
+        } catch (\Throwable $e) {
+            error_log('[Luster] Import history could not be read: ' . $e::class . ': ' . $e->getMessage());
+            $unreadable = true;
+        }
+
+        $runs = [];
+        foreach ($history['rows'] ?? [] as $row) {
+            $runs[] = $row + ['source_name' => $this->sourceName((string) $row['source'])];
+        }
+        $total = (int) ($history['total'] ?? 0);
+
+        return $this->adminLayout('admin/import/history.php', 'Import History', 'import', [
+            'runs'       => $runs,
+            'total'      => $total,
+            'page'       => $page,
+            'pages'      => max(1, (int) ceil($total / self::HISTORY_PER_PAGE)),
+            'per_page'   => self::HISTORY_PER_PAGE,
+            'kept'       => $history !== null,
+            'unreadable' => $unreadable,
+            'success'    => $success,
+            'error'      => $error,
+        ], '', [
+            $this->crumb('Import Data', $this->adminUrl('/admin/import')),
+            $this->crumb('Import History'),
+        ]);
+    }
+
+    /** One run's page from its saved report (runPage()). One that isn't there goes back to the history. */
+    public function showRun(Request $request, array $params): Response
+    {
+        $id      = self::runIdOf($params);
+        $current = $id !== null ? $this->savedRun($id) : null;
+        if ($current === null || $current['row'] === null) {
+            $this->app->getSession()->set('lstr_flash_error', $current['error'] ?? "Luster couldn't find this import's report.");
+            return Response::redirect($this->app->getBaseUrl() . '/admin/import/history');
+        }
+
+        $source = (string) $current['row']['source'];
+
+        return $this->runPage($current, $source, false, [
+            $this->crumb('Import Data', $this->adminUrl('/admin/import')),
+            $this->crumb('Import History', $this->adminUrl('/admin/import/history')),
+            $this->crumb($this->sourceName($source) . ' #' . $id),
+        ]);
+    }
+
+    /** One run's report as a plain-text download (ImportReport::toText()). */
+    public function runReport(Request $request, array $params): Response
+    {
+        $id      = self::runIdOf($params);
+        $current = $id !== null ? $this->savedRun($id) : null;
+        if ($current === null || $current['report'] === null) {
+            $this->app->getSession()->set('lstr_flash_error', $current['error'] ?? "Luster couldn't find this import's report.");
+            return Response::redirect($this->app->getBaseUrl() . '/admin/import/history');
+        }
+
+        return Response::download($current['report']->toText($current['state']), 'luster-import-report-' . $id . '.txt', 'text/plain; charset=UTF-8');
+    }
+
+    /**
+     * Deletes one run's report (Star's S2: kept until you delete it), never one that's
+     * still running (ImportRuns::delete()). Back to the history either way.
+     */
+    public function deleteRun(Request $request, array $params): Response
+    {
+        $session = $this->app->getSession();
+        $back    = $this->app->getBaseUrl() . '/admin/import/history';
+        $id      = self::runIdOf($params);
+        if ($id === null || !$request->isPost()) {
+            return Response::redirect($back);
+        }
+
+        try {
+            $done = $this->runs()->delete($id);
+        } catch (\Throwable $e) {
+            $session->set('lstr_flash_error', "Luster couldn't delete that report: " . ImportError::detail($e));
+            return Response::redirect($back);
+        }
+
+        if ($done === ImportRuns::DELETED) {
+            $session->set('lstr_flash_success', 'Import report #' . $id . ' deleted.');
+            try {
+                $adminId = (int) $session->get('lstr_admin_id', 0);
+                (new ActivityRepo($this->app->getDatabase()))->log($adminId ?: null, 'import.report_deleted', 'Deleted import report #' . $id . '.', (string) ($_SERVER['REMOTE_ADDR'] ?? ''));
+            } catch (\Throwable) {
+                // Non-fatal: the report is gone either way.
+            }
+        } elseif ($done === ImportRuns::STILL_RUNNING) {
+            $session->set('lstr_flash_error', "That import is still running. Its report can be deleted once it's done.");
+        } else {
+            $session->set('lstr_flash_error', "That report isn't in the history any more.");
+        }
+
+        return Response::redirect($back);
+    }
+
+    /** A run id from the address, or null when it isn't a whole number above zero. */
+    private static function runIdOf(array $params): ?int
+    {
+        $id = filter_var($params['id'] ?? '', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        return is_int($id) ? $id : null;
     }
 
     // -----------------------------------------------------------------------
@@ -1679,6 +1887,7 @@ final class ImportController extends AdminController
             'codesort'      => 'CodeSort',
             'bellabuffs'    => 'BellaBuffs',
             'fanatically'   => 'Fanatically',
+            ImportRunRepo::TEMPLATES => 'Fanatically templates',
             default         => $source,
         };
     }
@@ -2629,9 +2838,11 @@ final class ImportController extends AdminController
 
     private function tplRescueApply(Request $request): Response
     {
-        $b       = $this->app->getBaseUrl();
-        $session = $this->app->getSession();
-        $preview = $b . '/admin/import/fanatically/templates/preview';
+        $b         = $this->app->getBaseUrl();
+        $session   = $this->app->getSession();
+        $preview   = $b . '/admin/import/fanatically/templates/preview';
+        $started   = gmdate('Y-m-d\TH:i:s\Z');
+        $startedAt = microtime(true);
 
         [$payload, $loadError] = $this->loadTplRescuePayload($session);
         if ($loadError !== null) {
@@ -2868,6 +3079,10 @@ final class ImportController extends AdminController
         }
         $line = $this->tplRescueImportedLine($imported);
 
+        // Its history row, kept until it's deleted, whatever happens to the hour-long
+        // report below.
+        $this->tplRescueRecordRun($payload, $destinations, $imported, $listingNames, $started, $startedAt);
+
         $payload['imported'] = $imported;
         try {
             $this->saveTplRescueMeta($handle, $payload);
@@ -2883,6 +3098,81 @@ final class ImportController extends AdminController
         $session->set('lstr_flash_success', $line);
 
         return Response::redirect($this->tplRescueReportUrl($handle));
+    }
+
+    /**
+     * A template import's history row (plan A, "A template import gets a history row
+     * too"), written once the templates are saved: its report, which says what it
+     * saved, what it didn't and what's left to do, by file name and place and never
+     * with a template's text, and its coverage (TemplateCoverage: every destination
+     * it saved, never cut). Never refuses or undoes the import. Without the
+     * migration, or when the row can't be written, there's just no row
+     * (ImportRuns::recordTemplateImport()).
+     *
+     * @param array<string, mixed>                $payload
+     * @param array<string, array<string, mixed>> $destinations the apply's, by id
+     * @param array<string, mixed>                $imported     the import's record
+     * @param array<int, string>                  $listingNames
+     */
+    private function tplRescueRecordRun(array $payload, array $destinations, array $imported, array $listingNames, string $started, float $startedAt): void
+    {
+        $session = $this->app->getSession();
+        $adminId = (int) $session->get('lstr_admin_id', 0);
+
+        try {
+            $reportDests = $this->tplRescueReportDestinations($payload, $listingNames);
+            $lines       = TemplateRescueGroups::lines($payload['rows'], $payload['rejected'], $reportDests, $imported);
+            $items       = TemplateRescueReportText::items($payload['rows'], $payload['rejected'], $lines, $reportDests, $imported, self::tplRescuePageNames());
+
+            $notes = [];
+            foreach ($imported['saved'] as $record) {
+                $notes[] = 'Saved: ' . $record['label'];
+            }
+            foreach ($imported['pinned'] as $label) {
+                $notes[] = 'Kept ' . $label . ' looking the way it did, with a template of its own.';
+            }
+            $rows = [[
+                'type'          => 'Templates saved',
+                'imported'      => count($imported['saved']),
+                'skipped'       => count($items['skipped']),
+                'warnings'      => $notes,
+                'errors'        => [],
+                'skipped_items' => $items['skipped'],
+            ]];
+            $groups = [
+                'copy'       => 'Copy by hand',
+                'ready'      => 'Ready, not picked',
+                'waiting'    => 'Global Templates waiting for their folders',
+                'unmatched'  => 'Not matched to a listing',
+                'unreadable' => "Files Luster couldn't read",
+            ];
+            foreach ($groups as $group => $type) {
+                if ($items[$group] !== []) {
+                    $rows[] = ['type' => $type, 'imported' => 0, 'skipped' => count($items[$group]), 'warnings' => [], 'errors' => [], 'skipped_items' => $items[$group]];
+                }
+            }
+
+            $report = (new ImportReport(
+                ImportReport::header(
+                    ImportRunRepo::TEMPLATES,
+                    $this->sourceName(ImportRunRepo::TEMPLATES),
+                    $adminId,
+                    (string) $session->get('lstr_admin_username', ''),
+                    'template_zip',
+                    [],
+                    '',
+                    'none',
+                    [],
+                    $started,
+                ),
+                ImportReport::FINISHED,
+                new ImportResult($rows, [], max(0.0, microtime(true) - $startedAt), 'fanatically_templates'),
+            ))->finishedAt(gmdate('Y-m-d\TH:i:s\Z'));
+
+            $this->runs()->recordTemplateImport($report, TemplateCoverage::ofImport($destinations, $imported), $adminId);
+        } catch (\Throwable $e) {
+            error_log('[Luster] Import history: a template import\'s row could not be put together: ' . $e::class . ': ' . $e->getMessage());
+        }
     }
 
     /**

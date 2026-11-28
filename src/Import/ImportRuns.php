@@ -29,6 +29,12 @@ final class ImportRuns
     /** stateOf(): its lock couldn't tell (no token, no file, an error). */
     public const UNKNOWN = 'unknown';
 
+    /** delete(): the run's row is gone now. */
+    public const DELETED = 'deleted';
+
+    /** delete(): there was no such run. */
+    public const GONE = 'gone';
+
     /** How long the separate connection waits for a row or table lock, at most (seconds). */
     private const SEPARATE_LOCK_WAIT = 5;
 
@@ -115,9 +121,10 @@ final class ImportRuns
         $saved = false;
         try {
             if ($run->id !== null && $json !== '') {
-                $saved = $this->db->pdo()->inTransaction()
-                    ? $this->finishSeparately($run->id, $report->outcome, $report->sourceKey(), $json)
-                    : (new ImportRunRepo($this->db))->finish($run->id, $report->outcome, $report->sourceKey(), $json);
+                $totals = self::totalsOf($report);
+                $saved  = $this->db->pdo()->inTransaction()
+                    ? $this->finishSeparately($run->id, $report->outcome, $report->sourceKey(), $json, $totals)
+                    : (new ImportRunRepo($this->db))->finish($run->id, $report->outcome, $report->sourceKey(), $json, $totals);
             }
         } catch (\Throwable $e) {
             error_log('[Luster] Import history: run #' . $run->id . ' could not be finalized: ' . $e::class . ': ' . $e->getMessage());
@@ -140,15 +147,39 @@ final class ImportRuns
             if ($this->db->pdo()->inTransaction()) {
                 return null;
             }
-            $repo = new ImportRunRepo($this->db);
-            return $repo->ready() ? $repo->lastId() : 0;
+            // The table alone: rows written before Migration 118 count too.
+            return $this->db->tableExists(ImportRunRepo::TABLE) ? (new ImportRunRepo($this->db))->lastId() : 0;
         } catch (\Throwable) {
             return null;
         }
     }
 
-    /** The row finalized through a connection of its own (see finish()). */
-    private function finishSeparately(int $id, string $outcome, string $sourceKey, string $json): bool
+    /**
+     * A run's totals for its row (Migration 118), from its result: null when it gave
+     * back none.
+     *
+     * @return array{imported:int,skipped:int,problems:int,pictures_missing:int}|null
+     */
+    public static function totalsOf(ImportReport $report): ?array
+    {
+        $result = $report->result;
+        if ($result === null) {
+            return null;
+        }
+        return [
+            'imported'         => $result->totalImported(),
+            'skipped'          => $result->totalSkipped(),
+            'problems'         => $result->dataErrors(),
+            'pictures_missing' => $result->picturesNotCopied(),
+        ];
+    }
+
+    /**
+     * The row finalized through a connection of its own (see finish()).
+     *
+     * @param array{imported:int,skipped:int,problems:int,pictures_missing:int}|null $totals
+     */
+    private function finishSeparately(int $id, string $outcome, string $sourceKey, string $json, ?array $totals): bool
     {
         $db = ($this->separateDatabase)();
         if (!$db->isSqlite()) {
@@ -156,7 +187,7 @@ final class ImportRuns
             $db->pdo()->exec('SET SESSION innodb_lock_wait_timeout = ' . self::SEPARATE_LOCK_WAIT);
             $db->pdo()->exec('SET SESSION lock_wait_timeout = ' . self::SEPARATE_LOCK_WAIT);
         }
-        return (new ImportRunRepo($db))->finish($id, $outcome, $sourceKey, $json);
+        return (new ImportRunRepo($db))->finish($id, $outcome, $sourceKey, $json, $totals);
     }
 
     /**
@@ -202,8 +233,7 @@ final class ImportRuns
     public function lastId(): ?int
     {
         try {
-            $repo = new ImportRunRepo($this->db);
-            return $repo->ready() ? $repo->lastId() : null;
+            return $this->db->tableExists(ImportRunRepo::TABLE) ? (new ImportRunRepo($this->db))->lastId() : null;
         } catch (\Throwable) {
             return null;
         }
@@ -234,5 +264,106 @@ final class ImportRuns
             return ['', $again];
         }
         return [$answer === ImportRunLock::FREE ? self::UNFINISHED : self::UNKNOWN, is_array($again) ? $again : $row];
+    }
+
+    // -----------------------------------------------------------------------
+    // The history pages
+    // -----------------------------------------------------------------------
+
+    /**
+     * One page of the history, newest first (ImportRunRepo::page()), each run with
+     * its 'state': for one still marked running, what its lock says (stateOf(); one
+     * finalized meanwhile is shown as it is now), else ''. Null when reports can't
+     * be kept yet (ImportRunRepo::ready()). Throws when it can't be read.
+     *
+     * @return array{rows: list<array<string,mixed>>, total: int}|null
+     */
+    public function history(int $page, int $perPage): ?array
+    {
+        $repo = new ImportRunRepo($this->db);
+        if (!$repo->ready()) {
+            return null;
+        }
+
+        $rows = [];
+        foreach ($repo->page($perPage, max(0, $page - 1) * $perPage) as $row) {
+            $row['state'] = '';
+            if ($row['outcome'] === ImportReport::RUNNING) {
+                [$row['state'], $now] = $this->stateOf($row);
+                if ($row['state'] === '') {
+                    foreach (['outcome', 'finished_at', 'source_key', 'totals'] as $key) {
+                        $row[$key] = $now[$key];
+                    }
+                }
+            }
+            $rows[] = $row;
+        }
+
+        return ['rows' => $rows, 'total' => $repo->count()];
+    }
+
+    /**
+     * Deletes a run's row and report (Star's S2: kept until deleted). Never one
+     * whose request still holds its lock: that's STILL_RUNNING, and nothing is
+     * deleted. Deleting a row that may still be running (UNKNOWN) only means that
+     * run's report goes to its session instead. Throws when it can't be read or
+     * deleted.
+     *
+     * @return string DELETED, GONE (no such run) or STILL_RUNNING
+     */
+    public function delete(int $id): string
+    {
+        $repo = new ImportRunRepo($this->db);
+        $row  = $repo->find($id);
+        if ($row === null) {
+            return self::GONE;
+        }
+        if ($row['outcome'] === ImportReport::RUNNING && $this->stateOf($row)[0] === self::STILL_RUNNING) {
+            return self::STILL_RUNNING;
+        }
+        return $repo->delete($id) ? self::DELETED : self::GONE;
+    }
+
+    /**
+     * A template import's row, written once, already finished: its report and its
+     * coverage (TemplateCoverage, never cut, not in the report's budget). Only when
+     * reports can be kept and no save is open on Luster's connection. Never throws:
+     * null means no row (the templates are saved either way).
+     */
+    public function recordTemplateImport(ImportReport $report, TemplateCoverage $coverage, int $adminId): ?int
+    {
+        try {
+            $repo = new ImportRunRepo($this->db);
+            if (!$repo->ready() || $this->db->pdo()->inTransaction()) {
+                return null;
+            }
+            return $repo->record(ImportRunRepo::TEMPLATES, $adminId, $report->outcome, $report->encode(), $coverage->toJson(), self::totalsOf($report));
+        } catch (\Throwable $e) {
+            error_log('[Luster] Import history: a template import could not be recorded: ' . $e::class . ': ' . $e->getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * Every finished template import's coverage, oldest first. One whose coverage
+     * can't be read is left out, so it never counts as covering anything. Throws
+     * when the rows can't be read; [] when there's no table yet.
+     *
+     * @return list<array{id: int, finished_at: string|null, coverage: TemplateCoverage}>
+     */
+    public function templateCoverage(): array
+    {
+        if (!$this->db->tableExists(ImportRunRepo::TABLE)) {
+            return [];
+        }
+        $out = [];
+        foreach ((new ImportRunRepo($this->db))->templateCoverage() as $row) {
+            try {
+                $out[] = ['id' => $row['id'], 'finished_at' => $row['finished_at'], 'coverage' => TemplateCoverage::fromJson($row['coverage'])];
+            } catch (ImportFailure) {
+                error_log('[Luster] Import history: template import #' . $row['id'] . ' has coverage that can\'t be read.');
+            }
+        }
+        return $out;
     }
 }

@@ -20,6 +20,8 @@ use Luster\Import\ImportOptions;
 use Luster\Import\ImportReport;
 use Luster\Import\ImportResult;
 use Luster\Import\ImportRuns;
+use Luster\Repositories\ImportRunRepo;
+use Luster\Import\TemplateCoverage;
 use Luster\Import\ImportSourceInterface;
 use Luster\Import\ListingAdminImportSource;
 use Luster\Import\SourceConnection;
@@ -2153,9 +2155,34 @@ final class ImportCheck
                 glob($site->root . '/storage/cache/import_run_*.lock') === [],
                 implode(', ', glob($site->root . '/storage/cache/import_run_*.lock') ?: [])
             );
-            $report->check("{$label}: the result page shows the saved run", $page->status === 200 && $page->contains('Import Complete'), $page->excerpt());
+            $report->check("{$label}: the result page shows the saved run", $page->status === 200 && $page->contains('Your data came over.'), $page->excerpt());
             $download = $browser->get('/public/admin/import/enthusiast/report');
             $report->check("{$label}: the download is the saved report", $download->contains('Read from: an SQL file you uploaded'), $download->excerpt());
+
+            // Unit 7-3: its totals, and the history's pages, through the real routes.
+            $runId  = (int) ($row['id'] ?? 0);
+            $totals = $saved !== null ? ImportRuns::totalsOf($saved) : null;
+            $report->check(
+                "{$label}: the row holds the run's totals (Migration 118)",
+                $totals !== null && (int) $row['imported'] === $totals['imported'] && (int) $row['skipped'] === $totals['skipped']
+                    && (int) $row['problems'] === $totals['problems'] && (int) $row['pictures_missing'] === $totals['pictures_missing'] && $totals['imported'] > 0,
+                json_encode(['row' => array_intersect_key((array) $row, array_flip(ImportRunRepo::TOTALS)), 'report' => $totals])
+            );
+            $history = $browser->get('/public/admin/import/history');
+            $report->check(
+                "{$label}: the history lists the run with its totals",
+                $history->status === 200 && $history->contains('Enthusiast #' . $runId) && $totals !== null
+                    && $history->contains(number_format($totals['imported']) . ' imported, ' . number_format($totals['skipped']) . ' skipped'),
+                $history->excerpt()
+            );
+            $runPage = $browser->get('/public/admin/import/runs/' . $runId);
+            $report->check(
+                "{$label}: the run's page draws from its saved report",
+                $runPage->status === 200 && $runPage->contains('Your data came over.') && $runPage->contains('Old pages') && $runPage->contains('/admin/import/runs/' . $runId . '/report'),
+                $runPage->excerpt()
+            );
+            $byNumber = $browser->get('/public/admin/import/runs/' . $runId . '/report');
+            $report->check("{$label}: the report downloads by its number", $byNumber->contains('Read from: an SQL file you uploaded'), $byNumber->excerpt());
 
             // A save left open on Luster's own connection: a real transaction with a
             // row lock in it, as an importer that couldn't undo a save leaves it.
@@ -2210,6 +2237,26 @@ final class ImportCheck
                 $ok && strlen($json) > ImportReport::BUDGET / 2 && strlen($json) <= ImportReport::BUDGET && $back === $json
                     && $read !== null && count($read->rows[0]['errors']) + ($read->rows[0]['cut']['errors'] ?? 0) === 4000,
                 sprintf('%d bytes saved, %d read back', strlen($json), strlen($back))
+            );
+
+            // A template import's row and coverage, read back on a real server.
+            $coverage = new TemplateCoverage([['type' => 'listing', 'key' => 'stats_template', 'scope' => 5, 'label' => 'Café Moons: Stats']]);
+            $tplId    = $runs->recordTemplateImport(new ImportReport(ImportReport::header(ImportRunRepo::TEMPLATES, 'Fanatically templates', 1, 'check', 'template_zip', [], '', 'none', [], gmdate('Y-m-d\TH:i:s\Z')), ImportReport::FINISHED,
+                new ImportResult([['type' => 'Templates saved', 'imported' => 1, 'skipped' => 0, 'warnings' => [], 'errors' => [], 'skipped_items' => []]], [], 0.1, 'fanatically_templates')), $coverage, 1);
+            $readBack = array_values(array_filter($runs->templateCoverage(), static fn(array $r): bool => $r['id'] === $tplId));
+            $report->check(
+                "{$label}: a template import's row keeps its coverage, multibyte labels included",
+                $tplId !== null && count($readBack) === 1 && $readBack[0]['coverage']->saved === $coverage->saved && $readBack[0]['finished_at'] !== null,
+                json_encode($readBack === [] ? null : $readBack[0]['coverage']->saved)
+            );
+
+            // Delete, through the real form (CSRF and all): the run's row goes, the history says so.
+            $deleted = $browser->post('/public/admin/import/runs/' . $runId . '/delete');
+            $left    = $site->rows('SELECT id FROM lstr_import_runs WHERE id = ?', [$runId]);
+            $report->check(
+                "{$label}: Delete removes a run's row and the history says so",
+                $runId > 0 && $left === [] && $deleted->status === 200 && $deleted->contains('Import report #' . $runId . ' deleted.'),
+                $deleted->excerpt()
             );
         } catch (\Throwable $e) {
             $report->fail("{$label}: the checks ran", get_class($e) . ': ' . $e->getMessage());

@@ -377,4 +377,34 @@ final class ImportReportTest extends TestCase
         $this->expectException(\InvalidArgumentException::class);
         new ImportReport(self::header(), 'done');
     }
+
+    // ---- Unit 7-3: pictures are counted apart from data problems -----------
+
+    public function testPicturesNotCopiedAndPictureErrorsAreCountedApart(): void
+    {
+        $result = new ImportResult(
+            [
+                ['type' => 'Codes', 'imported' => 2, 'skipped' => 0, 'warnings' => [], 'errors' => [], 'skipped_items' => [],
+                 'missing_images' => ['Moon: a.png (code #1)'], 'cut' => ['missing_images' => 3]],
+                ['type' => 'Members', 'imported' => 1, 'skipped' => 0, 'warnings' => [], 'errors' => ['a member error'], 'skipped_items' => []],
+            ],
+            [
+                ['type' => 'Images (listings)', 'copied' => 5, 'skipped' => 2, 'errors' => ['moon.png: not found', 'sun.png: not found'], 'cut' => ['errors' => 4]],
+                ['type' => 'Images (affiliates)', 'copied' => 1, 'skipped' => 1, 'errors' => []],
+            ],
+            1.0,
+            'x',
+        );
+
+        self::assertSame(7, $result->picturesNotCopied(), "each image row's skipped count, plus the codes listed without an image, cut ones included");
+        self::assertSame(6, $result->pictureErrors(), 'error lines, cut ones included, never added to the pictures not copied');
+        self::assertSame(1, $result->dataErrors(), 'and neither is a data problem');
+        self::assertTrue($result->hasErrors());
+        self::assertSame(ImportReport::ERRORS, ImportReport::outcomeOf($result));
+
+        $picturesOnly = new ImportResult([], [['type' => 'Images', 'copied' => 0, 'skipped' => 1, 'errors' => ['x']]], 1.0, 'x');
+        self::assertSame(ImportReport::FINISHED, ImportReport::outcomeOf($picturesOnly));
+        self::assertSame(1, $picturesOnly->picturesNotCopied());
+        self::assertSame(1, $picturesOnly->pictureErrors());
+    }
 }

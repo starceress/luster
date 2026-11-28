@@ -41,6 +41,7 @@ final class ImportReport
         'same_database' => "Luster's own database",
         'sql_file'      => 'an SQL file you uploaded',
         'files'         => 'BellaBuffs files',
+        'template_zip'  => 'a ZIP of your Fanatically folder',
     ];
 
     /** Where pictures came from (header pictures): never the path or address itself. */
@@ -449,11 +450,12 @@ final class ImportReport
 
     /**
      * What the importer found out about its source: Fanatically's version stamp and
-     * the optional parts it looked for.
+     * the optional parts it looked for. The text report and the run's page both
+     * print these.
      *
      * @return list<string>
      */
-    private function sourceInfoLines(): array
+    public function sourceInfoLines(): array
     {
         $info  = $this->result?->sourceInfo ?? [];
         $lines = [];

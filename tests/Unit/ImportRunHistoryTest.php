@@ -185,7 +185,7 @@ final class ImportRunHistoryTest extends TestCase
 
         $page = $this->resultPage($controller);
         self::assertFalse($page->isRedirect());
-        self::assertStringContainsString('Import Complete', $page->getBody());
+        self::assertStringContainsString('Your data came over.', $page->getBody());
         self::assertStringNotContainsString("report wasn't saved", $page->getBody());
 
         $download = $controller->downloadReport(self::get(), self::PARAMS);
@@ -416,7 +416,7 @@ final class ImportRunHistoryTest extends TestCase
         $page = $this->resultPage($controller);
 
         self::assertStringContainsString(self::html("This import didn't finish"), $page->getBody());
-        self::assertStringNotContainsString('Import Complete', $page->getBody(), 'never the earlier run');
+        self::assertStringNotContainsString('Your data came over.', $page->getBody(), 'never the earlier run');
     }
 
     /** A run the host stopped: its row says running, its lock file is free, and the session never heard of it. */
@@ -447,7 +447,7 @@ final class ImportRunHistoryTest extends TestCase
         $page = $this->resultPage($controller);
 
         self::assertStringContainsString(self::html("This import didn't finish"), $page->getBody());
-        self::assertStringNotContainsString('Import Complete', $page->getBody(), 'never the earlier run');
+        self::assertStringNotContainsString('Your data came over.', $page->getBody(), 'never the earlier run');
         self::assertStringContainsString("Outcome: didn't finish", $controller->downloadReport(self::get(), self::PARAMS)->getBody());
     }
 
@@ -464,7 +464,7 @@ final class ImportRunHistoryTest extends TestCase
         $pdo->failOn = null;
 
         $page = $this->resultPage($controller);
-        self::assertStringContainsString('Import Complete', $page->getBody(), "this run's own report");
+        self::assertStringContainsString('Your data came over.', $page->getBody(), "this run's own report");
         self::assertStringContainsString("Luster couldn't save this report", $page->getBody());
         self::assertStringNotContainsString('This may not be your latest import.', $page->getBody(), 'its floor places it');
     }
@@ -497,10 +497,10 @@ final class ImportRunHistoryTest extends TestCase
         $this->unplacedRun($controller, $pdo);
 
         $page = $this->resultPage($controller)->getBody();
-        self::assertStringContainsString('Import Complete', $page, "this run's own report");
+        self::assertStringContainsString('Your data came over.', $page, "this run's own report");
         self::assertStringNotContainsString('the other browser', $page);
         self::assertStringContainsString('This may not be your latest import.', $page);
-        self::assertStringContainsString('(number ' . $other . " in Luster's import history)", $page);
+        self::assertStringContainsString('<a href="https://luster.test/admin/import/runs/' . $other . '" class="link">number ' . $other . " in Luster's import history</a>", $page);
         $download = $controller->downloadReport(self::get(), self::PARAMS)->getBody();
         self::assertStringContainsString('Outcome: finished', $download);
         self::assertStringNotContainsString('the other browser', $download);
@@ -516,9 +516,9 @@ final class ImportRunHistoryTest extends TestCase
         $killed = $this->killedRun($pdo, str_repeat('d4', 16));
 
         $page = $this->resultPage($controller)->getBody();
-        self::assertStringContainsString('Import Complete', $page);
+        self::assertStringContainsString('Your data came over.', $page);
         self::assertStringNotContainsString(self::html("didn't finish"), $page);
-        self::assertStringContainsString('(number ' . $killed . ' in Luster', $page);
+        self::assertStringContainsString('/admin/import/runs/' . $killed . '" class="link">number ' . $killed . ' in Luster', $page);
     }
 
     public function testAnotherAdminsRunIsntPickedUp(): void
@@ -544,8 +544,8 @@ final class ImportRunHistoryTest extends TestCase
         self::assertSame('no_table', $_SESSION['lstr_import_run']['why']);
         self::assertSame(1, $this->rowCount($pdo, 'owned'), 'the import itself ran');
         $page = $this->resultPage($controller);
-        self::assertStringContainsString('Import Complete', $page->getBody());
-        self::assertStringContainsString('Migration 117', $page->getBody());
+        self::assertStringContainsString('Your data came over.', $page->getBody());
+        self::assertStringContainsString('Migrations 117 and 118', $page->getBody());
         self::assertStringContainsString('Outcome: finished', $controller->downloadReport(self::get(), self::PARAMS)->getBody());
     }
 
@@ -561,7 +561,7 @@ final class ImportRunHistoryTest extends TestCase
         self::assertSame('running', $this->lastRow($pdo)['outcome']);
         self::assertIsString($_SESSION['lstr_import_run']['report']);
         $page = $this->resultPage($controller);
-        self::assertStringContainsString('Import Complete', $page->getBody());
+        self::assertStringContainsString('Your data came over.', $page->getBody());
         self::assertStringContainsString("Luster couldn't save this report", $page->getBody());
     }
 
@@ -570,7 +570,7 @@ final class ImportRunHistoryTest extends TestCase
         [$app, $pdo] = $this->app();
         $controller  = $this->controller($app);
         $controller->run($this->confirmed($pdo), self::PARAMS);
-        self::assertStringContainsString('Import Complete', $this->resultPage($controller)->getBody());
+        self::assertStringContainsString('Your data came over.', $this->resultPage($controller)->getBody());
 
         // A new upload, and this time the run fails.
         $pdo->exec('DROP TABLE IF EXISTS ' . self::PREFIX . 'owned');
@@ -584,7 +584,7 @@ final class ImportRunHistoryTest extends TestCase
 
         $page = $this->resultPage($controller);
         self::assertStringContainsString('The import failed', $page->getBody());
-        self::assertStringNotContainsString('Import Complete', $page->getBody());
+        self::assertStringNotContainsString('Your data came over.', $page->getBody());
     }
 
     public function testAnOldSessionsResultIsNeverShown(): void

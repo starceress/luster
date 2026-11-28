@@ -10,6 +10,7 @@ use Luster\Import\ImportResult;
 use Luster\Import\ImportRun;
 use Luster\Import\ImportRunLock;
 use Luster\Import\ImportRuns;
+use Luster\Import\TemplateCoverage;
 use Luster\Repositories\ImportRunRepo;
 use Luster\Tests\Unit\Support\ImportRunsFixture;
 use PHPUnit\Framework\TestCase;
@@ -376,5 +377,151 @@ final class ImportRunsTest extends TestCase
         $pdo = $this->runsDatabase();
 
         self::assertNull($this->runsOn(self::runsWrap($pdo))->load(999));
+    }
+
+    // ---- Unit 7-3: totals, the history, Delete, template imports ------------
+
+    public function testAFinishedRunsRowHoldsItsTotals(): void
+    {
+        $pdo    = $this->runsDatabase();
+        $runs   = $this->runsOn(self::runsWrap($pdo));
+        $result = new ImportResult(
+            [
+                ['type' => 'Members', 'imported' => 4, 'skipped' => 3, 'warnings' => [], 'errors' => ['a', 'b'], 'skipped_items' => [], 'cut' => ['errors' => 5]],
+                ['type' => 'Codes', 'imported' => 1, 'skipped' => 0, 'warnings' => [], 'errors' => [], 'skipped_items' => [], 'missing_images' => ['Moon: a.png'], 'cut' => ['missing_images' => 2]],
+            ],
+            [['type' => 'Images', 'copied' => 6, 'skipped' => 4, 'errors' => ['x']]],
+            1.0,
+            'x',
+        );
+        $run = $runs->start(self::starting(), 4);
+
+        $runs->finish($run, (new ImportReport(self::starting()->header, ImportReport::ERRORS, $result))->finishedAt('2026-11-27T10:01:00Z'));
+
+        $row = $this->runRow((int) $run->id);
+        self::assertSame(['imported' => 5, 'skipped' => 3, 'problems' => 7, 'pictures_missing' => 7], [
+            'imported' => (int) $row['imported'], 'skipped' => (int) $row['skipped'], 'problems' => (int) $row['problems'], 'pictures_missing' => (int) $row['pictures_missing'],
+        ], 'cut errors and cut pictures still count; picture errors are never problems');
+    }
+
+    public function testARunWithNoResultHasNoTotals(): void
+    {
+        $pdo  = $this->runsDatabase();
+        $runs = $this->runsOn(self::runsWrap($pdo));
+        $run  = $runs->start(self::starting(), 4);
+
+        $runs->finish($run, new ImportReport(self::starting()->header, ImportReport::FAILED, null, 'an unexpected error'));
+
+        $row = $this->runRow((int) $run->id);
+        self::assertNull($row['imported']);
+        self::assertNull($row['pictures_missing']);
+        self::assertNull((new ImportRunRepo(self::runsWrap($pdo)))->find((int) $run->id)['totals']);
+    }
+
+    public function testWithMigration117AloneNoReportIsKeptButItsRowsStillCount(): void
+    {
+        $pdo = $this->runsDatabase(true, false);
+        $pdo->exec("INSERT INTO lstr_import_runs (source, started_at, outcome) VALUES ('enthusiast', '2026-11-27 10:00:00', 'finished')");
+        $runs = $this->runsOn(self::runsWrap($pdo));
+
+        self::assertFalse((new ImportRunRepo(self::runsWrap($pdo)))->ready());
+        $run = $runs->start(self::starting(), 4);
+        self::assertNull($run->id);
+        self::assertSame(ImportRun::NO_TABLE, $run->noRow);
+        self::assertSame(1, $runs->finish($run, self::finished(self::starting()))['floor'], 'the rows already there place this run');
+        self::assertSame(1, $runs->lastId());
+        self::assertNull($runs->history(1, 50));
+    }
+
+    public function testTheHistoryTellsARunningRowsState(): void
+    {
+        $pdo  = $this->runsDatabase();
+        $runs = $this->runsOn(self::runsWrap($pdo));
+        $repo = new ImportRunRepo(self::runsWrap($pdo));
+        $lock = ImportRunLock::take($this->runsLockDir());
+        $busy = $repo->start('enthusiast', 4, $lock->token(), 'x');
+        $dead = str_repeat('cd', 16);
+        touch($this->runsLockDir() . DIRECTORY_SEPARATOR . 'import_run_' . $dead . '.lock');
+        $died = $repo->start('enthusiast', 4, $dead, 'x');
+        $none = $repo->start('enthusiast', 4, '', 'x');
+        $done = $repo->start('enthusiast', 4, '', 'x');
+        $repo->finish($done, ImportReport::FINISHED, '', 'x', ['imported' => 1, 'skipped' => 2, 'problems' => 0, 'pictures_missing' => 0]);
+
+        $history = $runs->history(1, 50);
+        $lock->release();
+
+        self::assertSame(4, $history['total']);
+        $states = array_column($history['rows'], 'state', 'id');
+        self::assertSame([$done => '', $none => ImportRuns::UNKNOWN, $died => ImportRuns::UNFINISHED, $busy => ImportRuns::STILL_RUNNING], $states);
+        self::assertSame([$done, $none, $died, $busy], array_column($history['rows'], 'id'), 'newest first');
+        self::assertSame(['imported' => 1, 'skipped' => 2, 'problems' => 0, 'pictures_missing' => 0], $history['rows'][0]['totals']);
+        self::assertNull($history['rows'][0]['report'], 'a list never reads the reports');
+        $listed = $pdo->statementsMatching('/LEFT JOIN lstr_admin_users/');
+        self::assertCount(1, $listed);
+        self::assertStringNotContainsString('report', $listed[0], 'not even in its query (a running row is read again under its lock, with only its starting header)');
+    }
+
+    public function testDeleteNeverTakesARunThatsStillRunning(): void
+    {
+        $pdo  = $this->runsDatabase();
+        $runs = $this->runsOn(self::runsWrap($pdo));
+        $repo = new ImportRunRepo(self::runsWrap($pdo));
+        $lock = ImportRunLock::take($this->runsLockDir());
+        $busy = $repo->start('enthusiast', 4, $lock->token(), 'x');
+        $none = $repo->start('enthusiast', 4, '', 'x');
+
+        self::assertSame(ImportRuns::STILL_RUNNING, $runs->delete($busy));
+        self::assertNotNull($this->runRow($busy));
+        self::assertSame(ImportRuns::DELETED, $runs->delete($none), 'one that may still be running only loses its row');
+        self::assertSame(ImportRuns::GONE, $runs->delete($none));
+        $lock->release();
+        self::assertSame(ImportRuns::DELETED, $runs->delete($busy));
+    }
+
+    public function testATemplateImportsRowIsWrittenOnceAlreadyFinished(): void
+    {
+        $pdo      = $this->runsDatabase();
+        $runs     = $this->runsOn(self::runsWrap($pdo));
+        $coverage = new TemplateCoverage([['type' => 'listing', 'key' => 'stats_template', 'scope' => 5, 'label' => 'Moon: Stats']]);
+        $report   = self::finished(self::starting());
+
+        $id = $runs->recordTemplateImport($report, $coverage, 4);
+
+        $row = $this->runRow((int) $id);
+        self::assertSame(ImportRunRepo::TEMPLATES, $row['source']);
+        self::assertSame(ImportReport::FINISHED, $row['outcome']);
+        self::assertNotNull($row['finished_at']);
+        self::assertSame('', $row['lease']);
+        self::assertSame(2, (int) $row['imported']);
+        self::assertSame($coverage->toJson(), $row['coverage']);
+        $read = $runs->templateCoverage();
+        self::assertCount(1, $read);
+        self::assertSame($coverage->saved, $read[0]['coverage']->saved);
+    }
+
+    public function testATemplateImportsRowIsNeverWrittenIntoAnOpenSaveOrWithoutTheTable(): void
+    {
+        $pdo  = $this->runsDatabase();
+        $runs = $this->runsOn(self::runsWrap($pdo));
+        $pdo->beginTransaction();
+        self::assertNull($runs->recordTemplateImport(self::finished(self::starting()), new TemplateCoverage([]), 4));
+        self::assertSame([], $pdo->statementsMatching('/INSERT INTO lstr_import_runs/'));
+        $pdo->rollBack();
+
+        $none = $this->runsOn(self::runsWrap($this->runsDatabase(withTable: false)));
+        self::assertNull($none->recordTemplateImport(self::finished(self::starting()), new TemplateCoverage([]), 4));
+        self::assertSame([], $none->templateCoverage());
+    }
+
+    public function testDamagedCoverageNeverCounts(): void
+    {
+        $pdo  = $this->runsDatabase();
+        $runs = $this->runsOn(self::runsWrap($pdo));
+        $repo = new ImportRunRepo(self::runsWrap($pdo));
+        $repo->record(ImportRunRepo::TEMPLATES, 4, ImportReport::FINISHED, 'x', '{"format":1,"saved":[{"type":"listing"}]}', null);
+        $good = $repo->record(ImportRunRepo::TEMPLATES, 4, ImportReport::FINISHED, 'x', '{"format":1,"saved":[]}', null);
+        $repo->record('enthusiast', 4, ImportReport::FINISHED, 'x', '{"format":1,"saved":[]}', null);
+
+        self::assertSame([$good], array_column($runs->templateCoverage(), 'id'));
     }
 }

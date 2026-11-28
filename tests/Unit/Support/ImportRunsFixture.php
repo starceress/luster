@@ -25,8 +25,12 @@ trait ImportRunsFixture
     /** @var list<TracingPdo> every connection opened on the file, closed afterwards */
     private array $runsConnections = [];
 
-    /** A connection to a new file, with lstr_import_runs made unless $withTable is false. */
-    private function runsDatabase(bool $withTable = true): TracingPdo
+    /**
+     * A connection to a new file, with lstr_import_runs made unless $withTable is
+     * false: as Migrations 117 and 118 make it, or as 117 alone with $totals false.
+     * lstr_admin_users too, for the history's "Run by".
+     */
+    private function runsDatabase(bool $withTable = true, bool $totals = true): TracingPdo
     {
         $this->runsFile = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'lstr_runs_' . bin2hex(random_bytes(6)) . '.sqlite';
         $pdo = $this->runsConnection();
@@ -37,7 +41,13 @@ trait ImportRunsFixture
                 admin_id INTEGER NOT NULL DEFAULT 0, started_at TEXT NOT NULL, finished_at TEXT NULL,
                 outcome TEXT NOT NULL DEFAULT 'running', report TEXT NULL, coverage TEXT NULL, checks TEXT NULL,
                 lease TEXT NOT NULL DEFAULT '')");
+            if ($totals) {
+                foreach (['imported', 'skipped', 'problems', 'pictures_missing'] as $column) {
+                    $pdo->exec("ALTER TABLE lstr_import_runs ADD COLUMN {$column} INTEGER NULL");
+                }
+            }
         }
+        $pdo->exec('CREATE TABLE IF NOT EXISTS lstr_admin_users (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL)');
         return $pdo;
     }
 

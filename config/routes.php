@@ -667,6 +667,15 @@ return [
             ImportController::class, 'settings');
         $router->post('/admin/import/settings',
             ImportController::class, 'settings');
+        // Import history: every import's saved report, kept until it's deleted
+        $router->get('/admin/import/history',
+            ImportController::class, 'history');
+        $router->get('/admin/import/runs/{id}',
+            ImportController::class, 'showRun');
+        $router->get('/admin/import/runs/{id}/report',
+            ImportController::class, 'runReport');
+        $router->post('/admin/import/runs/{id}/delete',
+            ImportController::class, 'deleteRun');
         // Step 2: Connect (credentials)
         $router->get('/admin/import/{source}/connect',
             ImportController::class, 'connect');

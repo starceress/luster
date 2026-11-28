@@ -524,8 +524,11 @@ final class ZipTemplateReader
         return str_starts_with((string) end($segments), '._');
     }
 
-    /** Why a path can't be used safely, or null when it can. */
-    private static function unsafeReason(string $name): ?string
+    /**
+     * Why a path can't be used safely, or null when it can. Also what tells
+     * TemplateRescueReportText which refused names a kept report may show as they are.
+     */
+    public static function unsafeReason(string $name): ?string
     {
         if (str_contains($name, "\0")) {
             return 'Its name has a NUL byte.';

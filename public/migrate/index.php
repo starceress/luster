@@ -3791,6 +3791,33 @@ try {
     $errors[] = 'Migration 117 &mdash; ' . htmlspecialchars($e->getMessage(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
 
+// --- Migration 118: the import history shows each run's totals.
+// lstr_import_runs gets four numbers, filled in when a run is finalized: what it
+// imported and skipped, its data problems and the pictures it didn't copy. They're
+// NULL while it runs, and for a run that gave back no result (it failed, or was
+// refused before it started). The history page reads these instead of every saved
+// report. The columns go in before the number; Luster saves reports only once
+// they're there (ImportRunRepo::ready()). Safe to run again.
+try {
+    foreach (['imported', 'skipped', 'problems', 'pictures_missing'] as $runTotal) {
+        $chkRunTotal = $pdo->prepare(
+            "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+              WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'lstr_import_runs' AND COLUMN_NAME = :col"
+        );
+        $chkRunTotal->execute(['col' => $runTotal]);
+        if ((int) $chkRunTotal->fetchColumn() === 0) {
+            $pdo->exec('ALTER TABLE `lstr_import_runs` ADD COLUMN `' . $runTotal . '` INT UNSIGNED NULL');
+        }
+    }
+
+    if (!(int) $pdo->query('SELECT COUNT(*) FROM `lstr_migrations` WHERE migration_number = 118')->fetchColumn()) {
+        $pdo->exec('INSERT IGNORE INTO `lstr_migrations` (migration_number) VALUES (118)');
+        $done[] = 'Migration 118: the import history shows what each import brought over.';
+    }
+} catch (PDOException $e) {
+    $errors[] = 'Migration 118 &mdash; ' . htmlspecialchars($e->getMessage(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+}
+
 // Build results HTML
 
 echo mig_page('Migration Results', 'Migration Results', 'All migrations have been processed.', mig_render_results($done, $errors), false, $migSelectedSkin);

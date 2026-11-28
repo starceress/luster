@@ -126,33 +126,14 @@ final class TemplateRescueReportText
         $this->section('Copy by hand', 'Luster can\'t bring these over by itself. Use each as a starting point when you write your Luster template.', $byGroup[TemplateRescueGroups::COPY] ?? [], function (array $line): void {
             $t = $this->lineRow($line);
             $this->say($this->where($t));
-            $via = $line['via'];
-            if ($via !== null) {
-                $page = $this->pageNames[(string) $via['part']] ?? 'page';
-                if ($via['row'] !== null) {
-                    $carrier = $this->rows[(int) $via['row']];
-                    $part    = TemplateRescueGroups::part($carrier, (string) $via['part']);
-                    $why     = match (true) {
-                        !empty($part['manual_only_reason']) => ': ' . $part['manual_only_reason'],
-                        !empty($part['contains_php'])       => ': it has PHP in it.',
-                        default                             => '.',
-                    };
-                    $this->say('    Part of your ' . $page . ' in ' . $carrier['source_path'] . ', which can\'t come over' . $why);
-                } else {
-                    $this->say('    Your ' . $page . ' in ' . (string) ($this->rejected[(int) $via['rejected']]['path'] ?? '') . ' may use it, but Luster couldn\'t read that page.');
-                }
+            if ($line['via'] !== null) {
+                $this->say('    ' . $this->copyReason($line));
                 return;
             }
             if (($t['dest'] ?? null) === 'success_template') {
                 $this->say('    Its place\'s Success Message (the thank-you messages after a form is sent).');
             }
-            $this->say('    ' . match (true) {
-                !empty($t['manual_only_reason'])         => (string) $t['manual_only_reason'],
-                !empty($t['contains_php'])               => 'It has PHP in it.',
-                ($t['target_template_key'] ?? null) === null => 'Luster has no template for it.',
-                !empty($t['unsupported_structure'])      => 'Its structure is one Luster\'s template can\'t take.',
-                default                                  => 'Preview only.',
-            });
+            $this->say('    ' . $this->copyReason($line));
             $this->hint((string) ($t['made_of'] ?? ''));
             $this->hint((string) ($t['success_note'] ?? ''));
             $tokens = (array) ($t['unmapped_tokens'] ?? []);
@@ -254,6 +235,131 @@ final class TemplateRescueReportText
             return;
         }
         $this->text .= $line;
+    }
+
+    /**
+     * Why a line left to copy by hand can't come over, in one sentence: for a file
+     * joined into a page, which page and why that page can't; else the file's own
+     * reason. With $saved (the history row's copy, items()), a file Luster couldn't
+     * read is named safely (rejectedLabel()).
+     *
+     * @param array<string, mixed> $line
+     */
+    private function copyReason(array $line, bool $saved = false): string
+    {
+        $via = $line['via'];
+        if ($via !== null) {
+            $page = $this->pageNames[(string) $via['part']] ?? 'page';
+            if ($via['row'] === null) {
+                $path = (string) ($this->rejected[(int) $via['rejected']]['path'] ?? '');
+                return 'Your ' . $page . ' in ' . ($saved ? self::rejectedLabel($path) : $path) . ' may use it, but Luster couldn\'t read that page.';
+            }
+            $carrier = $this->rows[(int) $via['row']];
+            $part    = TemplateRescueGroups::part($carrier, (string) $via['part']);
+            $why     = match (true) {
+                !empty($part['manual_only_reason']) => ': ' . $part['manual_only_reason'],
+                !empty($part['contains_php'])       => ': it has PHP in it.',
+                default                             => '.',
+            };
+            return 'Part of your ' . $page . ' in ' . $carrier['source_path'] . ', which can\'t come over' . $why;
+        }
+
+        $t = $this->lineRow($line);
+        return match (true) {
+            !empty($t['manual_only_reason'])         => (string) $t['manual_only_reason'],
+            !empty($t['contains_php'])               => 'It has PHP in it.',
+            ($t['target_template_key'] ?? null) === null => 'Luster has no template for it.',
+            !empty($t['unsupported_structure'])      => 'Its structure is one Luster\'s template can\'t take.',
+            default                                  => 'Preview only.',
+        };
+    }
+
+    /**
+     * What a template import's history row keeps of this report
+     * (ImportController::templateApply()): each line that wasn't saved or is left to
+     * do, as a label and a reason in this report's own words, by group. File names
+     * and places only, never a template's text.
+     *
+     * @param array<int, array<string, mixed>>    $rows
+     * @param list<array<string, mixed>>          $rejected
+     * @param list<array<string, mixed>>          $lines        TemplateRescueGroups::lines(), with the import's record
+     * @param array<string, array<string, mixed>> $destinations each with its 'label' and 'blocked'
+     * @param array<string, mixed>                $imported
+     * @param array<string, string>               $pageNames
+     * @return array{skipped: list<array{label: string, reason: string}>, ready: list<array{label: string, reason: string}>,
+     *               waiting: list<array{label: string, reason: string}>, unmatched: list<array{label: string, reason: string}>,
+     *               copy: list<array{label: string, reason: string}>, unreadable: list<array{label: string, reason: string}>}
+     */
+    public static function items(array $rows, array $rejected, array $lines, array $destinations, array $imported, array $pageNames): array
+    {
+        $report = new self($rows, $rejected, $lines, $destinations, $imported, $pageNames, PHP_INT_MAX);
+        $items  = ['skipped' => [], 'ready' => [], 'waiting' => [], 'unmatched' => [], 'copy' => [], 'unreadable' => []];
+
+        foreach ($lines as $line) {
+            $atPlace = $line['dest'] !== null;
+            switch (true) {
+                case $atPlace && $line['group'] === TemplateRescueGroups::SKIPPED:
+                    $items['skipped'][] = [
+                        'label'  => $report->placeLabel($line),
+                        'reason' => 'Not saved: it came out the same as the Global Template you imported, and this listing had no template of its own, so it shows that one.',
+                    ];
+                    break;
+                case $atPlace && $line['group'] === TemplateRescueGroups::READY:
+                    $taken = $imported['saved'][(string) $line['dest']]['row'] ?? $imported['skipped'][(string) $line['dest']]['row'] ?? null;
+                    $items['ready'][] = [
+                        'label'  => $report->placeLabel($line) . ', from ' . $report->where($report->lineRow($line)),
+                        'reason' => 'It could have come over, but wasn\'t picked.'
+                            . ($taken !== null && isset($rows[(int) $taken]) ? ' You picked ' . $rows[(int) $taken]['source_path'] . ' here instead.' : ''),
+                    ];
+                    break;
+                case $atPlace && $line['group'] === TemplateRescueGroups::WAITING:
+                    $blocked = (string) ($destinations[(string) $line['dest']]['blocked'] ?? '');
+                    $items['waiting'][] = [
+                        'label'  => $report->placeLabel($line) . ', from ' . $report->where($report->lineRow($line)),
+                        'reason' => $blocked !== '' ? $blocked : 'It waited for a fanlisting folder with its own version of it to be matched to a listing.',
+                    ];
+                    break;
+                case !$atPlace && $line['group'] === TemplateRescueGroups::WAITING:
+                    $items['unmatched'][] = [
+                        'label'  => $report->where($report->lineRow($line)),
+                        'reason' => 'Its fanlisting folder wasn\'t matched to a Luster listing, so it had nowhere to go.',
+                    ];
+                    break;
+                case !$atPlace && $line['group'] === TemplateRescueGroups::COPY:
+                    $items['copy'][] = ['label' => $report->where($report->lineRow($line)), 'reason' => $report->copyReason($line, true)];
+                    break;
+                case !$atPlace && $line['group'] === TemplateRescueGroups::UNREADABLE:
+                    $entry = $rejected[(int) $line['rejected']] ?? [];
+                    $items['unreadable'][] = ['label' => self::rejectedLabel((string) ($entry['path'] ?? '')), 'reason' => (string) ($entry['reason'] ?? '')];
+                    break;
+            }
+        }
+
+        return $items;
+    }
+
+    /**
+     * A file Luster couldn't read, named for a report that's kept. A name the ZIP
+     * reader calls safe (ZipTemplateReader::unsafeReason(): relative, no "..", no
+     * backslash, no hidden part) is shown as it is. Any other, a full server path, a
+     * Windows drive, a network share, an address, a name that climbs out, is just its
+     * file name: "…/join.php". An address's or a share's host (what follows "//") is
+     * never a part of it. The reader only ever refuses names that end in a template's
+     * file (templates/....php and the like), so there's always one; a name with
+     * nothing left to show, or a colon or "@" in its last part, isn't shown at all.
+     */
+    private static function rejectedLabel(string $path): string
+    {
+        if (ZipTemplateReader::unsafeReason($path) === null) {
+            return $path;
+        }
+        $slashed = (string) preg_replace('~^(?:[A-Za-z][A-Za-z0-9+.-]*:)?//[^/]*~', '', str_replace('\\', '/', $path));
+        $parts   = array_values(array_filter(explode('/', $slashed), static fn(string $part): bool => !in_array($part, ['', '.', '..'], true)));
+        $last    = $parts === [] ? '' : $parts[count($parts) - 1];
+
+        return $last === '' || str_contains($last, ':') || str_contains($last, '@')
+            ? 'a file whose name Luster doesn\'t show'
+            : "\u{2026}/" . $last;
     }
 
     /** A file, by its full path, and where it is. */
