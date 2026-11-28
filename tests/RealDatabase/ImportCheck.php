@@ -24,6 +24,8 @@ use Luster\Repositories\ImportRunRepo;
 use Luster\Import\TemplateCoverage;
 use Luster\Import\ImportSourceInterface;
 use Luster\Import\ListingAdminImportSource;
+use Luster\Import\ImportPreview;
+use Luster\Import\MatchesAddresses;
 use Luster\Import\SourceConnection;
 use Luster\Import\SqlDumpLoader;
 use Luster\Import\TemplateRescueScope;
@@ -59,6 +61,7 @@ final class ImportCheck
         self::importMembers($report, $site);
         self::fanatically($report, $server, $site);
         self::fanaticallyChecks($report, $server, $site);
+        self::previewMatchesRun($report, $server, $site);
         self::fanaticallyBridge($report, $site);
         self::fanaticallyTemplates($report, $server, $site);
         self::fanaticallyOrigins($report, $server, $site);
@@ -910,6 +913,7 @@ final class ImportCheck
         ]);
         $target  = $site->luster()->pdo();
         $adapter = new FanaticallyImportSource($site->root . '/public');
+        $adapter->useOwnConnection(static fn(): \PDO => $site->luster()->pdo());
         $notes   = static fn(array $rows): array => array_merge(...array_map(static fn(array $row): array => $row['warnings'], $rows));
 
         $rows  = $adapter->preview($server->connect($database), $target, $options)->rows;
@@ -942,6 +946,199 @@ final class ImportCheck
                 && (int) $site->value('SELECT COUNT(*) FROM owned') === $listingsBefore,
             $result->toText()
         );
+    }
+
+    /**
+     * Unit 7-4a: the Fanatically Preview walks the import the way Run does, so on a
+     * real server its Owned Listings and Members numbers are Run's, with addresses
+     * compared by each member table's own collation (AddressMatcher's temporary tables,
+     * on a connection of its own): café@ and cafe@ are one address under
+     * utf8mb4_unicode_ci and under an accent-insensitive NO PAD collation; a trailing
+     * space is the same address under PAD SPACE, and another one under NO PAD. Skip
+     * first, then Overwrite on top of it.
+     */
+    private static function previewMatchesRun(Report $report, DatabaseServer $server, LusterSite $site): void
+    {
+        $name   = $server->createDatabase('fnwalk');
+        $source = $server->connect($name);
+        LegacyTables::fanatically($source, 'w');
+        foreach (['listings', 'members', 'categories', 'listing_categories', 'joined', 'joined_categories', 'wishlist', 'affiliates', 'adoption_applications', 'codes'] as $table) {
+            $source->exec("DELETE FROM `fanatic_{$table}`");
+        }
+        $source->exec("INSERT INTO `fanatic_listings` (id, title, subject, url) VALUES
+            (1, 'Walk New', 'Walk New', 'https://walk.example.com/new/'),
+            (2, 'Walk Pad', 'Walk Pad', 'https://walk.example.com/pad/'),
+            (3, 'Walk NoPad', 'Walk NoPad', 'https://walk.example.com/nopad/')");
+        $add = $source->prepare("INSERT INTO `fanatic_members` (listing_id, name, email, country) VALUES (?, 'Walking Fan', ?, 'Peru')");
+        foreach ([
+            [1, 'café@example.com'], [1, 'cafe@example.com'], [1, 'Plain@Example.com'],
+            [2, 'pad@example.com'], [2, 'cafe@example.com'],
+            [3, 'pad@example.com'], [3, 'café@example.com'], [3, 'cafe@example.com'],
+        ] as [$listing, $email]) {
+            $add->execute([$listing, $email]);
+        }
+
+        // Luster has Walk Pad and Walk NoPad already, each with a member at
+        // 'pad@example.com ' (a trailing space): one table compares PAD SPACE, the other NO PAD.
+        $pdo   = $site->pdo();
+        $find  = $pdo->prepare('SELECT COLLATION_NAME FROM INFORMATION_SCHEMA.COLLATIONS WHERE COLLATION_NAME = ?');
+        $noPad = null;
+        foreach (['utf8mb4_0900_ai_ci', 'utf8mb4_unicode_nopad_ci'] as $collation) {
+            $find->execute([$collation]);
+            if ($find->fetchColumn() !== false) {
+                $noPad = $collation;
+                break;
+            }
+        }
+        $padded = $noPad === null ? null : (int) $pdo->query("SELECT 'pad@example.com ' = 'pad@example.com' COLLATE {$noPad}")->fetchColumn();
+        if (!$report->check("Preview walk: the server has an accent-insensitive NO PAD collation ({$noPad})", $padded === 0, var_export($padded, true))) {
+            return;
+        }
+        $addListing = $pdo->prepare("INSERT INTO owned (dbtable, title, subject, email, url, status, additional) VALUES (?, ?, ?, '', ?, 2, '')");
+        foreach ([['walk_pad', 'utf8mb4_unicode_ci', 'Walk Pad', 'https://walk.example.com/pad/'], ['walk_nopad', $noPad, 'Walk NoPad', 'https://walk.example.com/nopad/']] as [$table, $collation, $title, $url]) {
+            $pdo->exec("CREATE TABLE `{$table}` (
+                `email` VARCHAR(255) CHARACTER SET utf8mb4 COLLATE {$collation} NOT NULL, `name` VARCHAR(100) NOT NULL DEFAULT '',
+                `country` VARCHAR(100) NOT NULL DEFAULT '', `url` VARCHAR(500) NOT NULL DEFAULT '', `pending` TINYINT(1) NOT NULL DEFAULT 0,
+                `password` VARCHAR(255) NOT NULL DEFAULT '', `showemail` TINYINT(1) NOT NULL DEFAULT 1, `showurl` TINYINT(1) NOT NULL DEFAULT 1,
+                `added` DATE NULL, PRIMARY KEY (`email`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+            $pdo->exec("INSERT INTO `{$table}` (email, name) VALUES ('pad@example.com ', 'Padded Fan')");
+            $addListing->execute([$table, $title, $title, $url]);
+        }
+
+        $rowOf = static function (array $rows, string $type): array {
+            foreach ($rows as $row) {
+                if ($row['type'] === $type) {
+                    return $row;
+                }
+            }
+            return ['warnings' => ["no {$type} row"], 'skipped_items' => null];
+        };
+        $four    = static fn(array $row): string => json_encode([$row['created'] ?? null, $row['updated'] ?? null, $row['unchanged'] ?? null, $row['not_imported'] ?? null]) ?: '';
+        $choices = [
+            'source' => 'fanatically', 'fn_table_prefix' => 'fanatic_', 'fn_source_id' => 'walk-check',
+            'import_listings' => '1', 'import_members' => '1',
+        ];
+        $expected = [
+            // café@/cafe@ are one address in the new listing and in NoPad; pad@ is Pad's
+            // padded member, and a new one in NoPad.
+            'skip'      => ['Owned Listings' => '[1,0,2,0]', 'Members' => '[5,0,3,0]'],
+            'overwrite' => ['Owned Listings' => '[0,3,0,0]', 'Members' => '[0,8,0,0]'],
+        ];
+        foreach ($expected as $strategy => $numbers) {
+            $preview = null;
+            try {
+                $result = self::runAsImportPage(new FanaticallyImportSource($site->root . '/public'), $source, $site, ['conflict_strategy' => $strategy] + $choices,
+                    static function (ImportPreview $seen) use (&$preview): void {
+                        $preview = $seen;
+                    });
+            } catch (\Throwable $e) {
+                $report->fail("Preview walk, {$strategy}: the import ran", get_class($e) . ': ' . $e->getMessage());
+                return;
+            }
+            foreach ($numbers as $type => $want) {
+                $p = $rowOf($preview->rows, $type);
+                $r = $rowOf($result->rows, $type);
+                $report->check(
+                    "Preview walk, {$strategy}: the Preview's {$type} numbers are Run's ({$want})",
+                    empty($p['unread']) && $four($p) === $want && $four($r) === $want && ($p['skipped_items'] ?? null) === ($r['skipped_items'] ?? false),
+                    "preview {$four($p)}, run {$four($r)}\n" . implode("\n", $p['warnings']) . "\n" . $result->toText()
+                );
+            }
+        }
+
+        $emails = static fn(string $table): array => array_map('strval', array_column($site->rows("SELECT email FROM `{$table}` ORDER BY email"), 'email'));
+        $report->check(
+            'Preview walk: and Run saved what it said (a padded address kept under PAD SPACE, a second one under NO PAD)',
+            $emails('walk_pad') === ['cafe@example.com', 'pad@example.com '] && count($emails('walk_nopad')) === 3,
+            json_encode(['walk_pad' => $emails('walk_pad'), 'walk_nopad' => $emails('walk_nopad')]) ?: ''
+        );
+
+        self::previewWalkEdges($report, $server, $site, $rowOf, $four);
+    }
+
+    /**
+     * Unit 7-4a: two more places the Preview has to ask the database what Run asks it.
+     *  - What Skip fills in: a description of spaces is blank under PAD SPACE, and Run
+     *    counts the fill only when the row really changes (the same spaces from
+     *    Fanatically change nothing).
+     *  - One member table named two ways by two listings: where the server ignores
+     *    capitals in table names it's one table, so a member the first brings is there
+     *    when the second brings the same address; where it doesn't, they're two tables.
+     */
+    private static function previewWalkEdges(Report $report, DatabaseServer $server, LusterSite $site, \Closure $rowOf, \Closure $four): void
+    {
+        $name   = $server->createDatabase('fnwalkedges');
+        $source = $server->connect($name);
+        LegacyTables::fanatically($source, 'e');
+        foreach (['listings', 'members', 'categories', 'listing_categories', 'joined', 'joined_categories', 'wishlist', 'affiliates', 'adoption_applications', 'codes'] as $table) {
+            $source->exec("DELETE FROM `fanatic_{$table}`");
+        }
+        $source->exec("INSERT INTO `fanatic_listings` (id, title, subject, url, description) VALUES
+            (1, 'Edge Spaces', 'Edge Spaces', 'https://edges.example.com/spaces/', 'From Fanatically'),
+            (2, 'Edge Same', 'Edge Same', 'https://edges.example.com/same/', '   '),
+            (3, 'Edge Empty', 'Edge Empty', 'https://edges.example.com/empty/', 'From Fanatically'),
+            (4, 'Edge Alias One', 'Edge Alias One', 'https://edges.example.com/alias-one/', ''),
+            (5, 'Edge Alias Two', 'Edge Alias Two', 'https://edges.example.com/alias-two/', '')");
+        $source->exec("INSERT INTO `fanatic_members` (listing_id, name, email, country) VALUES (4, 'Same Fan', 'same@example.com', 'Peru'), (5, 'Same Fan', 'same@example.com', 'Peru')");
+
+        $pdo        = $site->pdo();
+        $ignoreCase = $server->capitalsRule() !== 0;
+        $memberDdl  = static fn(string $table): string => "CREATE TABLE `{$table}` (
+            `email` VARCHAR(255) NOT NULL, `name` VARCHAR(100) NOT NULL DEFAULT '', `country` VARCHAR(100) NOT NULL DEFAULT '',
+            `url` VARCHAR(500) NOT NULL DEFAULT '', `pending` TINYINT(1) NOT NULL DEFAULT 0, `password` VARCHAR(255) NOT NULL DEFAULT '',
+            `showemail` TINYINT(1) NOT NULL DEFAULT 1, `showurl` TINYINT(1) NOT NULL DEFAULT 1, `added` DATE NULL, PRIMARY KEY (`email`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci";
+        $pdo->exec($memberDdl('EdgeAlias'));
+        if (!$ignoreCase) {
+            $pdo->exec($memberDdl('edgealias'));
+        }
+        $addListing  = $pdo->prepare("INSERT INTO owned (dbtable, title, subject, email, url, status, additional) VALUES (?, ?, ?, '', ?, 2, '')");
+        $addSettings = $pdo->prepare('INSERT INTO lstr_fanlisting_settings (fanlisting_id, description) VALUES (?, ?)');
+        foreach ([
+            ['edge_spaces', 'Edge Spaces', 'https://edges.example.com/spaces/', '   '],
+            ['edge_same', 'Edge Same', 'https://edges.example.com/same/', '   '],
+            ['edge_empty', 'Edge Empty', 'https://edges.example.com/empty/', ''],
+            ['EdgeAlias', 'Edge Alias One', 'https://edges.example.com/alias-one/', null],
+            ['edgealias', 'Edge Alias Two', 'https://edges.example.com/alias-two/', null],
+        ] as [$table, $title, $url, $description]) {
+            $addListing->execute([$table, $title, $title, $url]);
+            if ($description !== null) {
+                $addSettings->execute([(int) $pdo->lastInsertId(), $description]);
+            }
+        }
+
+        $choices  = [
+            'source' => 'fanatically', 'fn_table_prefix' => 'fanatic_', 'fn_source_id' => 'walk-edges',
+            'import_listings' => '1', 'import_members' => '1',
+        ];
+        $expected = [
+            // Spaces and the empty one are filled in; the same spaces change nothing.
+            'skip'      => ['Owned Listings' => '[0,2,3,0]', 'Members' => $ignoreCase ? '[1,0,1,0]' : '[2,0,0,0]'],
+            'overwrite' => ['Owned Listings' => '[0,5,0,0]', 'Members' => '[0,2,0,0]'],
+        ];
+        $rule = $ignoreCase ? 'capitals ignored in table names' : 'capitals count in table names';
+        foreach ($expected as $strategy => $numbers) {
+            $preview = null;
+            try {
+                $result = self::runAsImportPage(new FanaticallyImportSource($site->root . '/public'), $source, $site, ['conflict_strategy' => $strategy] + $choices,
+                    static function (ImportPreview $seen) use (&$preview): void {
+                        $preview = $seen;
+                    });
+            } catch (\Throwable $e) {
+                $report->fail("Preview walk edges, {$strategy}: the import ran", get_class($e) . ': ' . $e->getMessage());
+                return;
+            }
+            foreach ($numbers as $type => $want) {
+                $p = $rowOf($preview->rows, $type);
+                $r = $rowOf($result->rows, $type);
+                $report->check(
+                    "Preview walk edges, {$strategy} ({$rule}): the Preview's {$type} numbers are Run's ({$want})",
+                    empty($p['unread']) && $four($p) === $want && $four($r) === $want && ($p['skipped_items'] ?? null) === ($r['skipped_items'] ?? false),
+                    "preview {$four($p)}, run {$four($r)}\n" . implode("\n", $p['warnings']) . "\n" . $result->toText()
+                );
+            }
+        }
     }
 
     private static function fanaticallyPictures(
@@ -1849,7 +2046,7 @@ final class ImportCheck
      * handed to an importer that changes members, all on the import's own connection.
      *
      * @param array<string, string> $choices What the owner picked in the wizard.
-     * @param (\Closure(): void)|null $previewed Called once the preview has run.
+     * @param (\Closure(ImportPreview): void)|null $previewed Called once the preview has run, with it.
      */
     /**
      * Source tables read in pages that can't skip a row (unit 7-1), on a real server.
@@ -2275,10 +2472,15 @@ final class ImportCheck
             ));
         }
 
+        // The import page gives the Preview a connection of its own to compare addresses on.
+        if ($adapter instanceof MatchesAddresses) {
+            $adapter->useOwnConnection(static fn(): \PDO => $site->luster()->pdo());
+        }
+
         $options = ImportOptions::fromPost($choices);
         $preview = $adapter->preview($source, $target, $options);
         if ($previewed !== null) {
-            $previewed();
+            $previewed($preview);
         }
 
         // The wizard shows where the members are and asks the owner to confirm it.

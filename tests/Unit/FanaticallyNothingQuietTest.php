@@ -54,14 +54,16 @@ final class FanaticallyNothingQuietTest extends TestCase
 
     public function testARowCountLusterCouldntReadSaysSoInsteadOfZero(): void
     {
+        // The Members row is worked out the way Run reads members (unit 7-4a), and its
+        // first read is where they end.
         $src = $this->moonSite($this->makeTracingPdo());
-        $src->failOn = '/^SELECT COUNT\(\*\) FROM `members`$/';
+        $src->failOn = '/^SELECT MAX\(id\) FROM `members`$/';
 
         $row = $this->previewRow($src, $this->makeOwnedTarget(), $this->options(['import_listings' => '1', 'import_members' => '1']), 'Members');
 
         self::assertTrue($row['unread'] ?? false, 'The row is marked as having no numbers');
         self::assertSame([0, 0, 0], [$row['found'], $row['import'], $row['skip']], 'and adds nothing to the totals');
-        self::assertSomeWarningContains($row['warnings'], "Couldn't check — Luster couldn't read members");
+        self::assertSomeWarningContains($row['warnings'], "Couldn't check — Luster couldn't find where your Fanatically members end");
     }
 
     public function testARowWhoseNumbersCantBeWorkedOutIsMarkedToo(): void

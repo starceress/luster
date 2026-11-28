@@ -36,9 +36,26 @@ use PDO;
  * KIM sign-ups, and adoption applications. Table prefix validation is enforced via
  * assertValidPrefix() before any SQL interpolation.
  */
-final class FanaticallyImportSource implements ImportSourceInterface, WritesMembers
+final class FanaticallyImportSource implements ImportSourceInterface, WritesMembers, MatchesAddresses
 {
     private const CHUNK = 500;
+
+    /**
+     * The email column a member table this import creates gets on MySQL and MariaDB
+     * (createMemberTable()), so the Preview compares addresses for a table that isn't
+     * there yet the way it will (AddressMatcher::trackNew()).
+     */
+    private const NEW_MEMBER_EMAIL_TYPE      = 'varchar';
+    private const NEW_MEMBER_EMAIL_LENGTH    = 255;
+    private const NEW_MEMBER_TABLE_CHARSET   = 'utf8mb4';
+    private const NEW_MEMBER_TABLE_COLLATION = 'utf8mb4_unicode_ci';
+
+    /** The columns createMemberTable() gives a new member table, before its field columns. */
+    private const NEW_MEMBER_COLUMNS_OWNED = ['email', 'name', 'country', 'url', 'pending', 'password', 'showemail', 'showurl', 'added'];
+    private const NEW_MEMBER_COLUMNS_ENTH  = ['id', 'email', 'name', 'country', 'url', 'approved', 'password', 'showemail', 'showurl', 'added', 'updated'];
+
+    /** Shown on the Preview's Members row when it has no connection of its own to compare addresses on. */
+    private const NO_OWN_CONNECTION = "open a second connection to its own database to compare your members' addresses with the ones it has";
 
     // Settings keys never imported into Luster.
     private const EXCLUDED_SETTINGS = [
@@ -273,6 +290,14 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
     private ?ImportLocks $locks = null;
 
     /**
+     * Opens a connection of its own to Luster's database, for the Preview's address
+     * matching (useOwnConnection()). Null when none was given.
+     *
+     * @var (\Closure(): PDO)|null
+     */
+    private ?\Closure $ownConnection = null;
+
+    /**
      * This Fanatically site's source key (FanaticallySourceKey), worked out at the
      * start of every preview and import. Null until then, and when no step that
      * needs it was ticked.
@@ -417,21 +442,23 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         }
 
         // Same custom-field names (and renames) the import will use, from the same
-        // up-front reads of Luster's own database, and the same listing matches.
+        // up-front reads of Luster's own database, and the same listing matches. The
+        // table list too, which new listings' member tables are named around.
         $fieldPlans     = [];
         $fieldNotes     = [];
         $fieldError     = null;
         $listingMatches = [];
+        $listingRows    = []; // the Fanatically listings all of that was worked out from
         $state          = null;
         if ($options->importListings) {
-            $state = $this->readListingTargetState($target, $this->detectTargetSchema($target), false, $options->fnMatchEarlier);
+            $state = $this->readListingTargetState($target, $this->detectTargetSchema($target), true, $options->fnMatchEarlier);
             if ($state === null) {
                 return new ImportPreview([[
                     'type' => 'Database', 'found' => 0, 'import' => 0, 'skip' => 0,
                     'warnings' => ["Can't import — " . self::TARGET_UNREADABLE],
                 ]], 'fanatically_1x', false);
             }
-            [$fieldPlans, $fieldNotes, $fieldError, $listingMatches] = $this->readCustomFieldPlans($source, $target, $p, $options, $state['index']);
+            [$fieldPlans, $fieldNotes, $fieldError, $listingMatches, $listingRows] = $this->readCustomFieldPlans($source, $target, $p, $options, $state['index']);
         }
         if ($fieldError !== null) {
             return new ImportPreview([[
@@ -610,55 +637,60 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             }
         }
 
+        // ── The walk ─────────────────────────────────────────────────────
+        // Run's steps in Run's order, writing nothing, each leaving in $plan what the
+        // ones after it read (FanaticallyRunPlan), so a row's numbers are what Run's
+        // will be. Rows the walk doesn't cover yet are still the tables' counts.
+        $plan        = new FanaticallyRunPlan();
+        $listingWalk = null;
+        if ($options->importCategories) {
+            $this->walkCategories($source, $target, $p, $caps, $plan);
+        }
+        if ($options->importListings) {
+            $listingWalk = $this->walkListings($source, $target, $options, $p, $caps, $listingRows, $state, $listingMatches, $plan);
+            $this->walkMemberStorage($target, $state, $fieldPlans, $plan);
+        }
+
         // ── Per-table counts ─────────────────────────────────────────────
         if ($options->importCategories) {
             $rows[] = $this->previewTable($source, "{$p}categories", 'Categories');
         }
         if ($options->importListings) {
-            $listRow = $this->previewTable($source, "{$p}listings", 'Owned Listings', array_merge(
+            $listWarnings = array_merge(
                 [$this->sourceIdPreviewNote()],
                 $this->previewListingStatusWarnings($source, "{$p}listings")
-            ));
+            );
             // Listings that can't be matched safely (planListingMatches()), each with why.
-            $refused = 0;
             foreach ($listingMatches as $match) {
                 if ($match['dest'] === null) {
-                    $refused++;
-                    $listRow['warnings'][] = (string) $match['refusal'];
+                    $listWarnings[] = (string) $match['refusal'];
                 }
             }
-            if (empty($listRow['unread'])) {
-                $listRow['import'] = max(0, $listRow['import'] - $refused);
-                $listRow['skip']  += $refused;
-            }
             // Which listing a shared one takes its fields from (C9), and under Skip
-            // the blanks it fills in (S3). Advice only: a failed read leaves them out,
-            // and says so.
-            try {
-                $listingRows = self::strictRows($source, "SELECT * FROM `{$p}listings` ORDER BY id ASC");
-            } catch (\Throwable) {
-                $listingRows = [];
-                $listRow['warnings'][] = self::unreadNote(
-                    'read the listings themselves',
-                    "so the notes about shared listings, the blanks Skip fills in and the listings' categories are missing"
-                );
-            }
-            $listRow['warnings'] = array_merge($listRow['warnings'], self::sharedListingNotes($listingMatches, self::listingLabels($listingRows)));
+            // the blanks it fills in (S3).
+            $listWarnings = array_merge($listWarnings, self::sharedListingNotes($listingMatches, self::listingLabels($listingRows)));
             if ($options->conflictStrategy === 'skip') {
-                [,, $isOwnedTarget]  = $this->targetRegistryInfo($this->detectTargetSchema($target));
-                $listRow['warnings'] = array_merge($listRow['warnings'], $this->previewSkipFills($target, $isOwnedTarget, $listingMatches, $listingRows));
+                [,, $isOwnedTarget] = $this->targetRegistryInfo($this->detectTargetSchema($target));
+                $listWarnings       = array_merge($listWarnings, $this->previewSkipFills($target, $isOwnedTarget, $listingMatches, $listingRows));
             }
-            $listRow['warnings'] = array_merge($listRow['warnings'], $this->previewListingCategories($source, $target, $options, $p, $caps, $listingMatches, $listingRows));
-            $rows[] = $listRow;
+            $listWarnings = array_merge($listWarnings, $this->previewListingCategories($source, $target, $options, $p, $caps, $listingMatches, $listingRows, $plan));
+            $rows[] = self::walkedRow('Owned Listings', $listingWalk, $listWarnings);
             $ownersRow = $this->previewPreviousOwners($options, $state ?? [], $fieldPlans);
             if ($ownersRow !== null) {
                 $rows[] = $ownersRow;
             }
         }
         if ($options->importMembers) {
-            $rows[] = $this->previewTable($source, "{$p}members", 'Members', [
-                'Members are stored centrally in Fanatically and will be split into per-listing tables in Luster.',
-            ]);
+            $memberWalk     = $this->walkMembers($source, $target, $options, $p, $plan);
+            $memberWarnings = ['Members are stored centrally in Fanatically and will be split into per-listing tables in Luster.'];
+            if ($memberWalk['unread'] === '' && $memberWalk['dropped'] > 0) {
+                $memberWarnings[] = "{$memberWalk['dropped']} custom field value(s) won't be imported because their listing in Luster has no matching field. "
+                    . "(A listing that's already in Luster keeps its own fields when you pick Skip.)";
+            }
+            if ($memberWalk['unread'] === '' && $memberWalk['noListings'] && $memberWalk['found'] > 0) {
+                $memberWarnings[] = "None of them would be imported, because no listing they belong to is imported.";
+            }
+            $rows[] = self::walkedRow('Members', $memberWalk, $memberWarnings);
             if ($pendingUpdateCount === null) {
                 $rows[] = [
                     'type'     => 'Pending Member Updates',
@@ -913,6 +945,488 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         }
 
         return 'Pictures: ' . implode(' ', $parts);
+    }
+
+    // -----------------------------------------------------------------------
+    // The Preview walk (read-only): Run's steps, in Run's order
+    // -----------------------------------------------------------------------
+    //
+    // Each walk* method mirrors one of run()'s steps and the decisions it makes,
+    // using the same helpers (categoryTarget(), planListingMatches(), skipFills(),
+    // storageDecision(), memberDecision()), so a Preview row says what Run will do.
+    // Nothing is written: what Luster would hold by each step is kept in a
+    // FanaticallyRunPlan, and the addresses the walk "adds" in an AddressMatcher's
+    // temporary tables, on a connection of its own. What only shows up while saving
+    // (a busy address, a write or a table change that fails) can't be known here.
+
+    /**
+     * The walk's Categories step, its first pass: which Luster category each
+     * Fanatically category goes into, as runCategories() decides it (categoryTarget(),
+     * then newCategoryName() for a new one), keeping its own copy of Luster's
+     * categories the way Run's grows row by row. A category Run would add gets a
+     * number below 0. Fills $plan->categoryMap and ->categoriesRead, or says in
+     * ->categoriesUnread what couldn't be read. The Categories row itself is still
+     * the table's count.
+     *
+     * @param array<string,bool> $caps
+     */
+    private function walkCategories(PDO $source, PDO $target, string $p, array $caps, FanaticallyRunPlan $plan): void
+    {
+        try {
+            $rows = self::strictRows($source, "SELECT * FROM `{$p}categories` ORDER BY id ASC");
+        } catch (\Throwable) {
+            $plan->categoriesUnread = 'read your Fanatically categories';
+            return;
+        }
+        // Read the way runCategories() reads them; a failure there is the same as none.
+        $seedNames     = $this->buildSeedNameMap($target);
+        $catApprovedBy = $this->buildCategoryApprovedByMap($source, $p, $caps);
+        try {
+            [$info, $existing, $customByName, $seenSlugs] = $this->lusterCategories($target);
+            $records = new ImportRecordRepo($target);
+            $mine    = $records->forSource($this->listingRefSource(), ImportRecordRepo::CATEGORY);
+            $held    = $records->heldTargets(ImportRecordRepo::CATEGORY);
+        } catch (\Throwable) {
+            $plan->categoriesUnread = 'read its own categories, or which of them earlier imports brought in';
+            return;
+        }
+
+        $nextNew = -1;
+        foreach ($rows as $cat) {
+            $srcId     = (int) $cat['id'];
+            $name      = trim((string) $cat['name']);
+            $nameLower = strtolower($name);
+            if ($name === '') {
+                continue; // Run skips it: "Empty name"
+            }
+            [$goesTo, $targetId] = $this->categoryTarget(
+                $srcId, $nameLower, $mine, $info, $seedNames, $catApprovedBy[$srcId] ?? [], $existing, $customByName, $held
+            );
+            if ($goesTo === 'record' || $goesTo === 'seed') {
+                $plan->categoryMap[$srcId] = $targetId;
+                continue;
+            }
+            if ($goesTo === 'claim') {
+                $plan->categoryMap[$srcId] = $targetId;
+                $held[$targetId]           = true;
+                continue;
+            }
+            // A new custom category, with everything runCategories() notes about it.
+            [$finalName, $slug] = self::newCategoryName($name, $customByName, $seenSlugs);
+            $id                                         = $nextNew--;
+            $plan->categoryMap[$srcId]                  = $id;
+            $info[$id]                                  = ['name' => $finalName, 'source' => 'custom', 'parent' => null];
+            $customByName[strtolower($finalName)]       = $id;
+            $existing['custom:' . strtolower($finalName)] = $id;
+            $existing['any:' . strtolower($finalName)]    = $id;
+            $seenSlugs['custom'][$slug]                 = true;
+            $held[$id]                                  = true;
+        }
+        $plan->categoriesRead = array_map(static fn(array $cat): int => (int) $cat['id'], $rows);
+    }
+
+    /**
+     * The walk's Owned Listings step: what runListings() does with each Fanatically
+     * listing, from the same rows and the same plan (planListingMatches()) the field
+     * plans were worked out from:
+     *  - one Luster can't place safely isn't imported (its refusal says why);
+     *  - Skip on a listing Luster has, and a listing whose own fields come from a lower
+     *    one going into the same Luster listing (C9), are unchanged, unless Skip fills
+     *    in a blank opened date or description there (skipFills()): updated;
+     *  - otherwise created, or (Overwrite) updated;
+     *  - then the categories, as applyListingCategories() saves them: a Luster listing
+     *    that only changes because it gets them counts as updated (countCategorized()).
+     * Fills $plan->listingIdMap, ->listingOutcomes and ->listingDbtables for the steps
+     * after it, with a member table name for each new listing as runListings() makes
+     * them up (generateDbtable(), around every table there is).
+     *
+     * @param array<string,bool>             $caps
+     * @param list<array<string,mixed>>      $rows           the Fanatically listings, ORDER BY id
+     * @param array<string,mixed>            $state          readListingTargetState(), with its tables
+     * @param array<int,array<string,mixed>> $listingMatches planListingMatches()
+     * @return array{unread: string, found: int, counts: array<string,int>, items: list<array{label: string, reason: string}>}
+     */
+    private function walkListings(
+        PDO $source, PDO $target, ImportOptions $options, string $p, array $caps,
+        array $rows, array $state, array $listingMatches, FanaticallyRunPlan $plan
+    ): array {
+        [$regTable, $pkCol, $isOwned] = $this->targetRegistryInfo($this->detectTargetSchema($target));
+        $skip    = $options->conflictStrategy === 'skip';
+        $index   = $state['index'];
+        $leads   = self::listingLeads($listingMatches);
+        $countAs = []; // Fanatically listing id => 'created' | 'updated' | 'unchanged'
+        $items   = [];
+        $created = []; // planned stand-in id (below 0) => the listing standing for it once its lead made it
+        $unread  = static fn(string $what): array => ['unread' => $what, 'found' => 0, 'counts' => [], 'items' => []];
+
+        $usedDbtables = [];
+        foreach ($index['dbtables'] as $dt) {
+            $usedDbtables[strtolower($dt)] = true;
+        }
+        foreach ($state['tables'] as $tableName) {
+            $usedDbtables[strtolower($tableName)] = true;
+        }
+
+        try {
+            foreach ($rows as $lst) {
+                $srcId = (int) $lst['id'];
+                $match = $listingMatches[$srcId] ?? null;
+                $label = trim((string) ($lst['title'] ?? '')) ?: "Fanatically listing #{$srcId}";
+                if ($match === null || $match['dest'] === null) {
+                    $items[] = ['label' => $label, 'reason' => 'Not imported, see the note above'];
+                    continue;
+                }
+
+                $planned    = $match['dest'];
+                $existingId = $planned > 0 ? $planned : ($created[$planned] ?? null);
+                $isLead     = ($leads[$planned] ?? $srcId) === $srcId;
+                if ($existingId !== null && ($skip || !$isLead)) {
+                    $plan->listingIdMap[$srcId]    = $existingId;
+                    $plan->listingOutcomes[$srcId] = $skip ? 'kept' : 'updated';
+                    $filled = $skip && $isLead && $this->skipFills(
+                        $target, $isOwned, $existingId, (string) ($lst['opened_date'] ?? ''), (string) ($lst['description'] ?? '')
+                    ) !== [];
+                    $countAs[$srcId] = $filled ? 'updated' : 'unchanged';
+                    if (!$skip && isset($index['dbtables'][$existingId])) {
+                        $plan->listingDbtables[$srcId] = $index['dbtables'][$existingId];
+                    }
+                    continue;
+                }
+
+                $title   = (string) ($lst['title'] ?? '');
+                $subject = !empty($lst['subject']) ? (string) $lst['subject'] : $title;
+                if ($existingId !== null && isset($index['dbtables'][$existingId])) {
+                    $dbtable = $index['dbtables'][$existingId];
+                } else {
+                    $dbtable = $this->generateDbtable($subject ?: $title, $usedDbtables);
+                    $usedDbtables[$dbtable] = true;
+                }
+                $newId                          = $existingId ?? $planned;
+                $countAs[$srcId]                = $existingId === null ? 'created' : 'updated';
+                $plan->listingIdMap[$srcId]     = $newId;
+                $plan->listingDbtables[$srcId]  = $dbtable;
+                $plan->listingOutcomes[$srcId]  = $existingId !== null ? 'updated' : 'created';
+                if ($planned < 0) {
+                    $created[$planned] = $newId;
+                }
+                $index['dbtables'][$newId] = $dbtable;
+            }
+        } catch (\Throwable) {
+            // The rest of the map is missing too, so nothing after this can be worked out.
+            $plan->listingsUnread = "read which of your listings' opened dates and descriptions are blank in Luster";
+            return $unread($plan->listingsUnread);
+        }
+
+        // Categories, as applyListingCategories() saves them. Nothing is saved while
+        // they're held: Categories not ticked, or no table of them in Fanatically.
+        $hold = $options->importCategories ? null : 'unticked';
+        if ($hold === null && !$caps['has_listing_categories']) {
+            $hold = 'no_table';
+        }
+        $categorized = []; // Luster listings whose categories Run would save
+        if ($hold === null) {
+            if ($plan->categoriesUnread !== '') {
+                return $unread($plan->categoriesUnread . ', so it can\'t tell which listings get new categories');
+            }
+            try {
+                $junction = [];
+                foreach (self::strictRows($source, "SELECT listing_id, category_id FROM `{$p}listing_categories`") as $r) {
+                    $junction[(int) $r['listing_id']][] = (int) $r['category_id'];
+                }
+            } catch (\Throwable) {
+                return $unread('read which categories your Fanatically listings are in');
+            }
+            $read   = array_fill_keys($plan->categoriesRead, true);
+            $groups = []; // planned destination => Fanatically listings going there
+            foreach ($rows as $lst) {
+                $dest = $listingMatches[(int) $lst['id']]['dest'] ?? null;
+                if ($dest !== null) {
+                    $groups[$dest][] = (int) $lst['id'];
+                }
+            }
+            try {
+                foreach ($groups as $dest => $srcIds) {
+                    if ($dest < 0) {
+                        continue; // a new listing counts as created, whatever its categories
+                    }
+                    sort($srcIds);
+                    $ids   = [];
+                    $short = false; // one the Categories step reads but doesn't bring over
+                    foreach ($srcIds as $srcId) {
+                        foreach ($junction[$srcId] ?? [] as $srcCatId) {
+                            $lusterCatId = $plan->categoryMap[$srcCatId] ?? null;
+                            if ($lusterCatId !== null) {
+                                if (!in_array($lusterCatId, $ids, true)) {
+                                    $ids[] = $lusterCatId;
+                                }
+                            } elseif (isset($read[$srcCatId])) {
+                                $short = true;
+                            }
+                            // Otherwise it isn't a category Fanatically has, and Run leaves it out too.
+                        }
+                    }
+                    if ($short) {
+                        continue;
+                    }
+                    $before  = $this->listingCategoriesNow($target, $regTable, $pkCol, $isOwned, $dest);
+                    $replace = !$skip && ($plan->listingOutcomes[$srcIds[0]] ?? '') === 'updated';
+                    if (!$replace && !self::hasNoCategories($before)) {
+                        continue;
+                    }
+                    // A category Run would add (below 0) is never one the listing has.
+                    $after = ['junction' => self::sortedIds($ids), 'registry' => self::categoryRegistryValues($isOwned, $ids)];
+                    if ($after !== $before) {
+                        $categorized[$dest] = true;
+                    }
+                }
+            } catch (\Throwable) {
+                return $unread('read the categories of the listings it already has');
+            }
+        }
+        $countAs = self::countCategorized($countAs, $plan->listingIdMap, $categorized);
+
+        $tally = array_count_values($countAs);
+        return [
+            'unread' => '',
+            'found'  => count($rows),
+            'counts' => ['created' => $tally['created'] ?? 0, 'updated' => $tally['updated'] ?? 0, 'unchanged' => $tally['unchanged'] ?? 0],
+            'items'  => $items,
+        ];
+    }
+
+    /**
+     * The walk's member storage: what provisionMemberStorage() would set up for each
+     * Luster listing a Fanatically listing goes into, without changing anything. The
+     * same groups, outcome and table name it uses, then storageDecision()'s answer,
+     * and the columns the table has once it's set up: its own, plus the field columns
+     * it gets (none under Skip), or a new table's (createMemberTable()). Fills
+     * $plan->memberStorage, each entry with 'exists' (whether its table is there now),
+     * or says in ->storageUnread what couldn't be read. Saving the field names
+     * (saveFieldMap()) and the table changes themselves can still fail in Run.
+     *
+     * @param array<string,mixed>            $state      readListingTargetState()
+     * @param array<int,array<string,mixed>> $fieldPlans readCustomFieldPlans()
+     */
+    private function walkMemberStorage(PDO $target, array $state, array $fieldPlans, FanaticallyRunPlan $plan): void
+    {
+        if ($plan->listingsUnread !== '') {
+            $plan->storageUnread = $plan->listingsUnread;
+            return;
+        }
+        [, , $isOwned] = $this->targetRegistryInfo($this->detectTargetSchema($target));
+
+        $groups = []; // Luster listing => the Fanatically listings going there, in Run's order
+        foreach ($plan->listingIdMap as $srcId => $newId) {
+            $groups[$newId][] = (int) $srcId;
+        }
+        foreach ($groups as $newId => $srcIds) {
+            $plansHere = [];
+            $labels    = [];
+            $outcomes  = [];
+            $dbtable   = null;
+            foreach ($srcIds as $srcId) {
+                $plansHere[$srcId] = $fieldPlans[$srcId] ?? ['label' => "listing #{$srcId}", 'fields' => [], 'bySource' => [], 'retained' => []];
+                $labels[]          = (string) $plansHere[$srcId]['label'];
+                $outcomes[]        = $plan->listingOutcomes[$srcId] ?? 'kept';
+                $dbtable         ??= $plan->listingDbtables[$srcId] ?? null;
+            }
+            $outcome = in_array('created', $outcomes, true) ? 'created' : (in_array('updated', $outcomes, true) ? 'updated' : 'kept');
+            // Run reads a kept listing's table name from its row; this is the same read the plan used.
+            $dbtable ??= ((string) ($state['index']['dbtables'][$newId] ?? '')) ?: '';
+
+            $decision = $this->storageDecision($target, $isOwned, $dbtable, $outcome, implode(' / ', array_unique($labels)), $plansHere);
+            if ($decision['setup'] === 'unread') {
+                $plan->storageUnread = "read the columns of the member table {$decision['entry']['table']}";
+                return;
+            }
+            $entry = $decision['entry'];
+            if ($decision['setup'] !== 'none') {
+                $columns = $decision['columns'] ?? [];
+                if ($decision['setup'] === 'create') {
+                    $columns = array_fill_keys($isOwned ? self::NEW_MEMBER_COLUMNS_OWNED : self::NEW_MEMBER_COLUMNS_ENTH, true);
+                }
+                if ($decision['setup'] !== 'kept') {
+                    foreach ($decision['wanted'] as $column) {
+                        $columns[strtolower($column)] = true;
+                    }
+                }
+                $entry['columns'] = $columns;
+                $entry['usable']  = $columns !== [];
+            }
+            $entry['exists'] = $decision['columns'] !== null;
+            foreach ($srcIds as $srcId) {
+                $plan->memberStorage[$srcId] = $entry + ['plan' => $plansHere[$srcId]];
+            }
+        }
+    }
+
+    /**
+     * The walk's Members step: runMembers() without the saves. The same pages up to
+     * the same bound (membersBound(), sourcePage()) and the same decision for each
+     * member (memberDecision()); then their address against their table as it would be
+     * by then, Luster's members plus the ones the walk has already added, compared the
+     * way that table's column compares them (AddressMatcher). Found there: unchanged
+     * under Skip, updated under Overwrite; otherwise new. So an address that comes
+     * twice is new the first time and unchanged or updated after, as in Run.
+     *
+     * When no listing is imported Run doesn't read members at all; then they're all
+     * counted as not imported ('noListings'). Fills $plan->members and ->membersBound.
+     *
+     * @return array{unread: string, found: int, counts: array<string,int>, items: list<array{label: string, reason: string}>, dropped: int, noListings: bool}
+     */
+    private function walkMembers(PDO $source, PDO $target, ImportOptions $options, string $p, FanaticallyRunPlan $plan): array
+    {
+        $unread = static fn(string $what): array => [
+            'unread' => $what, 'found' => 0, 'counts' => [], 'items' => [], 'dropped' => 0, 'noListings' => false,
+        ];
+        if ($plan->storageUnread !== '') {
+            return $unread($plan->storageUnread);
+        }
+
+        $bound              = $this->membersBound($source, $p);
+        $plan->membersBound = $bound;
+        if ($bound['error'] !== '') {
+            return $unread("find where your Fanatically members end ({$bound['error']})");
+        }
+
+        if ($plan->listingIdMap === []) {
+            $found = 0;
+            if ($bound['upTo'] !== null) {
+                try {
+                    $st = $source->prepare("SELECT COUNT(*) FROM `{$p}members` WHERE id <= :upTo");
+                    $st->bindValue(':upTo', $bound['upTo'], PDO::PARAM_INT);
+                    $st->execute();
+                    $found = (int) $st->fetchColumn();
+                } catch (\Throwable) {
+                    return $unread('count your Fanatically members');
+                }
+            }
+            return ['unread' => '', 'found' => $found, 'counts' => [], 'items' => [], 'dropped' => 0, 'noListings' => true];
+        }
+
+        if ($this->ownConnection === null) {
+            return $unread(self::NO_OWN_CONNECTION);
+        }
+        try {
+            $own = ($this->ownConnection)();
+        } catch (\Throwable $e) {
+            return $unread(self::NO_OWN_CONNECTION . ' (' . ImportError::detail($e) . ')');
+        }
+
+        [, , $isOwned] = $this->targetRegistryInfo($this->detectTargetSchema($target));
+        $overwrite     = $options->conflictStrategy !== 'skip';
+        $listingTitles = $this->listingTitlesOnce($source, $p);
+        $tableExists   = []; // member table => whether it's there before the import
+        foreach ($plan->memberStorage as $entry) {
+            if ($entry['usable']) {
+                $tableExists[(string) $entry['table']] = (bool) $entry['exists'];
+            }
+        }
+
+        $matcher = new AddressMatcher($own);
+        $read    = 0;
+        $tally   = ['created' => 0, 'updated' => 0, 'unchanged' => 0];
+        $items   = [];
+        $dropped = 0;
+        try {
+            $lastId = null;
+            while ($bound['upTo'] !== null) {
+                try {
+                    $chunk = self::sourcePage($source, "{$p}members", $lastId, $bound['upTo']);
+                } catch (\Throwable) {
+                    return $unread('read your Fanatically members');
+                }
+                $read += count($chunk);
+                if ($chunk !== []) {
+                    $lastId = (int) $chunk[array_key_last($chunk)]['id'];
+                }
+
+                foreach ($chunk as $mem) {
+                    $memberId = (int) ($mem['id'] ?? 0);
+                    $member   = $this->memberDecision($mem, $plan->listingIdMap, $plan->memberStorage, $isOwned, $overwrite, $listingTitles);
+                    if (isset($member['skip'])) {
+                        $items[]                   = $member['skip'];
+                        $plan->members[$memberId] = 'not_imported';
+                        continue;
+                    }
+
+                    $table = $member['table'];
+                    try {
+                        if (!$matcher->tracks($table)) {
+                            if ($tableExists[$table] ?? false) {
+                                $matcher->track($table);
+                            } else {
+                                $matcher->trackNew($table, self::NEW_MEMBER_EMAIL_TYPE, self::NEW_MEMBER_EMAIL_LENGTH,
+                                    self::NEW_MEMBER_TABLE_CHARSET, self::NEW_MEMBER_TABLE_COLLATION);
+                            }
+                        }
+                        $there = $matcher->has($table, $member['email']);
+                    } catch (\Throwable $e) {
+                        return $unread("compare your members' addresses with the ones in {$table} (" . ImportError::detail($e) . ')');
+                    }
+
+                    if ($there) {
+                        $outcome = $overwrite ? 'updated' : 'unchanged';
+                    } else {
+                        $outcome = 'created';
+                        try {
+                            $matcher->add($table, $member['email']);
+                        } catch (\Throwable) {
+                            // Run's own save of this address would fail the same way, and
+                            // then the next one with it isn't found there either.
+                        }
+                    }
+                    $tally[$outcome]++;
+                    $plan->members[$memberId] = $outcome;
+                    if ($outcome !== 'unchanged') {
+                        $dropped += $member['dropped'];
+                    }
+                }
+
+                if (count($chunk) < self::CHUNK) {
+                    break;
+                }
+            }
+        } finally {
+            $matcher->close();
+        }
+
+        return ['unread' => '', 'found' => $read, 'counts' => $tally, 'items' => $items, 'dropped' => $dropped, 'noListings' => false];
+    }
+
+    /**
+     * A Preview row from the walk: Found, then what Run would do with them, in the
+     * result page's four counts, and why each one that isn't imported isn't. 'import'
+     * and 'skip' are the sums the page's totals add (new + updated, unchanged + not
+     * imported), the way a result row's imported and skipped are. A walk that couldn't
+     * be worked out gives a row with no numbers, saying what Luster couldn't read.
+     *
+     * @param array{unread: string, found: int, counts: array<string,int>, items: list<array{label: string, reason: string}>} $walk
+     * @param list<string> $warnings
+     * @return array<string,mixed>
+     */
+    private static function walkedRow(string $type, array $walk, array $warnings): array
+    {
+        $row = ['type' => $type, 'found' => 0, 'import' => 0, 'skip' => 0, 'warnings' => $warnings];
+        if ($walk['unread'] !== '') {
+            return self::unreadRow($row, $walk['unread']);
+        }
+        $created     = (int) ($walk['counts']['created'] ?? 0);
+        $updated     = (int) ($walk['counts']['updated'] ?? 0);
+        $unchanged   = (int) ($walk['counts']['unchanged'] ?? 0);
+        $notImported = max(0, $walk['found'] - $created - $updated - $unchanged);
+        return [
+            'type'          => $type,
+            'found'         => $walk['found'],
+            'import'        => $created + $updated,
+            'skip'          => $unchanged + $notImported,
+            'created'       => $created,
+            'updated'       => $updated,
+            'unchanged'     => $unchanged,
+            'not_imported'  => $notImported,
+            'warnings'      => $warnings,
+            'skipped_items' => $walk['items'],
+        ];
     }
 
     // -----------------------------------------------------------------------
@@ -1271,6 +1785,16 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         $this->locks = $locks;
     }
 
+    /**
+     * How the Preview opens a connection of its own to Luster's database, where its
+     * AddressMatcher keeps the addresses it pretends to add. It's opened for each
+     * Preview and closed at its end. Without one, the Members row has no numbers.
+     */
+    public function useOwnConnection(\Closure $open): void
+    {
+        $this->ownConnection = $open;
+    }
+
     /** Whether run() has to stop where it is: see importStopped(). */
     private function mustStop(): bool
     {
@@ -1393,28 +1917,8 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
 
         // Luster's categories, and which of them earlier imports brought in. Read
         // strictly: taken as "nothing there", every category would be added again.
-        $info         = []; // id => [name, source, parent]
-        $existing     = []; // "source:name" and "any:name" => id, for resolveSeedId()
-        $customByName = []; // lowercased custom name => id
-        $seenSlugs    = []; // source => slug => true
         try {
-            foreach (self::strictRows($target, 'SELECT id, name, slug, source, parent_id FROM lstr_categories') as $row) {
-                $id        = (int) $row['id'];
-                $nameLower = strtolower((string) $row['name']);
-                $info[$id] = [
-                    'name'   => (string) $row['name'],
-                    'source' => (string) $row['source'],
-                    'parent' => $row['parent_id'] !== null ? (int) $row['parent_id'] : null,
-                ];
-                $existing[$row['source'] . ':' . $nameLower] = $id;
-                $existing['any:' . $nameLower]               = $id;
-                if ((string) $row['source'] === 'custom') {
-                    $customByName[$nameLower] = $id;
-                }
-                if ((string) $row['slug'] !== '') {
-                    $seenSlugs[(string) $row['source']][(string) $row['slug']] = true;
-                }
-            }
+            [$info, $existing, $customByName, $seenSlugs] = $this->lusterCategories($target);
             $records = new ImportRecordRepo($target);
             $mine    = $records->forSource($this->listingRefSource(), ImportRecordRepo::CATEGORY);
             $held    = $records->heldTargets(ImportRecordRepo::CATEGORY);
@@ -1490,17 +1994,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             }
 
             // 4. A new custom category, numbered when its name is taken.
-            $finalName = $name;
-            $suffix    = 2;
-            while (isset($customByName[strtolower($finalName)])) {
-                $finalName = $name . ' (' . $suffix++ . ')';
-            }
-            $baseSlug = \Luster\Repositories\CategoryRepo::slugify($finalName);
-            $slug     = $baseSlug;
-            $sn       = 2;
-            while (isset($seenSlugs['custom'][$slug])) {
-                $slug = $baseSlug . '-' . $sn++;
-            }
+            [$finalName, $slug] = self::newCategoryName($name, $customByName, $seenSlugs);
 
             $result = $writer->save('lstr_categories', null, ['name' => $finalName, 'slug' => $slug, 'source' => 'custom', 'parent_id' => null], $record);
             if ($result['outcome'] === RecordedRowWriter::SAVED) {
@@ -1549,6 +2043,68 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             $srcIdToNewId,
             array_map(static fn(array $cat): int => (int) $cat['id'], $rows),
         ];
+    }
+
+    /**
+     * Luster's categories as the Categories step matches against them, read strictly
+     * (runCategories() and the Preview walk):
+     *  0. id => its name, source and parent;
+     *  1. "source:name" and "any:name" (lowercased) => id, for resolveSeedId();
+     *  2. lowercased custom name => id;
+     *  3. source => slug => true.
+     *
+     * @return array{0: array<int, array{name: string, source: string, parent: ?int}>, 1: array<string,int>, 2: array<string,int>, 3: array<string, array<string,true>>}
+     * @throws \Throwable When they can't be read.
+     */
+    private function lusterCategories(PDO $target): array
+    {
+        $info         = [];
+        $existing     = [];
+        $customByName = [];
+        $seenSlugs    = [];
+        foreach (self::strictRows($target, 'SELECT id, name, slug, source, parent_id FROM lstr_categories') as $row) {
+            $id        = (int) $row['id'];
+            $nameLower = strtolower((string) $row['name']);
+            $info[$id] = [
+                'name'   => (string) $row['name'],
+                'source' => (string) $row['source'],
+                'parent' => $row['parent_id'] !== null ? (int) $row['parent_id'] : null,
+            ];
+            $existing[$row['source'] . ':' . $nameLower] = $id;
+            $existing['any:' . $nameLower]               = $id;
+            if ((string) $row['source'] === 'custom') {
+                $customByName[$nameLower] = $id;
+            }
+            if ((string) $row['slug'] !== '') {
+                $seenSlugs[(string) $row['source']][(string) $row['slug']] = true;
+            }
+        }
+        return [$info, $existing, $customByName, $seenSlugs];
+    }
+
+    /**
+     * The name and slug a new custom category gets: its own name, or "Name (2)",
+     * "Name (3)" and so on when a custom category already has it, and a slug no custom
+     * category has. runCategories() and the Preview walk (walkCategories()) both use it.
+     *
+     * @param array<string,int>                  $customByName lowercased custom name => id
+     * @param array<string, array<string, true>> $seenSlugs    source => slug => true
+     * @return array{0: string, 1: string}
+     */
+    private static function newCategoryName(string $name, array $customByName, array $seenSlugs): array
+    {
+        $finalName = $name;
+        $suffix    = 2;
+        while (isset($customByName[strtolower($finalName)])) {
+            $finalName = $name . ' (' . $suffix++ . ')';
+        }
+        $baseSlug = \Luster\Repositories\CategoryRepo::slugify($finalName);
+        $slug     = $baseSlug;
+        $sn       = 2;
+        while (isset($seenSlugs['custom'][$slug])) {
+            $slug = $baseSlug . '-' . $sn++;
+        }
+        return [$finalName, $slug];
     }
 
     /**
@@ -2329,7 +2885,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         $warnings      = [];
         $skippedItems  = [];
         $droppedValues = 0;
-        $listingTitles = null; // source listing id => title, read the first time a member has no email
+        $listingTitles = $this->listingTitlesOnce($source, $p);
 
         [, , $isOwned] = $this->targetRegistryInfo($targetSchema);
 
@@ -2373,103 +2929,18 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             }
 
             foreach ($chunk as $mem) {
-                $srcListingId = (int) ($mem['listing_id'] ?? 0);
-
-                // Every Luster member needs an address. One without is listed by its
-                // number and listing, so it can be found in Fanatically.
-                $email = strtolower(trim((string) ($mem['email'] ?? '')));
-                if ($email === '') {
-                    $listingTitles ??= $this->sourceListingTitles($source, $p);
-                    $title          = (string) ($listingTitles[$srcListingId] ?? '');
-                    $skippedItems[] = [
-                        'label'  => 'Member #' . (int) ($mem['id'] ?? 0) . ' on '
-                            . ($title !== '' ? "'{$title}'" : "Fanatically listing #{$srcListingId}"),
-                        'reason' => 'No email address',
-                    ];
+                $member = $this->memberDecision($mem, $listingIdMap, $memberStorage, $isOwned, $options->conflictStrategy !== 'skip', $listingTitles);
+                if (isset($member['skip'])) {
+                    $skippedItems[] = $member['skip'];
                     continue;
                 }
-
-                if (!isset($listingIdMap[$srcListingId])) {
-                    $skippedItems[] = ['label' => $email, 'reason' => 'Listing not imported'];
-                    continue;
-                }
-
-                // The member table was set up once per listing, before any member was
-                // written (provisionMemberStorage), whether or not it had members.
-                $storage = $memberStorage[$srcListingId] ?? null;
-                if ($storage === null || !$storage['usable']) {
-                    $skippedItems[] = [
-                        'label'  => $email,
-                        'reason' => (string) ($storage['reason'] ?? 'The listing has no member table'),
-                    ];
-                    continue;
-                }
-                $memberTable = (string) $storage['table'];
-                $columns     = $storage['columns'];
-
-                $approved = (int) ($mem['is_approved'] ?? 1) === 1;
-
-                // Pending vs approved lives in a different column on each schema.
-                $statusColumn = $isOwned ? 'pending' : 'approved';
-                if (!isset($columns[$statusColumn])) {
-                    $skippedItems[] = [
-                        'label'  => $email,
-                        'reason' => "The listing's member table has no {$statusColumn} column, so this member's approval couldn't be saved",
-                    ];
-                    continue;
-                }
-
-                // Custom field values go to the column each source field was given by
-                // the field plan. A value for a field the table doesn't have (a listing
-                // that was already in Luster and left alone under Skip) is dropped, and
-                // counted once the member is really added or updated.
-                $fieldValues = []; // column => value
-                $dropped     = 0;
-                $cfJson      = trim((string) ($mem['custom_field_values'] ?? ''));
-                if ($cfJson !== '' && $cfJson !== 'null') {
-                    $cf = json_decode($cfJson, true);
-                    if (is_array($cf)) {
-                        foreach ($cf as $origName => $val) {
-                            $column = $this->plannedFieldColumn($storage['plan'], (string) $origName, $isOwned);
-                            if ($column === null || !isset($columns[$column])) {
-                                $dropped++;
-                                continue;
-                            }
-                            $fieldValues[$column] = is_scalar($val) ? (string) $val : '';
-                        }
-                    }
-                }
-
-                $data = [
-                    'email'     => $email,
-                    'name'      => (string) ($mem['name']    ?? ''),
-                    'country'   => (string) ($mem['country'] ?? ''),
-                    'url'       => (string) ($mem['url']     ?? ''),
-                    'password'  => (string) ($mem['password_hash'] ?? ''),
-                    // Fanatically has no such setting, so nobody agreed to show it.
-                    'showemail' => 0,
-                    'showurl'   => 1,
-                    'added'     => (string) ($mem['joined_at'] ?? date('Y-m-d')),
-                ];
-                if ($isOwned) {
-                    $data['pending'] = $approved ? 0 : 1;
-                } else {
-                    $data['approved'] = $approved ? 1 : 0;
-                    $data['updated']  = date('Y-m-d H:i:s');
-                }
-                // Only columns the table really has: an existing table may be older.
-                $data = array_filter($data, static fn(string $col): bool => isset($columns[$col]), ARRAY_FILTER_USE_KEY);
-                $data = array_merge($data, $fieldValues);
-
-                // Skip keeps someone already there as they are; Overwrite keeps their
-                // own showemail/showurl choices.
-                $update = null;
-                if ($options->conflictStrategy !== 'skip') {
-                    $update = $data;
-                    unset($update['email'], $update['showemail'], $update['showurl']);
-                }
-                $listingId = (int) $listingIdMap[$srcListingId];
-                $dbprefix  = (string) ($storage['dbprefix'] ?? $memberTable);
+                $email       = $member['email'];
+                $memberTable = $member['table'];
+                $listingId   = $member['listing'];
+                $dbprefix    = $member['dbprefix'];
+                $data        = $member['insert'];
+                $update      = $member['update'];
+                $dropped     = $member['dropped'];
 
                 try {
                     [$locked, $saved] = $locks->forAddresses(
@@ -2514,6 +2985,140 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
 
         return self::countedRow('Members', $read, $tally['created'], $tally['updated'], $tally['unchanged'],
             ['warnings' => $warnings, 'errors' => $errors, 'skipped_items' => $skippedItems]);
+    }
+
+    /**
+     * What the Members step does with one Fanatically member, up to the save itself.
+     * runMembers() and the Preview walk (walkMembers()) both ask it, so they agree on
+     * who can be imported, where they go and what's saved:
+     *  - no email: listed by number and listing, never imported (every Luster member
+     *    needs an address, and the number and listing find them in Fanatically);
+     *  - their listing isn't imported, has no usable member table, or that table has no
+     *    approval column: listed with why;
+     *  - otherwise their address (lowercased and trimmed: it's matched that way), the
+     *    table, and what a new member gets ('insert') and one already there ('update';
+     *    null under Skip, which keeps them as they are, and without showemail/showurl
+     *    under Overwrite, which keeps their own choices). Custom field values go to the
+     *    column each field was given by the field plan; one with nowhere to go (a
+     *    listing already in Luster left alone under Skip) is dropped and counted
+     *    ('dropped'), for the note once they're really added or updated.
+     *
+     * @param array<string,mixed>            $mem           one {p}members row
+     * @param array<int,int>                 $listingIdMap  Fanatically listing id => Luster listing
+     * @param array<int,array<string,mixed>> $memberStorage provisionMemberStorage()'s, keyed by Fanatically listing id
+     * @param \Closure(): array<int,string>  $listingTitles the Fanatically listings' titles (listingTitlesOnce())
+     * @return array{skip: array{label: string, reason: string}}|array{email: string, table: string, dbprefix: string, listing: int, insert: array<string,mixed>, update: ?array<string,mixed>, dropped: int}
+     */
+    private function memberDecision(
+        array $mem, array $listingIdMap, array $memberStorage, bool $isOwned, bool $overwrite, \Closure $listingTitles
+    ): array {
+        $srcListingId = (int) ($mem['listing_id'] ?? 0);
+
+        $email = strtolower(trim((string) ($mem['email'] ?? '')));
+        if ($email === '') {
+            $title = (string) ($listingTitles()[$srcListingId] ?? '');
+            return ['skip' => [
+                'label'  => 'Member #' . (int) ($mem['id'] ?? 0) . ' on '
+                    . ($title !== '' ? "'{$title}'" : "Fanatically listing #{$srcListingId}"),
+                'reason' => 'No email address',
+            ]];
+        }
+
+        if (!isset($listingIdMap[$srcListingId])) {
+            return ['skip' => ['label' => $email, 'reason' => 'Listing not imported']];
+        }
+
+        // The member table was set up once per listing, before any member was
+        // written (provisionMemberStorage), whether or not it had members.
+        $storage = $memberStorage[$srcListingId] ?? null;
+        if ($storage === null || !$storage['usable']) {
+            return ['skip' => [
+                'label'  => $email,
+                'reason' => (string) ($storage['reason'] ?? 'The listing has no member table'),
+            ]];
+        }
+        $memberTable = (string) $storage['table'];
+        $columns     = $storage['columns'];
+
+        // Pending vs approved lives in a different column on each schema.
+        $statusColumn = $isOwned ? 'pending' : 'approved';
+        if (!isset($columns[$statusColumn])) {
+            return ['skip' => [
+                'label'  => $email,
+                'reason' => "The listing's member table has no {$statusColumn} column, so this member's approval couldn't be saved",
+            ]];
+        }
+        $approved = (int) ($mem['is_approved'] ?? 1) === 1;
+
+        $fieldValues = []; // column => value
+        $dropped     = 0;
+        $cfJson      = trim((string) ($mem['custom_field_values'] ?? ''));
+        if ($cfJson !== '' && $cfJson !== 'null') {
+            $cf = json_decode($cfJson, true);
+            if (is_array($cf)) {
+                foreach ($cf as $origName => $val) {
+                    $column = $this->plannedFieldColumn($storage['plan'], (string) $origName, $isOwned);
+                    if ($column === null || !isset($columns[$column])) {
+                        $dropped++;
+                        continue;
+                    }
+                    $fieldValues[$column] = is_scalar($val) ? (string) $val : '';
+                }
+            }
+        }
+
+        $data = [
+            'email'     => $email,
+            'name'      => (string) ($mem['name']    ?? ''),
+            'country'   => (string) ($mem['country'] ?? ''),
+            'url'       => (string) ($mem['url']     ?? ''),
+            'password'  => (string) ($mem['password_hash'] ?? ''),
+            // Fanatically has no such setting, so nobody agreed to show it.
+            'showemail' => 0,
+            'showurl'   => 1,
+            'added'     => (string) ($mem['joined_at'] ?? date('Y-m-d')),
+        ];
+        if ($isOwned) {
+            $data['pending'] = $approved ? 0 : 1;
+        } else {
+            $data['approved'] = $approved ? 1 : 0;
+            $data['updated']  = date('Y-m-d H:i:s');
+        }
+        // Only columns the table really has: an existing table may be older.
+        $data = array_filter($data, static fn(string $col): bool => isset($columns[$col]), ARRAY_FILTER_USE_KEY);
+        $data = array_merge($data, $fieldValues);
+
+        $update = null;
+        if ($overwrite) {
+            $update = $data;
+            unset($update['email'], $update['showemail'], $update['showurl']);
+        }
+
+        return [
+            'email'    => $email,
+            'table'    => $memberTable,
+            'dbprefix' => (string) ($storage['dbprefix'] ?? $memberTable),
+            'listing'  => (int) $listingIdMap[$srcListingId],
+            'insert'   => $data,
+            'update'   => $update,
+            'dropped'  => $dropped,
+        ];
+    }
+
+    /**
+     * The Fanatically listings' titles (sourceListingTitles()), read the first time
+     * they're asked for and kept after that: a step only needs them for a member with
+     * no email, which most imports don't have.
+     *
+     * @return \Closure(): array<int,string>
+     */
+    private function listingTitlesOnce(PDO $source, string $p): \Closure
+    {
+        $titles = null;
+        return function () use (&$titles, $source, $p): array {
+            $titles ??= $this->sourceListingTitles($source, $p);
+            return $titles;
+        };
     }
 
     /**
@@ -5943,8 +6548,9 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
      * field plan, so every later step leaves it alone.
      *
      * @param array<string,mixed> $index existingListingIndex()
-     * @return array{0: array<int, array<string,mixed>>, 1: list<string>, 2: string|null, 3: array<int, array<string,mixed>>}
-     *         plans keyed by source listing id, notes, error, listing matches
+     * @return array{0: array<int, array<string,mixed>>, 1: list<string>, 2: string|null, 3: array<int, array<string,mixed>>, 4: list<array<string,mixed>>}
+     *         plans keyed by source listing id, notes, error, listing matches, and the
+     *         Fanatically listings they were all worked out from (empty with an error)
      */
     private function readCustomFieldPlans(PDO $source, PDO $target, string $p, ImportOptions $options, array $index): array
     {
@@ -5953,11 +6559,11 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         try {
             $st = $source->query("SELECT * FROM `{$p}listings` ORDER BY id ASC");
             if ($st === false) {
-                return [[], [], self::SOURCE_LISTINGS_UNREADABLE, []];
+                return [[], [], self::SOURCE_LISTINGS_UNREADABLE, [], []];
             }
             $rows = $st->fetchAll();
         } catch (\Throwable) {
-            return [[], [], self::SOURCE_LISTINGS_UNREADABLE, []];
+            return [[], [], self::SOURCE_LISTINGS_UNREADABLE, [], []];
         }
 
         [$regTable, $pkCol, $isOwned] = $this->targetRegistryInfo($this->detectTargetSchema($target));
@@ -5967,7 +6573,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         $storedMaps = $this->storedFieldMaps($target, $this->listingRefSource());
         $legacyMaps = $options->fnMatchEarlier ? $this->storedFieldMaps($target, FanaticallySourceKey::LEGACY_SOURCE) : [];
         if ($storedMaps === null || $legacyMaps === null) {
-            return [[], [], self::FIELD_NAMES_UNREADABLE, []];
+            return [[], [], self::FIELD_NAMES_UNREADABLE, [], []];
         }
 
         $matches = $this->planListingMatches($rows, $index, $overwrite);
@@ -5990,7 +6596,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                     $target, $destId, $index['dbtables'][$destId] ?? '', $regTable, $pkCol, $isOwned
                 );
                 if ($destNames[$destId] === null) {
-                    return [[], [], self::FIELD_NAMES_UNREADABLE, []];
+                    return [[], [], self::FIELD_NAMES_UNREADABLE, [], []];
                 }
             }
 
@@ -6052,7 +6658,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             $notes = array_merge($notes, $planNotes);
         }
 
-        return [$plans, $notes, null, $matches];
+        return [$plans, $notes, null, $matches, $rows];
     }
 
     /**
@@ -6427,57 +7033,19 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                 $dbtable = '';
             }
         }
-        if ($dbtable === '' || !preg_match('/^[a-zA-Z0-9_]+$/', $dbtable)) {
-            $entry['reason'] = "The listing has no usable member table name in Luster";
-            return ['entry' => $entry, 'errors' => [],
-                    'warnings' => ["{$label}: it has no usable member table name in Luster, so its members weren't imported."]];
-        }
-
-        $fields = [];
-        foreach ($plans as $plan) {
-            $fields = array_merge($fields, $plan['fields']);
-        }
-
-        // enth_ schema: MemberRepo reads {dbprefix}members, with additional_ columns.
-        $table             = $isOwned ? $dbtable : $dbtable . 'members';
-        $entry['table']    = $table;
-        // What the registry calls it, for the address clean-up (MemberRepo's own name).
-        $entry['dbprefix'] = $dbtable;
-        $wanted         = array_map(
-            static fn(array $f): string => $isOwned ? $f['name'] : 'additional_' . $f['name'],
-            $fields,
-        );
-
-        // Never alter (or write members into) a table that isn't this listing's
-        // member table: Luster's own tables, a table that already existed for a
-        // brand-new listing, or an existing table that isn't shaped like one.
-        if ($this->isProtectedTableName($table)) {
-            $entry['reason'] = "The listing points at {$table}, which is one of Luster's own tables";
-            return ['entry' => $entry, 'warnings' => [],
-                    'errors' => ["{$label}: it points at {$table}, which is one of Luster's own tables, so nothing was changed and its members weren't imported."]];
-        }
-
         $warnings = [];
+        $decision = $this->storageDecision($target, $isOwned, $dbtable, $outcome, $label, $plans);
+        $entry    = $decision['entry'];
+        if ($decision['setup'] === 'none') {
+            return ['entry' => $entry, 'warnings' => $decision['warnings'], 'errors' => $decision['errors']];
+        }
         try {
-            $columns = $this->memberTableColumns($target, $table);
-
-            $refusal = null;
-            if ($columns !== null && $outcome === 'created') {
-                $refusal = "a table called {$table} already exists";
-            } elseif ($columns !== null && !$this->looksLikeMemberTable($columns, $isOwned)) {
-                $refusal = "its table {$table} doesn't look like a member table";
+            if ($decision['setup'] === 'unread') {
+                throw $decision['failure'];
             }
-            if ($refusal !== null) {
-                $entry['reason'] = ucfirst($refusal);
-                return ['entry' => $entry, 'warnings' => [],
-                        'errors' => ["{$label}: {$refusal}, so nothing was changed and its members weren't imported."]];
-            }
-
-            if ($outcome === 'kept' && $columns === null) {
-                $entry['reason'] = 'The listing was already in Luster and was left as it is (Skip), but it has no member table';
-                return ['entry' => $entry, 'errors' => [],
-                        'warnings' => ["{$label}: it was already in Luster and was left as it is (Skip), but it has no member table, so its members weren't imported."]];
-            }
+            $table   = $entry['table'];
+            $columns = $decision['columns'];
+            $wanted  = $decision['wanted'];
 
             // The names first: nothing is created (or written) that the next import
             // couldn't recognise as this import's own.
@@ -6489,7 +7057,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                 }
             }
 
-            if ($outcome === 'kept') {
+            if ($decision['setup'] === 'kept') {
                 // Nothing in the listing changes; its names are remembered (above),
                 // so a later Overwrite gives its fields the same ones.
                 $entry['columns'] = $columns;
@@ -6497,7 +7065,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                 return ['entry' => $entry, 'warnings' => [], 'errors' => []];
             }
 
-            if ($columns === null) {
+            if ($decision['setup'] === 'create') {
                 $this->createMemberTable($target, $table, $wanted, $isOwned);
             } else {
                 $this->addMemberColumns($target, $table, array_values(array_diff($wanted, array_keys($columns))));
@@ -6513,11 +7081,96 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                     'errors' => ["{$label}: its member table couldn't be set up (" . ImportError::detail($e) . "), so its members weren't imported."]];
         }
 
-        if (!$this->persistCustomFieldDefinitions($target, $newId, $isOwned, $fields)) {
+        if (!$this->persistCustomFieldDefinitions($target, $newId, $isOwned, $decision['fields'])) {
             $warnings[] = "{$label}: its custom field definitions couldn't be saved. The fields' columns are there; add them on the listing's Fields page.";
         }
 
         return ['entry' => $entry, 'warnings' => $warnings, 'errors' => []];
+    }
+
+    /**
+     * What provisionListingStorage() does for one Luster listing, worked out without
+     * changing anything, so the Preview walk (walkMemberStorage()) asks the very same
+     * question. Its member table ('table'), and either why its members can't go there
+     * ('setup' none, with the warning or error the results give) or the set-up it
+     * needs: 'kept' (Skip on a listing that has its table: nothing changes), 'create'
+     * (a new table with its field columns) or 'alter' (the field columns it's missing).
+     * 'unread' when the table's columns couldn't be read ('failure' says why). Never
+     * alters, or writes members into, a table that isn't this listing's member table:
+     * one of Luster's own, one that already existed for a brand-new listing, or one
+     * that isn't shaped like a member table.
+     *
+     * @param array<int,array<string,mixed>> $plans the field plans of the Fanatically listings going there
+     * @return array{entry: array{table: string, columns: array<string,true>, usable: bool, reason: string, dbprefix?: string},
+     *               setup: 'none'|'unread'|'kept'|'create'|'alter', columns: array<string,true>|null, wanted: list<string>,
+     *               fields: list<array<string,mixed>>, warnings: list<string>, errors: list<string>, failure: ?\Throwable}
+     *         'columns' are the table's now (null: it isn't there), 'wanted' the field columns it should have
+     */
+    private function storageDecision(PDO $target, bool $isOwned, string $dbtable, string $outcome, string $label, array $plans): array
+    {
+        $entry   = ['table' => '', 'columns' => [], 'usable' => false, 'reason' => ''];
+        $refused = static fn(array $entry, array $warnings, array $errors, ?\Throwable $failure = null): array => [
+            'entry' => $entry, 'setup' => $failure === null ? 'none' : 'unread', 'columns' => null, 'wanted' => [], 'fields' => [],
+            'warnings' => $warnings, 'errors' => $errors, 'failure' => $failure,
+        ];
+
+        if ($dbtable === '' || !preg_match('/^[a-zA-Z0-9_]+$/', $dbtable)) {
+            $entry['reason'] = "The listing has no usable member table name in Luster";
+            return $refused($entry, ["{$label}: it has no usable member table name in Luster, so its members weren't imported."], []);
+        }
+
+        $fields = [];
+        foreach ($plans as $plan) {
+            $fields = array_merge($fields, $plan['fields']);
+        }
+
+        // enth_ schema: MemberRepo reads {dbprefix}members, with additional_ columns.
+        $table             = $isOwned ? $dbtable : $dbtable . 'members';
+        $entry['table']    = $table;
+        // What the registry calls it, for the address clean-up (MemberRepo's own name).
+        $entry['dbprefix'] = $dbtable;
+        $wanted            = array_map(
+            static fn(array $f): string => $isOwned ? $f['name'] : 'additional_' . $f['name'],
+            $fields,
+        );
+
+        if ($this->isProtectedTableName($table)) {
+            $entry['reason'] = "The listing points at {$table}, which is one of Luster's own tables";
+            return $refused($entry, [], ["{$label}: it points at {$table}, which is one of Luster's own tables, so nothing was changed and its members weren't imported."]);
+        }
+
+        try {
+            $columns = $this->memberTableColumns($target, $table);
+        } catch (\Throwable $e) {
+            return $refused($entry, [], [], $e);
+        }
+
+        $refusal = null;
+        if ($columns !== null && $outcome === 'created') {
+            $refusal = "a table called {$table} already exists";
+        } elseif ($columns !== null && !$this->looksLikeMemberTable($columns, $isOwned)) {
+            $refusal = "its table {$table} doesn't look like a member table";
+        }
+        if ($refusal !== null) {
+            $entry['reason'] = ucfirst($refusal);
+            return $refused($entry, [], ["{$label}: {$refusal}, so nothing was changed and its members weren't imported."]);
+        }
+
+        if ($outcome === 'kept' && $columns === null) {
+            $entry['reason'] = 'The listing was already in Luster and was left as it is (Skip), but it has no member table';
+            return $refused($entry, ["{$label}: it was already in Luster and was left as it is (Skip), but it has no member table, so its members weren't imported."], []);
+        }
+
+        return [
+            'entry'    => $entry,
+            'setup'    => $outcome === 'kept' ? 'kept' : ($columns === null ? 'create' : 'alter'),
+            'columns'  => $columns,
+            'wanted'   => $wanted,
+            'fields'   => $fields,
+            'warnings' => [],
+            'errors'   => [],
+            'failure'  => null,
+        ];
     }
 
     /**
@@ -8226,7 +8879,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                 ? ["`email` TEXT NOT NULL", "`name` TEXT NOT NULL DEFAULT ''", "`country` TEXT NOT NULL DEFAULT ''",
                    "`url` TEXT NOT NULL DEFAULT ''", '`pending` INTEGER NOT NULL DEFAULT 0', "`password` TEXT NOT NULL DEFAULT ''",
                    '`showemail` INTEGER NOT NULL DEFAULT 1', '`showurl` INTEGER NOT NULL DEFAULT 1', '`added` TEXT NULL']
-                : ['`email` VARCHAR(255) NOT NULL', "`name` VARCHAR(100) NOT NULL DEFAULT ''", "`country` VARCHAR(100) NOT NULL DEFAULT ''",
+                : ['`email` ' . self::newMemberEmailType() . ' NOT NULL', "`name` VARCHAR(100) NOT NULL DEFAULT ''", "`country` VARCHAR(100) NOT NULL DEFAULT ''",
                    "`url` VARCHAR(500) NOT NULL DEFAULT ''", '`pending` TINYINT(1) NOT NULL DEFAULT 0', "`password` VARCHAR(255) NOT NULL DEFAULT ''",
                    '`showemail` TINYINT(1) NOT NULL DEFAULT 1', '`showurl` TINYINT(1) NOT NULL DEFAULT 1', '`added` DATE NULL'];
             $keys = ['PRIMARY KEY (`email`)'];
@@ -8236,7 +8889,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                    "`country` TEXT NOT NULL DEFAULT ''", "`url` TEXT NOT NULL DEFAULT ''", '`approved` INTEGER NOT NULL DEFAULT 0',
                    "`password` TEXT NOT NULL DEFAULT ''", '`showemail` INTEGER NOT NULL DEFAULT 1', '`showurl` INTEGER NOT NULL DEFAULT 1',
                    '`added` TEXT NULL', '`updated` TEXT NULL']
-                : ['`id` INT UNSIGNED NOT NULL AUTO_INCREMENT', '`email` VARCHAR(255) NOT NULL', "`name` VARCHAR(100) NOT NULL DEFAULT ''",
+                : ['`id` INT UNSIGNED NOT NULL AUTO_INCREMENT', '`email` ' . self::newMemberEmailType() . ' NOT NULL', "`name` VARCHAR(100) NOT NULL DEFAULT ''",
                    "`country` VARCHAR(100) NOT NULL DEFAULT ''", "`url` VARCHAR(500) NOT NULL DEFAULT ''", '`approved` TINYINT(1) NOT NULL DEFAULT 0',
                    "`password` VARCHAR(255) NOT NULL DEFAULT ''", '`showemail` TINYINT(1) NOT NULL DEFAULT 1', '`showurl` TINYINT(1) NOT NULL DEFAULT 1',
                    '`added` DATE NULL', '`updated` DATETIME NULL'];
@@ -8244,8 +8897,14 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         }
 
         $body   = implode(",\n  ", array_merge($cols, $extra, $keys));
-        $suffix = $sqlite ? '' : ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
+        $suffix = $sqlite ? '' : ' ENGINE=InnoDB DEFAULT CHARSET=' . self::NEW_MEMBER_TABLE_CHARSET . ' COLLATE=' . self::NEW_MEMBER_TABLE_COLLATION;
         $target->exec("CREATE TABLE IF NOT EXISTS `{$table}` (\n  {$body}\n){$suffix}");
+    }
+
+    /** The email column's type in a new member table on MySQL and MariaDB: VARCHAR(255). */
+    private static function newMemberEmailType(): string
+    {
+        return strtoupper(self::NEW_MEMBER_EMAIL_TYPE) . '(' . self::NEW_MEMBER_EMAIL_LENGTH . ')';
     }
 
     /**
@@ -9064,8 +9723,6 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         $labels = self::listingLabels($rows);
         $leads  = self::listingLeads($listingMatches); // a lead missing from $rows fills nothing, as in runListings()
         $notes  = [];
-        $idCol  = $isOwned ? 'listingid' : 'id';
-        $tbl    = $isOwned ? '`owned`' : '`enth_fanlistings`';
         try {
             foreach ($rows as $row) {
                 $srcId = (int) ($row['id'] ?? 0);
@@ -9073,23 +9730,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                 if ($dest === null || $dest <= 0 || ($leads[$dest] ?? null) !== $srcId) {
                     continue;
                 }
-                $fills = [];
-                if ((string) ($row['opened_date'] ?? '') !== '') {
-                    $st = $target->prepare("SELECT opened FROM {$tbl} WHERE {$idCol} = :id");
-                    $st->execute(['id' => $dest]);
-                    $opened = $st->fetchColumn();
-                    if ($opened === null || (string) $opened === '') {
-                        $fills[] = 'opened date';
-                    }
-                }
-                if ((string) ($row['description'] ?? '') !== '') {
-                    $st = $target->prepare('SELECT description FROM lstr_fanlisting_settings WHERE fanlisting_id = :id');
-                    $st->execute(['id' => $dest]);
-                    $description = $st->fetchColumn();
-                    if ($description === false || $description === null || (string) $description === '') {
-                        $fills[] = 'description';
-                    }
-                }
+                $fills = $this->skipFills($target, $isOwned, $dest, (string) ($row['opened_date'] ?? ''), (string) ($row['description'] ?? ''));
                 if ($fills !== []) {
                     $notes[] = "\"{$labels[$srcId]}\" is already in Luster, so Skip leaves it as it is, apart from filling in its "
                         . implode(' and ', $fills) . ', which ' . (count($fills) > 1 ? 'are' : 'is') . ' blank there.';
@@ -9102,13 +9743,70 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
     }
 
     /**
+     * What Skip fills in on a listing Luster already has (fillListingBlanks()): its
+     * opened date and description, each only when Fanatically has one and it's blank
+     * in Luster (a listing with no settings row has a blank description). For the
+     * Preview's notes and its walk, which counts a listing with a fill as updated.
+     *
+     * Run fills a blank with one UPDATE ... WHERE <it's blank>, and counts it when the
+     * database says a row changed, so the database decides both here too: which values
+     * are blank (its own `=`, where a description of spaces equals '' under a PAD SPACE
+     * collation and doesn't under NO PAD), and whether writing Fanatically's value
+     * changes anything. MySQL and MariaDB only count a row whose value really changes;
+     * SQLite counts every row the WHERE matches.
+     *
+     * @return list<string> 'opened date' and/or 'description'
+     * @throws \Throwable When Luster's listing can't be read.
+     */
+    private function skipFills(PDO $target, bool $isOwned, int $listingId, string $openedDate, string $description): array
+    {
+        $changesOnly = $target->getAttribute(PDO::ATTR_DRIVER_NAME) !== 'sqlite';
+        // The blank value the WHERE finds, if any: false when it finds none.
+        $blank = static function (string $sql) use ($target, $listingId): string|false|null {
+            $st = $target->prepare($sql);
+            $st->execute(['id' => $listingId]);
+            $row = $st->fetch(PDO::FETCH_NUM);
+            $st->closeCursor();
+            return $row === false ? false : ($row[0] === null ? null : (string) $row[0]);
+        };
+        // Whether Run's UPDATE of that blank to $value would count.
+        $counts = static fn(string|false|null $found, string $value): bool =>
+            $found !== false && !($changesOnly && $found === $value);
+
+        $fills = [];
+        if ($openedDate !== '') {
+            $idCol = $isOwned ? 'listingid' : 'id';
+            $tbl   = $isOwned ? '`owned`' : '`enth_fanlistings`';
+            // CAST(opened AS CHAR), as fillListingBlanks() asks it.
+            $found = $blank("SELECT opened FROM {$tbl} WHERE {$idCol} = :id AND (opened IS NULL OR CAST(opened AS CHAR) = '')");
+            if ($counts($found, $openedDate)) {
+                $fills[] = 'opened date';
+            }
+        }
+        if ($description !== '') {
+            $st = $target->prepare('SELECT COUNT(*) FROM lstr_fanlisting_settings WHERE fanlisting_id = :id');
+            $st->execute(['id' => $listingId]);
+            $hasSettings = (int) $st->fetchColumn() > 0;
+            $st->closeCursor();
+            // No settings row: Run adds one holding the description.
+            $found = $hasSettings
+                ? $blank("SELECT description FROM lstr_fanlisting_settings WHERE fanlisting_id = :id AND (description IS NULL OR description = '')")
+                : null;
+            if ($counts($found, $description)) {
+                $fills[] = 'description';
+            }
+        }
+        return $fills;
+    }
+
+    /**
      * For the preview: what the import does to the categories of listings Luster
      * already has (R7). Overwrite names the ones whose categories change (one
      * with none in Fanatically loses all of its own), Skip the ones that get some
      * because they have none. Without Categories ticked, it says nothing changes,
      * when a listing has categories in Fanatically. Where each Fanatically
-     * category goes is worked out the way the Categories step does it
-     * (categoryTarget()). It's still advice: a save that fails changes that, and
+     * category goes is the walk's answer (walkCategories(), the way the Categories
+     * step works it out). It's still advice: a save that fails changes that, and
      * a failed read leaves the notes out.
      *
      * @param array<string,bool>            $caps
@@ -9117,7 +9815,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
      * @return list<string>
      */
     private function previewListingCategories(
-        PDO $source, PDO $target, ImportOptions $options, string $p, array $caps, array $listingMatches, array $rows
+        PDO $source, PDO $target, ImportOptions $options, string $p, array $caps, array $listingMatches, array $rows, FanaticallyRunPlan $plan
     ): array {
         if (!$caps['has_listing_categories']) {
             return [];
@@ -9144,43 +9842,14 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             // Ticked: a listing with none in Fanatically is still checked, as
             // Overwrite takes off the ones it has in Luster.
 
-            // Where each Fanatically category goes, worked out the way the
-            // Categories step does (categoryTarget()): in id order, each claim
-            // held from the ones after it, so a category another site's import
-            // holds isn't mistaken for this one.
-            $info         = []; // id => [source]
-            $existing     = []; // "source:name" and "any:name" => id
-            $customByName = []; // lowercased custom name => id
-            foreach (self::strictRows($target, 'SELECT id, name, source FROM lstr_categories ORDER BY id ASC') as $r) {
-                $lusterCatId = (int) $r['id'];
-                $nameLower   = strtolower((string) $r['name']);
-                $info[$lusterCatId]                        = ['source' => (string) $r['source']];
-                $existing[$r['source'] . ':' . $nameLower] = $lusterCatId;
-                $existing['any:' . $nameLower]             = $lusterCatId;
-                if ((string) $r['source'] === 'custom') {
-                    $customByName[$nameLower] = $lusterCatId;
-                }
+            // Where each Fanatically category goes: the walk's map (below 0: one the
+            // import would add), or null for one it read but doesn't bring over.
+            if ($plan->categoriesUnread !== '') {
+                return [];
             }
-            $records       = new ImportRecordRepo($target);
-            $mine          = $records->forSource($this->listingRefSource(), ImportRecordRepo::CATEGORY);
-            $held          = $records->heldTargets(ImportRecordRepo::CATEGORY);
-            $seedNames     = $this->buildSeedNameMap($target);
-            $catApprovedBy = $this->buildCategoryApprovedByMap($source, $p, $caps);
-            $goesTo        = []; // Fanatically category id => Luster category id, "new N", or null: not brought over
-            foreach (self::strictRows($source, "SELECT id, name FROM `{$p}categories` ORDER BY id ASC") as $r) {
-                $srcCatId  = (int) $r['id'];
-                $nameLower = strtolower(trim((string) $r['name']));
-                if ($nameLower === '') {
-                    $goesTo[$srcCatId] = null;
-                    continue;
-                }
-                [$kind, $lusterCatId] = $this->categoryTarget(
-                    $srcCatId, $nameLower, $mine, $info, $seedNames, $catApprovedBy[$srcCatId] ?? [], $existing, $customByName, $held
-                );
-                if ($kind === 'claim') {
-                    $held[$lusterCatId] = true;
-                }
-                $goesTo[$srcCatId] = $lusterCatId ?? "new {$srcCatId}";
+            $goesTo = [];
+            foreach ($plan->categoriesRead as $srcCatId) {
+                $goesTo[$srcCatId] = $plan->categoryMap[$srcCatId] ?? null;
             }
             [$regTable, $pkCol, $isOwned] = $this->targetRegistryInfo($this->detectTargetSchema($target));
 
@@ -9192,7 +9861,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                     continue; // a new listing
                 }
                 sort($srcIds);
-                $guess = []; // Luster category id, or "new N" for one the import would add
+                $guess = []; // Luster category id, below 0 for one the import would add
                 foreach ($srcIds as $srcId) {
                     foreach ($junction[$srcId] ?? [] as $srcCatId) {
                         if (!array_key_exists($srcCatId, $goesTo)) {
@@ -9208,7 +9877,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                     }
                 }
                 $now   = $this->listingCategoriesNow($target, $regTable, $pkCol, $isOwned, $dest);
-                $known = array_values(array_filter($guess, 'is_int'));
+                $known = array_values(array_filter($guess, static fn(int $id): bool => $id > 0));
                 if ($overwrite) {
                     $changes = count($known) < count($guess)
                         || self::sortedIds($known) !== $now['junction']

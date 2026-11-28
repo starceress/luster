@@ -18,6 +18,7 @@ declare(strict_types=1);
 namespace Luster\Controllers\Admin;
 
 use Luster\Core\Application;
+use Luster\Core\Database;
 use Luster\Core\Request;
 use Luster\Core\Response;
 use Luster\Import\BellaBuffsImportSource;
@@ -38,6 +39,7 @@ use Luster\Import\ImportResult;
 use Luster\Import\ImportRun;
 use Luster\Import\ImportRuns;
 use Luster\Import\ListingAdminImportSource;
+use Luster\Import\MatchesAddresses;
 use Luster\Import\CodeSortSourceKey;
 use Luster\Import\FanaticallySourceKey;
 use Luster\Import\ListingAdminSourceKey;
@@ -87,10 +89,12 @@ use ZipArchive;
 final class ImportController extends AdminController
 {
     /**
-     * @param ImportRuns|null $runs Where runs and their reports are kept; tests give one
-     *                              with their own lock folder and second connection.
+     * @param ImportRuns|null       $runs          Where runs and their reports are kept; tests give one
+     *                                            with their own lock folder and second connection.
+     * @param (\Closure(): \PDO)|null $ownConnection How the Preview opens a connection of its own to
+     *                                            Luster's database (MatchesAddresses); tests give one.
      */
-    public function __construct(Application $app, private ?ImportRuns $runs = null)
+    public function __construct(Application $app, private ?ImportRuns $runs = null, private ?\Closure $ownConnection = null)
     {
         parent::__construct($app);
     }
@@ -968,6 +972,12 @@ final class ImportController extends AdminController
 
         $options = ImportOptions::fromPost($scopePost);
 
+        // An importer whose Preview compares addresses the way the database does keeps
+        // the ones it pretends to add on a connection of its own.
+        if ($adapter instanceof MatchesAddresses) {
+            $adapter->useOwnConnection($this->ownConnection());
+        }
+
         try {
             if ($source === 'bellabuffs') {
                 $previewData = $adapter->preview($targetPdo, $targetPdo, $options);
@@ -1246,6 +1256,23 @@ final class ImportController extends AdminController
     private function runs(): ImportRuns
     {
         return $this->runs ??= ImportRuns::for($this->app);
+    }
+
+    /**
+     * How the Preview opens a connection of its own to Luster's database: a new one
+     * each time (Database connects when asked), unless a test gave its own. It's never
+     * the import's connection, so nobody else sees what the Preview keeps there
+     * (AddressMatcher's temporary tables), and it goes when the connection closes.
+     *
+     * @return \Closure(): \PDO
+     */
+    private function ownConnection(): \Closure
+    {
+        if ($this->ownConnection !== null) {
+            return $this->ownConnection;
+        }
+        $config = $this->app->getConfig();
+        return static fn(): \PDO => (new Database($config))->pdo();
     }
 
     /**

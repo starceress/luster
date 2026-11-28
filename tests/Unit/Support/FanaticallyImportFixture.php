@@ -265,11 +265,23 @@ trait FanaticallyImportFixture
         self::fail("No '{$type}' row in the import result");
     }
 
+    /**
+     * A Fanatically importer ready for a Preview: its address matching (AddressMatcher)
+     * gets the target as its "own" connection, since an in-memory database can't be
+     * opened twice. Its temporary tables are dropped when the Preview ends.
+     */
+    private function previewAdapter(PDO $tgt, ?string $publicDir = null): FanaticallyImportSource
+    {
+        $adapter = new FanaticallyImportSource($publicDir);
+        $adapter->useOwnConnection(static fn(): PDO => $tgt);
+        return $adapter;
+    }
+
     /** @return list<string> Every warning on the preview */
     private function previewWarnings(PDO $src, PDO $tgt, ImportOptions $options): array
     {
         $warnings = [];
-        foreach ((new FanaticallyImportSource())->preview($src, $tgt, $options)->rows as $row) {
+        foreach ($this->previewAdapter($tgt)->preview($src, $tgt, $options)->rows as $row) {
             $warnings = array_merge($warnings, $row['warnings'] ?? []);
         }
         return $warnings;
@@ -278,7 +290,7 @@ trait FanaticallyImportFixture
     /** @return array<string,mixed> The preview row for one step */
     private function previewRow(PDO $src, PDO $tgt, ImportOptions $options, string $type): array
     {
-        foreach ((new FanaticallyImportSource())->preview($src, $tgt, $options)->rows as $row) {
+        foreach ($this->previewAdapter($tgt)->preview($src, $tgt, $options)->rows as $row) {
             if ($row['type'] === $type) {
                 return $row;
             }

@@ -26,7 +26,13 @@ namespace Luster\Import;
 final class ImportPreview
 {
     /**
-     * @param list<array{type:string,found:int,import:int,skip:int,warnings:string[]}> $rows
+     * A row may also have 'unread' (true: Luster couldn't count it, so its numbers are
+     * all 0 and shown as "?"), and a row worked out the way Run will do it (the
+     * Fanatically Preview's walk) the result page's four counts, 'created', 'updated',
+     * 'unchanged' and 'not_imported' (import = created + updated, skip = unchanged +
+     * not_imported), with 'skipped_items' saying why each one wouldn't be imported.
+     *
+     * @param list<array{type:string,found:int,import:int,skip:int,warnings:string[],unread?:bool,created?:int,updated?:int,unchanged?:int,not_imported?:int,skipped_items?:list<array{label:string,reason:string}>}> $rows
      * @param array{fingerprint: string, listings: list<array{id: int, title: string, table: string, server: string, database: string}>}|null $memberConfirmation
      *        What the Preview asks the owner to confirm about where members are, if anything.
      */

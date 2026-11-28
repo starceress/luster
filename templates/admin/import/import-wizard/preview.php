@@ -10,6 +10,7 @@
 use Luster\Core\View;
 use Luster\Import\ImportPreview;
 use Luster\Import\ImportOptions;
+use Luster\Import\ImportResult;
 $b   = rtrim(View::e($base_url), '/');
 $src = View::e($source);
 ?>
@@ -93,6 +94,12 @@ $src = View::e($source);
     $totalSkip   = (int) array_sum(array_column($preview->rows, 'skip'));
     // A row Luster couldn't count has no numbers ("?"), so the totals leave it out.
     $anyUnread   = in_array(true, array_column($preview->rows, 'unread'), true);
+    // Rows worked out the way Run will do them (Fanatically) have the result page's
+    // four numbers. Run can still find problems only saving shows.
+    $anyWalked   = false;
+    foreach ($preview->rows as $walkedRow) {
+        $anyWalked = $anyWalked || ImportResult::hasFourCounts($walkedRow);
+    }
   ?>
 
 
@@ -238,6 +245,15 @@ $src = View::e($source);
         </thead>
         <tbody>
           <?php foreach ($preview->rows as $row): ?>
+          <?php
+            // Split the way the result page splits its numbers, with every one that
+            // wouldn't be imported listed (and why) under a button, 50 at most.
+            $hasFour   = empty($row['unread']) && ImportResult::hasFourCounts($row);
+            $skipItems = $hasFour ? ($row['skipped_items'] ?? []) : [];
+            $showItems = array_slice($skipItems, 0, 50);
+            $moreItems = count($skipItems) - count($showItems);
+            $skipId    = 'preview-skip-' . md5($row['type']);
+          ?>
           <tr>
             <td style="font-weight:600"><?= View::e($row['type']) ?></td>
             <?php if (!empty($row['unread'])): ?>
@@ -246,20 +262,63 @@ $src = View::e($source);
             <td><span class="text-dim">?</span></td>
             <?php else: ?>
             <td><?= (int)$row['found']  === 0 ? '<span class="text-dim">' . number_format($row['found'])  . '</span>' : number_format($row['found']) ?></td>
-            <td><?= (int)$row['import'] === 0 ? '<span class="text-dim">' . number_format($row['import']) . '</span>' : number_format($row['import']) ?></td>
-            <td><?= (int)$row['skip']   === 0 ? '<span class="text-dim">' . number_format($row['skip'])   . '</span>' : number_format($row['skip']) ?></td>
+            <td><?= (int)$row['import'] === 0 ? '<span class="text-dim">' . number_format($row['import']) . '</span>' : number_format($row['import']) ?><?php if ($hasFour && (int) $row['import'] > 0): ?><span class="mem-url"><?= number_format((int) $row['created']) ?> new, <?= number_format((int) $row['updated']) ?> updated</span><?php endif; ?></td>
+            <td><?= (int)$row['skip']   === 0 ? '<span class="text-dim">' . number_format($row['skip'])   . '</span>' : number_format($row['skip']) ?><?php if ($hasFour && (int) $row['skip'] > 0): ?><span class="mem-url"><?= number_format((int) $row['unchanged']) ?> unchanged, <?= number_format((int) $row['not_imported']) ?> not imported</span><?php endif; ?></td>
             <?php endif; ?>
             <td class="table-cell-notes">
+              <?php if ($row['warnings'] !== [] || $skipItems === []): ?>
               <span class="text-muted"><?= implode('<br>', array_map([View::class, 'e'], $row['warnings'])) ?: '&mdash;' ?></span>
+              <?php endif; ?>
+              <?php if ($skipItems !== []): ?>
+                <?php if ($row['warnings'] !== []): ?><br><?php endif; ?>
+                <button type="button" class="skip-toggle btn btn-xs btn-quaternary" data-target="<?= View::e($skipId) ?>">
+                  View <?= number_format(count($skipItems)) ?> that wouldn't be imported <span class="skip-toggle-arrow">&#9658;</span>
+                </button>
+              <?php endif; ?>
             </td>
           </tr>
+          <?php if ($skipItems !== []): ?>
+          <tr class="is-hidden" id="<?= View::e($skipId) ?>">
+            <td colspan="5" class="skip-detail-cell">
+              <div class="skip-detail-inner">
+                <div class="skip-detail-head">
+                  Not imported: <?= View::e($row['type']) ?>
+                  <?php if ($moreItems > 0): ?>
+                    <span style="font-weight:400;text-transform:none;letter-spacing:0">&mdash; Showing <?= count($showItems) ?> of <?= number_format(count($skipItems)) ?></span>
+                  <?php endif; ?>
+                </div>
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Item</th>
+                      <th>Reason</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <?php foreach ($showItems as $si): ?>
+                    <tr>
+                      <td><?= View::e($si['label']) ?></td>
+                      <td class="text-muted"><?= View::e($si['reason']) ?></td>
+                    </tr>
+                    <?php endforeach; ?>
+                    <?php if ($moreItems > 0): ?>
+                    <tr>
+                      <td colspan="2" class="text-muted">&hellip; and <?= number_format($moreItems) ?> more.</td>
+                    </tr>
+                    <?php endif; ?>
+                  </tbody>
+                </table>
+              </div>
+            </td>
+          </tr>
+          <?php endif; ?>
           <?php endforeach; ?>
         </tbody>
       </table>
     </div>
     <div class="card-body"><div class="callout callout-warn">
       <?= View::icon('alert') ?>
-      <span>Running the import will write <strong><?= number_format($totalImport) ?> record(s)</strong> to Luster<?= $anyUnread ? ', plus whatever is in the rows marked ? (Luster couldn\'t count those)' : '' ?>. The old source files and old database are not modified.</span>
+      <span>Running the import will write <strong><?= number_format($totalImport) ?> record(s)</strong> to Luster<?= $anyUnread ? ', plus whatever is in the rows marked ? (Luster couldn\'t count those)' : '' ?>. The old source files and old database are not modified.<?= $anyWalked ? ' The result can still list problems Luster only finds while saving.' : '' ?></span>
     </div></div>
 
     <form id="js-import-run-form" method="POST" action="<?= $b ?>/admin/import/<?= $src ?>/run">
