@@ -1052,6 +1052,25 @@ function installTables(PDO $pdo): void
             KEY `idx_form_questions_scope` (`fanlisting_id`, `position`)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
 
+        // One row per import, with its saved report (Migration 117): `running` until
+        // it's finalized, `lease` the token of the run's lock file.
+        "CREATE TABLE IF NOT EXISTS `lstr_import_runs` (
+            `id`          INT UNSIGNED  NOT NULL AUTO_INCREMENT,
+            `source`      VARCHAR(50)   NOT NULL,
+            `source_key`  VARCHAR(50)   NOT NULL DEFAULT '',
+            `admin_id`    INT UNSIGNED  NOT NULL DEFAULT 0,
+            `started_at`  DATETIME      NOT NULL,
+            `finished_at` DATETIME      NULL,
+            `outcome`     VARCHAR(20)   NOT NULL DEFAULT 'running',
+            `report`      MEDIUMTEXT    NULL,
+            `coverage`    MEDIUMTEXT    NULL,
+            `checks`      MEDIUMTEXT    NULL,
+            `lease`       CHAR(32)      NOT NULL DEFAULT '',
+            PRIMARY KEY (`id`),
+            KEY `idx_import_runs_started` (`started_at`),
+            KEY `idx_import_runs_admin_source` (`admin_id`, `source`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+
         // Listing lifecycle current-state (Closed / Adopted Out), layered on top of the
         // legacy upcoming/trouble columns without ever widening their meaning. One row
         // only for listings that are currently archived. Migration 93; archived_at is
@@ -1234,7 +1253,7 @@ function installTables(PDO $pdo): void
          (58),(59),(60),(61),(62),(63),(64),(65),(66),(67),(68),
          (69),(70),(71),(72),(73),(74),(75),(76),(77),(78),
          (79),(80),(81),(82),(83),(84),(85),(86),(87),(88),(89),(90),(91),(92),(93),
-         (94),(95),(96),(97),(98),(99),(100),(101),(102),(103),(104),(105),(106),(107),(108),(109),(110),(111),(112),(113),(114),(115),(116)'
+         (94),(95),(96),(97),(98),(99),(100),(101),(102),(103),(104),(105),(106),(107),(108),(109),(110),(111),(112),(113),(114),(115),(116),(117)'
     );
 }
 

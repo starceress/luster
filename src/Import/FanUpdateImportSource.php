@@ -119,7 +119,11 @@ final class FanUpdateImportSource implements ImportSourceInterface
         $start  = microtime(true);
         $prefix = $options->tablePrefix . $options->fanUpdatePrefix;
         if ($prefix !== '') {
-            self::assertValidPrefix($prefix);
+            try {
+                self::assertValidPrefix($prefix);
+            } catch (ImportFailure $e) {
+                throw ImportRefused::from($e);
+            }
         }
         $rows   = [];
 
@@ -193,34 +197,41 @@ final class FanUpdateImportSource implements ImportSourceInterface
     // Run helpers
     // -----------------------------------------------------------------------
 
-    /** @return array{type:string,imported:int,skipped:int,warnings:string[],errors:int} */
+    /**
+     * errors is a list of messages, one per entry that couldn't be saved, like every
+     * other importer's rows (a saved report refuses a number there).
+     *
+     * @return array{type:string,imported:int,skipped:int,warnings:string[],errors:string[],skipped_items:array<array{label:string,reason:string}>}
+     */
     private function runUpdates(PDO $source, PDO $target, string $prefix, ImportOptions $options): array
     {
         $imported  = 0;
         $skipped   = 0;
-        $errors    = 0;
+        $errors    = [];
         $warnings  = [];
 
         // Gate: lstr_newsfeed must exist (requires News Feed add-on); auto-install if absent.
         // ensureInstalled() runs first so a disabled-but-table-present add-on is re-registered.
         if (!AddonAutoInstaller::ensureInstalled($target, NewsfeedAddon::class) && !$this->tableExists($target, 'lstr_newsfeed')) {
             return [
-                'type'     => 'Updates (blog entries)',
-                'imported' => 0,
-                'skipped'  => 0,
-                'warnings' => ['News Feed add-on could not be installed automatically — updates were skipped.'],
-                'errors'   => 1,
+                'type'          => 'Updates (blog entries)',
+                'imported'      => 0,
+                'skipped'       => 0,
+                'warnings'      => [],
+                'errors'        => ['News Feed add-on could not be installed automatically — updates were skipped.'],
+                'skipped_items' => [],
             ];
         }
 
         // Gate: source table exists
         if (!$this->tableExists($source, $prefix)) {
             return [
-                'type'     => 'Updates (blog entries)',
-                'imported' => 0,
-                'skipped'  => 0,
-                'warnings' => ["Table `{$prefix}` not found — check the Blog Table Name setting."],
-                'errors'   => 0,
+                'type'          => 'Updates (blog entries)',
+                'imported'      => 0,
+                'skipped'       => 0,
+                'warnings'      => ["Table `{$prefix}` not found — check the Blog Table Name setting."],
+                'errors'        => [],
+                'skipped_items' => [],
             ];
         }
 
@@ -304,8 +315,8 @@ final class FanUpdateImportSource implements ImportSourceInterface
                             'posted_at' => $postedAt,
                         ]);
                         $imported++;
-                    } catch (\Throwable) {
-                        $errors++;
+                    } catch (\Throwable $e) {
+                        $errors[] = "Blog entry #{$row['entry_id']} ('{$title}') couldn't be saved: " . ImportError::detail($e);
                     }
                 }
             }
@@ -318,11 +329,12 @@ final class FanUpdateImportSource implements ImportSourceInterface
         }
 
         return [
-            'type'     => 'Updates (blog entries)',
-            'imported' => $imported,
-            'skipped'  => $skipped,
-            'warnings' => $warnings,
-            'errors'   => $errors,
+            'type'          => 'Updates (blog entries)',
+            'imported'      => $imported,
+            'skipped'       => $skipped,
+            'warnings'      => $warnings,
+            'errors'        => $errors,
+            'skipped_items' => [],
         ];
     }
 

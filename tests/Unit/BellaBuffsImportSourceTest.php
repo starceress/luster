@@ -495,7 +495,8 @@ final class BellaBuffsImportSourceTest extends TestCase
         $adapter = new BellaBuffsImportSource();
         $options = $this->makeOptions(['bb_target_listing_id' => '9999']);
 
-        $this->expectException(\RuntimeException::class);
+        // Refused before anything was written: the import page says "Nothing was imported".
+        $this->expectException(\Luster\Import\ImportRefused::class);
         $this->expectExceptionMessageMatches('/not found/');
         $this->runLocked($adapter, $pdo, $pdo, $options);
     }
@@ -882,7 +883,10 @@ final class BellaBuffsImportSourceTest extends TestCase
     {
         $rows = $result->rows;
         $last = end($rows);
-        return $last !== false && $last['type'] === 'Import stopped' ? (string) $last['errors'][0] : null;
+        $stopped = $last !== false && $last['type'] === 'Import stopped';
+        // The marker the import page saves as the run's outcome says the same.
+        self::assertSame($stopped, $result->stop === \Luster\Import\ImportResult::STOPPED, 'the result is marked stopped');
+        return $stopped ? (string) $last['errors'][0] : null;
     }
 
     /** What's left at an address: a reset link, a waiting request, a held one, a Collective Update link. */

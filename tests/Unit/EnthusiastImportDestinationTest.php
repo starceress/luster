@@ -377,6 +377,7 @@ final class EnthusiastImportDestinationTest extends TestCase
             self::fail('The run should refuse.');
         } catch (\RuntimeException $e) {
             self::assertStringContainsString("listing table", $e->getMessage());
+            self::assertInstanceOf(\Luster\Import\ImportRefused::class, $e, 'marked as a refusal: nothing was written');
         }
         self::assertFalse($this->tableExists($tgt, 'moon'));
         self::assertSame(0, $this->rowCount($tgt, 'lstr_fanlisting_settings'));

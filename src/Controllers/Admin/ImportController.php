@@ -17,11 +17,13 @@ declare(strict_types=1);
 
 namespace Luster\Controllers\Admin;
 
+use Luster\Core\Application;
 use Luster\Core\Request;
 use Luster\Core\Response;
 use Luster\Import\BellaBuffsImportSource;
 use Luster\Import\CodeSortImportSource;
 use Luster\Import\EnthusiastImportSource;
+use Luster\Import\FanaticallyDispositions;
 use Luster\Import\FanaticallyImportSource;
 use Luster\Import\FanaticallyStockTemplates;
 use Luster\Import\FanaticallyTemplateTranslator;
@@ -30,6 +32,11 @@ use Luster\Import\ImageMigrator;
 use Luster\Import\ImportError;
 use Luster\Import\ImportFailure;
 use Luster\Import\ImportLocks;
+use Luster\Import\ImportRefused;
+use Luster\Import\ImportReport;
+use Luster\Import\ImportResult;
+use Luster\Import\ImportRun;
+use Luster\Import\ImportRuns;
 use Luster\Import\ListingAdminImportSource;
 use Luster\Import\CodeSortSourceKey;
 use Luster\Import\FanaticallySourceKey;
@@ -77,10 +84,26 @@ use ZipArchive;
  */
 final class ImportController extends AdminController
 {
+    /**
+     * @param ImportRuns|null $runs Where runs and their reports are kept; tests give one
+     *                              with their own lock folder and second connection.
+     */
+    public function __construct(Application $app, private ?ImportRuns $runs = null)
+    {
+        parent::__construct($app);
+    }
+
     private const SESSION_CREDS       = 'lstr_import_credentials';
     private const SESSION_SCOPE       = 'lstr_import_scope';
     private const SESSION_BACK_TO_PREVIEW = 'lstr_import_back_to_preview';
+    // Where a session from before saved runs kept its result. Only ever removed now.
     private const SESSION_RESULT      = 'lstr_import_result';
+    // This session's current run: ['source', 'id' (its lstr_import_runs row, or null),
+    // 'report' (the report's JSON, only when the row couldn't hold it), 'why' (why not)].
+    private const SESSION_RUN         = 'lstr_import_run';
+    // Set by the Preview: ['source', 'admin', 'after' (the highest run id then)], so
+    // /result can find a run whose request ended before it could set SESSION_RUN.
+    private const SESSION_RUN_AFTER   = 'lstr_import_run_after';
     private const SESSION_ZIP_PATH    = 'lstr_import_zip_path';
     private const SESSION_DUMP_PREFIX = 'lstr_import_dump_prefix';
     private const SESSION_DUMP_TABLES = 'lstr_import_dump_tables';
@@ -918,6 +941,14 @@ final class ImportController extends AdminController
         $session->remove('lstr_flash_error');
         $session->remove(self::SESSION_BACK_TO_PREVIEW);
 
+        // A run started from this page is newer than every run so far. If its request
+        // ends before it can save which run it was (the host stops it), /result still
+        // finds it by this (currentRun()).
+        $lastRun = $this->runs()->lastId();
+        if ($lastRun !== null) {
+            $session->set(self::SESSION_RUN_AFTER, ['source' => $source, 'admin' => (int) $session->get('lstr_admin_id', 0), 'after' => $lastRun]);
+        }
+
         // BellaBuffs: no SQL source — use target PDO, inject session file paths
         if ($source === 'bellabuffs') {
             $approvedPath = (string) ($session->get(self::SESSION_BB_APPROVED) ?? '');
@@ -1001,18 +1032,28 @@ final class ImportController extends AdminController
     // -----------------------------------------------------------------------
 
     /**
-     * Executes the import and redirects to the result page on success (step 5).
+     * Executes the import and redirects to the result page (step 5).
      *
-     * Opens the source connection (or uses the Luster PDO for dump/BellaBuffs),
-     * calls the adapter's run() method, stores the ImportResult in session, logs
-     * a summary to lstr_activity_log, then clears SESSION_CREDS/SESSION_SCOPE/
-     * SESSION_ZIP_PATH. On failure, stores the error as a flash message and
-     * redirects back to the connect step — SESSION_CREDS is deliberately left
-     * in place on failure so the wizard can retry without re-entering
-     * host/user/database/password (clearImportSession(), run on any fresh visit
-     * to the import index, clears it unconditionally; the wizard's own "← Back"
-     * link routes through there, so a deliberate cancel already clears it
-     * immediately). Dump temp tables are always dropped in the finally block.
+     * Every run keeps a history row and a saved report (ImportRuns, Migration 117):
+     * 1. Its lock and its row (`running`) come first, and it becomes the session's run
+     *    (SESSION_RUN), so /result can never show an earlier one.
+     * 2. The importer runs inside MemberTableClaims, as before. The row is never part
+     *    of its work or its transactions.
+     * 3. Then the tidying, in this order: a save the importer left open is rolled back
+     *    if it can be (noSaveLeftOpen(), for every source); the dump's tables are
+     *    dropped; the activity log and Luster's error log are written. While a save is
+     *    still open, none of that runs SQL (the PHP error log still gets a failure).
+     * 4. Last, the row is finalized with the outcome and report (through a separate
+     *    connection while a save is open), and the lock let go. A report that couldn't
+     *    be saved is kept in the session instead.
+     *
+     * SESSION_CREDS is cleared once the importer has given back a result, and
+     * deliberately kept when it threw, so the wizard can retry without re-entering
+     * host/user/database/password (clearImportSession(), run on any fresh visit to
+     * the import index, clears it unconditionally; the wizard's own "← Back" link
+     * routes through there, so a deliberate cancel already clears it immediately).
+     * A changed member confirmation and busy member tables go back to the Preview;
+     * everything else, a failure included, goes to /result.
      */
     public function run(Request $request, array $params): Response
     {
@@ -1057,10 +1098,23 @@ final class ImportController extends AdminController
 
         $options = ImportOptions::fromPost($scopePost);
 
-        $result = null;
-        $error  = '';
-        $backToPreview = false;
+        // 1. The run's lock and row, before anything else, and it's the session's run
+        // from now on.
+        $adminId = (int) $session->get('lstr_admin_id', 0);
+        $runs    = $this->runs();
+        $report  = $this->startingReport($source, $options, $credentials, $dumpPrefix !== null, $adminId);
+        $run     = $runs->start($report, $adminId);
+        $session->remove(self::SESSION_RESULT);
+        $session->set(self::SESSION_RUN, ['source' => $source, 'id' => $run->id, 'report' => null, 'why' => $run->noRow, 'floor' => null]);
 
+        $result        = null;
+        $error         = '';
+        $backToPreview = false;
+        $refused       = false; // nothing can have been written
+        $failure       = null;
+        $started       = false; // the importer's run() was reached
+
+        // 2. The importer.
         try {
             // An import decides which member tables are free and claims them later, so
             // nothing else can make or record one until it's done.
@@ -1073,12 +1127,16 @@ final class ImportController extends AdminController
                 $adapter->useLocks(ImportLocks::for($this->app, $claims));
             }
 
-            if ($source === 'bellabuffs') {
+            $runAdapter = static function (\PDO $sourcePdo, \PDO $targetPdo) use ($adapter, $options, &$started): ImportResult {
+                $started = true;
+                return $adapter->run($sourcePdo, $targetPdo, $options);
+            };
+
+            if ($source === 'bellabuffs' || $dumpPrefix !== null) {
                 $targetPdo = $this->app->getDatabase()->pdo();
-                $result    = $claims->run(static fn() => $adapter->run($targetPdo, $targetPdo, $options));
-            } elseif ($dumpPrefix !== null) {
-                $targetPdo = $this->app->getDatabase()->pdo();
-                $result    = $claims->run(static fn() => $adapter->run($targetPdo, $targetPdo, $options));
+                $result    = $claims->run(static function () use ($runAdapter, $targetPdo): ImportResult {
+                    return $runAdapter($targetPdo, $targetPdo);
+                });
             } else {
                 $guardError = $this->validateStoredCredentials($credentials);
                 if ($guardError !== null) {
@@ -1086,59 +1144,89 @@ final class ImportController extends AdminController
                 }
                 $sourcePdo = $adapter->openConnection($credentials);
                 $targetPdo = $this->app->getDatabase()->pdo();
-                $result    = $claims->run(static fn() => $adapter->run($sourcePdo, $targetPdo, $options));
+                $result    = $claims->run(static function () use ($runAdapter, $sourcePdo, $targetPdo): ImportResult {
+                    return $runAdapter($sourcePdo, $targetPdo);
+                });
             }
-
-            $session->set(self::SESSION_RESULT, $result);
-
-            try {
-                $activityRepo = new ActivityRepo($this->app->getDatabase());
-                $adminId      = (int) $session->get('lstr_admin_id', 0);
-                $ip           = (string) ($_SERVER['REMOTE_ADDR'] ?? '');
-                $summary      = sprintf(
-                    'Import from %s (%s): %d records imported, %d skipped, %d images copied.',
-                    $this->sourceName($source),
-                    $result->schemaVariant,
-                    $result->totalImported(),
-                    $result->totalSkipped(),
-                    $result->totalImagesCopied(),
-                );
-                $activityRepo->log($adminId ?: null, 'import.run', $summary, $ip);
-            } catch (\Throwable) {
-                // Non-fatal: a logging failure must not undo a completed import.
-            }
-            $session->remove(self::SESSION_CREDS);
-            $session->remove(self::SESSION_SCOPE);
-            $session->remove(self::SESSION_ZIP_PATH);
-            $this->cleanupBbTempFiles();
         } catch (MemberConfirmationChanged | MemberTablesBusy $e) {
             // Nothing was written. An uploaded file's tables stay, to look at again.
             $backToPreview = true;
-            $error = ImportError::message($e);
+            $refused       = true;
+            $error         = ImportError::message($e);
         } catch (\Throwable $e) {
-            $error = ImportError::message($e);
+            // Refused: the importer said so, or it never started (the connection
+            // failed, say). Either way nothing was written.
+            $error   = ImportError::message($e);
+            $refused = $e instanceof ImportRefused || !$started;
+            $failure = $e;
 
+            // PHP's error log is a file, so this is fine even with a save left open.
             error_log('[Luster] Import failed: ' . $e::class . ': ' . $e->getMessage() . "\n" . $e->getTraceAsString());
-            try {
-                (new ErrorLogRepo($this->app->getDatabase()))->log(
-                    'Import failed (' . $source . '): ' . $e::class . ': ' . $e->getMessage(),
-                    'error',
-                    $e->getFile() . ':' . $e->getLine(),
-                );
-            } catch (\Throwable) {
-                // Non-fatal: a logging failure must not mask the original import error.
-            }
         } finally {
             // An import can make or adopt member tables on this connection, even one that
             // failed partway, and something earlier in the request may already have asked
             // about them. The next check reads what's really there.
             $this->app->getDatabase()->forgetTables();
+        }
 
-            if ($dumpPrefix !== null && !$backToPreview && self::noSaveLeftOpen($this->app->getDatabase()->pdo())) {
-                $this->cleanupDumpTables();
-                $session->remove(self::SESSION_DUMP_PREFIX);
-                $session->remove(self::SESSION_DUMP_TABLES);
+        // 3. Tidying. A save the importer couldn't undo can still be open on Luster's
+        // connection, and any statement there (a DROP TABLE commits) could save it.
+        try {
+            $leftOpen = !self::noSaveLeftOpen($this->app->getDatabase()->pdo());
+        } catch (\Throwable) {
+            $leftOpen = false; // no connection, so nothing open on it
+        }
+
+        if ($dumpPrefix !== null && !$backToPreview && !$leftOpen) {
+            $this->cleanupDumpTables();
+            $session->remove(self::SESSION_DUMP_PREFIX);
+            $session->remove(self::SESSION_DUMP_TABLES);
+        }
+
+        if (!$leftOpen) {
+            if ($result !== null) {
+                $this->logImport($source, $result, $adminId);
             }
+            if ($failure !== null) {
+                try {
+                    (new ErrorLogRepo($this->app->getDatabase()))->log(
+                        'Import failed (' . $source . '): ' . $failure::class . ': ' . $failure->getMessage(),
+                        'error',
+                        $failure->getFile() . ':' . $failure->getLine(),
+                    );
+                } catch (\Throwable) {
+                    // Non-fatal: a logging failure must not mask the original import error.
+                }
+            }
+        }
+
+        if ($result !== null) {
+            $session->remove(self::SESSION_CREDS);
+            $session->remove(self::SESSION_SCOPE);
+            $session->remove(self::SESSION_ZIP_PATH);
+            $this->cleanupBbTempFiles();
+        }
+
+        // 4. The row, then its lock. A report the row couldn't take stays in the session.
+        $final = (new ImportReport(
+            $report->header,
+            ImportReport::outcomeOf($result, $refused),
+            $result,
+            $result === null ? $error : '',
+            $report->dispositions,
+        ))->finishedAt(gmdate('Y-m-d\TH:i:s\Z'));
+        $kept = $runs->finish($run, $final);
+        if (!$kept['saved']) {
+            $session->set(self::SESSION_RUN, [
+                'source' => $source,
+                'id'     => $run->id,
+                'report' => $kept['json'],
+                'why'    => $run->noRow !== '' ? $run->noRow : ImportRun::NOT_WRITTEN,
+                // A run with no row: the highest row as it finished, so /result can
+                // tell a later run (one whose request ended before it saved this) from
+                // an earlier one.
+                'floor'  => $kept['floor'],
+            ]);
         }
 
         if ($backToPreview) {
@@ -1149,12 +1237,170 @@ final class ImportController extends AdminController
             return Response::redirect($baseUrl . "/admin/import/{$source}/preview");
         }
 
-        if ($error !== '') {
-            $session->set('lstr_flash_error', 'Import failed: ' . $error);
-            return Response::redirect($baseUrl . "/admin/import/{$source}/connect");
+        return Response::redirect($baseUrl . "/admin/import/{$source}/result");
+    }
+
+    /** Where runs are kept (ImportRuns::for() unless a test gave one). */
+    private function runs(): ImportRuns
+    {
+        return $this->runs ??= ImportRuns::for($this->app);
+    }
+
+    /**
+     * The report a run starts with: its header, from what the wizard knows now. The
+     * connection and picture places are named by kind only, never an address, a
+     * path or a login.
+     */
+    private function startingReport(string $source, ImportOptions $options, mixed $credentials, bool $dump, int $adminId): ImportReport
+    {
+        $connection = match (true) {
+            $source === 'bellabuffs' => 'files',
+            $dump                    => 'sql_file',
+            is_array($credentials) && $this->shouldUsePrimaryDatabase($credentials) => 'same_database',
+            default                  => 'live',
+        };
+
+        if ($source === 'bellabuffs') {
+            $pictures = $options->bbButtonsDir !== '' ? 'server_folder' : 'none';
+            $places   = [];
+        } else {
+            $pictures = match ($options->imageMode) {
+                'zip'   => 'zip',
+                'auto'  => 'auto',
+                default => 'none',
+            };
+            $places = $pictures === 'auto'
+                ? array_keys(array_filter(['server_path' => $options->imagePath !== '', 'web_address' => $options->imageUrl !== '']))
+                : [];
         }
 
-        return Response::redirect($baseUrl . "/admin/import/{$source}/result");
+        $header = ImportReport::header(
+            $source,
+            $this->sourceName($source),
+            $adminId,
+            (string) $this->app->getSession()->get('lstr_admin_username', ''),
+            $connection,
+            $options->pickedSteps(),
+            $options->conflictStrategy,
+            $pictures,
+            $places,
+            gmdate('Y-m-d\TH:i:s\Z'),
+        );
+
+        return new ImportReport($header, ImportReport::RUNNING, null, '', $source === 'fanatically' ? FanaticallyDispositions::all() : []);
+    }
+
+    /** The activity log's line for an import that gave back a result. Never fails the import. */
+    private function logImport(string $source, ImportResult $result, int $adminId): void
+    {
+        try {
+            $summary = sprintf(
+                'Import from %s (%s): %d records imported, %d skipped, %d images copied.',
+                $this->sourceName($source),
+                $result->schemaVariant,
+                $result->totalImported(),
+                $result->totalSkipped(),
+                $result->totalImagesCopied(),
+            );
+            (new ActivityRepo($this->app->getDatabase()))->log($adminId ?: null, 'import.run', $summary, (string) ($_SERVER['REMOTE_ADDR'] ?? ''));
+        } catch (\Throwable) {
+            // Non-fatal: a logging failure must not undo a completed import.
+        }
+    }
+
+    /**
+     * The session's current run for $source, read for /result and the download.
+     *
+     * Usually that's SESSION_RUN: its row, or the session's copy when the row
+     * couldn't hold the report. A later run of this source by this admin, whose
+     * request ended before it could say so (the host stopped it), wins: a row above
+     * both the session's run and the last Preview (SESSION_RUN_AFTER). The session's
+     * run is placed by its row id, or, for a run with no row, by the highest row as
+     * it finished ('floor').
+     *
+     * A run with no row whose floor couldn't be read can't be placed: a row started
+     * since the last Preview may be a later run, or another browser's run from before
+     * this one. So nothing is swapped in. Its own report is shown, and that row is
+     * named ('other') so the page can say Luster couldn't tell which came first.
+     *
+     * @return array{report: ImportReport|null, state: string, error: string, saved: bool, why: string, other: ?int}|null
+     *         null when this session has no run of $source
+     */
+    private function currentRun(string $source): ?array
+    {
+        $session = $this->app->getSession();
+        $adminId = (int) $session->get('lstr_admin_id', 0);
+
+        $pointer = $session->get(self::SESSION_RUN);
+        $pointer = is_array($pointer) && ($pointer['source'] ?? null) === $source ? $pointer : null;
+        $runId   = is_int($pointer['id'] ?? null) ? $pointer['id'] : null;
+        $floor   = $runId ?? (is_int($pointer['floor'] ?? null) ? $pointer['floor'] : null);
+
+        $after = $session->get(self::SESSION_RUN_AFTER);
+        $after = is_array($after) && ($after['source'] ?? null) === $source && ($after['admin'] ?? null) === $adminId
+            && is_int($after['after'] ?? null) ? $after['after'] : null;
+
+        $unplaced = $pointer !== null && $runId === null && $floor === null;
+        $since    = $unplaced ? null : ($after === null ? $floor : max($after, $floor ?? 0));
+        if ($since !== null) {
+            $newer = $this->newestRunSince($adminId, $source, $since);
+            if ($newer !== null) {
+                return $this->savedRun($newer);
+            }
+        }
+
+        if ($pointer === null) {
+            return null;
+        }
+
+        if (is_string($pointer['report'] ?? null)) {
+            try {
+                $report = ImportReport::fromJson($pointer['report']);
+                $error  = '';
+            } catch (ImportFailure $e) {
+                $report = null;
+                $error  = $e->getMessage();
+            }
+            return [
+                'report' => $report,
+                'state'  => '',
+                'error'  => $error,
+                'saved'  => false,
+                'why'    => (string) ($pointer['why'] ?? ''),
+                'other'  => $unplaced && $after !== null ? $this->newestRunSince($adminId, $source, $after) : null,
+            ];
+        }
+
+        return $runId !== null ? $this->savedRun($runId) : null;
+    }
+
+    /** This admin's newest run of $source above $afterId, or null (also when that can't be read). */
+    private function newestRunSince(int $adminId, string $source, int $afterId): ?int
+    {
+        try {
+            return $this->runs()->newestSince($adminId, $source, $afterId);
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    /**
+     * A run from its row (ImportRuns::load()).
+     *
+     * @return array{report: ImportReport|null, state: string, error: string, saved: bool, why: string, other: ?int}
+     */
+    private function savedRun(int $id): array
+    {
+        try {
+            $loaded = $this->runs()->load($id);
+        } catch (\Throwable $e) {
+            error_log('[Luster] Import history: run #' . $id . ' could not be read: ' . $e::class . ': ' . $e->getMessage());
+            return ['report' => null, 'state' => '', 'error' => "Luster couldn't read this import's report.", 'saved' => true, 'why' => '', 'other' => null];
+        }
+        if ($loaded === null) {
+            return ['report' => null, 'state' => '', 'error' => "Luster couldn't find this import's report.", 'saved' => true, 'why' => '', 'other' => null];
+        }
+        return ['report' => $loaded['report'], 'state' => $loaded['state'], 'error' => $loaded['error'], 'saved' => true, 'why' => '', 'other' => null];
     }
 
     // -----------------------------------------------------------------------
@@ -1163,11 +1409,13 @@ final class ImportController extends AdminController
     // -----------------------------------------------------------------------
 
     /**
-     * Renders the result page after a completed import (step 5).
+     * Renders the session's current run (step 5), whatever its outcome (currentRun()).
      *
-     * Reads the ImportResult from session. If no result is present (e.g. run() failed
-     * and redirected to /connect), redirects to /connect so any flash error from the
-     * failed run is visible and the admin has a clear retry path.
+     * A run the importer gave a result for shows the result page; one with none (it
+     * failed, it was refused before it started, or its row still says running) shows
+     * the run's status page, with what its lock says. With no run at all, it goes to
+     * /connect, the wizard's retry path. A run that said to go back to the Preview
+     * sends you there, once.
      */
     public function result(Request $request, array $params): Response
     {
@@ -1184,23 +1432,39 @@ final class ImportController extends AdminController
             return Response::redirect($baseUrl . "/admin/import/{$source}/preview");
         }
 
-        $result = $session->get(self::SESSION_RESULT);
-        if ($result === null) {
-            // No result data: /run either failed (and redirected to /connect) or was
-            // never executed. Send the user to /connect so a flash error from a failed
-            // run is visible on the connect form rather than silently dropping them on
-            // the import index with no clear path to retry.
+        $current = $this->currentRun($source);
+        if ($current === null) {
+            // No run in this session: nothing has been run yet. /connect is where the
+            // wizard starts again.
             return Response::redirect($baseUrl . "/admin/import/{$source}/connect");
         }
 
-        return $this->adminLayout('admin/import/import-wizard/result.php', 'Import Complete', 'import', [
-            'source'      => $source,
-            'source_name' => $this->sourceName($source),
-            'result'      => $result,
-        ], '', [
+        $report  = $current['report'];
+        $crumbs  = [
             $this->crumb('Import Data', $this->adminUrl('/admin/import')),
             $this->crumb($this->sourceName($source)),
-        ]);
+        ];
+        $notSaved = $current['saved'] ? '' : ($current['why'] === ImportRun::NO_TABLE ? ImportRun::NO_TABLE : 'not_saved');
+
+        if ($report !== null && $report->result !== null) {
+            return $this->adminLayout('admin/import/import-wizard/result.php', 'Import Complete', 'import', [
+                'source'      => $source,
+                'source_name' => $this->sourceName($source),
+                'result'      => $report->result,
+                'not_saved'   => $notSaved,
+                'other_run'   => $current['other'],
+            ], '', $crumbs);
+        }
+
+        return $this->adminLayout('admin/import/import-wizard/run-status.php', 'Import Results', 'import', [
+            'source'      => $source,
+            'source_name' => $this->sourceName($source),
+            'outcome'     => $report?->outcome ?? '',
+            'error'       => $report !== null ? $report->error : $current['error'],
+            'state'       => $current['state'],
+            'not_saved'   => $notSaved,
+            'other_run'   => $current['other'],
+        ], '', $crumbs);
     }
 
     // -----------------------------------------------------------------------
@@ -1209,22 +1473,20 @@ final class ImportController extends AdminController
     // -----------------------------------------------------------------------
 
     /**
-     * Streams the import result as a plain-text download.
-     *
-     * Reads the stored ImportResult from session and calls toText() on it.
-     * If no result is available (session expired), redirects to the import index.
-     * Sends appropriate Content-Disposition and Content-Length headers.
+     * The session's current run's report (currentRun()) as a plain-text download
+     * (ImportReport::toText()). With no run, or a report that can't be read, it goes
+     * back to the import index.
      */
     public function downloadReport(Request $request, array $params): Response
     {
-        $session = $this->app->getSession();
-        $result  = $session->get(self::SESSION_RESULT);
+        $source  = $this->resolveSource($params);
+        $current = $source !== null ? $this->currentRun($source) : null;
 
-        if ($result === null) {
+        if ($current === null || $current['report'] === null) {
             return Response::redirect($this->app->getBaseUrl() . '/admin/import');
         }
 
-        return Response::download($result->toText(), 'luster-import-report.txt', 'text/plain; charset=UTF-8');
+        return Response::download($current['report']->toText($current['state']), 'luster-import-report.txt', 'text/plain; charset=UTF-8');
     }
 
     // -----------------------------------------------------------------------
@@ -1276,6 +1538,7 @@ final class ImportController extends AdminController
         $session->remove(self::SESSION_SCOPE);
         $session->remove(self::SESSION_ZIP_PATH);
         $session->remove(self::SESSION_RESULT);
+        $session->remove(self::SESSION_RUN);
 
         set_time_limit(0); // dump parsing + bulk inserts can be slow on large files
 
@@ -1620,6 +1883,8 @@ final class ImportController extends AdminController
         $session->remove(self::SESSION_CREDS);
         $session->remove(self::SESSION_SCOPE);
         $session->remove(self::SESSION_RESULT);
+        $session->remove(self::SESSION_RUN);
+        $session->remove(self::SESSION_RUN_AFTER);
         $session->remove(self::SESSION_ZIP_PATH);
         $this->cleanupDumpTables();
         $session->remove(self::SESSION_DUMP_PREFIX);

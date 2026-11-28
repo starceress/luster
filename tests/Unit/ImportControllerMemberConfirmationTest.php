@@ -264,8 +264,11 @@ final class ImportControllerMemberConfirmationTest extends TestCase
         self::assertStringEndsWith('/admin/import/enthusiast/preview', (string) $first->getRedirectUrl());
         self::assertStringContainsString('Check it and confirm again', (string) $_SESSION['lstr_flash_error'], 'still waiting to be shown');
 
+        // Only once: after that, /result shows this run, which imported nothing.
         $second = $controller->result($this->post([]), ['source' => 'enthusiast']);
-        self::assertStringEndsWith('/admin/import/enthusiast/connect', (string) $second->getRedirectUrl(), 'only once');
+        self::assertFalse($second->isRedirect(), 'only once');
+        self::assertStringContainsString('Nothing was imported', $second->getBody());
+        self::assertStringContainsString('Check it and confirm again', $second->getBody());
     }
 
     public function testAStaleReportIsNotShownInsteadOfGoingBack(): void

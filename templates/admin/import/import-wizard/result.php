@@ -13,6 +13,8 @@ $b       = rtrim(View::e($base_url), '/');
 $src     = View::e($source);
 $srcName = View::e($source_name);
 $hasErr  = $result->hasErrors();
+$notSaved = (string) ($not_saved ?? '');
+$otherRun = $other_run ?? null;
 ?>
 
 <div class="import-wizard">
@@ -41,6 +43,7 @@ $hasErr  = $result->hasErrors();
     <div class="wizard-step-label" data-step-sub="Results and summary">Done</div>
   </div>
 </div>
+<?php require __DIR__ . '/_report-not-saved.php'; ?>
 <!-- ──── RESULT BANNER ──────────────────────────────────────────────── -->
 <div class="card card--gradient">
   <div class="card-body" style="display:flex;align-items:center;gap:1.375rem;flex-wrap:wrap">

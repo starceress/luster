@@ -229,8 +229,13 @@ final class EnthusiastImportSource implements ImportSourceInterface, WritesMembe
         $this->runLockLost = false;
 
         // Decided before anything is written, and followed by every phase below. A yes
-        // from the Preview step that no longer matches stops here too.
-        $plan = $this->planFor($source, $target, $schema, $options);
+        // from the Preview step that no longer matches stops here too. A plan Luster
+        // can't make (its own listings unreadable) refuses with nothing written.
+        try {
+            $plan = $this->planFor($source, $target, $schema, $options);
+        } catch (ImportFailure $e) {
+            throw ImportRefused::from($e);
+        }
         if ($plan !== null) {
             $plan->applyConsent($options->memberConsent);
         } elseif ($options->memberConsent !== '') {
@@ -379,6 +384,7 @@ final class EnthusiastImportSource implements ImportSourceInterface, WritesMembe
             imageRows:     $imageRows,
             duration:      microtime(true) - $start,
             schemaVariant: $schema,
+            stop:          $stopped ? ImportResult::STOPPED : null,
         );
     }
 

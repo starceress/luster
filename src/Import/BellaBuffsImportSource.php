@@ -269,7 +269,13 @@ final class BellaBuffsImportSource implements ImportSourceInterface, WritesMembe
         $imageRows = [];
         $this->runLockLost = false;
 
-        [$fanlistingId, $dbtable] = $this->resolveTargetListing($target, $options->bbTargetListingId);
+        // A listing that isn't there (or has no usable member table) refuses with
+        // nothing written.
+        try {
+            [$fanlistingId, $dbtable] = $this->resolveTargetListing($target, $options->bbTargetListingId);
+        } catch (ImportFailure $e) {
+            throw ImportRefused::from($e);
+        }
 
         $migrator = $options->bbButtonsDir !== ''
             ? new ImageMigrator(dirname(__DIR__, 2) . '/public')
@@ -331,7 +337,8 @@ final class BellaBuffsImportSource implements ImportSourceInterface, WritesMembe
             $rows,
             $imageRows,
             microtime(true) - $startTime,
-            'bellabuffs_flatfile'
+            'bellabuffs_flatfile',
+            $stopped ? ImportResult::STOPPED : null,
         );
     }
 

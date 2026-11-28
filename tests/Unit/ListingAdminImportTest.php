@@ -1747,11 +1747,13 @@ final class ListingAdminImportTest extends TestCase
                 $post['_dump_table_prefix']   = $dumpTp;
                 $post['_dump_schema_variant'] = 'listing_admin_3x';
             }
-            $this->adapter()->run($src, $tgt, $this->makeOptions($post));
+            $result = $this->adapter()->run($src, $tgt, $this->makeOptions($post));
 
             $keyed = array_filter(array_keys($this->bridgeRefs($tgt)), static fn(string $k): bool => str_starts_with($k, 'listing-admin:'));
             $this->assertCount(1, $keyed);
             $keys[$dumpTp === '' ? 'live' : 'dump'] = reset($keyed);
+            // The report's header names the Source ID the import worked under.
+            $this->assertSame(['source_key' => $this->sourceKeyFor('http://example.com/fan/admin/', $laP)], $result->sourceInfo);
         }
 
         $this->assertSame($keys['live'], $keys['dump']);
@@ -2153,7 +2155,10 @@ final class ListingAdminImportTest extends TestCase
     {
         $rows = $result->rows;
         $last = end($rows);
-        return $last !== false && $last['type'] === 'Import stopped' ? (string) $last['errors'][0] : null;
+        $stopped = $last !== false && $last['type'] === 'Import stopped';
+        // The marker the import page saves as the run's outcome says the same.
+        self::assertSame($stopped, $result->stop === \Luster\Import\ImportResult::STOPPED, 'the result is marked stopped');
+        return $stopped ? (string) $last['errors'][0] : null;
     }
 
     /** What's left at an address: a reset link, a waiting request, a held one, a Collective Update link. */

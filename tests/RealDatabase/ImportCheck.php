@@ -17,7 +17,9 @@ use Luster\Import\FanaticallySourceKey;
 use Luster\Import\FanUpdateImportSource;
 use Luster\Import\ImportLocks;
 use Luster\Import\ImportOptions;
+use Luster\Import\ImportReport;
 use Luster\Import\ImportResult;
+use Luster\Import\ImportRuns;
 use Luster\Import\ImportSourceInterface;
 use Luster\Import\ListingAdminImportSource;
 use Luster\Import\SourceConnection;
@@ -60,6 +62,7 @@ final class ImportCheck
         self::fanaticallyOrigins($report, $server, $site);
         self::sourcePages($report, $server, $site);
         self::errorText($report, $server, $site);
+        self::importRuns($report, $server, $site);
         self::connectionPort($report, $server, $site);
 
         FreshInstallCheck::checkNothingWasLogged($report, $site);
@@ -2086,6 +2089,130 @@ final class ImportCheck
         } finally {
             ini_set('error_log', (string) $before);
             unlink($log);
+        }
+    }
+
+    /**
+     * Every import keeps its report (Phase 7, 7-2b), on a real server:
+     * - an SQL upload run through the real wizard pages writes its history row and
+     *   finalizes it, lets go of its lock, and the result page and download read it;
+     * - with a save left open on Luster's connection (a real InnoDB transaction holding
+     *   row locks), the row is finalized through a second connection, which neither
+     *   commits nor undoes that save; and it waits a few seconds at most when the row
+     *   itself is locked;
+     * - a report close to the 2 MB budget, with multibyte text, fits MEDIUMTEXT on a
+     *   strict session and reads back byte for byte.
+     */
+    private static function importRuns(Report $report, DatabaseServer $server, LusterSite $site): void
+    {
+        $label = 'Import history';
+        try {
+            // A small Enthusiast export: one listing and its two members.
+            $dump = (string) tempnam(sys_get_temp_dir(), 'luster-run-dump-');
+            file_put_contents($dump,
+                "CREATE TABLE `owned` (\n  `listingid` int(8) NOT NULL auto_increment,\n  `dbserver` varchar(255) NOT NULL default '',\n"
+                . "  `dbuser` varchar(255) NOT NULL default '',\n  `dbpassword` varchar(255) NOT NULL default '',\n"
+                . "  `dbdatabase` varchar(255) NOT NULL default '',\n  `dbtable` varchar(255) NOT NULL default '',\n"
+                . "  `title` varchar(255) default NULL,\n  `subject` varchar(255) NOT NULL default '',\n  `email` varchar(255) NOT NULL default '',\n"
+                . "  `url` varchar(255) default NULL,\n  `catid` varchar(255) NOT NULL default '0',\n  `additional` text,\n"
+                . "  `status` tinyint(1) NOT NULL default '2',\n  `opened` date default NULL,\n  PRIMARY KEY (`listingid`)\n) ENGINE=MyISAM DEFAULT CHARSET=latin1;\n"
+                . "INSERT INTO `owned` VALUES (1,'localhost','old_user','old_pass','old_db','RunFans','Run Moons','Run Moons','me@example.com',"
+                . "'https://example.com/run-moons/','0','',2,'2009-05-05');\n"
+                . "CREATE TABLE `category` (\n  `catid` int(5) NOT NULL auto_increment,\n  `catname` varchar(255) NOT NULL default '',\n"
+                . "  `parent` int(5) NOT NULL default '0',\n  PRIMARY KEY (`catid`)\n) ENGINE=MyISAM DEFAULT CHARSET=latin1;\n"
+                . "CREATE TABLE `RunFans` (\n  `email` varchar(64) NOT NULL default '',\n  `name` varchar(128) NOT NULL default '',\n"
+                . "  `country` varchar(128) NOT NULL default '',\n  `url` varchar(254) default NULL,\n  `pending` tinyint(1) NOT NULL default '0',\n"
+                . "  `password` varchar(255) NOT NULL default '',\n  `showemail` tinyint(1) NOT NULL default '1',\n  `showurl` tinyint(1) NOT NULL default '1',\n"
+                . "  `added` date default NULL,\n  PRIMARY KEY (`email`)\n) ENGINE=MyISAM DEFAULT CHARSET=latin1;\n"
+                . "INSERT INTO `RunFans` VALUES ('one@example.com','One','Canada','',0,'',1,1,'2009-05-05'),('two@example.com','Two','Canada','',0,'',1,1,'2009-05-05');\n"
+            );
+
+            $browser = $site->browser;
+            $browser->upload('/public/admin/import/enthusiast/connect', 'sql_dump', $dump, ['_conn_mode' => 'dump']);
+            unlink($dump);
+            $browser->post('/public/admin/import/enthusiast/options', ['conflict_strategy' => 'skip', 'import_owned_listings' => '1', 'import_members' => '1']);
+            $browser->get('/public/admin/import/enthusiast/preview');
+            $page = $browser->post('/public/admin/import/enthusiast/run');
+
+            $row   = $site->rows('SELECT * FROM lstr_import_runs ORDER BY id DESC LIMIT 1')[0] ?? null;
+            $saved = is_array($row) && is_string($row['report']) ? ImportReport::fromJson($row['report']) : null;
+            $report->check(
+                "{$label}: a run through the real pages writes its row and finalizes it",
+                $row !== null && $row['source'] === 'enthusiast' && in_array($row['outcome'], ['finished', 'errors'], true)
+                    && $row['finished_at'] !== null && (int) $row['admin_id'] > 0 && preg_match('/^[0-9a-f]{32}$/', (string) $row['lease']) === 1,
+                json_encode($row === null ? null : array_diff_key($row, ['report' => 1]))
+            );
+            $report->check(
+                "{$label}: its saved report reads back, names the upload by kind and holds no login",
+                $saved !== null && $saved->header['connection'] === 'sql_file' && $saved->result !== null
+                    && !str_contains((string) $row['report'], 'old_pass') && !str_contains((string) $row['report'], $server->user . '@'),
+                $saved === null ? 'unreadable' : $saved->toText()
+            );
+            $report->check(
+                "{$label}: the run let go of its lock",
+                glob($site->root . '/storage/cache/import_run_*.lock') === [],
+                implode(', ', glob($site->root . '/storage/cache/import_run_*.lock') ?: [])
+            );
+            $report->check("{$label}: the result page shows the saved run", $page->status === 200 && $page->contains('Import Complete'), $page->excerpt());
+            $download = $browser->get('/public/admin/import/enthusiast/report');
+            $report->check("{$label}: the download is the saved report", $download->contains('Read from: an SQL file you uploaded'), $download->excerpt());
+
+            // A save left open on Luster's own connection: a real transaction with a
+            // row lock in it, as an importer that couldn't undo a save leaves it.
+            $luster = $site->luster();
+            $runs   = new ImportRuns($luster, $site->root . '/storage/cache', static fn(): Database => $site->luster());
+            $header = ImportReport::header('enthusiast', 'Enthusiast', 1, 'check', 'live', [], 'skip', 'none', [], gmdate('Y-m-d\TH:i:s\Z'));
+            $run    = $runs->start(new ImportReport($header, ImportReport::RUNNING), 1);
+            $luster->pdo()->beginTransaction();
+            $luster->pdo()->exec("INSERT INTO lstr_activity_log (action, description) VALUES ('check.open', 'left open')");
+            $done = $runs->finish($run, new ImportReport($header, ImportReport::FAILED, null, 'It stopped.'));
+            $after = $site->rows('SELECT outcome FROM lstr_import_runs WHERE id = ?', [$run->id])[0]['outcome'] ?? null;
+            $leaked = (int) ($site->rows("SELECT COUNT(*) AS n FROM lstr_activity_log WHERE action = 'check.open'")[0]['n'] ?? -1);
+            $report->check(
+                "{$label}: with a save left open, a second connection finalizes the row and the save stays open, uncommitted",
+                $done['saved'] && $after === 'failed' && $luster->pdo()->inTransaction() && $leaked === 0,
+                json_encode(['saved' => $done['saved'], 'outcome' => $after, 'open' => $luster->pdo()->inTransaction(), 'visible' => $leaked])
+            );
+            $luster->pdo()->rollBack();
+
+            // The row itself locked by the open save: the second connection gives up
+            // after a few seconds instead of waiting on it.
+            $run = $runs->start(new ImportReport($header, ImportReport::RUNNING), 1);
+            $luster->pdo()->beginTransaction();
+            $lock = $luster->pdo()->prepare('SELECT id FROM lstr_import_runs WHERE id = ? FOR UPDATE');
+            $lock->execute([$run->id]);
+            $lock->fetchAll();
+            $began = microtime(true);
+            $done  = $runs->finish($run, new ImportReport($header, ImportReport::FAILED, null, 'It stopped.'));
+            $took  = microtime(true) - $began;
+            $luster->pdo()->rollBack();
+            $report->check(
+                "{$label}: a locked row makes the second connection give up within seconds, and the report goes to the session",
+                !$done['saved'] && $took < 20.0 && $done['json'] !== '',
+                sprintf('saved %s after %.1f s', $done['saved'] ? 'yes' : 'no', $took)
+            );
+
+            // Close to the budget, in multibyte text, on a strict session.
+            $strict = $site->luster();
+            $strict->pdo()->exec("SET SESSION sql_mode = 'STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION'");
+            $errors = array_map(static fn(int $i): string => "Café #{$i} 🌙 " . str_repeat('é', 200), range(1, 4000));
+            $big    = new ImportReport($header, ImportReport::ERRORS, new ImportResult(
+                [['type' => 'Members', 'imported' => 0, 'skipped' => 0, 'warnings' => [], 'errors' => $errors, 'skipped_items' => []]], [], 1.0, 'enthusiast_unprefixed',
+            ));
+            $json = $big->encode();
+            $repo = new \Luster\Repositories\ImportRunRepo($strict);
+            $id   = $repo->start('enthusiast', 1, '', (new ImportReport($header, ImportReport::RUNNING))->encode());
+            $ok   = $repo->finish($id, 'errors', '', $json);
+            $back = (string) ($site->rows('SELECT report FROM lstr_import_runs WHERE id = ?', [$id])[0]['report'] ?? '');
+            $read = ImportReport::fromJson($back)->result;
+            $report->check(
+                "{$label}: a report just under 2 MB in multibyte text fits MEDIUMTEXT on a strict session, byte for byte",
+                $ok && strlen($json) > ImportReport::BUDGET / 2 && strlen($json) <= ImportReport::BUDGET && $back === $json
+                    && $read !== null && count($read->rows[0]['errors']) + ($read->rows[0]['cut']['errors'] ?? 0) === 4000,
+                sprintf('%d bytes saved, %d read back', strlen($json), strlen($back))
+            );
+        } catch (\Throwable $e) {
+            $report->fail("{$label}: the checks ran", get_class($e) . ': ' . $e->getMessage());
         }
     }
 

@@ -72,9 +72,10 @@ trait EnthusiastImportFixture
         )");
     }
 
-    protected function targetDb(): TracingPdo
+    /** @param TracingPdo|null $pdo Where to make it (a test that needs a file gives one); in memory by default. */
+    protected function targetDb(?TracingPdo $pdo = null): TracingPdo
     {
-        $pdo = TracingPdo::memory();
+        $pdo ??= TracingPdo::memory();
         $this->addTargetTables($pdo);
         $pdo->exec("CREATE TABLE owned (
             listingid INTEGER PRIMARY KEY AUTOINCREMENT, dbtable TEXT NOT NULL DEFAULT '', title TEXT NOT NULL DEFAULT '',

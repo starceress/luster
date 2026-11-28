@@ -209,7 +209,11 @@ final class CodeSortImportSource implements ImportSourceInterface
         $imgRows = [];
 
         // Resolved before any writes so a bad Source ID can't leave a half-run import.
-        $csSource = $this->csSourceKey($source, $compP, $options);
+        try {
+            $csSource = $this->csSourceKey($source, $compP, $options);
+        } catch (ImportFailure $e) {
+            throw ImportRefused::from($e);
+        }
 
         // Build image migrator if needed
         $migrator  = $options->imageMode !== ''
@@ -310,6 +314,7 @@ final class CodeSortImportSource implements ImportSourceInterface
             imageRows:     $imgRows,
             duration:      microtime(true) - $start,
             schemaVariant: $options->schemaVariant !== '' ? $options->schemaVariant : $schema,
+            sourceInfo:    ['source_key' => (string) ($csSource['key'] ?? '')],
         );
     }
 

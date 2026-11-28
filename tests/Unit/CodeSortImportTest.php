@@ -286,12 +286,32 @@ final class CodeSortImportTest extends TestCase
         $this->assertSame(1, $codeRow['imported'], 'Code should be imported via direct ID match');
         $this->assertSame(0, $codeRow['skipped']);
         $this->assertSame([], $codeRow['errors']);
+        // The report's header names the Source ID the import worked under.
+        $this->assertSame(['source_key' => 'test-codes'], $result->sourceInfo);
 
         $stmt = $tgt->query('SELECT fanlisting_id, filename FROM lstr_codes');
         $row  = $stmt->fetch();
         $this->assertNotFalse($row);
         $this->assertSame(1, (int) $row['fanlisting_id']);
         $this->assertSame('heart50.png', $row['filename']);
+    }
+
+    public function testASourceIdLusterCantUseRefusesTheRunBeforeAnythingIsWritten(): void
+    {
+        $src = $this->makePdo();
+        $tgt = $this->makePdo();
+        $this->seedDefaultSource($src);
+        $this->seedTarget($tgt, listingId: 1);
+        $src->exec("INSERT INTO codes (code_fl, code_image, code_approved) VALUES (1, 'heart50.png', 'y')");
+
+        try {
+            $this->adapter()->run($src, $tgt, $this->makeOptions(['import_codes' => '1', 'cs_source_id' => 'Not Valid!']));
+            $this->fail('The run should refuse.');
+        } catch (\Luster\Import\ImportRefused $e) {
+            // The import page records it as refused: nothing was imported.
+            $this->assertSame(\Luster\Import\ListingAdminSourceKey::INVALID_ID_MESSAGE, $e->getMessage());
+        }
+        $this->assertSame(0, (int) $tgt->query('SELECT COUNT(*) FROM lstr_codes')->fetchColumn());
     }
 
     public function testDefaultLayoutWarnsForUnmatchedCodeFl(): void

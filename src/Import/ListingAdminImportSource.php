@@ -534,7 +534,11 @@ final class ListingAdminImportSource implements ImportSourceInterface, WritesMem
         $tp     = $options->tablePrefix;
         $laP    = $options->laTablePrefix;
         if ($laP !== '') {
-            self::assertValidPrefix($laP);
+            try {
+                self::assertValidPrefix($laP);
+            } catch (ImportFailure $e) {
+                throw ImportRefused::from($e);
+            }
         }
         $laReg  = self::registryTable($laP);
         $sp     = $tp . $laP;    // full source prefix for non-registry tables
@@ -546,11 +550,15 @@ final class ListingAdminImportSource implements ImportSourceInterface, WritesMem
         // Same check as the Options step and preview(), before anything is written.
         $missing = $this->missingTables($source, $options);
         if ($missing !== []) {
-            throw new ImportFailure(self::missingTablesMessage($missing, $laP));
+            throw new ImportRefused(self::missingTablesMessage($missing, $laP));
         }
 
         // Resolved before any writes so a bad or unclear Source ID can't leave a half-run import.
-        $laSource = $this->laSourceKey($source, $target, $sp, $options);
+        try {
+            $laSource = $this->laSourceKey($source, $target, $sp, $options);
+        } catch (ImportFailure $e) {
+            throw ImportRefused::from($e);
+        }
 
         // Detect Luster's target schema (owned vs enth_fanlistings)
         $targetSchema = $this->detectTargetSchema($target);
@@ -705,6 +713,8 @@ final class ListingAdminImportSource implements ImportSourceInterface, WritesMem
             imageRows:     $imageRows,
             duration:      microtime(true) - $start,
             schemaVariant: $schema,
+            stop:          $stopped ? ImportResult::STOPPED : null,
+            sourceInfo:    ['source_key' => (string) ($laSource['key'] ?? '')],
         );
     }
 

@@ -58,7 +58,8 @@ final class ListingAdminImportSourceTest extends TestCase
         $source = $this->makePdo();
         $target = $this->makePdo();
 
-        $this->expectException(\RuntimeException::class);
+        // Refused before anything was written: the import page says "Nothing was imported".
+        $this->expectException(\Luster\Import\ImportRefused::class);
         $this->expectExceptionMessage('Invalid table prefix');
 
         $this->adapter()->run($source, $target, $this->makeOptions([

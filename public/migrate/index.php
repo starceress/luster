@@ -3755,6 +3755,42 @@ try {
     $errors[] = 'Migration 116 &mdash; ' . htmlspecialchars($e->getMessage(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
 
+// --- Migration 117: every import keeps its report.
+// lstr_import_runs gets one row per import: written as `running` when it starts and
+// finalized when it ends (finished, errors, stopped, refused or failed), with its
+// report as JSON in `report` (Import\ImportReport, at most 2 MB). `lease` is the
+// token of the run's lock file, which tells "still running" from "didn't finish".
+// `coverage` (template imports) and `checks` (Compare, the checklist) are for later
+// parts of Phase 7. Until this has run, imports still work; their reports just
+// aren't kept. The number goes in last. Safe to run again.
+try {
+    $pdo->exec(
+        "CREATE TABLE IF NOT EXISTS `lstr_import_runs` (
+            `id`          INT UNSIGNED  NOT NULL AUTO_INCREMENT,
+            `source`      VARCHAR(50)   NOT NULL,
+            `source_key`  VARCHAR(50)   NOT NULL DEFAULT '',
+            `admin_id`    INT UNSIGNED  NOT NULL DEFAULT 0,
+            `started_at`  DATETIME      NOT NULL,
+            `finished_at` DATETIME      NULL,
+            `outcome`     VARCHAR(20)   NOT NULL DEFAULT 'running',
+            `report`      MEDIUMTEXT    NULL,
+            `coverage`    MEDIUMTEXT    NULL,
+            `checks`      MEDIUMTEXT    NULL,
+            `lease`       CHAR(32)      NOT NULL DEFAULT '',
+            PRIMARY KEY (`id`),
+            KEY `idx_import_runs_started` (`started_at`),
+            KEY `idx_import_runs_admin_source` (`admin_id`, `source`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+    );
+
+    if (!(int) $pdo->query('SELECT COUNT(*) FROM `lstr_migrations` WHERE migration_number = 117')->fetchColumn()) {
+        $pdo->exec('INSERT IGNORE INTO `lstr_migrations` (migration_number) VALUES (117)');
+        $done[] = 'Migration 117: every import keeps its report now.';
+    }
+} catch (PDOException $e) {
+    $errors[] = 'Migration 117 &mdash; ' . htmlspecialchars($e->getMessage(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+}
+
 // Build results HTML
 
 echo mig_page('Migration Results', 'Migration Results', 'All migrations have been processed.', mig_render_results($done, $errors), false, $migSelectedSkin);

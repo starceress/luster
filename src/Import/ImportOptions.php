@@ -317,6 +317,49 @@ final class ImportOptions
     }
 
     /**
+     * What was ticked, in words, for a saved report's header: only the steps this
+     * source's importer has (the others keep their defaults and mean nothing here),
+     * in the order its run() takes them.
+     *
+     * @return list<string>
+     */
+    public function pickedSteps(): array
+    {
+        $steps = match ($this->source) {
+            'enthusiast' => [
+                'Categories' => $this->importCategories, 'Owned listings' => $this->importOwnedListings,
+                'Affiliates' => $this->importAffiliates, 'Joined listings' => $this->importJoined,
+                'Members' => $this->importMembers, 'Listing settings' => $this->importSettings,
+                'Templates' => $this->importTemplates, 'Saved email templates' => $this->importSavedTemplates,
+            ],
+            'listing-admin' => [
+                'Categories' => $this->importCategories, 'Listings' => $this->importListings,
+                'Members' => $this->importMembers, 'Affiliates' => $this->importAffiliates,
+                'Joined listings' => $this->importJoined, 'Updates' => $this->importUpdates,
+                'Wishlist' => $this->importWishlist, 'KIM' => $this->importKim,
+                'Join rules' => $this->importRules, 'Codes' => $this->importCodes,
+            ],
+            'fanupdate' => ['Updates' => $this->importUpdates],
+            'codesort' => [
+                'Code categories' => $this->importCodeCategories, 'Code sizes' => $this->importCodeSizes,
+                'Code donors' => $this->importCodeDonors, 'Codes' => $this->importCodes,
+            ],
+            'bellabuffs' => [
+                'Approved members' => $this->bbImportApproved, 'Pending members' => $this->bbImportPending,
+                'Affiliates' => $this->bbImportAffiliates, 'Codes' => $this->bbImportCodes,
+            ],
+            default => [
+                'Categories' => $this->importCategories, 'Listings' => $this->importListings,
+                'Members' => $this->importMembers, 'Affiliates' => $this->importAffiliates,
+                'Codes' => $this->importCodes, 'Joined listings' => $this->importJoined,
+                'Wishlist' => $this->importWishlist, 'KIM (' . $this->fnKimStatus . ')' => $this->importKim,
+                'Adoption applications' => $this->fnImportAdoption, 'Site settings' => $this->fnImportSiteSettings,
+            ],
+        };
+        return array_keys(array_filter($steps));
+    }
+
+    /**
      * The Listing Admin table prefix from the Options step: the text field, or the
      * chosen install when several were found, or the typed one under "Something else".
      */

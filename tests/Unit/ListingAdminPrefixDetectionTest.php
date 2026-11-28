@@ -250,6 +250,23 @@ final class ListingAdminPrefixDetectionTest extends TestCase
         (new ListingAdminImportSource())->preview($src, $this->pdo(), $options);
     }
 
+    public function testRunRefusesMissingTablesBeforeWritingAnything(): void
+    {
+        $src = $this->pdo();
+        $tgt = $this->pdo();
+        $this->laInstall($src, 'trex_');
+        $options = $this->options($this->allSteps());
+
+        try {
+            (new ListingAdminImportSource())->run($src, $tgt, $options);
+            $this->fail('The run should refuse.');
+        } catch (\Luster\Import\ImportRefused $e) {
+            // The import page records it as refused: nothing was imported.
+            $this->assertStringStartsWith("Luster couldn't find these Listing Admin tables with no table prefix: ", $e->getMessage());
+        }
+        $this->assertSame([], $tgt->query("SELECT name FROM sqlite_master WHERE type='table'")->fetchAll());
+    }
+
     public function testTheUnprefixedMainLayoutStillWorks(): void
     {
         $src = $this->pdo();

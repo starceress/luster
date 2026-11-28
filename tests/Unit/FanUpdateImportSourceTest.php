@@ -232,12 +232,65 @@ final class FanUpdateImportSourceTest extends TestCase
         ]));
     }
 
+    /**
+     * A target that reads MySQL's null-safe `<=>` as SQLite's `IS`, so run() works
+     * here, and an entry titled 'Entry 2' that can't be saved.
+     */
+    private function runnableTarget(): PDO
+    {
+        $pdo = new class ('sqlite::memory:') extends PDO {
+            public function prepare(string $query, array $options = []): \PDOStatement|false
+            {
+                return parent::prepare(str_replace('<=>', 'IS', $query), $options);
+            }
+        };
+        $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        $pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
+        $pdo->sqliteCreateFunction('NOW', static fn(): string => date('Y-m-d H:i:s'));
+        $pdo->exec("CREATE TABLE owned (listingid INTEGER PRIMARY KEY, title TEXT NOT NULL DEFAULT '')");
+        $this->installNewsfeedAddon($pdo);
+        $pdo->exec("CREATE TRIGGER no_entry_2 BEFORE INSERT ON lstr_newsfeed WHEN NEW.title = 'Entry 2'
+                    BEGIN SELECT RAISE(ABORT, 'disk full on secret-host.example'); END");
+        return $pdo;
+    }
+
+    /** Its errors are a list of messages like every importer's, not a number (a saved report refuses a number). */
+    public function testRunListsEachEntryItCouldntSave(): void
+    {
+        $source = $this->makePdo();
+        $this->seedBlog($source, 3, 3);
+        $target = $this->runnableTarget();
+
+        $result = $this->adapter()->run($source, $target, $this->makeOptions());
+
+        $row = $result->rows[0];
+        $this->assertSame(2, $row['imported']);
+        $this->assertCount(1, $row['errors']);
+        $this->assertStringStartsWith("Blog entry #2 ('Entry 2') couldn't be saved: a database error", $row['errors'][0]);
+        $this->assertStringNotContainsString('secret-host', $row['errors'][0]);
+        $this->assertSame([], $row['skipped_items']);
+        $this->assertSame(1, $result->dataErrors());
+        $this->assertSame($row['errors'], \Luster\Import\ImportResult::fromArray($result->toArray())->rows[0]['errors'], 'a saved report keeps them');
+    }
+
+    public function testRunWithNothingWrongHasAnEmptyErrorList(): void
+    {
+        $source = $this->makePdo();
+        $this->seedBlog($source, 1, 1);
+
+        $result = $this->adapter()->run($source, $this->runnableTarget(), $this->makeOptions());
+
+        $this->assertSame([], $result->rows[0]['errors']);
+        $this->assertSame(0, $result->dataErrors());
+    }
+
     public function testRunRejectsFuPrefixWithIllegalCharacters(): void
     {
         $source = $this->makePdo();
         $target = $this->makePdo();
 
-        $this->expectException(\RuntimeException::class);
+        // Refused before anything was written: the import page says "Nothing was imported".
+        $this->expectException(\Luster\Import\ImportRefused::class);
         $this->expectExceptionMessage('Invalid table prefix');
 
         $this->adapter()->run($source, $target, $this->makeOptions([
