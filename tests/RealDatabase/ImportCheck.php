@@ -1065,6 +1065,8 @@ final class ImportCheck
      *  - One member table named two ways by two listings: where the server ignores
      *    capitals in table names it's one table, so a member the first brings is there
      *    when the second brings the same address; where it doesn't, they're two tables.
+     *  - Unit 7-4b, queued updates: two requests for one member (café@ and cafe@, in two
+     *    Fanatically listings going into one): the second finds the first waiting.
      */
     private static function previewWalkEdges(Report $report, DatabaseServer $server, LusterSite $site, \Closure $rowOf, \Closure $four): void
     {
@@ -1079,8 +1081,15 @@ final class ImportCheck
             (2, 'Edge Same', 'Edge Same', 'https://edges.example.com/same/', '   '),
             (3, 'Edge Empty', 'Edge Empty', 'https://edges.example.com/empty/', 'From Fanatically'),
             (4, 'Edge Alias One', 'Edge Alias One', 'https://edges.example.com/alias-one/', ''),
-            (5, 'Edge Alias Two', 'Edge Alias Two', 'https://edges.example.com/alias-two/', '')");
-        $source->exec("INSERT INTO `fanatic_members` (listing_id, name, email, country) VALUES (4, 'Same Fan', 'same@example.com', 'Peru'), (5, 'Same Fan', 'same@example.com', 'Peru')");
+            (5, 'Edge Alias Two', 'Edge Alias Two', 'https://edges.example.com/alias-two/', ''),
+            (6, 'Edge Cafe', 'Edge Cafe', 'https://edges.example.com/cafe/', ''),
+            (7, 'Edge Cafe Again', 'Edge Cafe Again', 'https://edges.example.com/cafe/', '')");
+        // Unit 7-4b: 6 and 7 go into one new Luster listing, where café@ and cafe@ are one
+        // member, and both ask for a change: the first is queued, the second finds it
+        // waiting (lstr_pending_updates.member_email compares them as one too).
+        $source->exec("INSERT INTO `fanatic_members` (listing_id, name, email, country, pending_update) VALUES
+            (4, 'Same Fan', 'same@example.com', 'Peru', '{\"name\":\"Alias\"}'), (5, 'Same Fan', 'same@example.com', 'Peru', NULL),
+            (6, 'Cafe Fan', 'café@example.com', 'Peru', '{\"name\":\"First\"}'), (7, 'Cafe Fan', 'cafe@example.com', 'Peru', '{\"name\":\"Second\"}')");
 
         $pdo        = $site->pdo();
         $ignoreCase = $server->capitalsRule() !== 0;
@@ -1095,6 +1104,7 @@ final class ImportCheck
         }
         $addListing  = $pdo->prepare("INSERT INTO owned (dbtable, title, subject, email, url, status, additional) VALUES (?, ?, ?, '', ?, 2, '')");
         $addSettings = $pdo->prepare('INSERT INTO lstr_fanlisting_settings (fanlisting_id, description) VALUES (?, ?)');
+        $listingIds  = []; // title => Luster listing
         foreach ([
             ['edge_spaces', 'Edge Spaces', 'https://edges.example.com/spaces/', '   '],
             ['edge_same', 'Edge Same', 'https://edges.example.com/same/', '   '],
@@ -1103,19 +1113,34 @@ final class ImportCheck
             ['edgealias', 'Edge Alias Two', 'https://edges.example.com/alias-two/', null],
         ] as [$table, $title, $url, $description]) {
             $addListing->execute([$table, $title, $title, $url]);
+            $listingIds[$title] = (int) $pdo->lastInsertId();
             if ($description !== null) {
-                $addSettings->execute([(int) $pdo->lastInsertId(), $description]);
+                $addSettings->execute([$listingIds[$title], $description]);
             }
         }
+        // Unit 7-4b: a request left at Edge Alias One for SAME@ (someone who was there
+        // before). Adding same@ clears it first, by member_email's own `=`, so same@'s own
+        // request is queued, not "another one is waiting".
+        $pdo->prepare("INSERT INTO lstr_pending_updates (fanlisting_id, member_email, changes) VALUES (?, 'SAME@example.com', '{\"name\":\"Before\"}')")
+            ->execute([$listingIds['Edge Alias One']]);
 
         $choices  = [
             'source' => 'fanatically', 'fn_table_prefix' => 'fanatic_', 'fn_source_id' => 'walk-edges',
             'import_listings' => '1', 'import_members' => '1',
         ];
         $expected = [
-            // Spaces and the empty one are filled in; the same spaces change nothing.
-            'skip'      => ['Owned Listings' => '[0,2,3,0]', 'Members' => $ignoreCase ? '[1,0,1,0]' : '[2,0,0,0]'],
-            'overwrite' => ['Owned Listings' => '[0,5,0,0]', 'Members' => '[0,2,0,0]'],
+            // Spaces and the empty one are filled in; the same spaces change nothing. The
+            // café listing is new, and its second Fanatically listing takes nothing of its own.
+            'skip'      => [
+                'Owned Listings'         => '[1,2,4,0]',
+                'Members'                => $ignoreCase ? '[2,0,2,0]' : '[3,0,1,0]',
+                'Pending Member Updates' => '[2,0,0,1]',
+            ],
+            'overwrite' => [
+                'Owned Listings'         => '[0,6,1,0]',
+                'Members'                => '[0,4,0,0]',
+                'Pending Member Updates' => '[0,0,2,1]', // the first two still waiting, the third still finds its one
+            ],
         ];
         $rule = $ignoreCase ? 'capitals ignored in table names' : 'capitals count in table names';
         foreach ($expected as $strategy => $numbers) {

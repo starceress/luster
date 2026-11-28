@@ -444,6 +444,230 @@ final class FanaticallyPreviewMatchesRunTest extends TestCase
     }
 
     // -----------------------------------------------------------------------
+    // Queued updates (unit 7-4b)
+    // -----------------------------------------------------------------------
+
+    /**
+     * Moon's members with queued requests of every kind Run tells apart, a member of a
+     * listing Fanatically doesn't have who asks too, and one with no address.
+     */
+    private function askingSite(): PDO
+    {
+        $src = $this->site();
+        $ask = $src->prepare('UPDATE members SET pending_update = :pu WHERE id = :id');
+        foreach ([
+            1 => '{"name":"New Name"}',                                // a@: queued
+            2 => '{}',                                                // A@ (a@ again): nothing to keep
+            3 => '{"name":"Nobody"}',                                 // no address
+            4 => '{"name":"B","password_hash":"$2y$10$secret"}', // b@: queued, its new password left out
+            5 => '{not json',                                         // Sun's a@: can't be read
+            6 => '{"password_hash":"$2y$10$onlythis"}',              // c@: only a password
+            7 => '{"name":"Far"}',                                    // z@: listing not imported
+        ] as $id => $json) {
+            $ask->execute(['pu' => $json, 'id' => $id]);
+        }
+        return $src;
+    }
+
+    /** The numbers in a row's notes, by what they count, so the Preview's ("won't") and Run's ("weren't") can be compared. */
+    private static function countedNotes(array $row): array
+    {
+        $counts = [];
+        foreach ($row['warnings'] as $note) {
+            if (preg_match('/^(\d+) request\(s\) (?:were|also|only|couldn|can|had|have)/', $note, $m) === 1) {
+                $kind          = match (true) {
+                    str_contains($note, 'approved or rejected') => 'handled',
+                    str_contains($note, 'also ask')            => 'without_password',
+                    str_contains($note, 'only change')         => 'password',
+                    str_contains($note, 'read')                => 'unreadable',
+                    default                                    => 'empty',
+                };
+                $counts[$kind] = (int) $m[1];
+            }
+        }
+        ksort($counts);
+        return $counts;
+    }
+
+    #[DataProvider('strategyProvider')]
+    public function testQueuedUpdatesOnAFirstImport(string $strategy): void
+    {
+        [$preview, $result] = $this->previewThenRun($this->askingSite(), $this->makeOwnedTarget(), self::choices($strategy));
+
+        $this->assertPreviewIsRun($preview, $result, ['Owned Listings', 'Members', 'Pending Member Updates']);
+        $p = self::previewRowOf($preview, 'Pending Member Updates');
+        self::assertSame(['empty' => 1, 'password' => 1, 'unreadable' => 1, 'without_password' => 1], self::countedNotes($p));
+        self::assertSame(self::countedNotes($this->resultRow($result, 'Pending Member Updates')), self::countedNotes($p), 'Counted as Run counts them');
+        self::assertSame(2, $p['created'], "a@'s and b@'s");
+    }
+
+    #[DataProvider('strategyProvider')]
+    public function testARequestLusterAlreadyHandledIsntQueuedAgain(string $strategy): void
+    {
+        $src = $this->askingSite();
+        $tgt = $this->makeOwnedTarget();
+        $this->runImport($src, $tgt, $this->options(self::choices('skip')));
+        $tgt->exec('DELETE FROM lstr_pending_updates'); // approved or rejected in Luster
+
+        [$preview, $result] = $this->previewThenRun($src, $tgt, self::choices($strategy));
+
+        $this->assertPreviewIsRun($preview, $result, ['Members', 'Pending Member Updates']);
+        $p = self::previewRowOf($preview, 'Pending Member Updates');
+        self::assertSame(2, self::countedNotes($p)['handled'] ?? 0, "a@'s and b@'s");
+        self::assertSame(0, $p['created']);
+    }
+
+    #[DataProvider('strategyProvider')]
+    public function testARequestStillWaitingAndOneChangedSince(string $strategy): void
+    {
+        $src = $this->askingSite();
+        $tgt = $this->makeOwnedTarget();
+        $this->runImport($src, $tgt, $this->options(self::choices('skip')));
+
+        [$preview, $result] = $this->previewThenRun($src, $tgt, self::choices($strategy));
+        $this->assertPreviewIsRun($preview, $result, ['Members', 'Pending Member Updates']);
+        self::assertSame(2, self::previewRowOf($preview, 'Pending Member Updates')['unchanged'], 'The same requests (a@ and b@), still waiting');
+
+        $src->exec("UPDATE members SET pending_update = '{\"name\":\"Newer Name\"}' WHERE id = 1");
+        [$preview, $result] = $this->previewThenRun($src, $tgt, self::choices($strategy));
+        $this->assertPreviewIsRun($preview, $result, ['Members', 'Pending Member Updates']);
+        self::assertSame($strategy === 'skip' ? 0 : 1, self::previewRowOf($preview, 'Pending Member Updates')['updated'], 'Overwrite updates it; Skip leaves it');
+    }
+
+    #[DataProvider('strategyProvider')]
+    public function testARequestHeldInLusterOrAFansOwnRequestIsLeftAlone(string $strategy): void
+    {
+        $src = $this->askingSite();
+        $tgt = $this->makeOwnedTarget();
+        $this->runImport($src, $tgt, $this->options(self::choices('skip')));
+        $tgt->exec("UPDATE lstr_pending_updates SET review_state = '" . \Luster\Repositories\PendingUpdateRepo::ADDRESS_MOVED . "'");
+        $src->exec("UPDATE members SET pending_update = '{\"name\":\"Newer Name\"}' WHERE id = 1");
+        // Sun's c@ asked in Luster themselves, and now asks in Fanatically too.
+        $sun = (int) $tgt->query("SELECT listingid FROM owned WHERE title = 'Sun'")->fetchColumn();
+        $tgt->exec("INSERT INTO lstr_pending_updates (fanlisting_id, member_email, changes) VALUES ({$sun}, 'c@fans.test', '{\"name\":\"Mine\"}')");
+        $src->exec("UPDATE members SET pending_update = '{\"name\":\"Theirs\"}' WHERE id = 6");
+
+        [$preview, $result] = $this->previewThenRun($src, $tgt, self::choices($strategy));
+
+        $this->assertPreviewIsRun($preview, $result, ['Members', 'Pending Member Updates']);
+        $reasons = array_column(self::previewRowOf($preview, 'Pending Member Updates')['skipped_items'], 'reason');
+        self::assertContains('The request this import queued before is held for you to look at in Luster, so it was left alone.', $reasons);
+        self::assertContains("Another request for this member is already waiting in Luster, so this one wasn't queued. Approve or reject that one, then import again.", $reasons);
+    }
+
+    #[DataProvider('strategyProvider')]
+    public function testTwoFanaticallyListingsAskingForOneLusterMember(string $strategy): void
+    {
+        // Moon and Moon again go into one Luster listing, and both have a@ asking for a
+        // change: the first is queued, and the second finds it waiting.
+        $src = $this->askingSite();
+        $this->addSourceListing($src, 3, 'Moon again', self::MOON);
+        $this->addSourceMember($src, 3, 'a@fans.test', true, null, '{"name":"From the other one"}');
+
+        [$preview, $result] = $this->previewThenRun($src, $this->makeOwnedTarget(), self::choices($strategy));
+
+        $this->assertPreviewIsRun($preview, $result, ['Members', 'Pending Member Updates']);
+        $pending = self::previewRowOf($preview, 'Pending Member Updates');
+        self::assertSame(2, $pending['created'], "a@'s first request and b@'s");
+        self::assertContains(
+            ['label' => 'a@fans.test', 'reason' => "Another request for this member is already waiting in Luster, so this one wasn't queued. Approve or reject that one, then import again."],
+            $pending['skipped_items'],
+        );
+    }
+
+    /**
+     * Moon in Luster with an empty member table, and a@ coming over from Fanatically
+     * with a request (a new password too). Adding a@ clears what was left at that
+     * address first (PendingUpdateRepo::deleteStale()), before the requests are read.
+     */
+    private function clearingCase(PDO $tgt): PDO
+    {
+        $moon = self::lusterListing($tgt, 'Moon', self::MOON, 'moon_fl');
+        self::memberTable($tgt, 'moon_fl', []);
+        $src = $this->makeSource();
+        $this->addSourceListing($src, 1, 'Moon', self::MOON);
+        $this->addSourceMember($src, 1, 'a@fans.test', true, null, '{"name":"New Name","password_hash":"$2y$10$secret"}');
+        self::assertSame(1, $moon);
+        return $src;
+    }
+
+    #[DataProvider('strategyProvider')]
+    public function testARequestLeftAtAnAddressIsClearedBeforeTheNewMembersOwnIsQueued(string $strategy): void
+    {
+        $tgt = $this->makeOwnedTarget();
+        $src = $this->clearingCase($tgt);
+        $tgt->exec("INSERT INTO lstr_pending_updates (fanlisting_id, member_email, changes) VALUES (1, 'a@fans.test', '{\"name\":\"Someone before\"}')");
+
+        [$preview, $result] = $this->previewThenRun($src, $tgt, self::choices($strategy));
+
+        $this->assertPreviewIsRun($preview, $result, ['Members', 'Pending Member Updates']);
+        $p = self::previewRowOf($preview, 'Pending Member Updates');
+        self::assertSame(['created' => 1, 'updated' => 0, 'unchanged' => 0, 'not_imported' => 0], self::fourOf($p));
+        self::assertSame(['without_password' => 1], self::countedNotes($p));
+        self::assertSame(self::countedNotes($this->resultRow($result, 'Pending Member Updates')), self::countedNotes($p));
+    }
+
+    #[DataProvider('strategyProvider')]
+    public function testThisSitesOwnRequestGoesWithTheAddressToo(string $strategy): void
+    {
+        // Imported once, then a@ was removed from Moon in Luster, leaving their request.
+        // Coming back clears it, and its history says it was handled.
+        $tgt = $this->makeOwnedTarget();
+        $src = $this->clearingCase($tgt);
+        $this->runImport($src, $tgt, $this->options(self::choices('skip')));
+        $tgt->exec("DELETE FROM moon_fl WHERE email = 'a@fans.test'");
+        self::assertSame(1, (int) $tgt->query('SELECT COUNT(*) FROM lstr_pending_updates WHERE import_ref IS NOT NULL')->fetchColumn());
+
+        [$preview, $result] = $this->previewThenRun($src, $tgt, self::choices($strategy));
+
+        $this->assertPreviewIsRun($preview, $result, ['Members', 'Pending Member Updates']);
+        $p = self::previewRowOf($preview, 'Pending Member Updates');
+        self::assertSame(1, $p['unchanged']);
+        self::assertSame(1, self::countedNotes($p)['handled'] ?? 0);
+    }
+
+    #[DataProvider('strategyProvider')]
+    public function testAHeldRequestStaysThroughTheClear(string $strategy): void
+    {
+        $tgt = $this->makeOwnedTarget();
+        $src = $this->clearingCase($tgt);
+        $tgt->prepare("INSERT INTO lstr_pending_updates (fanlisting_id, member_email, changes, review_state) VALUES (1, 'a@fans.test', '{\"name\":\"Held\"}', ?)")
+            ->execute([\Luster\Repositories\PendingUpdateRepo::MAY_BE_OTHER_MEMBER]);
+
+        [$preview, $result] = $this->previewThenRun($src, $tgt, self::choices($strategy));
+
+        $this->assertPreviewIsRun($preview, $result, ['Members', 'Pending Member Updates']);
+        self::assertSame(1, self::previewRowOf($preview, 'Pending Member Updates')['not_imported'], 'It still waits, so the new one is left alone');
+    }
+
+    public function testWithoutMigration115NoRequestIsImported(): void
+    {
+        $tgt = $this->makeOwnedTarget();
+        $tgt->exec('DROP TABLE lstr_pending_updates');
+        $tgt->exec('CREATE TABLE lstr_pending_updates (id INTEGER PRIMARY KEY AUTOINCREMENT, fanlisting_id INTEGER NOT NULL,
+            member_email TEXT NOT NULL COLLATE NOCASE, changes TEXT NOT NULL, submitted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, review_state TEXT NULL)');
+
+        [$preview, $result] = $this->previewThenRun($this->askingSite(), $tgt, self::choices('skip'));
+
+        $this->assertPreviewIsRun($preview, $result, ['Pending Member Updates']);
+        $p = self::previewRowOf($preview, 'Pending Member Updates');
+        self::assertSame(7, $p['not_imported']);
+        self::assertSomeWarningContains($p['warnings'], 'Luster needs Migration 115');
+    }
+
+    public function testQueuedUpdatesWaitForTheMembersRow(): void
+    {
+        // Without a connection of its own, Members can't be worked out, and neither can
+        // the requests, which need to know who's in each table by then.
+        $tgt     = $this->makeOwnedTarget();
+        $preview = (new FanaticallyImportSource())->preview($this->askingSite(), $tgt, $this->options(self::choices('skip')));
+
+        $pending = self::previewRowOf($preview, 'Pending Member Updates');
+        self::assertTrue($pending['unread'] ?? false);
+        self::assertSomeWarningContains($pending['warnings'], "Couldn't check — Luster couldn't work out the Members row, which this one depends on");
+    }
+
+    // -----------------------------------------------------------------------
     // Never a guess
     // -----------------------------------------------------------------------
 

@@ -495,7 +495,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         // A count that can't be read is null, and its note says so instead of
         // leaving the note out (which would read as "there are none").
         $pendingUpdateCount = 0;
-        if ($caps['has_pending_update']) {
+        if ($caps['has_pending_update'] && !$options->importMembers) {
             $pendingUpdateCount = self::previewCount($source, "SELECT COUNT(*) FROM `{$p}members` WHERE pending_update IS NOT NULL AND pending_update != ''");
         }
         if (!$options->importMembers) {
@@ -681,37 +681,28 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             }
         }
         if ($options->importMembers) {
-            $memberWalk     = $this->walkMembers($source, $target, $options, $p, $plan);
-            $memberWarnings = ['Members are stored centrally in Fanatically and will be split into per-listing tables in Luster.'];
-            if ($memberWalk['unread'] === '' && $memberWalk['dropped'] > 0) {
-                $memberWarnings[] = "{$memberWalk['dropped']} custom field value(s) won't be imported because their listing in Luster has no matching field. "
-                    . "(A listing that's already in Luster keeps its own fields when you pick Skip.)";
-            }
-            if ($memberWalk['unread'] === '' && $memberWalk['noListings'] && $memberWalk['found'] > 0) {
-                $memberWarnings[] = "None of them would be imported, because no listing they belong to is imported.";
-            }
-            $rows[] = self::walkedRow('Members', $memberWalk, $memberWarnings);
-            if ($pendingUpdateCount === null) {
-                $rows[] = [
-                    'type'     => 'Pending Member Updates',
-                    'found'    => 0,
-                    'import'   => 0,
-                    'skip'     => 0,
-                    'unread'   => true,
-                    'warnings' => [self::unreadNote('count the queued update requests (pending_update) in your members', self::UNREAD_ROW)],
-                ];
-            } elseif ($caps['has_pending_update'] && $pendingUpdateCount > 0) {
-                $rows[] = [
-                    'type'     => 'Pending Member Updates',
-                    'found'    => $pendingUpdateCount,
-                    'import'   => $pendingUpdateCount,
-                    'skip'     => 0,
-                    'warnings' => [
-                        'Queued update requests will be migrated to the pending updates queue.',
-                        "Each one is queued once: a request Luster already approved or rejected isn't queued again.",
-                        "Luster never queues a password change, so a new password in a request is left out (those members keep their current one), and a request that only changes a password isn't imported.",
-                    ],
-                ];
+            // The Members step opens the walk's matcher, and the queued updates read what
+            // it added, so it's closed after both, whatever happens in between.
+            try {
+                $memberWalk     = $this->walkMembers($source, $target, $options, $p, $plan);
+                $memberWarnings = ['Members are stored centrally in Fanatically and will be split into per-listing tables in Luster.'];
+                if ($memberWalk['unread'] === '' && $memberWalk['dropped'] > 0) {
+                    $memberWarnings[] = "{$memberWalk['dropped']} custom field value(s) won't be imported because their listing in Luster has no matching field. "
+                        . "(A listing that's already in Luster keeps its own fields when you pick Skip.)";
+                }
+                if ($memberWalk['unread'] === '' && $memberWalk['noListings'] && $memberWalk['found'] > 0) {
+                    $memberWarnings[] = "None of them would be imported, because no listing they belong to is imported.";
+                }
+                $rows[] = self::walkedRow('Members', $memberWalk, $memberWarnings);
+
+                if ($caps['has_pending_update']) {
+                    $pendingWalk = $this->walkPendingUpdates($source, $target, $options, $p, $plan);
+                    if ($pendingWalk['unread'] !== '' || $pendingWalk['found'] > 0) {
+                        $rows[] = self::walkedRow('Pending Member Updates', $pendingWalk, self::pendingPreviewNotes($pendingWalk));
+                    }
+                }
+            } finally {
+                $plan->close();
             }
         }
         if ($options->importAffiliates) {
@@ -1270,15 +1261,19 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
      * twice is new the first time and unchanged or updated after, as in Run.
      *
      * When no listing is imported Run doesn't read members at all; then they're all
-     * counted as not imported ('noListings'). Fills $plan->members and ->membersBound.
+     * counted as not imported ('noListings'). Fills $plan->membersBound, opens
+     * $plan->matcher (left open for the queued updates; the Preview closes it), and
+     * says in ->membersUnread why it couldn't be worked out.
      *
      * @return array{unread: string, found: int, counts: array<string,int>, items: list<array{label: string, reason: string}>, dropped: int, noListings: bool}
      */
     private function walkMembers(PDO $source, PDO $target, ImportOptions $options, string $p, FanaticallyRunPlan $plan): array
     {
-        $unread = static fn(string $what): array => [
-            'unread' => $what, 'found' => 0, 'counts' => [], 'items' => [], 'dropped' => 0, 'noListings' => false,
-        ];
+        // The queued updates depend on this step, so why it stopped is kept for them.
+        $unread = static function (string $what) use ($plan): array {
+            $plan->membersUnread = $what;
+            return ['unread' => $what, 'found' => 0, 'counts' => [], 'items' => [], 'dropped' => 0, 'noListings' => false];
+        };
         if ($plan->storageUnread !== '') {
             return $unread($plan->storageUnread);
         }
@@ -1316,82 +1311,323 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         [, , $isOwned] = $this->targetRegistryInfo($this->detectTargetSchema($target));
         $overwrite     = $options->conflictStrategy !== 'skip';
         $listingTitles = $this->listingTitlesOnce($source, $p);
-        $tableExists   = []; // member table => whether it's there before the import
-        foreach ($plan->memberStorage as $entry) {
-            if ($entry['usable']) {
-                $tableExists[(string) $entry['table']] = (bool) $entry['exists'];
-            }
-        }
 
-        $matcher = new AddressMatcher($own);
-        $read    = 0;
-        $tally   = ['created' => 0, 'updated' => 0, 'unchanged' => 0];
-        $items   = [];
-        $dropped = 0;
-        try {
-            $lastId = null;
-            while ($bound['upTo'] !== null) {
+        // Kept open for the queued updates after this; the Preview closes it (FanaticallyRunPlan::close()).
+        $matcher       = new AddressMatcher($own);
+        $plan->matcher = $matcher;
+        $read          = 0;
+        $tally         = ['created' => 0, 'updated' => 0, 'unchanged' => 0];
+        $items         = [];
+        $dropped       = 0;
+        $lastId        = null;
+        while ($bound['upTo'] !== null) {
+            try {
+                $chunk = self::sourcePage($source, "{$p}members", $lastId, $bound['upTo']);
+            } catch (\Throwable) {
+                return $unread('read your Fanatically members');
+            }
+            $read += count($chunk);
+            if ($chunk !== []) {
+                $lastId = (int) $chunk[array_key_last($chunk)]['id'];
+            }
+
+            foreach ($chunk as $mem) {
+                $member = $this->memberDecision($mem, $plan->listingIdMap, $plan->memberStorage, $isOwned, $overwrite, $listingTitles);
+                if (isset($member['skip'])) {
+                    $items[] = $member['skip'];
+                    continue;
+                }
+
+                $table = $member['table'];
                 try {
-                    $chunk = self::sourcePage($source, "{$p}members", $lastId, $bound['upTo']);
-                } catch (\Throwable) {
-                    return $unread('read your Fanatically members');
-                }
-                $read += count($chunk);
-                if ($chunk !== []) {
-                    $lastId = (int) $chunk[array_key_last($chunk)]['id'];
+                    $this->trackMemberTable($plan, $table);
+                    $there = $matcher->has($table, $member['email']);
+                } catch (\Throwable $e) {
+                    return $unread("compare your members' addresses with the ones in {$table} (" . ImportError::detail($e) . ')');
                 }
 
-                foreach ($chunk as $mem) {
-                    $memberId = (int) ($mem['id'] ?? 0);
-                    $member   = $this->memberDecision($mem, $plan->listingIdMap, $plan->memberStorage, $isOwned, $overwrite, $listingTitles);
-                    if (isset($member['skip'])) {
-                        $items[]                   = $member['skip'];
-                        $plan->members[$memberId] = 'not_imported';
-                        continue;
-                    }
-
-                    $table = $member['table'];
+                if ($there) {
+                    $outcome = $overwrite ? 'updated' : 'unchanged';
+                } else {
+                    $outcome = 'created';
+                    // Run clears the address before it adds them: the queued updates step reads that.
+                    $plan->addedMembers[] = [$member['listing'], $member['email']];
                     try {
-                        if (!$matcher->tracks($table)) {
-                            if ($tableExists[$table] ?? false) {
-                                $matcher->track($table);
-                            } else {
-                                $matcher->trackNew($table, self::NEW_MEMBER_EMAIL_TYPE, self::NEW_MEMBER_EMAIL_LENGTH,
-                                    self::NEW_MEMBER_TABLE_CHARSET, self::NEW_MEMBER_TABLE_COLLATION);
-                            }
-                        }
-                        $there = $matcher->has($table, $member['email']);
-                    } catch (\Throwable $e) {
-                        return $unread("compare your members' addresses with the ones in {$table} (" . ImportError::detail($e) . ')');
-                    }
-
-                    if ($there) {
-                        $outcome = $overwrite ? 'updated' : 'unchanged';
-                    } else {
-                        $outcome = 'created';
-                        try {
-                            $matcher->add($table, $member['email']);
-                        } catch (\Throwable) {
-                            // Run's own save of this address would fail the same way, and
-                            // then the next one with it isn't found there either.
-                        }
-                    }
-                    $tally[$outcome]++;
-                    $plan->members[$memberId] = $outcome;
-                    if ($outcome !== 'unchanged') {
-                        $dropped += $member['dropped'];
+                        $matcher->add($table, $member['email']);
+                    } catch (\Throwable) {
+                        // Run's own save of this address would fail the same way, and
+                        // then the next one with it isn't found there either.
                     }
                 }
-
-                if (count($chunk) < self::CHUNK) {
-                    break;
+                $tally[$outcome]++;
+                if ($outcome !== 'unchanged') {
+                    $dropped += $member['dropped'];
                 }
             }
-        } finally {
-            $matcher->close();
+
+            if (count($chunk) < self::CHUNK) {
+                break;
+            }
         }
 
         return ['unread' => '', 'found' => $read, 'counts' => $tally, 'items' => $items, 'dropped' => $dropped, 'noListings' => false];
+    }
+
+    /**
+     * Starts matching a member table's addresses the way it will be when Run gets there
+     * (AddressMatcher): its own email column when it's there now, or the one a table
+     * the import creates gets (createMemberTable()).
+     *
+     * @throws \Throwable When its column can't be read or the temporary table can't be made.
+     */
+    private function trackMemberTable(FanaticallyRunPlan $plan, string $table): void
+    {
+        $matcher = $plan->matcher;
+        if ($matcher === null) {
+            throw new \LogicException('The Members step opens the matcher first.');
+        }
+        if ($matcher->tracks($table)) {
+            return;
+        }
+        $exists = false;
+        foreach ($plan->memberStorage as $entry) {
+            if ($entry['usable'] && (string) $entry['table'] === $table) {
+                $exists = (bool) $entry['exists'];
+                break;
+            }
+        }
+        if ($exists) {
+            $matcher->track($table);
+        } else {
+            $matcher->trackNew($table, self::NEW_MEMBER_EMAIL_TYPE, self::NEW_MEMBER_EMAIL_LENGTH,
+                self::NEW_MEMBER_TABLE_CHARSET, self::NEW_MEMBER_TABLE_COLLATION);
+        }
+    }
+
+    /**
+     * The walk's queued updates step: runPendingUpdates() and queueOneRequest() without
+     * the saves. The same requests (up to the members' bound) and the same checks in the
+     * same order, against Luster as it would be by then:
+     *  - its listing isn't imported, its member table can't be used, no member ID, no
+     *    address: listed with Run's reasons;
+     *  - what it asks for (queuedChanges(), through the walk's member storage): one with
+     *    nothing Luster can keep, only a new password, or that can't be read is counted
+     *    in the notes, as Run counts it;
+     *  - the member has to be at that address in that table by then: Luster's members
+     *    plus the ones the walk added (AddressMatcher);
+     *  - then queueDecision() with this site's request and its history as Luster has
+     *    them now, and the other requests waiting for that member: Luster's own (Run's
+     *    query), plus any this walk has queued already for that listing and address,
+     *    compared the way lstr_pending_updates.member_email compares them.
+     * A busy address and a save that fails are only known while saving.
+     *
+     * When no listing is imported Run has no step at all; then every request is counted
+     * as not imported ('noListings'). Without Migration 115's import_ref Run stops the
+     * step ('migration'), so none are imported either.
+     *
+     * @return array{unread: string, found: int, counts: array<string,int>, items: list<array{label: string, reason: string}>, notes: array<string,int>, noListings: bool, migration: bool}
+     */
+    private function walkPendingUpdates(PDO $source, PDO $target, ImportOptions $options, string $p, FanaticallyRunPlan $plan): array
+    {
+        $notes  = ['handled' => 0, 'without_password' => 0, 'password' => 0, 'unreadable' => 0, 'empty' => 0];
+        $result = static fn(int $found, array $counts = [], array $items = [], array $notes = [], bool $noListings = false, bool $migration = false): array => [
+            'unread' => '', 'found' => $found, 'counts' => $counts, 'items' => $items, 'notes' => $notes, 'noListings' => $noListings, 'migration' => $migration,
+        ];
+        $unread = static fn(string $what): array => [
+            'unread' => $what, 'found' => 0, 'counts' => [], 'items' => [], 'notes' => [], 'noListings' => false, 'migration' => false,
+        ];
+
+        if ($plan->membersUnread !== '') {
+            return $unread('work out the Members row, which this one depends on');
+        }
+        $bound = $plan->membersBound;
+        if ($bound === null || $bound['upTo'] === null) {
+            return $result(0); // no members when the Members step began
+        }
+
+        try {
+            $st = $source->prepare(
+                "SELECT id, listing_id, email, pending_update FROM `{$p}members` WHERE pending_update IS NOT NULL AND pending_update != '' AND id <= :upTo ORDER BY id ASC"
+            );
+            $st->bindValue(':upTo', $bound['upTo'], PDO::PARAM_INT);
+            $st->execute();
+            $requests = $st->fetchAll(PDO::FETCH_ASSOC);
+        } catch (\Throwable) {
+            return $unread('count the queued update requests (pending_update) in your members');
+        }
+        if ($requests === []) {
+            return $result(0);
+        }
+        if ($plan->listingIdMap === []) {
+            return $result(count($requests), [], [], [], true);
+        }
+        try {
+            $hasRef = $this->tableHasColumn($target, 'lstr_pending_updates', 'import_ref', true);
+        } catch (\Throwable) {
+            return $unread('check how it keeps track of imported requests');
+        }
+        if (!$hasRef) {
+            return $result(count($requests), [], [], [], false, true);
+        }
+        $matcher = $plan->matcher;
+        if ($matcher === null) {
+            return $unread(self::NO_OWN_CONNECTION);
+        }
+
+        [, , $isOwned] = $this->targetRegistryInfo($this->detectTargetSchema($target));
+        $records       = new ImportRecordRepo($target);
+        $tally         = ['created' => 0, 'updated' => 0, 'unchanged' => 0];
+        $items         = [];
+        try {
+            $matcher->trackScoped('queued', 'lstr_pending_updates', 'member_email');
+            // What the Members step cleared: every address it added a member at, where Run
+            // deleted the requests that weren't held (PendingUpdateRepo::deleteStale(), by
+            // member_email's own `=`). Only Luster's own listings can have any.
+            $matcher->trackScoped('cleared', 'lstr_pending_updates', 'member_email');
+            foreach ($plan->addedMembers as [$addedTo, $addedEmail]) {
+                if ($addedTo > 0) {
+                    $matcher->addIn('cleared', $addedTo, $addedEmail);
+                }
+            }
+            // Without review_state nothing can be held, so a clear took every request there.
+            $canHold = $this->tableHasColumn($target, 'lstr_pending_updates', 'review_state', true);
+            $holds   = implode(',', array_fill(0, count(PendingUpdateRepo::HOLDS), '?'));
+
+            foreach ($requests as $mem) {
+                $memberId     = (int) ($mem['id'] ?? 0);
+                $email        = strtolower(trim((string) ($mem['email'] ?? '')));
+                $label        = $email !== '' ? $email : "Member #{$memberId}";
+                $srcListingId = (int) ($mem['listing_id'] ?? 0);
+                $listingId    = $plan->listingIdMap[$srcListingId] ?? null;
+                $storage      = $plan->memberStorage[$srcListingId] ?? null;
+
+                if ($listingId === null) {
+                    $items[] = ['label' => $label, 'reason' => 'Listing not imported'];
+                    continue;
+                }
+                if ($storage === null || !$storage['usable']) {
+                    $items[] = ['label' => $label, 'reason' => (string) ($storage['reason'] ?? 'The listing has no member table')];
+                    continue;
+                }
+                if ($memberId <= 0) {
+                    $items[] = ['label' => $label, 'reason' => "It has no member ID in Fanatically, so Luster can't keep track of the request between imports."];
+                    continue;
+                }
+                if ($email === '') {
+                    $items[] = ['label' => $label, 'reason' => 'The member has no email address.'];
+                    continue;
+                }
+
+                [$changes, $why, $askedForPassword] = $this->queuedChanges((string) $mem['pending_update'], $storage, $isOwned);
+                if ($changes === null) {
+                    $notes[(string) $why]++;
+                    continue;
+                }
+                $changesJson = (string) json_encode($changes, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+                $request     = [
+                    'listing'     => (int) $listingId,
+                    'email'       => $email,
+                    'changes'     => $changesJson,
+                    'fingerprint' => self::requestFingerprint((int) $listingId, $email, $changesJson),
+                ];
+                $ref   = FanaticallySourceKey::requestRef($this->knownSourceKey(), $memberId);
+                $table = (string) $storage['table'];
+
+                // queueOneRequest()'s reads, against Luster as it would be by then.
+                $this->trackMemberTable($plan, $table);
+                if (!$matcher->has($table, $email)) {
+                    $items[] = ['label' => $label, 'reason' => "The member isn't in this listing in Luster, so their request wasn't queued."];
+                    continue;
+                }
+                $st = $target->prepare('SELECT * FROM lstr_pending_updates WHERE import_ref = :ref');
+                $st->execute(['ref' => $ref]);
+                $ours = $st->fetch(PDO::FETCH_ASSOC) ?: null;
+                $st->closeCursor();
+                if ($ours !== null && !in_array($ours['review_state'] ?? null, PendingUpdateRepo::HOLDS, true)
+                    && $matcher->hasIn('cleared', (int) $ours['fanlisting_id'], (string) $ours['member_email'])) {
+                    $ours = null; // cleared by the Members step
+                }
+                $cleared = $matcher->hasIn('cleared', $request['listing'], $email);
+                if ($cleared && !$canHold) {
+                    $stillWaiting = 0;
+                } else {
+                    // Run's own query; where the address was cleared, only the held ones are left.
+                    $st = $target->prepare(
+                        'SELECT COUNT(*) FROM lstr_pending_updates
+                          WHERE fanlisting_id = ? AND member_email = ? AND (import_ref IS NULL OR import_ref <> ?)'
+                        . ($cleared ? " AND review_state IN ({$holds})" : '')
+                    );
+                    $st->execute(array_merge([$request['listing'], $email, $ref], $cleared ? PendingUpdateRepo::HOLDS : []));
+                    $stillWaiting = (int) $st->fetchColumn();
+                    $st->closeCursor();
+                }
+                $othersWaiting = $stillWaiting + ($matcher->hasIn('queued', $request['listing'], $email) ? 1 : 0);
+                $history       = $records->find($this->listingRefSource(), ImportRecordRepo::QUEUED_UPDATE, (string) $memberId);
+
+                $decision = self::queueDecision($request, $ours, $history['fingerprint'] ?? null, $othersWaiting, $options->conflictStrategy === 'skip');
+                if (isset($decision['skip'])) {
+                    $items[] = ['label' => $label, 'reason' => $decision['skip']];
+                    continue;
+                }
+                $outcome = $decision['write'] ?? $decision['result'];
+                if ($outcome === 'queue') {
+                    try {
+                        $matcher->addIn('queued', $request['listing'], $email);
+                    } catch (\Throwable) {
+                        // Run's own save of it would fail the same way, and then it isn't waiting there either.
+                    }
+                }
+                $tally[['queue' => 'created', 'update' => 'updated'][$outcome] ?? 'unchanged']++;
+                if ($outcome === 'handled') {
+                    $notes['handled']++;
+                }
+                if ($askedForPassword) {
+                    $notes['without_password']++;
+                }
+            }
+        } catch (\Throwable $e) {
+            return $unread('read the requests it already has, to see which of these it would queue (' . ImportError::detail($e) . ')');
+        }
+
+        return $result(count($requests), $tally, $items, $notes);
+    }
+
+    /**
+     * The Pending Member Updates row's notes on the Preview: what happens to queued
+     * requests, then each count the walk worked out, as Run's results will say them.
+     *
+     * @param array{unread: string, found: int, notes: array<string,int>, noListings: bool, migration: bool} $walk walkPendingUpdates()
+     * @return list<string>
+     */
+    private static function pendingPreviewNotes(array $walk): array
+    {
+        $notes = [
+            'Queued update requests will be migrated to the pending updates queue.',
+            "Each one is queued once: a request Luster already approved or rejected isn't queued again.",
+            "Luster never queues a password change, so a new password in a request is left out (those members keep their current one), and a request that only changes a password isn't imported.",
+        ];
+        if ($walk['unread'] !== '') {
+            return $notes;
+        }
+        if ($walk['migration']) {
+            $notes[] = self::QUEUE_NEEDS_MIGRATION;
+        }
+        if ($walk['noListings'] && $walk['found'] > 0) {
+            $notes[] = 'None of them would be imported, because no listing they belong to is imported.';
+        }
+        $texts = [
+            'handled'          => "%d request(s) were already approved or rejected in Luster, so they won't be queued again.",
+            'without_password' => '%d request(s) also ask for a new password. Luster never queues a password change, so the new password is left out, and those members keep their current one.',
+            'password'         => "%d request(s) only change a password. Luster never queues a password change, so they won't be imported.",
+            'unreadable'       => "%d request(s) can't be read, so they won't be imported.",
+            'empty'            => "%d request(s) have no changes Luster can keep, so they won't be imported.",
+        ];
+        foreach ($walk['notes'] as $kind => $count) {
+            if ($count > 0) {
+                $notes[] = sprintf($texts[$kind], $count);
+            }
+        }
+        return $notes;
     }
 
     /**
@@ -5472,13 +5708,42 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         $othersWaiting = (int) $st->fetchColumn();
 
         $history = $records->find($this->listingRefSource(), ImportRecordRepo::QUEUED_UPDATE, (string) $request['memberId']);
-        $last    = $history['fingerprint'] ?? null;
 
-        if ($last !== null && hash_equals($last, $request['fingerprint'])) {
-            return ['result' => $ours !== null ? 'unchanged' : 'handled'];
+        $decision = self::queueDecision($request, $ours, $history['fingerprint'] ?? null, $othersWaiting, $options->conflictStrategy === 'skip');
+        if (!isset($decision['write'])) {
+            return $decision;
         }
 
         $record = $this->importRecord(ImportRecordRepo::QUEUED_UPDATE, (string) $request['memberId'], '', $request['fingerprint']);
+        if ($decision['write'] === 'update') {
+            $saved = $writer->save('lstr_pending_updates', (int) $ours['id'], ['changes' => $request['changes']], $record);
+            return $saved['outcome'] === RecordedRowWriter::SAVED ? ['result' => 'updated'] : ['failed' => $saved];
+        }
+
+        $saved = $writer->save(
+            'lstr_pending_updates',
+            null,
+            ['fanlisting_id' => $request['listing'], 'member_email' => $request['email'], 'changes' => $request['changes'], 'import_ref' => $request['ref']],
+            $record,
+        );
+        return $saved['outcome'] === RecordedRowWriter::SAVED ? ['result' => 'queued'] : ['failed' => $saved];
+    }
+
+    /**
+     * What happens to one member's request, once queueOneRequest() has read what it
+     * needs (and the Preview walk the same, walkPendingUpdates()): its own request
+     * ($ours, by import_ref), its history's fingerprint ($last), and how many other
+     * requests are waiting for that member there. Nothing is read or written here.
+     *
+     * @param array{listing: int, email: string, changes: string, fingerprint: string} $request
+     * @param array<string,mixed>|null $ours
+     * @return array{result: 'unchanged'|'handled'}|array{skip: string}|array{write: 'update'|'queue'}
+     */
+    private static function queueDecision(array $request, ?array $ours, ?string $last, int $othersWaiting, bool $skip): array
+    {
+        if ($last !== null && hash_equals($last, $request['fingerprint'])) {
+            return ['result' => $ours !== null ? 'unchanged' : 'handled'];
+        }
 
         if ($ours !== null) {
             $oursEmail = strtolower(trim((string) $ours['member_email']));
@@ -5492,24 +5757,13 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             if ($last === null || !hash_equals($last, self::requestFingerprint($oursAt, $oursEmail, (string) $ours['changes']))) {
                 return ['skip' => 'The request this import queued before was changed in Luster since, so it was left alone. Approve or reject it there.'];
             }
-            if ($options->conflictStrategy === 'skip') {
-                return ['result' => 'unchanged'];
-            }
-            $saved = $writer->save('lstr_pending_updates', (int) $ours['id'], ['changes' => $request['changes']], $record);
-            return $saved['outcome'] === RecordedRowWriter::SAVED ? ['result' => 'updated'] : ['failed' => $saved];
+            return $skip ? ['result' => 'unchanged'] : ['write' => 'update'];
         }
 
         if ($othersWaiting > 0) {
             return ['skip' => "Another request for this member is already waiting in Luster, so this one wasn't queued. Approve or reject that one, then import again."];
         }
-
-        $saved = $writer->save(
-            'lstr_pending_updates',
-            null,
-            ['fanlisting_id' => $request['listing'], 'member_email' => $request['email'], 'changes' => $request['changes'], 'import_ref' => $request['ref']],
-            $record,
-        );
-        return $saved['outcome'] === RecordedRowWriter::SAVED ? ['result' => 'queued'] : ['failed' => $saved];
+        return ['write' => 'queue'];
     }
 
     /**

@@ -138,6 +138,48 @@ final class AddressMatcherTest extends TestCase
         self::assertSame(1, self::temporaryTables($pdo), "Closing one leaves the other's");
     }
 
+    public function testAScopedSetKeepsEachNumbersAddressesApartAndNeverAsksTheRealTable(): void
+    {
+        // Shaped like fans.email, which holds a@: the real table isn't part of a scoped set.
+        $pdo     = $this->luster();
+        $matcher = new AddressMatcher($pdo);
+        $matcher->trackScoped('queued', 'fans', 'email');
+
+        self::assertFalse($matcher->hasIn('queued', 1, 'a@fans.test'), "The real table's rows aren't the set's");
+        $matcher->addIn('queued', 1, 'b@fans.test');
+        self::assertTrue($matcher->hasIn('queued', 1, 'b@fans.test'));
+        self::assertFalse($matcher->hasIn('queued', 2, 'b@fans.test'), "Another listing's");
+        $matcher->addIn('queued', -3, 'b@fans.test');
+        self::assertTrue($matcher->hasIn('queued', -3, 'b@fans.test'), 'A listing the import would create has a number below 0');
+
+        $matcher->trackScoped('queued', 'fans', 'email');
+        self::assertTrue($matcher->hasIn('queued', 1, 'b@fans.test'), 'Tracking it again keeps what was added');
+        self::assertSame(['a@fans.test'], $pdo->query('SELECT email FROM fans')->fetchAll(PDO::FETCH_COLUMN));
+
+        $matcher->close();
+        self::assertSame(0, self::temporaryTables($pdo));
+    }
+
+    public function testCloseDropsAMemberTablesAndAScopedSetsTablesEvenWithOneName(): void
+    {
+        $pdo = $this->luster();
+        $pdo->exec('CREATE TABLE queued (email TEXT NOT NULL PRIMARY KEY)');
+        $matcher = new AddressMatcher($pdo);
+        $matcher->track('queued');
+        $matcher->trackScoped('queued', 'queued', 'email');
+        self::assertSame(2, self::temporaryTables($pdo));
+
+        $matcher->close();
+
+        self::assertSame(0, self::temporaryTables($pdo));
+    }
+
+    public function testAskingAboutAScopedSetItIsntTrackingIsAMistake(): void
+    {
+        $this->expectException(\LogicException::class);
+        (new AddressMatcher($this->luster()))->hasIn('queued', 1, 'a@fans.test');
+    }
+
     public function testAskingAboutATableItIsntTrackingIsAMistake(): void
     {
         $this->expectException(\LogicException::class);

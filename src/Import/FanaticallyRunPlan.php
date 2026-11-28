@@ -82,14 +82,32 @@ final class FanaticallyRunPlan
     /** Why member storage couldn't be worked out ('' when it could). */
     public string $storageUnread = '';
 
-    /**
-     * Fanatically member id => what Run would do with them: 'created', 'updated',
-     * 'unchanged' or 'not_imported'. Read up to the members' bound.
-     *
-     * @var array<int,string>
-     */
-    public array $members = [];
-
     /** Where the members end (FanaticallyImportSource::membersBound()), once the Members step has read it. */
     public ?array $membersBound = null;
+
+    /** Why the Members step couldn't be worked out ('' when it could). The queued updates depend on it. */
+    public string $membersUnread = '';
+
+    /**
+     * Every member the Members step would add, as [Luster listing, address]. Run clears
+     * what was left at each of those addresses first (MemberAddressHandover::clear()),
+     * unheld queued requests included, so the queued updates step finds them gone.
+     *
+     * @var list<array{0: int, 1: string}>
+     */
+    public array $addedMembers = [];
+
+    /**
+     * The addresses the walk has pretended to save so far: each member table's, then
+     * the queued requests'. Opened by the Members step, on a connection of its own, and
+     * closed (close()) when the Preview is done with it.
+     */
+    public ?AddressMatcher $matcher = null;
+
+    /** Drops the matcher's temporary tables. Never throws. */
+    public function close(): void
+    {
+        $this->matcher?->close();
+        $this->matcher = null;
+    }
 }

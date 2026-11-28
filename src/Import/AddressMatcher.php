@@ -69,6 +69,15 @@ final class AddressMatcher
      */
     private array $sets = [];
 
+    /**
+     * @var array<string, array{temp: string, has: \PDOStatement, add: \PDOStatement}>
+     *      each scoped set (trackScoped()) => its temporary table and statements
+     */
+    private array $scoped = [];
+
+    /** How many temporary tables this matcher has made, for their names. */
+    private int $made = 0;
+
     /** Whether the database ignores capitals in table names; null until key() first asks. */
     private ?bool $namesIgnoreCase = null;
 
@@ -97,33 +106,70 @@ final class AddressMatcher
         if ($this->tracks($table)) {
             return;
         }
-        if ($this->sqlite) {
-            $this->makeSet($table, true, 'TEXT', '');
+        [$definition, $index] = $this->columnCopy($table, 'email');
+        $this->makeSet($table, true, $definition, $index);
+    }
+
+    /**
+     * Starts a set of pretend rows that each belong to a number (a listing), shaped like
+     * $table's $column: hasIn() and addIn() compare an address in that column's own way,
+     * among the rows added for that number. The real table is never asked: the caller
+     * asks it what it needs (Run's own query may have more to it than the address).
+     *
+     * @throws \LogicException   if a name isn't one Luster puts in SQL
+     * @throws \RuntimeException if the column can't be read or copied, or the temporary table can't be made
+     */
+    public function trackScoped(string $set, string $table, string $column): void
+    {
+        self::assertName($set);
+        if (isset($this->scoped[$set])) {
             return;
         }
+        self::assertName($table);
+        self::assertName($column);
+        [$definition, $index] = $this->columnCopy($table, $column);
 
-        $st = $this->own->prepare(
-            "SELECT DATA_TYPE, CHARACTER_MAXIMUM_LENGTH, CHARACTER_SET_NAME, COLLATION_NAME
-               FROM INFORMATION_SCHEMA.COLUMNS
-              WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :t AND COLUMN_NAME = 'email'"
-        );
-        if ($st === false || !$st->execute(['t' => $table])) {
-            throw new ImportFailure("Luster couldn't read the email column of {$table}.");
+        $temp = $this->nextName();
+        if ($this->sqlite) {
+            $this->own->exec("CREATE TEMP TABLE `{$temp}` (`id` INTEGER PRIMARY KEY, `scope` INTEGER NOT NULL, `email` {$definition} NULL)");
+            $this->own->exec("CREATE INDEX temp.`{$temp}_email` ON `{$temp}` (`scope`, `email`)");
+        } else {
+            $this->own->exec(
+                "CREATE TEMPORARY TABLE `{$temp}` (`id` INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, `scope` INT NOT NULL, `email` {$definition} NULL, INDEX `email` (`scope`, `email`{$index}))"
+            );
         }
-        $column = $st->fetch(PDO::FETCH_ASSOC);
-        $st->closeCursor();
-        if (!is_array($column)) {
-            throw new ImportFailure("{$table} has no email column.");
+        $has = $this->own->prepare("SELECT 1 FROM `{$temp}` WHERE scope = ? AND email = ? LIMIT 1");
+        $add = $this->own->prepare("INSERT INTO `{$temp}` (`scope`, `email`) VALUES (?, ?)");
+        if ($has === false || $add === false) {
+            throw new ImportFailure("Luster couldn't prepare its address checks for {$table}.");
         }
+        $this->scoped[$set] = ['temp' => $temp, 'has' => $has, 'add' => $add];
+    }
 
-        [$definition, $index] = self::copyOf(
-            strtolower((string) $column['DATA_TYPE']),
-            $column['CHARACTER_MAXIMUM_LENGTH'] === null ? null : (int) $column['CHARACTER_MAXIMUM_LENGTH'],
-            $column['CHARACTER_SET_NAME'] === null ? null : (string) $column['CHARACTER_SET_NAME'],
-            $column['COLLATION_NAME'] === null ? null : (string) $column['COLLATION_NAME'],
-            $table,
-        );
-        $this->makeSet($table, true, $definition, $index);
+    /**
+     * Whether $email was addIn()ed for $scope in $set, by the copied column's `=`.
+     *
+     * @throws \LogicException   if $set isn't tracked
+     * @throws \RuntimeException if the database doesn't answer
+     */
+    public function hasIn(string $set, int $scope, string $email): bool
+    {
+        $rows = $this->scopedSet($set);
+        $rows['has']->execute([$scope, $email]);
+        $found = $rows['has']->fetchColumn() !== false;
+        $rows['has']->closeCursor();
+        return $found;
+    }
+
+    /**
+     * Counts $email as in $set for $scope from now on.
+     *
+     * @throws \LogicException   if $set isn't tracked
+     * @throws \RuntimeException if the database doesn't take it
+     */
+    public function addIn(string $set, int $scope, string $email): void
+    {
+        $this->scopedSet($set)['add']->execute([$scope, $email]);
     }
 
     /**
@@ -178,16 +224,71 @@ final class AddressMatcher
     /** Drops every temporary table. Closing the connection would too; this doesn't wait for that. Never throws. */
     public function close(): void
     {
-        foreach ($this->sets as $set) {
-            try {
-                $this->own->exec($this->sqlite
-                    ? "DROP TABLE IF EXISTS temp.`{$set['temp']}`"
-                    : "DROP TEMPORARY TABLE IF EXISTS `{$set['temp']}`");
-            } catch (\Throwable) {
-                // Gone with the connection, at the latest.
+        // Two lists, never merged: a member table and a scoped set can have the same name.
+        foreach ([$this->sets, $this->scoped] as $sets) {
+            foreach ($sets as $set) {
+                try {
+                    $this->own->exec($this->sqlite
+                        ? "DROP TABLE IF EXISTS temp.`{$set['temp']}`"
+                        : "DROP TEMPORARY TABLE IF EXISTS `{$set['temp']}`");
+                } catch (\Throwable) {
+                    // Gone with the connection, at the latest.
+                }
             }
         }
-        $this->sets = [];
+        $this->sets   = [];
+        $this->scoped = [];
+    }
+
+    /**
+     * The definition and index prefix a temporary column gets to compare like $table's
+     * $column: copied from INFORMATION_SCHEMA.COLUMNS on MySQL and MariaDB (copyOf()),
+     * plain TEXT on SQLite.
+     *
+     * @return array{0: string, 1: string}
+     * @throws \RuntimeException if the column can't be read or copied
+     */
+    private function columnCopy(string $table, string $column): array
+    {
+        if ($this->sqlite) {
+            return ['TEXT', ''];
+        }
+        $st = $this->own->prepare(
+            "SELECT DATA_TYPE, CHARACTER_MAXIMUM_LENGTH, CHARACTER_SET_NAME, COLLATION_NAME
+               FROM INFORMATION_SCHEMA.COLUMNS
+              WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :t AND COLUMN_NAME = :c"
+        );
+        if ($st === false || !$st->execute(['t' => $table, 'c' => $column])) {
+            throw new ImportFailure("Luster couldn't read the {$column} column of {$table}.");
+        }
+        $found = $st->fetch(PDO::FETCH_ASSOC);
+        $st->closeCursor();
+        if (!is_array($found)) {
+            throw new ImportFailure("{$table} has no {$column} column.");
+        }
+
+        return self::copyOf(
+            strtolower((string) $found['DATA_TYPE']),
+            $found['CHARACTER_MAXIMUM_LENGTH'] === null ? null : (int) $found['CHARACTER_MAXIMUM_LENGTH'],
+            $found['CHARACTER_SET_NAME'] === null ? null : (string) $found['CHARACTER_SET_NAME'],
+            $found['COLLATION_NAME'] === null ? null : (string) $found['COLLATION_NAME'],
+            $table,
+        );
+    }
+
+    /** A temporary table name nothing else on this connection has. */
+    private function nextName(): string
+    {
+        return 'luster_match_' . $this->tag . '_' . $this->made++;
+    }
+
+    /** @return array{temp: string, has: \PDOStatement, add: \PDOStatement} */
+    private function scopedSet(string $set): array
+    {
+        if (!isset($this->scoped[$set])) {
+            throw new \LogicException("Addresses in {$set} aren't being matched (trackScoped() it first).");
+        }
+        return $this->scoped[$set];
     }
 
     /**
@@ -198,7 +299,7 @@ final class AddressMatcher
      */
     private function makeSet(string $table, bool $real, string $definition, string $index): void
     {
-        $temp = 'luster_match_' . $this->tag . '_' . count($this->sets);
+        $temp = $this->nextName();
         if ($this->sqlite) {
             $this->own->exec("CREATE TEMP TABLE `{$temp}` (`id` INTEGER PRIMARY KEY, `email` {$definition} NULL)");
             $this->own->exec("CREATE INDEX temp.`{$temp}_email` ON `{$temp}` (`email`)");
