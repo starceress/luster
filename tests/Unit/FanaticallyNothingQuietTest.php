@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Luster\Tests\Unit;
 
+use Luster\Tests\Unit\Support\FailingStatement;
 use Luster\Tests\Unit\Support\FanaticallyImportFixture;
 use Luster\Tests\Unit\Support\TracingPdo;
 use PDO;
@@ -68,32 +69,35 @@ final class FanaticallyNothingQuietTest extends TestCase
 
     public function testARowWhoseNumbersCantBeWorkedOutIsMarkedToo(): void
     {
-        $src = $this->moonSite($this->makeTracingPdo());
+        // The Affiliates row is worked out the way Run does it (unit 7-4c), which needs
+        // Luster's own affiliates.
+        $src = $this->moonSite();
         $src->exec("INSERT INTO affiliates (subject, url, listing_ids) VALUES ('Aff', 'https://aff.test', '[1]')");
-        $src->failOn = '/^SELECT listing_ids FROM `affiliates`$/';
+        $tgt = $this->makeOwnedTarget($this->makeTracingPdo());
+        $tgt->failOn = '/^SELECT id, fanlisting_id, url FROM lstr_affiliates$/';
 
-        $row = $this->previewRow($src, $this->makeOwnedTarget(), $this->options(['import_listings' => '1', 'import_affiliates' => '1']), 'Affiliates');
+        $row = $this->previewRow($src, $tgt, $this->options(['import_listings' => '1', 'import_affiliates' => '1']), 'Affiliates');
 
-        self::assertTrue($row['unread'] ?? false, "Which affiliates can't be imported is unknown, so the numbers are too");
-        self::assertSomeWarningContains($row['warnings'], "Couldn't check — Luster couldn't read the affiliates' lists of fanlistings");
+        self::assertTrue($row['unread'] ?? false, "Which affiliates are already in Luster is unknown, so the numbers are too");
+        self::assertSomeWarningContains($row['warnings'], "Couldn't check — Luster couldn't read its own affiliates");
     }
 
-    public function testAnUnreadRowKeepsNoNumbersEvenWhenItsSecondReadWorks(): void
+    public function testAnUnreadRowKeepsNoNumbersAndAddsNothingToTheTotals(): void
     {
-        // The count fails, the listing_ids read works and finds one that can't come over.
+        // The walk reads the affiliates once, as Run does, so when that fails nothing
+        // about them is known, the ones that couldn't come over included.
         $src = $this->moonSite($this->makeTracingPdo());
         $src->exec("INSERT INTO affiliates (subject, url, listing_ids) VALUES ('Bad', 'https://bad.test', '{nope')");
-        $src->failOn = '/^SELECT COUNT\(\*\) FROM `affiliates`$/';
+        $src->failOn = '/^SELECT \* FROM `affiliates` ORDER BY id ASC$/';
         $opts = $this->options(['import_affiliates' => '1']);
 
         $row = $this->previewRow($src, $this->makeOwnedTarget(), $opts, 'Affiliates');
 
         self::assertTrue($row['unread'] ?? false);
         self::assertSame([0, 0, 0], [$row['found'], $row['import'], $row['skip']], 'Nothing taken off a number Luster never had');
-        self::assertSomeWarningContains($row['warnings'], "Couldn't check — Luster couldn't read affiliates");
-        self::assertSomeWarningContains($row['warnings'], 'Data dropped — 1 affiliate(s) have a list of fanlistings', 'The one that can still be seen is still named');
-        self::assertSame(0, (new \Luster\Import\FanaticallyImportSource())->preview($src, $this->makeOwnedTarget(), $opts)->totalToImport(),
-            'The total never goes below what was read');
+        self::assertSomeWarningContains($row['warnings'], "Couldn't check — Luster couldn't read your Fanatically affiliates");
+        $tgt = $this->makeOwnedTarget();
+        self::assertSame(0, $this->previewAdapter($tgt)->preview($src, $tgt, $opts)->totalToImport(), 'The total never goes below what was read');
     }
 
     public function testANoteWhoseCountCantBeReadSaysSo(): void
@@ -252,7 +256,7 @@ final class FanaticallyNothingQuietTest extends TestCase
         $src = $this->moonSite();
         $src->exec("INSERT INTO kim (listing_id, name, email) VALUES (1, 'Kay', 'k@fans.test'), (1, 'Lu', 'l@fans.test')");
         $tgt = $this->makeOwnedTarget($this->makeTracingPdo());
-        $tgt->failOn = '/^SELECT id, fanlisting_id, email FROM lstr_kim_members$/';
+        $tgt->failOn = '/^SELECT id FROM lstr_kim_members WHERE/'; // the lookup each entry uses, prepared first
 
         $row = $this->resultRow($this->runImport($src, $tgt, $this->options(['import_listings' => '1', 'import_kim' => '1'])), 'KIM List');
 
@@ -261,6 +265,66 @@ final class FanaticallyNothingQuietTest extends TestCase
         self::assertStringStartsWith("Luster couldn't read its KIM list", $row['errors'][0]);
         self::assertSame([0, 0, 0, 2], [$row['created'], $row['updated'], $row['unchanged'], $row['not_imported']],
             'Both entries were read and neither came over');
+    }
+
+    public function testAKimListLusterCantAddToStopsOnlyTheKimStep(): void
+    {
+        // Unit 7-4c: the insert is prepared inside the step's own check, so a failure
+        // there stops this step, never the whole import.
+        $src = $this->moonSite();
+        $src->exec("INSERT INTO kim (listing_id, name, email) VALUES (1, 'Kay', 'k@fans.test')");
+        $tgt = $this->makeOwnedTarget($this->makeTracingPdo());
+        $tgt->failOn = '/^INSERT INTO lstr_kim_members/';
+
+        $result = $this->runImport($src, $tgt, $this->options(['import_listings' => '1', 'import_kim' => '1', 'import_members' => '1']));
+        $row    = $this->resultRow($result, 'KIM List');
+
+        self::assertStringStartsWith("Luster couldn't get its KIM list ready to add to", $row['errors'][0] ?? '');
+        self::assertSame([0, 0, 0, 1], [$row['created'], $row['updated'], $row['unchanged'], $row['not_imported']]);
+        self::assertSame(1, $this->resultRow($result, 'Members')['created'], 'The rest of the import ran');
+    }
+
+    public function testAKimLookupThatFailsCostsThatEntryOnly(): void
+    {
+        // Unit 7-4c: each entry asks Luster's KIM list whether it's there already. When
+        // that one question fails, the entry isn't added (it might be there), says why,
+        // and the rest of the step and the steps after it go on.
+        $src = $this->moonSite();
+        $src->exec("INSERT INTO kim (listing_id, name, email) VALUES (1, 'Kay', 'k@fans.test'), (1, 'Lu', 'l@fans.test')");
+        $src->exec("CREATE TABLE adoption_applications (
+            id INTEGER PRIMARY KEY, listing_id INTEGER NOT NULL, name TEXT NOT NULL DEFAULT '', email TEXT NOT NULL DEFAULT '',
+            url TEXT NOT NULL DEFAULT '', message TEXT NOT NULL DEFAULT '', applied_at TEXT NULL)");
+        $src->exec("INSERT INTO adoption_applications (id, listing_id, name, email) VALUES (1, 1, 'Ada', 'ada@fans.test')");
+        $tgt = $this->makeOwnedTarget($this->makeTracingPdo());
+        $tgt->exec("CREATE TABLE lstr_adoption_applications (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, fanlisting_id INTEGER NOT NULL, name TEXT NOT NULL DEFAULT '',
+            email TEXT NOT NULL DEFAULT '', url TEXT NOT NULL DEFAULT '', message TEXT NULL, admin_notes TEXT NULL,
+            applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected','granted')))");
+        FailingStatement::reset();
+        FailingStatement::$startsWith = 'SELECT id FROM lstr_kim_members WHERE';
+        FailingStatement::$failAt     = 1;
+        $tgt->setAttribute(PDO::ATTR_STATEMENT_CLASS, [FailingStatement::class]);
+        // The simulated error's own words go to PHP's error log, here a file of the test's own.
+        $log       = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'lstr_kim_lookup_' . bin2hex(random_bytes(6)) . '.txt';
+        $logBefore = ini_set('error_log', $log);
+
+        try {
+            $result = $this->runImport($src, $tgt, $this->options(['import_listings' => '1', 'import_kim' => '1', 'fn_import_adoption' => '1']));
+        } finally {
+            FailingStatement::reset();
+            ini_set('error_log', (string) $logBefore);
+            if (is_file($log)) {
+                unlink($log);
+            }
+        }
+        $kim = $this->resultRow($result, 'KIM List');
+
+        self::assertCount(1, $kim['errors']);
+        self::assertStringStartsWith("KIM 'k@fans.test': Luster couldn't check whether they're on its KIM list already", $kim['errors'][0]);
+        self::assertSame([1, 0, 0, 1], [$kim['created'], $kim['updated'], $kim['unchanged'], $kim['not_imported']]);
+        self::assertSame(['l@fans.test'], $tgt->query('SELECT email FROM lstr_kim_members')->fetchAll(PDO::FETCH_COLUMN), 'Kay was never added on a guess');
+        self::assertSame(1, $this->resultRow($result, 'Adoption Applications')['created'], 'The step after KIM ran');
     }
 
     public function testAKimListLusterCanReadStillImports(): void

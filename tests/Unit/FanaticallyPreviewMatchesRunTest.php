@@ -668,6 +668,225 @@ final class FanaticallyPreviewMatchesRunTest extends TestCase
     }
 
     // -----------------------------------------------------------------------
+    // Categories, affiliates, joined, wishlist, KIM, adoption (unit 7-4c)
+    // -----------------------------------------------------------------------
+
+    /** Every row the walk covers. */
+    private const EVERY_ROW = ['Categories', 'Owned Listings', 'Members', 'Affiliates', 'Joined Listings', 'Wishlist', 'KIM List', 'Adoption Applications'];
+
+    /** Moon and Sun with something of every kind: some that can't come over, and repeats. */
+    private function everythingSite(): PDO
+    {
+        $src = $this->site();
+        $src->exec("CREATE TABLE categories (id INTEGER PRIMARY KEY, name TEXT NOT NULL DEFAULT '', parent_id INTEGER NULL)");
+        $src->exec('CREATE TABLE listing_categories (listing_id INTEGER NOT NULL, category_id INTEGER NOT NULL)');
+        $src->exec("CREATE TABLE joined (
+            id INTEGER PRIMARY KEY, subject TEXT NOT NULL DEFAULT '', url TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'current', image_file TEXT NOT NULL DEFAULT '', added_at TEXT NULL,
+            category_id INTEGER NULL, link_status TEXT NOT NULL DEFAULT 'unchecked', link_checked_at TEXT NULL,
+            link_redirect_url TEXT NOT NULL DEFAULT '')");
+        $src->exec('CREATE TABLE joined_categories (joined_id INTEGER NOT NULL, category_id INTEGER NOT NULL)');
+        $src->exec("CREATE TABLE wishlist (
+            id INTEGER PRIMARY KEY, subject TEXT NOT NULL DEFAULT '', url TEXT NOT NULL DEFAULT '',
+            category TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '', type TEXT NOT NULL DEFAULT 'wanted',
+            image_file TEXT NOT NULL DEFAULT '')");
+        $src->exec("CREATE TABLE adoption_applications (
+            id INTEGER PRIMARY KEY, listing_id INTEGER NOT NULL, name TEXT NOT NULL DEFAULT '', email TEXT NOT NULL DEFAULT '',
+            url TEXT NOT NULL DEFAULT '', message TEXT NOT NULL DEFAULT '', applied_at TEXT NULL)");
+
+        $src->exec("INSERT INTO categories (id, name, parent_id) VALUES (1, 'Japan', NULL), (2, 'Anime', 1), (3, '', NULL)");
+        $src->exec('INSERT INTO listing_categories (listing_id, category_id) VALUES (1, 2), (2, 1)');
+        $src->exec("INSERT INTO joined (id, subject, url) VALUES (1, 'Rain', 'https://joined.test/rain'), (2, 'Hail', 'https://joined.test/hail'), (3, 'No Address', '')");
+        $src->exec('INSERT INTO joined_categories (joined_id, category_id) VALUES (1, 2)');
+        $src->exec("INSERT INTO wishlist (id, subject, url) VALUES (1, 'Snow', 'https://wish.test/snow'), (2, 'Mist', ''), (3, 'Mist too', '')");
+        $src->exec("INSERT INTO adoption_applications (id, listing_id, name, email) VALUES
+            (1, 1, 'Ada', 'ada@fans.test'), (2, 1, 'Ada again', 'ADA@fans.test'), (3, 99, 'Far', 'far@fans.test')");
+        $src->exec("INSERT INTO kim (listing_id, name, email) VALUES
+            (1, 'Kay', 'kay@fans.test'), (1, 'Kay again', 'KAY@fans.test'), (2, 'Kay', 'kay@fans.test'), (0, 'Nowhere', 'no@fans.test'), (99, 'Far', 'far@fans.test')");
+        $src->exec("INSERT INTO affiliates (subject, url, listing_ids) VALUES
+            ('Both', 'https://aff.test/both', '[1,2]'), ('All', 'https://aff.test/all', ''), ('Lost', 'https://aff.test/lost', '[1,99]'), ('Bad', 'https://aff.test/bad', '{nope')");
+        return $src;
+    }
+
+    /** Luster with the tables those steps write, shaped like the installer's and the add-ons'. */
+    private function everythingLuster(): PDO
+    {
+        $tgt = $this->makeOwnedTarget();
+        $tgt->exec("CREATE TABLE lstr_categories (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL COLLATE NOCASE, slug TEXT NOT NULL DEFAULT '',
+            parent_id INTEGER NULL, source TEXT NOT NULL DEFAULT 'custom', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE (source, name), UNIQUE (source, slug))");
+        $tgt->exec("CREATE TABLE lstr_joined (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, url TEXT NOT NULL, image TEXT NULL,
+            category TEXT NOT NULL DEFAULT '', categories_json TEXT NULL, date_joined TEXT NULL,
+            active INTEGER NOT NULL DEFAULT 1, status TEXT NOT NULL DEFAULT 'approved', sort_order INTEGER NOT NULL DEFAULT 0,
+            category_id INTEGER NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            link_status TEXT NOT NULL DEFAULT 'unchecked' CHECK (link_status IN ('unchecked','ok','dead','redirect')),
+            link_checked_at TEXT NULL, link_redirect_url TEXT NULL)");
+        $tgt->exec("CREATE TABLE lstr_wishlist (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, subject TEXT NOT NULL DEFAULT '', url TEXT NOT NULL DEFAULT '', image TEXT NULL,
+            category TEXT NOT NULL DEFAULT '', type TEXT NOT NULL DEFAULT 'wanted' CHECK (type IN ('wanted','top','granted')),
+            description TEXT NULL, added_at TEXT NULL, sort_order INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1)");
+        $tgt->exec("CREATE TABLE lstr_adoption_applications (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, fanlisting_id INTEGER NOT NULL, name TEXT NOT NULL DEFAULT '',
+            email TEXT NOT NULL DEFAULT '', url TEXT NOT NULL DEFAULT '', message TEXT NULL, admin_notes TEXT NULL,
+            applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected','granted')))");
+        return $tgt;
+    }
+
+    /** @return array<string,string> */
+    private static function allSteps(string $strategy): array
+    {
+        return self::choices($strategy, [
+            'import_categories' => '1', 'import_affiliates' => '1', 'import_joined' => '1',
+            'import_wishlist' => '1', 'import_kim' => '1', 'fn_import_adoption' => '1',
+        ]);
+    }
+
+    #[DataProvider('strategyProvider')]
+    public function testEveryRowOnAFirstImport(string $strategy): void
+    {
+        [$preview, $result] = $this->previewThenRun($this->everythingSite(), $this->everythingLuster(), self::allSteps($strategy));
+
+        $this->assertPreviewIsRun($preview, $result, self::EVERY_ROW);
+        self::assertSame(['created' => 2, 'updated' => 0, 'unchanged' => 0, 'not_imported' => 1], self::fourOf(self::previewRowOf($preview, 'Categories')));
+        self::assertSame(
+            ['created' => 2, 'updated' => $strategy === 'skip' ? 0 : 1, 'unchanged' => $strategy === 'skip' ? 1 : 0, 'not_imported' => 2],
+            self::fourOf(self::previewRowOf($preview, 'KIM List')),
+            "KAY@ is kay@ on Moon; Sun's kay@ is another listing's",
+        );
+    }
+
+    #[DataProvider('strategyProvider')]
+    public function testEveryRowOnARepeatImport(string $strategy): void
+    {
+        $src = $this->everythingSite();
+        $tgt = $this->everythingLuster();
+        $this->runImport($src, $tgt, $this->options(self::allSteps('skip')));
+        $src->exec("INSERT INTO joined (id, subject, url) VALUES (4, 'Sleet', 'https://joined.test/sleet')");
+        $src->exec("INSERT INTO kim (listing_id, name, email) VALUES (1, 'Lu', 'lu@fans.test')");
+
+        [$preview, $result] = $this->previewThenRun($src, $tgt, self::allSteps($strategy));
+
+        $this->assertPreviewIsRun($preview, $result, self::EVERY_ROW);
+        self::assertSame(1, self::previewRowOf($preview, 'Joined Listings')['created'], 'Only the one added since is new');
+        self::assertSame(1, self::previewRowOf($preview, 'KIM List')['created']);
+    }
+
+    #[DataProvider('strategyProvider')]
+    public function testRowsLusterAlreadyHasAreClaimedOnceOrLeftAloneWhenItCantTell(string $strategy): void
+    {
+        $src = $this->everythingSite();
+        $tgt = $this->everythingLuster();
+        // Moon and Sun come over first, so Luster can have an application on Moon.
+        $this->runImport($src, $tgt, $this->options(self::choices('skip')));
+        $moon = (int) $tgt->query("SELECT listingid FROM owned WHERE title = 'Moon'")->fetchColumn();
+        // One of each that Luster has with no record, so the import claims it. The
+        // application's address is matched lowercased, as Run matches it.
+        $src->exec("UPDATE adoption_applications SET email = 'Ada@Fans.test' WHERE id = 1");
+        $tgt->exec("INSERT INTO lstr_adoption_applications (fanlisting_id, name, email) VALUES ({$moon}, 'Ada here', 'ada@fans.test')");
+        $tgt->exec("INSERT INTO lstr_joined (name, url) VALUES ('Rain here', 'https://joined.test/rain')");
+        $tgt->exec("INSERT INTO lstr_wishlist (subject, url) VALUES ('Snow here', 'https://wish.test/snow')");
+        $tgt->exec("INSERT INTO lstr_affiliates (fanlisting_id, name, url) VALUES (NULL, 'All here', 'https://aff.test/all')");
+        // Two at one address: Luster can't tell which one it is.
+        $tgt->exec("INSERT INTO lstr_joined (name, url) VALUES ('Hail one', 'https://joined.test/hail'), ('Hail two', 'https://joined.test/hail')");
+        // Luster's own custom category with a Fanatically category's name.
+        $tgt->exec("INSERT INTO lstr_categories (name, slug) VALUES ('Japan', 'japan')");
+
+        [$preview, $result] = $this->previewThenRun($src, $tgt, self::allSteps($strategy));
+
+        $this->assertPreviewIsRun($preview, $result, self::EVERY_ROW);
+        $joined = self::previewRowOf($preview, 'Joined Listings');
+        self::assertSame(1, $strategy === 'skip' ? $joined['unchanged'] : $joined['updated'], 'Rain is claimed');
+        self::assertContains("Luster already has 2 joined listings at this address, so it wasn't imported: it can't tell which one this is.",
+            array_column($joined['skipped_items'], 'reason'));
+        $adoption = self::previewRowOf($preview, 'Adoption Applications');
+        self::assertSame(1, $strategy === 'skip' ? $adoption['unchanged'] : $adoption['updated'], "Ada's is claimed; ADA@ is another one, added");
+    }
+
+    #[DataProvider('strategyProvider')]
+    public function testACategoryLusterHasMovesUnderItsParentOnlyUnderOverwrite(string $strategy): void
+    {
+        // Luster has Anime at the top; in Fanatically it's under Japan.
+        $src = $this->everythingSite();
+        $tgt = $this->everythingLuster();
+        $tgt->exec("INSERT INTO lstr_categories (name, slug) VALUES ('Anime', 'anime')");
+
+        [$preview, $result] = $this->previewThenRun($src, $tgt, self::allSteps($strategy));
+
+        $this->assertPreviewIsRun($preview, $result, ['Categories']);
+        self::assertSame(
+            $strategy === 'skip'
+                ? ['created' => 1, 'updated' => 0, 'unchanged' => 1, 'not_imported' => 1]
+                : ['created' => 1, 'updated' => 1, 'unchanged' => 0, 'not_imported' => 1],
+            self::fourOf(self::previewRowOf($preview, 'Categories')),
+        );
+        self::assertSame(self::previewRowOf($preview, 'Categories')['warnings'], $this->resultRow($result, 'Categories')['warnings'], 'The same notes about where they went');
+    }
+
+    #[DataProvider('strategyProvider')]
+    public function testKimEntriesLusterHasAlready(string $strategy): void
+    {
+        $src = $this->everythingSite();
+        $tgt = $this->everythingLuster();
+        $this->runImport($src, $tgt, $this->options(self::choices('skip')));
+        $moon = (int) $tgt->query("SELECT listingid FROM owned WHERE title = 'Moon'")->fetchColumn();
+        $tgt->exec("INSERT INTO lstr_kim_members (fanlisting_id, name, email, password) VALUES ({$moon}, 'Kay here', 'kay@fans.test', '')");
+
+        [$preview, $result] = $this->previewThenRun($src, $tgt, self::allSteps($strategy));
+
+        $this->assertPreviewIsRun($preview, $result, ['KIM List']);
+        $kim = self::previewRowOf($preview, 'KIM List');
+        self::assertSame(1, $kim['created'], "Only Sun's kay@ is new: Moon's is there, twice");
+        self::assertSame(2, $strategy === 'skip' ? $kim['unchanged'] : $kim['updated']);
+    }
+
+    #[DataProvider('strategyProvider')]
+    public function testAffiliatesOnAListingTwoFanaticallyListingsShare(string $strategy): void
+    {
+        // Moon again goes into Moon, so an affiliate on both is one row there. Two
+        // Fanatically affiliates at one address on one listing stay two.
+        $src = $this->everythingSite();
+        $this->addSourceListing($src, 3, 'Moon again', self::MOON);
+        $src->exec('DELETE FROM affiliates');
+        $src->exec("INSERT INTO affiliates (subject, url, listing_ids) VALUES
+            ('Twice', 'https://aff.test/twice', '[1,3]'), ('Same A', 'https://aff.test/same', '[1]'), ('Same B', 'https://aff.test/same', '[1]')");
+
+        [$preview, $result] = $this->previewThenRun($src, $this->everythingLuster(), self::allSteps($strategy));
+
+        $this->assertPreviewIsRun($preview, $result, ['Affiliates']);
+        self::assertSame(['created' => 3, 'updated' => 0, 'unchanged' => 1, 'not_imported' => 0], self::fourOf(self::previewRowOf($preview, 'Affiliates')),
+            "Twice's second placement is the row its first made; Same B can't take Same A's row");
+    }
+
+    public function testAKimListTheAddOnHasntMadeYetHasEveryEntryNew(): void
+    {
+        // Run installs the KIM add-on first, so its list starts empty; the walk compares
+        // with the column the add-on makes (on SQLite: TEXT). Only the Preview here:
+        // the add-on's install is MySQL's.
+        $tgt = $this->everythingLuster();
+        $tgt->exec('DROP TABLE lstr_kim_members');
+
+        $preview = $this->previewAdapter($tgt)->preview($this->everythingSite(), $tgt, $this->options(self::allSteps('skip')));
+
+        $kim = self::previewRowOf($preview, 'KIM List');
+        self::assertArrayNotHasKey('unread', $kim, implode("\n", $kim['warnings']));
+        self::assertSame(['created' => 2, 'updated' => 0, 'unchanged' => 1, 'not_imported' => 2], self::fourOf($kim));
+    }
+
+    public function testKimWithoutAConnectionOfItsOwnHasNoNumbers(): void
+    {
+        $tgt     = $this->everythingLuster();
+        $preview = (new FanaticallyImportSource())->preview($this->everythingSite(), $tgt, $this->options(self::allSteps('skip')));
+
+        $kim = self::previewRowOf($preview, 'KIM List');
+        self::assertTrue($kim['unread'] ?? false);
+        self::assertSomeWarningContains($kim['warnings'], "Couldn't check — Luster couldn't open a second connection to its own database");
+        self::assertArrayNotHasKey('unread', self::previewRowOf($preview, 'Wishlist'), "Wishes don't need it");
+    }
+
+    // -----------------------------------------------------------------------
     // Never a guess
     // -----------------------------------------------------------------------
 

@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace Luster\Tests\RealDatabase;
 
+use Luster\Addons\Kim\KimAddon;
 use Luster\Addons\Wishlist\WishlistRepo;
 use Luster\Controllers\Admin\ImportController;
 use Luster\Core\Application;
 use Luster\Core\Database;
 use Luster\Core\View;
+use Luster\Import\AddonAutoInstaller;
 use Luster\Import\BellaBuffsImportSource;
 use Luster\Import\CodeSortImportSource;
 use Luster\Import\EnthusiastImportSource;
@@ -1090,6 +1092,16 @@ final class ImportCheck
         $source->exec("INSERT INTO `fanatic_members` (listing_id, name, email, country, pending_update) VALUES
             (4, 'Same Fan', 'same@example.com', 'Peru', '{\"name\":\"Alias\"}'), (5, 'Same Fan', 'same@example.com', 'Peru', NULL),
             (6, 'Cafe Fan', 'café@example.com', 'Peru', '{\"name\":\"First\"}'), (7, 'Cafe Fan', 'cafe@example.com', 'Peru', '{\"name\":\"Second\"}')");
+        // Unit 7-4c (F14): KIM. café@ on Edge Alias One, where Luster's KIM list has cafe@
+        // (one address under its collation: unchanged, never a duplicate), and café@ then
+        // cafe@ on the new café listing (the first is new, the second is found).
+        $source->exec("CREATE TABLE `fanatic_kim` (
+            `id` INT NOT NULL AUTO_INCREMENT PRIMARY KEY, `listing_id` INT NOT NULL DEFAULT 0, `name` VARCHAR(255) NOT NULL DEFAULT '',
+            `email` VARCHAR(255) NOT NULL DEFAULT '', `url` VARCHAR(255) NOT NULL DEFAULT '', `notes` TEXT NULL,
+            `is_approved` TINYINT NOT NULL DEFAULT 1, `added_at` DATETIME NULL
+        ) ENGINE=InnoDB");
+        $source->exec("INSERT INTO `fanatic_kim` (listing_id, name, email) VALUES
+            (4, 'Cafe Kim', 'café@example.com'), (6, 'Cafe Kim', 'café@example.com'), (7, 'Cafe Kim Again', 'cafe@example.com')");
 
         $pdo        = $site->pdo();
         $ignoreCase = $server->capitalsRule() !== 0;
@@ -1123,10 +1135,14 @@ final class ImportCheck
         // request is queued, not "another one is waiting".
         $pdo->prepare("INSERT INTO lstr_pending_updates (fanlisting_id, member_email, changes) VALUES (?, 'SAME@example.com', '{\"name\":\"Before\"}')")
             ->execute([$listingIds['Edge Alias One']]);
+        // Unit 7-4c: Luster's KIM list has cafe@ on Edge Alias One already.
+        AddonAutoInstaller::ensureInstalled($pdo, KimAddon::class);
+        $pdo->prepare("INSERT INTO lstr_kim_members (fanlisting_id, name, email, password, pending) VALUES (?, 'Cafe Here', 'cafe@example.com', '', 0)")
+            ->execute([$listingIds['Edge Alias One']]);
 
         $choices  = [
             'source' => 'fanatically', 'fn_table_prefix' => 'fanatic_', 'fn_source_id' => 'walk-edges',
-            'import_listings' => '1', 'import_members' => '1',
+            'import_listings' => '1', 'import_members' => '1', 'import_kim' => '1',
         ];
         $expected = [
             // Spaces and the empty one are filled in; the same spaces change nothing. The
@@ -1135,11 +1151,13 @@ final class ImportCheck
                 'Owned Listings'         => '[1,2,4,0]',
                 'Members'                => $ignoreCase ? '[2,0,2,0]' : '[3,0,1,0]',
                 'Pending Member Updates' => '[2,0,0,1]',
+                'KIM List'               => '[1,0,2,0]',
             ],
             'overwrite' => [
                 'Owned Listings'         => '[0,6,1,0]',
                 'Members'                => '[0,4,0,0]',
                 'Pending Member Updates' => '[0,0,2,1]', // the first two still waiting, the third still finds its one
+                'KIM List'               => '[0,3,0,0]',
             ],
         ];
         $rule = $ignoreCase ? 'capitals ignored in table names' : 'capitals count in table names';

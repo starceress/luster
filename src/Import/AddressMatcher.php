@@ -128,7 +128,30 @@ final class AddressMatcher
         self::assertName($table);
         self::assertName($column);
         [$definition, $index] = $this->columnCopy($table, $column);
+        $this->makeScoped($set, $table, $definition, $index);
+    }
 
+    /**
+     * trackScoped() for a table the import will create (an add-on it installs): the
+     * column gets the type the add-on gives it ($type with a length, as in 'varchar'
+     * and 255). SQLite: TEXT, as always.
+     *
+     * @throws \LogicException   if a name isn't one Luster puts in SQL
+     * @throws \RuntimeException if the temporary table can't be made
+     */
+    public function trackScopedNew(string $set, string $type, int $length, string $charset, string $collation): void
+    {
+        self::assertName($set);
+        if (isset($this->scoped[$set])) {
+            return;
+        }
+        [$definition, $index] = $this->sqlite ? ['TEXT', ''] : self::copyOf(strtolower($type), $length, $charset, $collation, $set);
+        $this->makeScoped($set, $set, $definition, $index);
+    }
+
+    /** Makes a scoped set's temporary table and prepares its two statements. */
+    private function makeScoped(string $set, string $table, string $definition, string $index): void
+    {
         $temp = $this->nextName();
         if ($this->sqlite) {
             $this->own->exec("CREATE TEMP TABLE `{$temp}` (`id` INTEGER PRIMARY KEY, `scope` INTEGER NOT NULL, `email` {$definition} NULL)");

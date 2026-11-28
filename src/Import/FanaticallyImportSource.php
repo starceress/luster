@@ -54,6 +54,18 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
     private const NEW_MEMBER_COLUMNS_OWNED = ['email', 'name', 'country', 'url', 'pending', 'password', 'showemail', 'showurl', 'added'];
     private const NEW_MEMBER_COLUMNS_ENTH  = ['id', 'email', 'name', 'country', 'url', 'approved', 'password', 'showemail', 'showurl', 'added', 'updated'];
 
+    /**
+     * Whether someone is on Luster's KIM list for a listing: runKim() and the Preview
+     * walk ask the database this, so its email column's collation decides.
+     */
+    private const KIM_FIND = 'SELECT id FROM lstr_kim_members WHERE fanlisting_id = :fid AND email = :email LIMIT 1';
+
+    /** The email column the KIM add-on gives lstr_kim_members (KimAddon::install()), for a Preview before it's installed. */
+    private const KIM_EMAIL_TYPE      = 'varchar';
+    private const KIM_EMAIL_LENGTH    = 255;
+    private const KIM_TABLE_CHARSET   = 'utf8mb4';
+    private const KIM_TABLE_COLLATION = 'utf8mb4_unicode_ci';
+
     /** Shown on the Preview's Members row when it has no connection of its own to compare addresses on. */
     private const NO_OWN_CONNECTION = "open a second connection to its own database to compare your members' addresses with the ones it has";
 
@@ -401,6 +413,19 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
 
     public function preview(PDO $source, PDO $target, ImportOptions $options): ImportPreview
     {
+        // What the walk keeps on its own connection (FanaticallyRunPlan::$matcher) is
+        // dropped when the Preview is done, however it ends.
+        $plan = new FanaticallyRunPlan();
+        try {
+            return $this->previewWith($source, $target, $options, $plan);
+        } finally {
+            $plan->close();
+        }
+    }
+
+    /** preview() itself, walking the import into $plan (which preview() closes). */
+    private function previewWith(PDO $source, PDO $target, ImportOptions $options, FanaticallyRunPlan $plan): ImportPreview
+    {
         $p = $options->tablePrefix . $options->fnTablePrefix;
         if ($p !== '') {
             self::assertValidPrefix($p);
@@ -640,11 +665,12 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         // ── The walk ─────────────────────────────────────────────────────
         // Run's steps in Run's order, writing nothing, each leaving in $plan what the
         // ones after it read (FanaticallyRunPlan), so a row's numbers are what Run's
-        // will be. Rows the walk doesn't cover yet are still the tables' counts.
-        $plan        = new FanaticallyRunPlan();
-        $listingWalk = null;
+        // will be. Codes has its own Preview, which follows Run's decisions already
+        // (previewCodes()).
+        $listingWalk  = null;
+        $categoryWalk = null;
         if ($options->importCategories) {
-            $this->walkCategories($source, $target, $p, $caps, $plan);
+            $categoryWalk = $this->walkCategories($source, $target, $options, $p, $caps, $plan);
         }
         if ($options->importListings) {
             $listingWalk = $this->walkListings($source, $target, $options, $p, $caps, $listingRows, $state, $listingMatches, $plan);
@@ -652,8 +678,8 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         }
 
         // ── Per-table counts ─────────────────────────────────────────────
-        if ($options->importCategories) {
-            $rows[] = $this->previewTable($source, "{$p}categories", 'Categories');
+        if ($categoryWalk !== null) {
+            $rows[] = self::walkedRow('Categories', $categoryWalk, $categoryWalk['notes']);
         }
         if ($options->importListings) {
             $listWarnings = array_merge(
@@ -681,68 +707,44 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             }
         }
         if ($options->importMembers) {
-            // The Members step opens the walk's matcher, and the queued updates read what
-            // it added, so it's closed after both, whatever happens in between.
-            try {
-                $memberWalk     = $this->walkMembers($source, $target, $options, $p, $plan);
-                $memberWarnings = ['Members are stored centrally in Fanatically and will be split into per-listing tables in Luster.'];
-                if ($memberWalk['unread'] === '' && $memberWalk['dropped'] > 0) {
-                    $memberWarnings[] = "{$memberWalk['dropped']} custom field value(s) won't be imported because their listing in Luster has no matching field. "
-                        . "(A listing that's already in Luster keeps its own fields when you pick Skip.)";
-                }
-                if ($memberWalk['unread'] === '' && $memberWalk['noListings'] && $memberWalk['found'] > 0) {
-                    $memberWarnings[] = "None of them would be imported, because no listing they belong to is imported.";
-                }
-                $rows[] = self::walkedRow('Members', $memberWalk, $memberWarnings);
+            $memberWalk     = $this->walkMembers($source, $target, $options, $p, $plan);
+            $memberWarnings = ['Members are stored centrally in Fanatically and will be split into per-listing tables in Luster.'];
+            if ($memberWalk['unread'] === '' && $memberWalk['dropped'] > 0) {
+                $memberWarnings[] = "{$memberWalk['dropped']} custom field value(s) won't be imported because their listing in Luster has no matching field. "
+                    . "(A listing that's already in Luster keeps its own fields when you pick Skip.)";
+            }
+            if ($memberWalk['unread'] === '' && $memberWalk['noListings'] && $memberWalk['found'] > 0) {
+                $memberWarnings[] = "None of them would be imported, because no listing they belong to is imported.";
+            }
+            $rows[] = self::walkedRow('Members', $memberWalk, $memberWarnings);
 
-                if ($caps['has_pending_update']) {
-                    $pendingWalk = $this->walkPendingUpdates($source, $target, $options, $p, $plan);
-                    if ($pendingWalk['unread'] !== '' || $pendingWalk['found'] > 0) {
-                        $rows[] = self::walkedRow('Pending Member Updates', $pendingWalk, self::pendingPreviewNotes($pendingWalk));
-                    }
+            if ($caps['has_pending_update']) {
+                $pendingWalk = $this->walkPendingUpdates($source, $target, $options, $p, $plan);
+                if ($pendingWalk['unread'] !== '' || $pendingWalk['found'] > 0) {
+                    $rows[] = self::walkedRow('Pending Member Updates', $pendingWalk, self::pendingPreviewNotes($pendingWalk));
                 }
-            } finally {
-                $plan->close();
             }
         }
         if ($options->importAffiliates) {
-            $affRow = $this->previewTable($source, "{$p}affiliates", 'Affiliates', [
-                'Multi-listing affiliates (listing_ids JSON array) will produce one Luster row per matched listing.',
-            ]);
-            // Same reading of listing_ids the import uses.
-            $malformed = 0;
-            try {
-                foreach (self::strictRows($source, "SELECT listing_ids FROM `{$p}affiliates`") as $idsRow) {
-                    if ($this->parseAffiliateListingIds($idsRow['listing_ids'] ?? null)[0] === 'malformed') {
-                        $malformed++;
-                    }
-                }
-            } catch (\Throwable) {
-                // Which ones can't come over is unknown, so the numbers are too.
-                $affRow = self::unreadRow($affRow, "read the affiliates' lists of fanlistings (listing_ids)");
+            $affWalk     = $this->walkAffiliates($source, $target, $options, $p, $plan);
+            $affWarnings = ['Multi-listing affiliates (listing_ids JSON array) will produce one Luster row per matched listing.'];
+            if ($affWalk['unread'] === '' && $affWalk['malformed'] > 0) {
+                $affWarnings[] = $this->malformedAffiliatesNote($affWalk['malformed'], true);
             }
-            if ($malformed > 0) {
-                // An unread row has no numbers to take them from (unreadRow()).
-                if (empty($affRow['unread'])) {
-                    $affRow['import'] -= $malformed;
-                    $affRow['skip']   += $malformed;
-                }
-                $affRow['warnings'][] = $this->malformedAffiliatesNote($malformed, true);
-            }
-            $rows[] = $affRow;
+            $rows[] = self::walkedRow('Affiliates', $affWalk, $affWarnings);
         }
         if ($options->importCodes) {
             $rows[] = $this->previewCodes($source, $target, $p, $options, $fieldPlans);
         }
         if ($options->importJoined) {
-            $rows[] = $this->previewTable($source, "{$p}joined", 'Joined Listings');
+            $rows[] = self::walkedRow('Joined Listings', $this->walkJoined($source, $target, $options, $p, $caps, $plan), []);
         }
         if ($options->importWishlist) {
             if ($caps['has_wishlist']) {
                 $wishlistWarns = $this->wishlistAddonInstalled($addonCheckPdo) ? [] : [
                     'Wishlist add-on is not installed — running the import will install it automatically so this data is not lost.',
                 ];
-                $rows[] = $this->previewTable($source, "{$p}wishlist", 'Wishlist', $wishlistWarns);
+                $rows[] = self::walkedRow('Wishlist', $this->walkWishlist($source, $target, $options, $p), $wishlistWarns);
             }
         }
         if ($options->importKim) {
@@ -751,7 +753,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                     'KIM add-on is not installed — running the import will install it automatically so this data is not lost.',
                 ];
                 $kimWarns = array_merge($kimWarns, $this->previewKimWarnings($source, $p, $options));
-                $rows[] = $this->previewTable($source, "{$p}kim", 'KIM List', $kimWarns);
+                $rows[] = self::walkedRow('KIM List', $this->walkKim($source, $target, $options, $p, $plan), $kimWarns);
             }
         }
         if ($options->fnImportAdoption) {
@@ -759,7 +761,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                 $adoptionWarns = $this->adoptionAddonInstalled($addonCheckPdo) ? [] : [
                     'Adoption add-on is not installed — running the import will install it automatically so this data is not lost.',
                 ];
-                $rows[] = $this->previewTable($source, "{$p}adoption_applications", 'Adoption Applications', $adoptionWarns);
+                $rows[] = self::walkedRow('Adoption Applications', $this->walkAdoption($source, $target, $options, $p, $plan), $adoptionWarns);
             }
         }
 
@@ -951,23 +953,27 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
     // (a busy address, a write or a table change that fails) can't be known here.
 
     /**
-     * The walk's Categories step, its first pass: which Luster category each
-     * Fanatically category goes into, as runCategories() decides it (categoryTarget(),
-     * then newCategoryName() for a new one), keeping its own copy of Luster's
-     * categories the way Run's grows row by row. A category Run would add gets a
-     * number below 0. Fills $plan->categoryMap and ->categoriesRead, or says in
-     * ->categoriesUnread what couldn't be read. The Categories row itself is still
-     * the table's count.
+     * The walk's Categories step, runCategories() without the saves. Pass 1: which
+     * Luster category each Fanatically category goes into (categoryTarget(), then
+     * newCategoryName() for a new one), keeping its own copy of Luster's categories the
+     * way Run's grows row by row; one Run would add gets a number below 0. Pass 2: where
+     * each one it places goes (categoryPlacement(), shared with placeCategories()), so
+     * one Luster already had counts as updated when it moves. Fills $plan->categoryMap
+     * and ->categoriesRead, or says in ->categoriesUnread what couldn't be read.
      *
      * @param array<string,bool> $caps
+     * @return array{unread: string, found: int, counts: array<string,int>, items: list<array{label: string, reason: string}>, notes: list<string>}
      */
-    private function walkCategories(PDO $source, PDO $target, string $p, array $caps, FanaticallyRunPlan $plan): void
+    private function walkCategories(PDO $source, PDO $target, ImportOptions $options, string $p, array $caps, FanaticallyRunPlan $plan): array
     {
+        $unread = static function (string $what) use ($plan): array {
+            $plan->categoriesUnread = $what;
+            return ['unread' => $what, 'found' => 0, 'counts' => [], 'items' => [], 'notes' => []];
+        };
         try {
             $rows = self::strictRows($source, "SELECT * FROM `{$p}categories` ORDER BY id ASC");
         } catch (\Throwable) {
-            $plan->categoriesUnread = 'read your Fanatically categories';
-            return;
+            return $unread('read your Fanatically categories');
         }
         // Read the way runCategories() reads them; a failure there is the same as none.
         $seedNames     = $this->buildSeedNameMap($target);
@@ -978,28 +984,41 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             $mine    = $records->forSource($this->listingRefSource(), ImportRecordRepo::CATEGORY);
             $held    = $records->heldTargets(ImportRecordRepo::CATEGORY);
         } catch (\Throwable) {
-            $plan->categoriesUnread = 'read its own categories, or which of them earlier imports brought in';
-            return;
+            return $unread('read its own categories, or which of them earlier imports brought in');
         }
 
-        $nextNew = -1;
+        $overwrite = $options->conflictStrategy !== 'skip';
+        $matched   = []; // Fanatically id => the Luster category it is, for ones Luster already had
+        $managed   = []; // Fanatically ids whose parent this import sets (pass 2)
+        $items     = [];
+        $created   = 0;
+        $nextNew   = -1;
         foreach ($rows as $cat) {
             $srcId     = (int) $cat['id'];
             $name      = trim((string) $cat['name']);
             $nameLower = strtolower($name);
             if ($name === '') {
-                continue; // Run skips it: "Empty name"
+                $items[] = ['label' => "Category #{$srcId}", 'reason' => 'Empty name'];
+                continue;
             }
             [$goesTo, $targetId] = $this->categoryTarget(
                 $srcId, $nameLower, $mine, $info, $seedNames, $catApprovedBy[$srcId] ?? [], $existing, $customByName, $held
             );
             if ($goesTo === 'record' || $goesTo === 'seed') {
                 $plan->categoryMap[$srcId] = $targetId;
+                $matched[$srcId]           = $targetId;
+                if ($goesTo === 'record' && $info[$targetId]['source'] === 'custom' && $overwrite) {
+                    $managed[$srcId] = true;
+                }
                 continue;
             }
             if ($goesTo === 'claim') {
                 $plan->categoryMap[$srcId] = $targetId;
+                $matched[$srcId]           = $targetId;
                 $held[$targetId]           = true;
+                if ($overwrite) {
+                    $managed[$srcId] = true;
+                }
                 continue;
             }
             // A new custom category, with everything runCategories() notes about it.
@@ -1012,8 +1031,30 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             $existing['any:' . strtolower($finalName)]    = $id;
             $seenSlugs['custom'][$slug]                 = true;
             $held[$id]                                  = true;
+            $managed[$srcId]                            = true;
+            $created++;
         }
         $plan->categoriesRead = array_map(static fn(array $cat): int => (int) $cat['id'], $rows);
+
+        // Pass 2: one Luster already had only changes when it moves.
+        $notes = [];
+        $moved = [];
+        if (!$caps['no_parent_id']) {
+            [$notes, $changes] = self::categoryPlacement($rows, $plan->categoryMap, $managed, $info);
+            $moved = array_fill_keys(array_keys($changes), true);
+        }
+        $updated = 0;
+        foreach ($matched as $lusterId) {
+            $updated += isset($moved[$lusterId]) ? 1 : 0;
+        }
+
+        return [
+            'unread' => '',
+            'found'  => count($rows),
+            'counts' => ['created' => $created, 'updated' => $updated, 'unchanged' => count($matched) - $updated],
+            'items'  => $items,
+            'notes'  => $notes,
+        ];
     }
 
     /**
@@ -1299,22 +1340,15 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             return ['unread' => '', 'found' => $found, 'counts' => [], 'items' => [], 'dropped' => 0, 'noListings' => true];
         }
 
-        if ($this->ownConnection === null) {
-            return $unread(self::NO_OWN_CONNECTION);
+        $noMatcher = $this->openWalkMatcher($plan);
+        if ($noMatcher !== '') {
+            return $unread($noMatcher);
         }
-        try {
-            $own = ($this->ownConnection)();
-        } catch (\Throwable $e) {
-            return $unread(self::NO_OWN_CONNECTION . ' (' . ImportError::detail($e) . ')');
-        }
+        $matcher = $plan->matcher;
 
         [, , $isOwned] = $this->targetRegistryInfo($this->detectTargetSchema($target));
         $overwrite     = $options->conflictStrategy !== 'skip';
         $listingTitles = $this->listingTitlesOnce($source, $p);
-
-        // Kept open for the queued updates after this; the Preview closes it (FanaticallyRunPlan::close()).
-        $matcher       = new AddressMatcher($own);
-        $plan->matcher = $matcher;
         $read          = 0;
         $tally         = ['created' => 0, 'updated' => 0, 'unchanged' => 0];
         $items         = [];
@@ -1371,6 +1405,31 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         }
 
         return ['unread' => '', 'found' => $read, 'counts' => $tally, 'items' => $items, 'dropped' => $dropped, 'noListings' => false];
+    }
+
+    /**
+     * Opens the walk's AddressMatcher on a connection of its own (useOwnConnection()),
+     * the first time a step needs it, and keeps it in the plan, where later steps add to
+     * it, until preview() closes it (FanaticallyRunPlan::close()). Never the import's
+     * own connection.
+     *
+     * @return string '' when it's open; otherwise what Luster couldn't do, for unreadNote()
+     */
+    private function openWalkMatcher(FanaticallyRunPlan $plan): string
+    {
+        if ($plan->matcher !== null) {
+            return '';
+        }
+        if ($this->ownConnection === null) {
+            return self::NO_OWN_CONNECTION;
+        }
+        try {
+            $own = ($this->ownConnection)();
+        } catch (\Throwable $e) {
+            return self::NO_OWN_CONNECTION . ' (' . ImportError::detail($e) . ')';
+        }
+        $plan->matcher = new AddressMatcher($own);
+        return '';
     }
 
     /**
@@ -1590,6 +1649,386 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         }
 
         return $result(count($requests), $tally, $items, $notes);
+    }
+
+    /**
+     * The walk's Affiliates step: runAffiliates() without the saves. The same reads and
+     * the same placements (affiliatePlacements(), through the walk's listing map), each
+     * decided by affiliateDecision() against Luster's affiliates as they'd be by then:
+     * a row the walk adds gets a number below 0, and is held, so a later placement
+     * finds it the way Run finds the row it just saved. Found is what Run counts
+     * (placementUnits()).
+     *
+     * @return array{unread: string, found: int, counts: array<string,int>, items: list<array{label: string, reason: string}>, malformed: int}
+     */
+    private function walkAffiliates(PDO $source, PDO $target, ImportOptions $options, string $p, FanaticallyRunPlan $plan): array
+    {
+        $unread = static fn(string $what): array => ['unread' => $what, 'found' => 0, 'counts' => [], 'items' => [], 'malformed' => 0];
+        if ($plan->listingsUnread !== '') {
+            return $unread($plan->listingsUnread);
+        }
+        try {
+            $rows = self::strictRows($source, "SELECT * FROM `{$p}affiliates` ORDER BY id ASC");
+        } catch (\Throwable) {
+            return $unread('read your Fanatically affiliates');
+        }
+        $listingOf = [];
+        $byUrl     = [];
+        try {
+            foreach (self::strictRows($target, 'SELECT id, fanlisting_id, url FROM lstr_affiliates') as $row) {
+                $id  = (int) $row['id'];
+                $fid = (int) ($row['fanlisting_id'] ?? 0);
+                $key = self::rowAddressKey((string) $row['url']);
+                $listingOf[$id] = $fid;
+                if ($key !== '') {
+                    $byUrl[$fid . ':' . $key][] = $id;
+                }
+            }
+            $records = new ImportRecordRepo($target);
+            $mine    = $records->forSource($this->listingRefSource(), ImportRecordRepo::AFFILIATE);
+            $held    = $records->heldTargets(ImportRecordRepo::AFFILIATE);
+        } catch (\Throwable) {
+            return $unread('read its own affiliates, or which of them earlier imports brought in');
+        }
+
+        $skip      = $options->conflictStrategy === 'skip';
+        $read      = 0;
+        $tally     = ['created' => 0, 'updated' => 0, 'unchanged' => 0];
+        $items     = [];
+        $malformed = 0;
+        $nextNew   = -1;
+        foreach ($rows as $aff) {
+            $affId = (int) ($aff['id'] ?? 0);
+            $url   = rtrim(trim((string) ($aff['url'] ?? '')), '/');
+            $key   = self::rowAddressKey($url);
+            [$scope, $decoded] = $this->parseAffiliateListingIds($aff['listing_ids'] ?? null);
+            if ($scope === 'malformed') {
+                $items[] = [
+                    'label'  => $url !== '' ? $url : (string) ($aff['subject'] ?? '?'),
+                    'reason' => "Its list of fanlistings (listing_ids) couldn't be read, so it wasn't imported: "
+                        . mb_substr(trim((string) ($aff['listing_ids'] ?? '')), 0, 80),
+                ];
+                $read++;
+                $malformed++;
+                continue;
+            }
+            [$placements, $lostIds] = self::affiliatePlacements($scope, $decoded, $plan->listingIdMap);
+            foreach ($lostIds as $lid) {
+                $items[] = ['label' => $url, 'reason' => "Fanatically listing_id {$lid} not imported"];
+            }
+            $read += self::placementUnits($placements, $lostIds);
+
+            $rowForListing = [];
+            foreach ($placements as $placement => $fid) {
+                $recorded = $mine[ImportRecordRepo::key((string) $affId, $placement)]['target_id'] ?? null;
+                $decision = self::affiliateDecision($recorded, $fid, $key, $listingOf, $byUrl, $held, $rowForListing, $skip);
+                if (isset($decision['skip'])) {
+                    $items[] = ['label' => $url, 'reason' => $decision['skip']];
+                    continue;
+                }
+                $rowId = $decision['row'];
+                $id    = $rowId ?? $nextNew--;
+                $tally[$decision['as']]++;
+                $held[$id]           = true;
+                $rowForListing[$fid] = $id;
+                if ($rowId === null) {
+                    $listingOf[$id] = $fid;
+                    if ($key !== '') {
+                        $byUrl[$fid . ':' . $key][] = $id;
+                    }
+                }
+            }
+        }
+
+        return ['unread' => '', 'found' => $read, 'counts' => $tally, 'items' => $items, 'malformed' => $malformed];
+    }
+
+    /**
+     * The walk's Joined Listings step: runJoined() without the saves. The same reads
+     * (its categories too, which Run reads strictly before anything), and each joined
+     * listing decided the same way (recordOrClaim()), against Luster's joined listings
+     * as they'd be by then.
+     *
+     * @param array<string,bool> $caps
+     * @return array{unread: string, found: int, counts: array<string,int>, items: list<array{label: string, reason: string}>}
+     */
+    private function walkJoined(PDO $source, PDO $target, ImportOptions $options, string $p, array $caps, FanaticallyRunPlan $plan): array
+    {
+        $unread = static fn(string $what): array => ['unread' => $what, 'found' => 0, 'counts' => [], 'items' => []];
+        try {
+            $rows = self::strictRows($source, "SELECT * FROM `{$p}joined` ORDER BY id ASC");
+            if ($caps['has_joined_categories']) {
+                self::strictRows($source, "SELECT joined_id, category_id FROM `{$p}joined_categories`");
+            }
+        } catch (\Throwable) {
+            return $unread('read your Fanatically joined listings and their categories');
+        }
+        $existing = [];
+        $byUrl    = [];
+        try {
+            foreach (self::strictRows($target, 'SELECT id, url FROM lstr_joined') as $row) {
+                $existing[(int) $row['id']] = true;
+                $key = self::rowAddressKey((string) $row['url']);
+                if ($key !== '') {
+                    $byUrl[$key][] = (int) $row['id'];
+                }
+            }
+            self::strictRows($target, 'SELECT id, name, source FROM lstr_categories');
+            $records = new ImportRecordRepo($target);
+            $mine    = $records->forSource($this->listingRefSource(), ImportRecordRepo::JOINED);
+            $held    = $records->heldTargets(ImportRecordRepo::JOINED);
+        } catch (\Throwable) {
+            return $unread('read its own joined listings, its categories, or which of them earlier imports brought in');
+        }
+
+        $skip    = $options->conflictStrategy === 'skip';
+        $tally   = ['created' => 0, 'updated' => 0, 'unchanged' => 0];
+        $items   = [];
+        $nextNew = -1;
+        foreach ($rows as $jl) {
+            $srcId = (int) $jl['id'];
+            $url   = rtrim(trim((string) ($jl['url'] ?? '')), '/');
+            $key   = self::rowAddressKey($url);
+            if ($url === '') {
+                $items[] = ['label' => trim((string) ($jl['subject'] ?? '')) ?: "Joined listing #{$srcId}", 'reason' => 'It has no address, and Luster needs one'];
+                continue;
+            }
+            $recorded = $mine[ImportRecordRepo::key((string) $srcId)]['target_id'] ?? null;
+            [$rowId, $could] = self::recordOrClaim($recorded, $recorded !== null && isset($existing[$recorded]), $byUrl[$key] ?? [], $held, true);
+            if ($could > 1) {
+                $items[] = ['label' => $url, 'reason' => "Luster already has {$could} joined listings at this address, so it wasn't imported: it can't tell which one this is."];
+                continue;
+            }
+            if ($rowId !== null && $skip) {
+                $held[$rowId] = true;
+                $tally['unchanged']++;
+                continue;
+            }
+            $id        = $rowId ?? $nextNew--;
+            $held[$id] = true;
+            if ($rowId === null) {
+                $existing[$id] = true;
+                $byUrl[$key][] = $id;
+            }
+            $tally[$rowId === null ? 'created' : 'updated']++;
+        }
+
+        return ['unread' => '', 'found' => count($rows), 'counts' => $tally, 'items' => $items];
+    }
+
+    /**
+     * The walk's Wishlist step: runWishlist() without the saves, each wish decided by
+     * recordOrClaim() against Luster's wishes as they'd be by then. When the Wishlist
+     * add-on isn't installed yet, Run installs it first, so Luster has no wishes.
+     *
+     * @return array{unread: string, found: int, counts: array<string,int>, items: list<array{label: string, reason: string}>}
+     */
+    private function walkWishlist(PDO $source, PDO $target, ImportOptions $options, string $p): array
+    {
+        $unread = static fn(string $what): array => ['unread' => $what, 'found' => 0, 'counts' => [], 'items' => []];
+        try {
+            $rows = self::strictRows($source, "SELECT * FROM `{$p}wishlist` ORDER BY id ASC");
+        } catch (\Throwable) {
+            return $unread('read your Fanatically wishlist');
+        }
+        $existing = [];
+        $byUrl    = [];
+        try {
+            if ($this->tableHasColumn($target, 'lstr_wishlist', 'url', true)) {
+                foreach (self::strictRows($target, 'SELECT id, url FROM lstr_wishlist') as $row) {
+                    $existing[(int) $row['id']] = true;
+                    $key = self::rowAddressKey((string) $row['url']);
+                    if ($key !== '') {
+                        $byUrl[$key][] = (int) $row['id'];
+                    }
+                }
+            }
+            $records = new ImportRecordRepo($target);
+            $mine    = $records->forSource($this->listingRefSource(), ImportRecordRepo::WISHLIST);
+            $held    = $records->heldTargets(ImportRecordRepo::WISHLIST);
+        } catch (\Throwable) {
+            return $unread('read its own wishlist, or which wishes earlier imports brought in');
+        }
+
+        $skip    = $options->conflictStrategy === 'skip';
+        $tally   = ['created' => 0, 'updated' => 0, 'unchanged' => 0];
+        $items   = [];
+        $nextNew = -1;
+        foreach ($rows as $wl) {
+            $srcId = (int) ($wl['id'] ?? 0);
+            $url   = rtrim(trim((string) ($wl['url'] ?? '')), '/');
+            $key   = self::rowAddressKey($url);
+            $recorded = $mine[ImportRecordRepo::key((string) $srcId)]['target_id'] ?? null;
+            [$rowId, $could] = self::recordOrClaim($recorded, $recorded !== null && isset($existing[$recorded]), $byUrl[$key] ?? [], $held, $key !== '');
+            if ($could > 1) {
+                $items[] = ['label' => $url, 'reason' => "Luster already has {$could} wishes at this address, so it wasn't imported: it can't tell which one this is."];
+                continue;
+            }
+            $as        = $rowId !== null && $skip ? 'unchanged' : ($rowId === null ? 'created' : 'updated');
+            $id        = $rowId ?? $nextNew--;
+            $held[$id] = true;
+            if ($rowId === null) {
+                $existing[$id] = true;
+                if ($key !== '') {
+                    $byUrl[$key][] = $id;
+                }
+            }
+            $tally[$as]++;
+        }
+
+        return ['unread' => '', 'found' => count($rows), 'counts' => $tally, 'items' => $items];
+    }
+
+    /**
+     * The walk's KIM step: runKim() without the saves. Each entry is looked up with
+     * Run's own query (KIM_FIND, the database's `=`) and among the ones the walk has
+     * added for that listing (a scoped set copied from lstr_kim_members.email, or the
+     * add-on's own column when it isn't installed yet, since Run installs it first).
+     * Found: unchanged under Skip, updated under Overwrite; otherwise new.
+     *
+     * @return array{unread: string, found: int, counts: array<string,int>, items: list<array{label: string, reason: string}>}
+     */
+    private function walkKim(PDO $source, PDO $target, ImportOptions $options, string $p, FanaticallyRunPlan $plan): array
+    {
+        $unread = static fn(string $what): array => ['unread' => $what, 'found' => 0, 'counts' => [], 'items' => []];
+        if ($plan->listingsUnread !== '') {
+            return $unread($plan->listingsUnread);
+        }
+        try {
+            $rows = self::strictRows($source, "SELECT * FROM `{$p}kim` ORDER BY id ASC");
+        } catch (\Throwable) {
+            return $unread('read your Fanatically KIM list');
+        }
+        $noMatcher = $this->openWalkMatcher($plan);
+        if ($noMatcher !== '') {
+            return $unread($noMatcher);
+        }
+        $matcher = $plan->matcher;
+
+        $skip  = $options->conflictStrategy === 'skip';
+        $tally = ['created' => 0, 'updated' => 0, 'unchanged' => 0];
+        $items = [];
+        try {
+            $installed = $this->tableHasColumn($target, 'lstr_kim_members', 'email', true);
+            if ($installed) {
+                $matcher->trackScoped('kim', 'lstr_kim_members', 'email');
+                $find = $target->prepare(self::KIM_FIND);
+            } else {
+                $matcher->trackScopedNew('kim', self::KIM_EMAIL_TYPE, self::KIM_EMAIL_LENGTH, self::KIM_TABLE_CHARSET, self::KIM_TABLE_COLLATION);
+                $find = null;
+            }
+            foreach ($rows as $kim) {
+                $srcListingId = (int) ($kim['listing_id'] ?? 0);
+                if ($srcListingId === 0) {
+                    $items[] = ['label' => (string) ($kim['email'] ?? '?'), 'reason' => 'listing_id=0 (collective/unassigned) has no Luster target'];
+                    continue;
+                }
+                $listingId = $plan->listingIdMap[$srcListingId] ?? null;
+                if ($listingId === null) {
+                    $items[] = ['label' => (string) ($kim['email'] ?? '?'), 'reason' => 'Listing not imported'];
+                    continue;
+                }
+                $email = strtolower(trim((string) ($kim['email'] ?? '')));
+
+                $there = false;
+                if ($find !== null && $listingId > 0) {
+                    $find->execute(['fid' => $listingId, 'email' => $email]);
+                    $there = $find->fetchColumn() !== false;
+                    $find->closeCursor();
+                }
+                $there = $there || $matcher->hasIn('kim', (int) $listingId, $email);
+                if ($there) {
+                    $tally[$skip ? 'unchanged' : 'updated']++;
+                    continue;
+                }
+                $tally['created']++;
+                try {
+                    $matcher->addIn('kim', (int) $listingId, $email);
+                } catch (\Throwable) {
+                    // Run's own save of it would fail the same way.
+                }
+            }
+        } catch (\Throwable $e) {
+            return $unread("check who's on its KIM list already (" . ImportError::detail($e) . ')');
+        }
+
+        return ['unread' => '', 'found' => count($rows), 'counts' => $tally, 'items' => $items];
+    }
+
+    /**
+     * The walk's Adoption Applications step: runAdoption() without the saves, each
+     * application decided by recordOrClaim() against Luster's applications as they'd be
+     * by then (by listing and lowercased address, as Run matches them). When the
+     * Adoption add-on isn't installed yet, Run installs it first, so there are none.
+     *
+     * @return array{unread: string, found: int, counts: array<string,int>, items: list<array{label: string, reason: string}>}
+     */
+    private function walkAdoption(PDO $source, PDO $target, ImportOptions $options, string $p, FanaticallyRunPlan $plan): array
+    {
+        $unread = static fn(string $what): array => ['unread' => $what, 'found' => 0, 'counts' => [], 'items' => []];
+        if ($plan->listingsUnread !== '') {
+            return $unread($plan->listingsUnread);
+        }
+        try {
+            $rows = self::strictRows($source, "SELECT * FROM `{$p}adoption_applications` ORDER BY id ASC");
+        } catch (\Throwable) {
+            return $unread('read your Fanatically adoption applications');
+        }
+        $listingOf = [];
+        $byEmail   = [];
+        try {
+            if ($this->tableHasColumn($target, 'lstr_adoption_applications', 'email', true)) {
+                foreach (self::strictRows($target, 'SELECT id, fanlisting_id, email FROM lstr_adoption_applications') as $row) {
+                    $id    = (int) $row['id'];
+                    $email = strtolower(trim((string) $row['email']));
+                    $listingOf[$id] = (int) $row['fanlisting_id'];
+                    if ($email !== '') {
+                        $byEmail[$listingOf[$id] . ':' . $email][] = $id;
+                    }
+                }
+            }
+            $records = new ImportRecordRepo($target);
+            $mine    = $records->forSource($this->listingRefSource(), ImportRecordRepo::ADOPTION);
+            $held    = $records->heldTargets(ImportRecordRepo::ADOPTION);
+        } catch (\Throwable) {
+            return $unread('read its own adoption applications, or which of them earlier imports brought in');
+        }
+
+        $skip    = $options->conflictStrategy === 'skip';
+        $tally   = ['created' => 0, 'updated' => 0, 'unchanged' => 0];
+        $items   = [];
+        $nextNew = -1;
+        foreach ($rows as $app) {
+            $srcId        = (int) ($app['id'] ?? 0);
+            $srcListingId = (int) ($app['listing_id'] ?? 0);
+            $listingId    = $plan->listingIdMap[$srcListingId] ?? null;
+            if ($listingId === null) {
+                $items[] = ['label' => (string) ($app['email'] ?? '?'), 'reason' => 'Listing not imported'];
+                continue;
+            }
+            $email    = strtolower(trim((string) ($app['email'] ?? '')));
+            $recorded = $mine[ImportRecordRepo::key((string) $srcId)]['target_id'] ?? null;
+            [$rowId, $could] = self::recordOrClaim(
+                $recorded, $recorded !== null && ($listingOf[$recorded] ?? null) === $listingId,
+                $byEmail[$listingId . ':' . $email] ?? [], $held, $email !== ''
+            );
+            if ($could > 1) {
+                $items[] = ['label' => $email, 'reason' => "Luster already has {$could} applications from this address for this listing, so it wasn't imported: it can't tell which one this is."];
+                continue;
+            }
+            $as        = $rowId !== null && $skip ? 'unchanged' : ($rowId === null ? 'created' : 'updated');
+            $id        = $rowId ?? $nextNew--;
+            $held[$id] = true;
+            if ($rowId === null) {
+                $listingOf[$id] = (int) $listingId;
+                if ($email !== '') {
+                    $byEmail[$listingId . ':' . $email][] = $id;
+                }
+            }
+            $tally[$as]++;
+        }
+
+        return ['unread' => '', 'found' => count($rows), 'counts' => $tally, 'items' => $items];
     }
 
     /**
@@ -2429,6 +2868,29 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
      */
     private function placeCategories(PDO $target, array $rows, array $map, array $managed, array $info): array
     {
+        [$notes, $changes] = self::categoryPlacement($rows, $map, $managed, $info);
+        $error = $changes === [] ? null : $this->saveCategoryParents($target, $changes, $info);
+
+        // The notes say where categories went, so they only stand when they did.
+        return $error === null
+            ? [$notes, [], array_fill_keys(array_keys($changes), true)]
+            : [[], [$error], []];
+    }
+
+    /**
+     * placeCategories()'s decision, without saving: where each category in $managed
+     * goes, by the rules above, and which Luster categories that changes (id => its new
+     * parent, null = top level). The Preview walk asks it too, with the categories it
+     * pretends to add (ids below 0) in $map and $info.
+     *
+     * @param list<array<string,mixed>>                                   $rows
+     * @param array<int,int>                                              $map
+     * @param array<int,true>                                             $managed
+     * @param array<int, array{name: string, source: string, parent: ?int}> $info
+     * @return array{0: list<string>, 1: array<int, ?int>} the notes, and the changes
+     */
+    private static function categoryPlacement(array $rows, array $map, array $managed, array $info): array
+    {
         $srcParent = [];
         $srcName   = [];
         foreach ($rows as $row) {
@@ -2518,12 +2980,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                 $changes[$lid] = $parentId;
             }
         }
-        $error = $changes === [] ? null : $this->saveCategoryParents($target, $changes, $info);
-
-        // The notes say where categories went, so they only stand when they did.
-        return $error === null
-            ? [array_values(array_unique($notes)), [], array_fill_keys(array_keys($changes), true)]
-            : [[], [$error], []];
+        return [array_values(array_unique($notes)), $changes];
     }
 
     /**
@@ -3557,22 +4014,16 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             $rowForListing = []; // Luster listing => this affiliate's row there
             foreach ($placements as $placement => $fid) {
                 $recorded = $mine[ImportRecordRepo::key((string) $affId, $placement)]['target_id'] ?? null;
-                $rowId    = $recorded !== null && ($listingOf[$recorded] ?? null) === $fid ? $recorded : null;
-                $claimed  = false;
-                if ($rowId === null && isset($rowForListing[$fid])) {
-                    $rowId   = $rowForListing[$fid];
-                    $claimed = true;
-                } elseif ($rowId === null && $key !== '') {
-                    [$rowId, $could] = self::claimable($byUrl[$fid . ':' . $key] ?? [], $held);
-                    if ($could > 1) {
-                        $skippedItems[] = ['label' => $url, 'reason' => "Luster already has {$could} affiliates at this address " . ($fid === 0 ? 'for the collective' : 'on this listing') . ", so it wasn't imported there: it can't tell which one this is."];
-                        continue;
-                    }
-                    $claimed = $rowId !== null;
+                $decision = self::affiliateDecision($recorded, $fid, $key, $listingOf, $byUrl, $held, $rowForListing, $options->conflictStrategy === 'skip');
+                if (isset($decision['skip'])) {
+                    $skippedItems[] = ['label' => $url, 'reason' => $decision['skip']];
+                    continue;
                 }
+                $rowId   = $decision['row'];
+                $claimed = $decision['claimed'];
 
                 $record = $this->importRecord(ImportRecordRepo::AFFILIATE, (string) $affId, $placement);
-                if ($rowId !== null && ($options->conflictStrategy === 'skip' || isset($rowForListing[$fid]))) {
+                if ($decision['as'] === 'unchanged') {
                     // Left as it is (Skip, or this run already wrote it for another
                     // placement). A row claimed for this placement gets its record.
                     $result = $claimed ? $writer->save('lstr_affiliates', $rowId, null, $record) : null;
@@ -3635,6 +4086,39 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                 ['warnings' => $warnings, 'errors' => $errors, 'skipped_items' => $skippedItems]),
             $pictures->row(self::MISSING_PICTURES_ADVICE),
         ];
+    }
+
+    /**
+     * Where one placement of an affiliate goes (runAffiliates() and the Preview walk):
+     * the row its import record points at, while that row is still on this listing;
+     * else the row this run already gave the affiliate on this Luster listing (two
+     * Fanatically listings sharing it); else the one row at its address there that no
+     * other record holds (claimable()). A row this run already wrote for another
+     * placement, and any row Luster has under Skip, is left as it is.
+     *
+     * @param array<int,int>         $listingOf     affiliate row => its listing (0 = collective)
+     * @param array<string,list<int>> $byUrl        "listing:address" => affiliate rows
+     * @param array<int,true>        $held
+     * @param array<int,int>         $rowForListing Luster listing => this affiliate's row there, this run
+     * @return array{skip: string}|array{row: ?int, claimed: bool, as: 'created'|'updated'|'unchanged'}
+     */
+    private static function affiliateDecision(
+        ?int $recorded, int $fid, string $key, array $listingOf, array $byUrl, array $held, array $rowForListing, bool $skip
+    ): array {
+        $rowId   = $recorded !== null && ($listingOf[$recorded] ?? null) === $fid ? $recorded : null;
+        $claimed = false;
+        if ($rowId === null && isset($rowForListing[$fid])) {
+            $rowId   = $rowForListing[$fid];
+            $claimed = true;
+        } elseif ($rowId === null && $key !== '') {
+            [$rowId, $could] = self::claimable($byUrl[$fid . ':' . $key] ?? [], $held);
+            if ($could > 1) {
+                return ['skip' => "Luster already has {$could} affiliates at this address " . ($fid === 0 ? 'for the collective' : 'on this listing') . ", so it wasn't imported there: it can't tell which one this is."];
+            }
+            $claimed = $rowId !== null;
+        }
+        $keep = $rowId !== null && ($skip || isset($rowForListing[$fid]));
+        return ['row' => $rowId, 'claimed' => $claimed, 'as' => $keep ? 'unchanged' : ($rowId === null ? 'created' : 'updated')];
     }
 
     /**
@@ -4893,15 +5377,10 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             // Which joined listing it is: its record, or else the one at its address
             // no other record holds.
             $recorded = $mine[ImportRecordRepo::key((string) $srcId)]['target_id'] ?? null;
-            $rowId    = $recorded !== null && isset($existing[$recorded]) ? $recorded : null;
-            $claimed  = false;
-            if ($rowId === null) {
-                [$rowId, $could] = self::claimable($byUrl[$key] ?? [], $held);
-                if ($could > 1) {
-                    $skippedItems[] = ['label' => $url, 'reason' => "Luster already has {$could} joined listings at this address, so it wasn't imported: it can't tell which one this is."];
-                    continue;
-                }
-                $claimed = $rowId !== null;
+            [$rowId, $could, $claimed] = self::recordOrClaim($recorded, $recorded !== null && isset($existing[$recorded]), $byUrl[$key] ?? [], $held, true);
+            if ($could > 1) {
+                $skippedItems[] = ['label' => $url, 'reason' => "Luster already has {$could} joined listings at this address, so it wasn't imported: it can't tell which one this is."];
+                continue;
             }
 
             $record = $this->importRecord(ImportRecordRepo::JOINED, (string) $srcId);
@@ -5086,15 +5565,10 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             // Which wish it is: its record, or else the one wish at its address no
             // other record holds. A wish with no address is always its own.
             $recorded = $mine[ImportRecordRepo::key((string) $srcId)]['target_id'] ?? null;
-            $rowId    = $recorded !== null && isset($existing[$recorded]) ? $recorded : null;
-            $claimed  = false;
-            if ($rowId === null && $key !== '') {
-                [$rowId, $could] = self::claimable($byUrl[$key] ?? [], $held);
-                if ($could > 1) {
-                    $skippedItems[] = ['label' => $url, 'reason' => "Luster already has {$could} wishes at this address, so it wasn't imported: it can't tell which one this is."];
-                    continue;
-                }
-                $claimed = $rowId !== null;
+            [$rowId, $could, $claimed] = self::recordOrClaim($recorded, $recorded !== null && isset($existing[$recorded]), $byUrl[$key] ?? [], $held, $key !== '');
+            if ($could > 1) {
+                $skippedItems[] = ['label' => $url, 'reason' => "Luster already has {$could} wishes at this address, so it wasn't imported: it can't tell which one this is."];
+                continue;
             }
 
             $record = $this->importRecord(ImportRecordRepo::WISHLIST, (string) $srcId);
@@ -5178,26 +5652,34 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             ];
         }
 
-        // Luster's KIM list, read strictly: taken as empty, everyone already on it
-        // would be added again. Every entry read counts as not imported.
-        $existingSet = []; // key → kim member id
+        // Whether someone is on Luster's KIM list already is asked of the database, one
+        // entry at a time, with its own `=` (KIM_FIND): its collation decides, so cafe@
+        // and café@ are one address, as its unique key says, and an entry this step
+        // just added is found too. The statements are prepared first: when they can't
+        // be, nothing is imported (every entry read counts as not imported), never as
+        // if the list were empty.
+        $stopped = static fn(string $error): array => self::countedRow('KIM List', count($rows), 0, 0, 0, [
+            'warnings' => [], 'errors' => [$error], 'skipped_items' => [],
+        ]);
         try {
-            foreach (self::strictRows($target, 'SELECT id, fanlisting_id, email FROM lstr_kim_members') as $row) {
-                $key = ((int) ($row['fanlisting_id'] ?? 0)) . ':' . strtolower((string) ($row['email'] ?? ''));
-                $existingSet[$key] = (int) $row['id'];
+            $findStmt = $target->prepare(self::KIM_FIND);
+            if ($findStmt === false) {
+                throw new ImportFailure("the database didn't answer");
             }
         } catch (\Throwable $e) {
-            return self::countedRow('KIM List', count($rows), 0, 0, 0, [
-                'warnings'      => [],
-                'errors'        => ["Luster couldn't read its KIM list (" . ImportError::detail($e) . '), so no KIM entries were imported. Try the import again.'],
-                'skipped_items' => [],
-            ]);
+            return $stopped("Luster couldn't read its KIM list (" . ImportError::detail($e) . '), so no KIM entries were imported. Try the import again.');
         }
-
-        $insStmt = $target->prepare(
-            'INSERT INTO lstr_kim_members (fanlisting_id, name, email, url, password, pending, added_at)
-             VALUES (:fid, :name, :email, :url, :password, :pending, :added_at)'
-        );
+        try {
+            $insStmt = $target->prepare(
+                'INSERT INTO lstr_kim_members (fanlisting_id, name, email, url, password, pending, added_at)
+                 VALUES (:fid, :name, :email, :url, :password, :pending, :added_at)'
+            );
+            if ($insStmt === false) {
+                throw new ImportFailure("the database didn't answer");
+            }
+        } catch (\Throwable $e) {
+            return $stopped("Luster couldn't get its KIM list ready to add to (" . ImportError::detail($e) . '), so no KIM entries were imported. Try the import again.');
+        }
 
         // Luster's KIM list has no notes field. Every entry's note is listed on the
         // results page (and in its downloadable report) instead, whether or not the
@@ -5219,13 +5701,22 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             }
 
             $email = strtolower(trim((string) ($kim['email'] ?? '')));
-            $key   = $newListingId . ':' . $email;
 
             $kimName    = (string) ($kim['name']     ?? '');
             $kimUrl     = (string) ($kim['url']      ?? '');
             $kimAddedAt = (string) ($kim['added_at'] ?? date('Y-m-d'));
 
-            if (isset($existingSet[$key])) {
+            try {
+                $findStmt->execute(['fid' => $newListingId, 'email' => $email]);
+                $existingId = $findStmt->fetchColumn();
+                $findStmt->closeCursor();
+            } catch (\Throwable $e) {
+                // Never read as "not there": that could add them twice.
+                $errors[] = "KIM '{$email}': Luster couldn't check whether they're on its KIM list already (" . ImportError::detail($e) . "), so they weren't imported.";
+                continue;
+            }
+
+            if ($existingId !== false) {
                 if ($options->conflictStrategy === 'skip') {
                     $tally['unchanged']++;
                     continue;
@@ -5236,7 +5727,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                         'UPDATE lstr_kim_members SET name=:name, url=:url, pending=:pending WHERE id=:id'
                     )->execute([
                         'name' => $kimName, 'url' => $kimUrl,
-                        'pending' => $kimPending, 'id' => $existingSet[$key],
+                        'pending' => $kimPending, 'id' => (int) $existingId,
                     ]);
                     $tally['updated']++;
                 } catch (\Throwable $e) {
@@ -5255,7 +5746,6 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                     'pending'  => $kimPending,
                     'added_at' => $kimAddedAt,
                 ]);
-                $existingSet[$key] = (int) $target->lastInsertId();
                 $tally['created']++;
             } catch (\Throwable $e) {
                 $errors[] = "KIM '{$email}': " . ImportError::detail($e);
@@ -5393,15 +5883,13 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             // Which application it is: its record, while that application is still on
             // this listing, or else the one there from this address no other record holds.
             $recorded = $mine[ImportRecordRepo::key((string) $srcId)]['target_id'] ?? null;
-            $rowId    = $recorded !== null && ($listingOf[$recorded] ?? null) === $newListingId ? $recorded : null;
-            $claimed  = false;
-            if ($rowId === null && $email !== '') {
-                [$rowId, $could] = self::claimable($byEmail[$newListingId . ':' . $email] ?? [], $held);
-                if ($could > 1) {
-                    $skippedItems[] = ['label' => $email, 'reason' => "Luster already has {$could} applications from this address for this listing, so it wasn't imported: it can't tell which one this is."];
-                    continue;
-                }
-                $claimed = $rowId !== null;
+            [$rowId, $could, $claimed] = self::recordOrClaim(
+                $recorded, $recorded !== null && ($listingOf[$recorded] ?? null) === $newListingId,
+                $byEmail[$newListingId . ':' . $email] ?? [], $held, $email !== ''
+            );
+            if ($could > 1) {
+                $skippedItems[] = ['label' => $email, 'reason' => "Luster already has {$could} applications from this address for this listing, so it wasn't imported: it can't tell which one this is."];
+                continue;
             }
 
             $record = $this->importRecord(ImportRecordRepo::ADOPTION, (string) $srcId);
@@ -9420,6 +9908,30 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
     {
         $free = array_values(array_filter(array_unique($candidates), static fn(int $id): bool => !isset($held[$id])));
         return count($free) === 1 ? [$free[0], 1] : [null, count($free)];
+    }
+
+    /**
+     * Which Luster row a joined listing, wish or adoption application goes to (R4):
+     * the one its import record points at, while $stillThere says that's still the
+     * right one; otherwise, when it has something to match by ($mayClaim), the one
+     * row among $candidates no other record holds (claimable()). Run and the Preview
+     * walk both ask it.
+     *
+     * @param list<int>       $candidates
+     * @param array<int,true> $held
+     * @return array{0: ?int, 1: int, 2: bool} the row (null: a new one), how many it could
+     *         be (more than 1: it isn't imported), and whether it's being claimed
+     */
+    private static function recordOrClaim(?int $recorded, bool $stillThere, array $candidates, array $held, bool $mayClaim): array
+    {
+        if ($recorded !== null && $stillThere) {
+            return [$recorded, 1, false];
+        }
+        if (!$mayClaim) {
+            return [null, 0, false];
+        }
+        [$rowId, $could] = self::claimable($candidates, $held);
+        return [$rowId, $could, $rowId !== null];
     }
 
     /**
