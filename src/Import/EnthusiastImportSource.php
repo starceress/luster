@@ -363,13 +363,11 @@ final class EnthusiastImportSource implements ImportSourceInterface, WritesMembe
             $rows[] = $this->runSavedTemplates($source, $target, $tp, $options);
         }
 
-        // Close and clean up pre-uploaded ZIP if one was opened.
+        // Close the picture ZIP if one was opened. The file is the import page's: it
+        // keeps it for a while after the import (ImportKeeps), then removes it.
         if ($this->activeZip !== null) {
             $this->activeZip->close();
             $this->activeZip = null;
-            if ($options->zipPath !== '') {
-                @unlink($options->zipPath);
-            }
         }
 
         // Listed first, and only now, so a save that failed along the way is in it too.

@@ -292,13 +292,11 @@ final class CodeSortImportSource implements ImportSourceInterface
 
         }
 
-        // Close and clean up pre-uploaded ZIP if one was opened.
+        // Close the picture ZIP if one was opened. The file is the import page's: it
+        // keeps it for a while after the import (ImportKeeps), then removes it.
         if ($this->activeZip !== null) {
             $this->activeZip->close();
             $this->activeZip = null;
-            if ($options->zipPath !== '') {
-                @unlink($options->zipPath);
-            }
         }
 
         if (!empty($unmatchedSubjects)) {

@@ -712,6 +712,8 @@ return [
             ImportController::class, 'run');
         $router->get('/admin/import/{source}/result',
             ImportController::class, 'result');
+        $router->post('/admin/import/{source}/forget',
+            ImportController::class, 'forgetKept');
         $router->get('/admin/import/{source}/report',
             ImportController::class, 'downloadReport');
         // SQL dump upload (called from connect step)

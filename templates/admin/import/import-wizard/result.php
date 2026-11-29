@@ -8,8 +8,10 @@
  lines for the data, the pictures, the templates and the old pages; then what was
  picked, every step's counts and messages, the listing map and what comes over.
  Expects $result, $report, $outcome, $source, $source_name, $not_saved,
- $other_run, $run_id, $in_wizard, $report_url and $templates. A page drawn from a
- result alone (tests) works without $report: it leaves out what was picked.
+ $other_run, $run_id, $in_wizard, $report_url and $templates; in the wizard, also
+ $kept, $flash_success and $flash_error (_kept.php). A page drawn from a result
+ alone (tests) works without $report: it leaves out what was picked, and without
+ $kept.
 */
 use Luster\Core\View;
 use Luster\Import\FanaticallyDispositions;
@@ -153,6 +155,9 @@ if ($h !== null) {
     </div>
   </div>
 </div>
+<?php if ($inWizard): ?>
+  <?php require __DIR__ . '/_kept.php'; ?>
+<?php endif; ?>
 
 <!-- ──── WHERE THINGS STAND ─────────────────────────────────────────── -->
 <div class="card">

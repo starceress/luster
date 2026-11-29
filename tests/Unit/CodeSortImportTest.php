@@ -1230,6 +1230,27 @@ final class CodeSortImportTest extends TestCase
         $this->assertSame([], $this->codeCategories($tgt, $id));
     }
 
+    public function testAPictureZipIsLeftForTheImportPage(): void
+    {
+        $src = $this->makePdo();
+        $tgt = $this->makePdo();
+        $this->seedDefaultSource($src);
+        $this->seedTarget($tgt, listingId: 1);
+        $this->sourceImage('a.png');
+        $src->exec("INSERT INTO codes (code_fl, code_image) VALUES (1, 'a.png')");
+        $zipPath = $this->tmpDir . '/pictures.zip';
+        $zip     = new \ZipArchive();
+        $zip->open($zipPath, \ZipArchive::CREATE);
+        $zip->addFile($this->tmpDir . '/images/a.png', 'images/a.png');
+        $zip->close();
+
+        $result = $this->adapter()->run($src, $tgt, $this->makeOptions(['import_codes' => '1', '_zip_path' => $zipPath]));
+
+        $this->assertSame(1, $this->rowOf($result, 'Codes')['imported']);
+        // The import page keeps it for a while after the import, then removes it (Unit 7-6a).
+        $this->assertFileExists($zipPath, 'the importer leaves the ZIP alone');
+    }
+
     public function testMatchedCodesNeverGetAnotherImageCopy(): void
     {
         $src = $this->makePdo();

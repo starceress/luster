@@ -163,6 +163,9 @@ final class EmailTemplateRepoAdoptionKimTest extends TestCase
 
     public function testBuildKimTokensDefaultsAllToEmptyString(): void
     {
+        // An Application made by an earlier test in the same process sets the site address
+        // for every email (setGlobalSiteUrl()); the defaults are without one.
+        EmailTemplateRepo::setGlobalSiteUrl('');
         $tokens = EmailTemplateRepo::buildKimTokens();
 
         foreach ($tokens as $key => $value) {

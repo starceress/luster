@@ -35,6 +35,8 @@ use Luster\Import\ImageMigrator;
 use Luster\Import\ImportBackup;
 use Luster\Import\ImportError;
 use Luster\Import\ImportFailure;
+use Luster\Import\ImportKeep;
+use Luster\Import\ImportKeeps;
 use Luster\Import\ImportLocks;
 use Luster\Import\ImportRefused;
 use Luster\Import\ImportReport;
@@ -80,14 +82,14 @@ use ZipArchive;
  * Steps: (1) source selection, (2) connect/upload, (3) scope/options, (4) dry-run
  * preview, (5) run + result. Supported sources: Enthusiast, Listing Admin, FanUpdate,
  * CodeSort, BellaBuffs, and Fanatically. Source credentials are kept only in the
- * session for the wizard's duration: cleared on a successful run(), deliberately kept
- * across a failed run() so the wizard can retry without re-entering them, and cleared
- * unconditionally by clearImportSession() on any fresh visit to the import index (see
- * that method, and run()'s own docblock, for the full reasoning).
+ * session for the wizard's duration: kept for 2 hours after every run(), with the
+ * uploads the import read, so it can be run again (plan E: ImportKeeps, and run()'s
+ * own docblock), and cleared by clearImportSession() on any fresh visit to the import
+ * index.
  * BellaBuffs is special — it has no SQL source; both source and target PDO point at
  * the Luster database, and uploaded flat-file temp copies live in storage/cache/.
- * SQL dump uploads create temporary prefixed tables in the Luster database that are
- * cleaned up after the import or on returning to step 1.
+ * SQL dump uploads create temporary prefixed tables in the Luster database that stay
+ * as long as the import's keep, and go with it or on returning to step 1.
  */
 final class ImportController extends AdminController
 {
@@ -98,12 +100,15 @@ final class ImportController extends AdminController
      *                                            Luster's database (MatchesAddresses); tests give one.
      * @param (\Closure(): BackupService)|null $backups How the Preview's backup is made; tests give one
      *                                            with a folder and an export connection of their own.
+     * @param ImportKeeps|null      $keeps         Where finished imports keep what they read; tests give
+     *                                            one with their own folder and clock.
      */
     public function __construct(
         Application $app,
         private ?ImportRuns $runs = null,
         private ?\Closure $ownConnection = null,
         private ?\Closure $backups = null,
+        private ?ImportKeeps $keeps = null,
     )
     {
         parent::__construct($app);
@@ -112,6 +117,9 @@ final class ImportController extends AdminController
     private const SESSION_CREDS       = 'lstr_import_credentials';
     private const SESSION_SCOPE       = 'lstr_import_scope';
     private const SESSION_BACK_TO_PREVIEW = 'lstr_import_back_to_preview';
+    // Set by a Run refused for another source than the wizard's, so /result (which the
+    // wizard's script always loads next) goes on to Connect, where the message is.
+    private const SESSION_BACK_TO_CONNECT = 'lstr_import_back_to_connect';
     // Where a session from before saved runs kept its result. Only ever removed now.
     private const SESSION_RESULT      = 'lstr_import_result';
     // This session's current run: ['source', 'id' (its lstr_import_runs row, or null),
@@ -129,6 +137,17 @@ final class ImportController extends AdminController
     // BellaBuffs flat-file upload session keys
     private const SESSION_BB_APPROVED = 'lstr_import_bb_approved';
     private const SESSION_BB_PENDING  = 'lstr_import_bb_pending';
+    // What this session's last import kept (ImportKeeps): ['handle', 'source'].
+    private const SESSION_KEEP        = 'lstr_import_keep';
+
+    /** Why the wizard starts again from Connect once what an import kept is gone. */
+    private const KEEP_GONE = 'The old database Luster kept after your last import isn\'t connected any more (its 2 hours ran out, or you let go of it). Connect again to import.';
+
+    /** Why the wizard starts again from Connect when an upload went before its first run. */
+    private const UPLOAD_GONE = 'What you uploaded for this import isn\'t there any more (Luster removes an upload nobody has used for a day). Connect again and upload it again.';
+
+    /** Why a run didn't start when its keep couldn't be handed to it. */
+    private const KEEP_UNWRITABLE = 'Luster couldn\'t note what this import keeps (in its storage/cache folder: the disk may be full, or the folder can\'t be written to), so it didn\'t start. Nothing was imported.';
 
     private const SUPPORTED_SOURCES = ['enthusiast', 'listing-admin', 'fanupdate', 'codesort', 'bellabuffs', 'fanatically'];
 
@@ -446,6 +465,9 @@ final class ImportController extends AdminController
             return Response::redirect($this->app->getBaseUrl() . '/admin/import');
         }
 
+        // Here is where a refused Run's /result was sent: done with.
+        $this->app->getSession()->remove(self::SESSION_BACK_TO_CONNECT);
+
         if ($source === 'bellabuffs') {
             return $this->connectBellaBuffs($request);
         }
@@ -486,6 +508,7 @@ final class ImportController extends AdminController
                 $isDebug = (bool) $this->app->getConfig()->get('app_debug', false);
                 if ($isDebug && $source === 'fanatically'
                     && $submitted['host'] === '' && $submitted['name'] === '' && $submitted['user'] === '') {
+                    $this->letGoOfSessionKeep();
                     $session->set(self::SESSION_CREDS, [
                         'fn_prefix' => trim((string) $request->post('fn_table_prefix', 'fanatic_')),
                     ]);
@@ -508,6 +531,8 @@ final class ImportController extends AdminController
                     if ($connError !== null) {
                         $error = 'Connection failed: ' . $connError;
                     } else {
+                        // A new connection is a new import: what the last one kept goes.
+                        $this->letGoOfSessionKeep();
                         $session->set(self::SESSION_CREDS, $credentials);
                         $session->remove(self::SESSION_DUMP_PREFIX);
                         $session->remove(self::SESSION_DUMP_TABLES);
@@ -744,6 +769,11 @@ final class ImportController extends AdminController
             return Response::redirect($baseUrl . '/admin/import');
         }
 
+        if ($this->sessionKeepGone()) {
+            $session->set('lstr_flash_error', self::KEEP_GONE);
+            return Response::redirect($baseUrl . "/admin/import/{$source}/connect");
+        }
+
         if ($source === 'bellabuffs') {
             return $this->scopeBellaBuffs($request);
         }
@@ -873,7 +903,6 @@ final class ImportController extends AdminController
             return Response::json(['ok' => false, 'error' => 'Invalid request.'], 400);
         }
 
-        $session  = $this->app->getSession();
         $fileInfo = $request->file('import_zip') ?? [];
 
         if (empty($fileInfo['tmp_name']) || ($fileInfo['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
@@ -904,15 +933,29 @@ final class ImportController extends AdminController
         $entryCount = $zip->count();
         $zip->close();
 
-        // Replace any existing stale ZIP
-        $oldPath = (string) ($session->get(self::SESSION_ZIP_PATH) ?? '');
-        if ($oldPath !== '' && is_file($oldPath)) {
-            @unlink($oldPath);
-        }
-
-        $session->set(self::SESSION_ZIP_PATH, $destPath);
+        $this->replaceSessionZip($destPath);
 
         return Response::json(['ok' => true, 'files' => $entryCount]);
+    }
+
+    /**
+     * Makes $path the session's picture ZIP. The one it replaces is removed, unless a
+     * finished import still keeps it: that one goes with its keep. The look and the
+     * removal happen with the keeps' list locked (ImportKeeps::withNoneMade()).
+     */
+    private function replaceSessionZip(string $path): void
+    {
+        $session = $this->app->getSession();
+        $oldPath = (string) ($session->get(self::SESSION_ZIP_PATH) ?? '');
+        if ($oldPath !== '' && $oldPath !== $path && is_file($oldPath)) {
+            $this->keeps()->withNoneMade(static function (array $kept) use ($oldPath): void {
+                if (!in_array(basename($oldPath), $kept['files'], true)) {
+                    @unlink($oldPath);
+                }
+            });
+        }
+
+        $session->set(self::SESSION_ZIP_PATH, $path);
     }
 
     // -----------------------------------------------------------------------
@@ -937,6 +980,11 @@ final class ImportController extends AdminController
 
         if ($source === null) {
             return Response::redirect($baseUrl . '/admin/import');
+        }
+
+        if ($this->sessionKeepGone()) {
+            $session->set('lstr_flash_error', self::KEEP_GONE);
+            return Response::redirect($baseUrl . "/admin/import/{$source}/connect");
         }
 
         $dumpPrefix  = $session->get(self::SESSION_DUMP_PREFIX);
@@ -1171,15 +1219,20 @@ final class ImportController extends AdminController
      *    if it can be (noSaveLeftOpen(), for every source); the dump's tables are
      *    dropped; the activity log and Luster's error log are written. While a save is
      *    still open, none of that runs SQL (the PHP error log still gets a failure).
-     * 4. Last, the row is finalized with the outcome and report (through a separate
+     * 4. Then the row is finalized with the outcome and report (through a separate
      *    connection while a save is open), and the lock let go. A report that couldn't
      *    be saved is kept in the session instead.
+     * 5. Last, what the import read is kept (plan E, S5 = A): its keep (ImportKeeps),
+     *    held exclusively from before the row was written, now belongs to this run and
+     *    expires KEEP_SECONDS from now. The session keeps the connection details and the
+     *    Options as long, so Run again is the Preview again. Only the keep removes what
+     *    it names: at its expiry, by Forget, or as a new import starts.
      *
-     * SESSION_CREDS is cleared once the importer has given back a result, and
-     * deliberately kept when it threw, so the wizard can retry without re-entering
-     * host/user/database/password (clearImportSession(), run on any fresh visit to
-     * the import index, clears it unconditionally; the wizard's own "← Back" link
-     * routes through there, so a deliberate cancel already clears it immediately).
+     * Without a keep (its record couldn't be written), the run tidies up as it always
+     * did: SESSION_CREDS is cleared once the importer has given back a result, and
+     * kept when it threw, so the wizard can retry without re-entering them, and the
+     * dump's tables and the uploaded files go. clearImportSession(), on any visit to
+     * the import index, lets go of all of it either way.
      * A changed member confirmation and busy member tables go back to the Preview;
      * everything else, a failure included, goes to /result.
      */
@@ -1198,6 +1251,26 @@ final class ImportController extends AdminController
         $scopePost   = (array) ($session->get(self::SESSION_SCOPE) ?? []);
 
         if ($dumpPrefix === null && !is_array($credentials)) {
+            return Response::redirect($baseUrl . "/admin/import/{$source}/connect");
+        }
+
+        // The wizard holds one import at a time. A Run form for another source, from an
+        // older page (another tab, say), would read this import's connection and uploads,
+        // and make a second keep over what this one's keep holds: whichever keep went
+        // first would take them from the other. So nothing starts.
+        $setUpFor = $this->wizardSetUpForAnother($source);
+        if ($setUpFor !== null) {
+            // The keep is named by its own source: the Options can name another one than
+            // the keep's (another tab's Options step saved over them).
+            $kept       = $session->get(self::SESSION_KEEP);
+            $keptSource = is_array($kept) && is_string($kept['source'] ?? null) ? $kept['source'] : null;
+            $session->set('lstr_flash_error', sprintf(
+                'Nothing was imported: that Run button was on an older page, and Luster is set up for an import from %1$s now. To import from %2$s, connect below%3$s.',
+                $this->sourceName($setUpFor),
+                $this->sourceName($source),
+                $keptSource !== null ? ' (Luster then lets go of what it kept from the ' . $this->sourceName($keptSource) . ' import)' : '',
+            ));
+            $session->set(self::SESSION_BACK_TO_CONNECT, true);
             return Response::redirect($baseUrl . "/admin/import/{$source}/connect");
         }
 
@@ -1237,14 +1310,27 @@ final class ImportController extends AdminController
             return Response::redirect($baseUrl . "/admin/import/{$source}/preview");
         }
 
-        // 1. The run's lock and row, before anything else, and it's the session's run
-        // from now on.
+        // What the import reads stays for a while after it (plan E, S5 = A): this session's
+        // keep from its last import of this source, or a new one, held exclusively until
+        // the run is done, so nothing removes what the importer reads. One that's in use
+        // or gone refuses here, before the run's row, like the backup step.
         $adminId = (int) $session->get('lstr_admin_id', 0);
+        $things  = $this->runThings($options, $dumpPrefix);
+        $keep    = $this->keepForRun($source, $adminId, $things, $this->connectionKind($source, $credentials, $dumpPrefix !== null));
+        if ($keep instanceof Response) {
+            return $keep;
+        }
+
+        // 1. The run's lock and row, before anything else, and it's the session's run
+        // from now on. Its keep belongs to it from now on too.
         $runs    = $this->runs();
         $report  = $this->startingReport($source, $options, $credentials, $dumpPrefix !== null, $adminId);
         $run     = $runs->start($report, $adminId);
         $session->remove(self::SESSION_RESULT);
         $session->set(self::SESSION_RUN, ['source' => $source, 'id' => $run->id, 'report' => null, 'why' => $run->noRow, 'floor' => null]);
+        // A keep whose record can't be changed can't promise anything about this run, so
+        // the run doesn't start (below, before the importer), and the keep stays as it was.
+        $handedOn = $keep === null || $this->keeps()->handOn($keep, $run->id);
 
         $result        = null;
         $error         = '';
@@ -1255,6 +1341,10 @@ final class ImportController extends AdminController
 
         // 2. The importer.
         try {
+            if (!$handedOn) {
+                throw new ImportFailure(self::KEEP_UNWRITABLE);
+            }
+
             // An import decides which member tables are free and claims them later, so
             // nothing else can make or record one until it's done.
             $claims = MemberTableClaims::for($this->app->getDatabase(), $this->app->getConfig());
@@ -1316,7 +1406,9 @@ final class ImportController extends AdminController
             $leftOpen = false; // no connection, so nothing open on it
         }
 
-        if ($dumpPrefix !== null && !$backToPreview && !$leftOpen) {
+        // A kept import's tables and files stay (its keep removes them); without a keep,
+        // they're tidied away as soon as the import is done with them.
+        if ($keep === null && $dumpPrefix !== null && !$backToPreview && !$leftOpen) {
             $this->cleanupDumpTables();
             $session->remove(self::SESSION_DUMP_PREFIX);
             $session->remove(self::SESSION_DUMP_TABLES);
@@ -1339,7 +1431,7 @@ final class ImportController extends AdminController
             }
         }
 
-        if ($result !== null) {
+        if ($keep === null && $result !== null) {
             $session->remove(self::SESSION_CREDS);
             $session->remove(self::SESSION_SCOPE);
             $session->remove(self::SESSION_ZIP_PATH);
@@ -1366,6 +1458,20 @@ final class ImportController extends AdminController
                 // an earlier one.
                 'floor'  => $kept['floor'],
             ]);
+        }
+
+        // 5. What it read is kept for KEEP_SECONDS from now, then its keep is let go of.
+        // The session keeps the connection details and Options for as long (Run again is
+        // the Preview again).
+        // One that couldn't be handed on stays as it was (the run didn't start).
+        if ($keep !== null) {
+            try {
+                if ($handedOn) {
+                    $this->keeps()->keepAfterRun($keep, $run->id, $things, $this->app->getDatabase()->pdo());
+                }
+            } finally {
+                $keep->release();
+            }
         }
 
         if ($backToPreview) {
@@ -1409,12 +1515,7 @@ final class ImportController extends AdminController
      */
     private function startingReport(string $source, ImportOptions $options, mixed $credentials, bool $dump, int $adminId): ImportReport
     {
-        $connection = match (true) {
-            $source === 'bellabuffs' => 'files',
-            $dump                    => 'sql_file',
-            is_array($credentials) && $this->shouldUsePrimaryDatabase($credentials) => 'same_database',
-            default                  => 'live',
-        };
+        $connection = $this->connectionKind($source, $credentials, $dump);
 
         if ($source === 'bellabuffs') {
             $pictures = $options->bbButtonsDir !== '' ? 'server_folder' : 'none';
@@ -1444,6 +1545,17 @@ final class ImportController extends AdminController
         );
 
         return new ImportReport($header, ImportReport::RUNNING, null, '', $source === 'fanatically' ? FanaticallyDispositions::all() : []);
+    }
+
+    /** How the import reaches the old data, by kind only: files, sql_file, same_database or live. */
+    private function connectionKind(string $source, mixed $credentials, bool $dump): string
+    {
+        return match (true) {
+            $source === 'bellabuffs' => 'files',
+            $dump                    => 'sql_file',
+            is_array($credentials) && $this->shouldUsePrimaryDatabase($credentials) => 'same_database',
+            default                  => 'live',
+        };
     }
 
     /** The activity log's line for an import that gave back a result. Never fails the import. */
@@ -1585,6 +1697,11 @@ final class ImportController extends AdminController
             return Response::redirect($baseUrl . '/admin/import');
         }
 
+        if ($session->get(self::SESSION_BACK_TO_CONNECT) !== null) {
+            $session->remove(self::SESSION_BACK_TO_CONNECT);
+            return Response::redirect($baseUrl . "/admin/import/{$source}/connect");
+        }
+
         if ($session->get(self::SESSION_BACK_TO_PREVIEW) !== null) {
             $session->remove(self::SESSION_BACK_TO_PREVIEW);
             return Response::redirect($baseUrl . "/admin/import/{$source}/preview");
@@ -1628,7 +1745,18 @@ final class ImportController extends AdminController
             'run_id'      => $runId,
             'in_wizard'   => $inWizard,
             'report_url'  => $runId !== null ? '/admin/import/runs/' . $runId . '/report' : '/admin/import/' . $source . '/report',
+            // The wizard's step 5 only: what's still kept for this run, and what Forget said.
+            'kept'          => $inWizard ? $this->keptFor($source, $current) : null,
+            'flash_success' => '',
+            'flash_error'   => '',
         ];
+        if ($inWizard) {
+            $session = $this->app->getSession();
+            $data['flash_success'] = (string) ($session->get('lstr_flash_success') ?? '');
+            $data['flash_error']   = (string) ($session->get('lstr_flash_error') ?? '');
+            $session->remove('lstr_flash_success');
+            $session->remove('lstr_flash_error');
+        }
 
         if ($report !== null && $report->result !== null) {
             $data['result']    = $report->result;
@@ -1715,6 +1843,42 @@ final class ImportController extends AdminController
         }
 
         return Response::download($current['report']->toText($current['state']), 'luster-import-report.txt', 'text/plain; charset=UTF-8');
+    }
+
+    // -----------------------------------------------------------------------
+    // Forget the old database now
+    // POST /admin/import/{source}/forget
+    // -----------------------------------------------------------------------
+
+    /**
+     * Removes what this session's last import of $source kept (its keep: the staging
+     * tables and uploaded files), if nobody's using it, and lets go of the connection
+     * details and Options with it. Back to /result, which says what happened. One in use
+     * stays until it's let go of or its time is up.
+     */
+    public function forgetKept(Request $request, array $params): Response
+    {
+        $source  = $this->resolveSource($params);
+        $session = $this->app->getSession();
+        $baseUrl = $this->app->getBaseUrl();
+
+        if ($source === null || !$request->isPost()) {
+            return Response::redirect($baseUrl . '/admin/import');
+        }
+
+        $handle = $this->sessionKeepHandle($source);
+        $why    = $handle !== null
+            ? $this->keeps()->forget($handle, (int) $session->get('lstr_admin_id', 0), $this->app->getDatabase()->pdo())
+            : ImportKeeps::GONE;
+
+        if ($why === ImportKeeps::BUSY || $why === ImportKeeps::SAVE_OPEN) {
+            $session->set('lstr_flash_error', 'Luster is using the old database for something else right now (a Preview or a Compare in another tab), so it can\'t let go of it yet. Try again in a moment. It lets go of it by itself once its time is up.');
+        } else {
+            $this->endKeptSession();
+            $session->set('lstr_flash_success', 'Luster has let go of the old database: the connection details and anything you uploaded for this import are gone. To import again, connect again.');
+        }
+
+        return Response::redirect($baseUrl . "/admin/import/{$source}/result");
     }
 
     // -----------------------------------------------------------------------
@@ -1895,7 +2059,9 @@ final class ImportController extends AdminController
             return Response::redirect($baseUrl . "/admin/import/{$source}/connect");
         }
 
-        // Clean up any leftover state from a previous run before starting fresh.
+        // Clean up any leftover state from a previous run before starting fresh, what the
+        // last import kept included.
+        $this->letGoOfSessionKeep();
         $this->cleanupDumpTables();
         $session->remove(self::SESSION_SCOPE);
         $session->remove(self::SESSION_ZIP_PATH);
@@ -2069,7 +2235,9 @@ final class ImportController extends AdminController
         $error = $flashError;
 
         if ($request->isPost()) {
-            // Start fresh — discard any previous BB temp files / state
+            // Start fresh — discard any previous BB temp files / state, and what the last
+            // import kept
+            $this->letGoOfSessionKeep();
             $this->cleanupBbTempFiles();
             $session->remove(self::SESSION_CREDS);
             $session->remove(self::SESSION_SCOPE);
@@ -2220,28 +2388,285 @@ final class ImportController extends AdminController
         );
     }
 
+    // -----------------------------------------------------------------------
+    // What an import keeps (plan E, S5 = A)
+    //
+    // After every import the session keeps what it read: the connection details (only
+    // here, never in a record), the Options, and the uploaded files and staging tables,
+    // which a keep record names (ImportKeeps) for KEEP_SECONDS. Run again is the Preview
+    // again. Nothing in the session removes a kept file or table itself: the keep does
+    // (expiry, Forget, a new import), and every clean-up here leaves what any keep still
+    // names.
+    // -----------------------------------------------------------------------
+
+    /** Where finished imports' keeps are: storage/cache, unless a test gave its own. */
+    private function keeps(): ImportKeeps
+    {
+        return $this->keeps ??= ImportKeeps::for();
+    }
+
     /**
-     * Deletes any BellaBuffs temp files stored in storage/cache/ and clears their session keys.
+     * The other source this session's wizard is set up for, when it isn't $source: the
+     * source of its keep (from its last import) or of its Options. Null when both are
+     * $source's, or there's neither.
      */
-    private function cleanupBbTempFiles(): void
+    private function wizardSetUpForAnother(string $source): ?string
     {
         $session = $this->app->getSession();
-        foreach ([self::SESSION_BB_APPROVED, self::SESSION_BB_PENDING] as $key) {
-            $path = (string) ($session->get($key) ?? '');
-            if ($path !== '' && is_file($path)) {
-                @unlink($path);
+        $kept    = $session->get(self::SESSION_KEEP);
+        $scope   = $session->get(self::SESSION_SCOPE);
+        foreach ([is_array($kept) ? ($kept['source'] ?? null) : null, is_array($scope) ? ($scope['source'] ?? null) : null] as $other) {
+            if (is_string($other) && $other !== '' && $other !== $source) {
+                return $other;
             }
+        }
+
+        return null;
+    }
+
+    /** This session's keep from its last import of $source, by its handle, or null. */
+    private function sessionKeepHandle(string $source): ?string
+    {
+        $kept = $this->app->getSession()->get(self::SESSION_KEEP);
+        return is_array($kept) && ($kept['source'] ?? null) === $source && is_string($kept['handle'] ?? null)
+            ? $kept['handle']
+            : null;
+    }
+
+    /**
+     * What a run of $options reads that a keep holds: its picture ZIP and BellaBuffs'
+     * uploaded files (by name, and only the wizard's own uploads in the keeps' folder: a
+     * BellaBuffs folder on the server is never one) and the uploaded SQL file's staging
+     * tables. An upload is named whether or not it's still there: the keep checks that
+     * (a sweep may have removed a day-old one), and the run says so.
+     *
+     * @return array{files: list<string>, prefix: ?string, tables: list<string>}
+     */
+    private function runThings(ImportOptions $options, mixed $dumpPrefix): array
+    {
+        $dir   = realpath($this->keeps()->dir());
+        $files = [];
+        foreach ([$options->zipPath, $options->bbMembersPath, $options->bbNewbiesPath] as $path) {
+            $folder = $path !== '' && $dir !== false ? realpath(dirname($path)) : false;
+            if ($folder !== false && $folder === $dir && ImportKeeps::isFileName(basename($path))) {
+                $files[] = basename($path);
+            }
+        }
+
+        $prefix = is_string($dumpPrefix) && $dumpPrefix !== '' ? $dumpPrefix : null;
+        $tables = [];
+        if ($prefix !== null) {
+            // The loaded tables' names; the string keys are the upload's notes (_schema, _refused).
+            foreach ((array) ($this->app->getSession()->get(self::SESSION_DUMP_TABLES) ?? []) as $key => $name) {
+                if (is_int($key) && is_string($name)) {
+                    $tables[] = $name;
+                }
+            }
+        }
+
+        return ['files' => array_values(array_unique($files)), 'prefix' => $prefix, 'tables' => $tables];
+    }
+
+    /**
+     * The keep a run holds, exclusively, while it runs: this session's from its last
+     * import of $source, or a new one (null when one can't be made: then the import
+     * runs and tidies up after itself as before). A Response when the run can't start:
+     * the session's keep is in use (back to the Preview), or it's gone, run out, someone
+     * else's or no longer whole, which takes the session's connection and uploads with
+     * it (to /result, which says so).
+     *
+     * @param array{files: list<string>, prefix: ?string, tables: list<string>} $things
+     */
+    private function keepForRun(string $source, int $adminId, array $things, string $connection): ImportKeep|Response|null
+    {
+        $session = $this->app->getSession();
+        $baseUrl = $this->app->getBaseUrl();
+
+        $handle = $this->sessionKeepHandle($source);
+        $pdo    = $this->app->getDatabase()->pdo();
+        if ($handle === null) {
+            $keep = $this->keeps()->make($adminId, $source, $connection, $things, $pdo);
+            if ($keep instanceof ImportKeep) {
+                $session->set(self::SESSION_KEEP, ['handle' => $keep->handle, 'source' => $source]);
+                return $keep;
+            }
+            if ($keep === ImportKeeps::BUSY) {
+                $session->set('lstr_flash_error', 'Luster is tidying away old uploads right now. Run the import again in a moment.');
+                $session->set(self::SESSION_BACK_TO_PREVIEW, true);
+                return Response::redirect($baseUrl . "/admin/import/{$source}/preview");
+            }
+            if ($keep === ImportKeeps::MISSING) {
+                // A sweep removed it: an upload nobody used for a day.
+                $this->endKeptSession();
+                $session->set('lstr_flash_error', self::UPLOAD_GONE);
+                return Response::redirect($baseUrl . "/admin/import/{$source}/result");
+            }
+            return null;
+        }
+
+        $keep = $this->keeps()->takeForRun($handle, $adminId, $source, $pdo);
+        if ($keep instanceof ImportKeep) {
+            // It holds what this run reads too from now on (a ZIP uploaded since, say).
+            $also = $this->keeps()->alsoHold($keep, $things, $pdo);
+            if ($also === true) {
+                return $keep;
+            }
+            $keep->release();
+            if ($also === ImportKeeps::BUSY) {
+                $session->set('lstr_flash_error', 'Luster is tidying away old uploads right now. Run the import again in a moment.');
+                $session->set(self::SESSION_BACK_TO_PREVIEW, true);
+                return Response::redirect($baseUrl . "/admin/import/{$source}/preview");
+            }
+            if ($also === false) {
+                $session->set('lstr_flash_error', self::KEEP_UNWRITABLE);
+                $session->set(self::SESSION_BACK_TO_PREVIEW, true);
+                return Response::redirect($baseUrl . "/admin/import/{$source}/preview");
+            }
+            // Something this run reads went (a sweep removed a day-old upload).
+            $this->keeps()->forget($handle, $adminId, $pdo);
+            $this->endKeptSession();
+            $session->set('lstr_flash_error', self::UPLOAD_GONE);
+            return Response::redirect($baseUrl . "/admin/import/{$source}/result");
+        }
+        if ($keep === ImportKeeps::BUSY) {
+            $session->set('lstr_flash_error', 'Luster is using the old database for something else right now (a Preview or a Compare in another tab). Run the import again in a moment.');
+            $session->set(self::SESSION_BACK_TO_PREVIEW, true);
+            return Response::redirect($baseUrl . "/admin/import/{$source}/preview");
+        }
+
+        $this->keeps()->forget($handle, $adminId, $pdo);
+        $this->endKeptSession();
+        $session->set('lstr_flash_error', self::KEEP_GONE);
+        return Response::redirect($baseUrl . "/admin/import/{$source}/result");
+    }
+
+    /**
+     * Lets go of this session's keep as a new import starts (a new connection or upload,
+     * the import index): it's removed now if nobody's using it, else left to its expiry.
+     * Either way the session lets go of everything the keep held too, the connection,
+     * the Options and the uploads' names (endKeptSession()), so the new import never
+     * names a file an old keep still holds (it would be removed with that keep). The
+     * caller then sets what the new import has.
+     */
+    private function letGoOfSessionKeep(): void
+    {
+        $session = $this->app->getSession();
+        $kept    = $session->get(self::SESSION_KEEP);
+        $session->remove(self::SESSION_KEEP);
+        if (!is_array($kept) || !is_string($kept['handle'] ?? null)) {
+            return;
+        }
+        $this->endKeptSession();
+
+        try {
+            $this->keeps()->forget($kept['handle'], (int) $session->get('lstr_admin_id', 0), $this->app->getDatabase()->pdo());
+        } catch (\Throwable $e) {
+            error_log('[Luster] Import: the last import\'s kept files could not be let go of: ' . $e::class . ': ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Whether this session names a keep that's gone (run out, forgotten, someone else's):
+     * then the wizard's connection and uploads went with it, so the session lets go of
+     * them too (endKeptSession()). One that's run out is removed now unless someone's
+     * still using it; then its expiry takes it once they're done.
+     */
+    private function sessionKeepGone(): bool
+    {
+        $session = $this->app->getSession();
+        $kept    = $session->get(self::SESSION_KEEP);
+        if (!is_array($kept) || !is_string($kept['handle'] ?? null)) {
+            return false;
+        }
+
+        $adminId = (int) $session->get('lstr_admin_id', 0);
+        $record  = $this->keeps()->read($kept['handle']);
+        if ($record !== null && $record['admin'] === $adminId && $record['expires'] > $this->keeps()->now()) {
+            return false;
+        }
+
+        if ($record !== null) {
+            try {
+                $this->keeps()->forget($kept['handle'], $adminId, $this->app->getDatabase()->pdo());
+            } catch (\Throwable $e) {
+                error_log('[Luster] Import: the last import\'s kept files could not be let go of: ' . $e::class . ': ' . $e->getMessage());
+            }
+        }
+        $this->endKeptSession();
+        return true;
+    }
+
+    /**
+     * The wizard's session without what an import kept: the connection details, the
+     * Options and the uploads' names. The run stays, for /result. Nothing is removed
+     * here: the keep removes what it names, and an upload it doesn't name is left to the
+     * 24-hour sweep, as one never used always was.
+     */
+    private function endKeptSession(): void
+    {
+        $session = $this->app->getSession();
+        foreach ([
+            self::SESSION_CREDS, self::SESSION_SCOPE, self::SESSION_ZIP_PATH, self::SESSION_DUMP_PREFIX,
+            self::SESSION_DUMP_TABLES, self::SESSION_FN_PREFIX, self::SESSION_LA_INSTALLS,
+            self::SESSION_BB_APPROVED, self::SESSION_BB_PENDING, self::SESSION_KEEP,
+        ] as $key) {
             $session->remove($key);
         }
     }
 
     /**
+     * What step 5 says is kept for the run it shows: until when, and how the old data
+     * was reached. Null when this session keeps nothing for that run.
+     *
+     * @param array{id: ?int} $current
+     * @return array{until: int, connection: string}|null
+     */
+    private function keptFor(string $source, array $current): ?array
+    {
+        if ($this->sessionKeepGone()) {
+            return null;
+        }
+        $handle = $this->sessionKeepHandle($source);
+        $record = $handle !== null ? $this->keeps()->read($handle) : null;
+        if ($record === null || $record['run'] !== ($current['id'] ?? null)) {
+            return null;
+        }
+
+        return ['until' => $record['expires'], 'connection' => $record['connection']];
+    }
+
+    /**
+     * Deletes the session's BellaBuffs temp files from storage/cache/ and clears their
+     * session keys. A file a finished import still keeps is left to its keep (looked at
+     * and removed with the keeps' list locked).
+     */
+    private function cleanupBbTempFiles(): void
+    {
+        $session = $this->app->getSession();
+        $paths   = [];
+        foreach ([self::SESSION_BB_APPROVED, self::SESSION_BB_PENDING] as $key) {
+            $paths[] = (string) ($session->get($key) ?? '');
+            $session->remove($key);
+        }
+        $this->keeps()->withNoneMade(static function (array $kept) use ($paths): void {
+            foreach ($paths as $path) {
+                if ($path !== '' && is_file($path) && !in_array(basename($path), $kept['files'], true)) {
+                    @unlink($path);
+                }
+            }
+        });
+    }
+
+    /**
      * Removes all import-related session keys and cleans up any dump temp tables and BB temp files.
      *
-     * Called at the start of index() so a fresh wizard run starts with a clean slate.
+     * Called at the start of index() so a fresh wizard run starts with a clean slate. What
+     * the last import kept goes first (letGoOfSessionKeep()); anything still kept because
+     * it's in use is left to its keep.
      */
     private function clearImportSession(): void
     {
+        $this->letGoOfSessionKeep();
         $session = $this->app->getSession();
         $session->remove(self::SESSION_CREDS);
         $session->remove(self::SESSION_SCOPE);
@@ -2252,8 +2677,10 @@ final class ImportController extends AdminController
         $this->cleanupDumpTables();
         $session->remove(self::SESSION_DUMP_PREFIX);
         $session->remove(self::SESSION_DUMP_TABLES);
+        $session->remove(self::SESSION_FN_PREFIX);
         $session->remove(self::SESSION_LA_INSTALLS);
         $session->remove(self::SESSION_BACK_TO_PREVIEW);
+        $session->remove(self::SESSION_BACK_TO_CONNECT);
         $this->cleanupBbTempFiles();
     }
 
@@ -2289,31 +2716,47 @@ final class ImportController extends AdminController
         // Remove internal metadata keys before passing to cleanup
         unset($tables['_schema'], $tables['_refused']);
 
-        if (is_string($prefix) && $prefix !== '' && !empty($tables)) {
-            (new SqlDumpLoader())->cleanup($tables, $prefix, $this->app->getDatabase()->pdo());
+        if (!is_string($prefix) || $prefix === '' || empty($tables)) {
+            return;
         }
+        // Tables a finished import still keeps go with its keep (looked at and dropped
+        // with the keeps' list locked).
+        $pdo = $this->app->getDatabase()->pdo();
+        $this->keeps()->withNoneMade(static function (array $kept) use ($prefix, $tables, $pdo): void {
+            if (!in_array($prefix, $kept['prefixes'], true)) {
+                (new SqlDumpLoader())->cleanup($tables, $prefix, $pdo);
+            }
+        });
     }
 
-    /** Removes stale pre-import ZIP and BellaBuffs temp files from storage/cache/ (older than 24 h). */
+    /**
+     * Removes stale pre-import ZIP and BellaBuffs temp files from storage/cache/ (older
+     * than 24 h). Finished imports' keeps that have run out go first, with what they
+     * name; a file a keep still names stays. The look at what's kept and the removal
+     * happen with the keeps' list locked, so no run makes its keep in between.
+     */
     private function cleanupStaleZips(): void
     {
-        $cacheDir = LUSTER_BASE . '/storage/cache';
+        $cacheDir = $this->keeps()->dir(); // storage/cache, where the wizard's uploads are
         if (!is_dir($cacheDir)) {
             return;
         }
-        $cutoff  = time() - 86400;
+        $this->keeps()->removeExpired($this->app->getDatabase()->pdo());
+        $cutoff   = time() - 86400;
         $patterns = [
             $cacheDir . '/import_zip_*.zip',
             $cacheDir . '/import_bb_approved_*.txt',
             $cacheDir . '/import_bb_pending_*.txt',
         ];
-        foreach ($patterns as $pattern) {
-            foreach (glob($pattern) ?: [] as $file) {
-                if (filemtime($file) < $cutoff) {
-                    @unlink($file);
+        $this->keeps()->withNoneMade(static function (array $kept) use ($patterns, $cutoff): void {
+            foreach ($patterns as $pattern) {
+                foreach (glob($pattern) ?: [] as $file) {
+                    if (filemtime($file) < $cutoff && !in_array(basename($file), $kept['files'], true)) {
+                        @unlink($file);
+                    }
                 }
             }
-        }
+        });
     }
 
     /**
@@ -2324,20 +2767,48 @@ final class ImportController extends AdminController
      * the uploaded dump, so they shouldn't linger in the production schema
      * indefinitely. Age is read from INFORMATION_SCHEMA rather than parsed
      * out of the table name, since the name itself (lstr_tmp_<16 hex>_...)
-     * carries no timestamp.
+     * carries no timestamp. A finished import's keep that has run out goes first, with
+     * its tables; the tables a keep still names (by their prefix) stay.
      */
     private function cleanupStaleDumpTables(): void
     {
-        $pdo = $this->app->getDatabase()->pdo();
+        $this->dropDumpTablesOlderThan(self::STALE_DUMP_HOURS);
+    }
 
+    /** How old an upload's staging tables must be before the sweep drops them, in hours. */
+    private const STALE_DUMP_HOURS = 24;
+
+    /**
+     * cleanupStaleDumpTables() for tables made over $hours hours ago (the real-database
+     * check gives a negative number, so every staging table counts).
+     */
+    private function dropDumpTablesOlderThan(int $hours): void
+    {
+        $pdo = $this->app->getDatabase()->pdo();
+        $this->keeps()->removeExpired($pdo);
+        // The look at what's kept and the drops happen with the keeps' list locked, so no
+        // run makes its keep in between.
+        $this->keeps()->withNoneMade(function (array $kept) use ($pdo, $hours): void {
+            $this->dropStaleDumpTables($pdo, $hours, $kept['prefixes']);
+        });
+    }
+
+    /**
+     * The staging tables made over $hours hours ago, dropped, apart from those whose
+     * prefix is in $kept. Only ever with the keeps' list locked.
+     *
+     * @param list<string> $kept the prefixes a keep still names
+     */
+    private function dropStaleDumpTables(\PDO $pdo, int $hours, array $kept): void
+    {
         try {
             $stmt = $pdo->prepare(
                 "SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES
                  WHERE TABLE_SCHEMA = DATABASE()
                  AND TABLE_NAME LIKE 'lstr\\_tmp\\_%'
-                 AND CREATE_TIME < (NOW() - INTERVAL 24 HOUR)"
+                 AND CREATE_TIME < (NOW() - INTERVAL ? HOUR)"
             );
-            $stmt->execute();
+            $stmt->execute([$hours]);
             $tableNames = $stmt->fetchAll(\PDO::FETCH_COLUMN);
         } catch (\Throwable) {
             return;
@@ -2348,6 +2819,10 @@ final class ImportController extends AdminController
             // this feature ever generates, even though they came from
             // INFORMATION_SCHEMA rather than user input.
             if (!is_string($tableName) || !preg_match('/^lstr_tmp_[0-9a-f]{16}_[a-zA-Z0-9_]+$/', $tableName)) {
+                continue;
+            }
+            // Its prefix is lstr_tmp_ and the 16 hex characters, with the underscore.
+            if (in_array(substr($tableName, 0, 26), $kept, true)) {
                 continue;
             }
             try {

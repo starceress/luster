@@ -17,6 +17,7 @@ use Luster\Import\EnthusiastImportSource;
 use Luster\Import\FanaticallyImportSource;
 use Luster\Import\FanaticallySourceKey;
 use Luster\Import\FanUpdateImportSource;
+use Luster\Import\ImportKeeps;
 use Luster\Import\ImportLocks;
 use Luster\Import\ImportOptions;
 use Luster\Import\ImportReport;
@@ -2442,6 +2443,78 @@ final class ImportCheck
             $byNumber = $browser->get('/public/admin/import/runs/' . $runId . '/report');
             $report->check("{$label}: the report downloads by its number", $byNumber->contains('Read from: an SQL file you uploaded'), $byNumber->excerpt());
 
+            // Unit 7-6a: what the run read stays for 2 hours (S5 = A): the upload's tables on
+            // this server, named by a keep record with no login in it, and the result page
+            // offers Run again.
+            $keepRecord = static function () use ($site): ?array {
+                $files = glob($site->root . '/storage/cache/import_keep_*.json') ?: [];
+                $json  = count($files) === 1 ? file_get_contents($files[0]) : false;
+                return $json === false ? null : ['file' => basename($files[0]), 'json' => $json, 'record' => json_decode($json, true)];
+            };
+            $kept    = $keepRecord();
+            $kprefix = (string) ($kept['record']['prefix'] ?? '');
+            $staged  = static fn(string $prefix): int => $prefix === '' ? -1 : (int) $site->value(
+                'SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME LIKE ?',
+                [addcslashes($prefix, '_%') . '%']
+            );
+            $report->check(
+                "{$label}: the run keeps the upload's tables on the server for 2 hours, by a keep that holds no login",
+                $kept !== null && preg_match('/^lstr_tmp_[0-9a-f]{16}_$/', $kprefix) === 1 && $staged($kprefix) === 3
+                    && ($kept['record']['run'] ?? null) === $runId && !str_contains($kept['json'], 'old_pass') && !str_contains($kept['json'], 'old_user')
+                    && $page->contains('The old database stays connected until') && $page->contains('Run Again With the Same Settings'),
+                json_encode($kept) . ' tables ' . $staged($kprefix) . "\n" . $page->excerpt()
+            );
+
+            // Run again is the Preview again; its run takes the same keep.
+            $again   = $browser->get('/public/admin/import/enthusiast/preview');
+            $browser->post('/public/admin/import/enthusiast/run');
+            $second  = (int) $site->value('SELECT MAX(id) FROM lstr_import_runs');
+            $handed  = $keepRecord();
+            $report->check(
+                "{$label}: Run again reads the kept tables and its run takes the keep on",
+                $again->status === 200 && $again->contains('Back Up Luster First') && $second > $runId
+                    && ($handed['file'] ?? null) === $kept['file'] && ($handed['record']['run'] ?? null) === $second && $staged($kprefix) === 3,
+                json_encode($handed) . "\n" . $again->excerpt()
+            );
+
+            // The 24-hour sweep, made to count every staging table as old: the kept ones stay,
+            // another upload's go.
+            $site->luster()->pdo()->exec('CREATE TABLE `lstr_tmp_ffffffffffffffff_owned` (`id` int) ENGINE=InnoDB');
+            $sweeper = new ImportController(new Application($site->root, $site->root . '/config/app.php'), keeps: new ImportKeeps($site->root . '/storage/cache', static fn(): int => time()));
+            $sweep   = new \ReflectionMethod(ImportController::class, 'dropDumpTablesOlderThan');
+            $sweep->invoke($sweeper, -1);
+            $report->check(
+                "{$label}: the 24-hour sweep leaves the tables a keep names and drops another upload's",
+                $staged($kprefix) === 3 && $staged('lstr_tmp_ffffffffffffffff_') === 0,
+                'kept ' . $staged($kprefix) . ', other ' . $staged('lstr_tmp_ffffffffffffffff_')
+            );
+
+            // A first run making its keep while the sweep looks for old tables (its upload a
+            // day old, no keep yet) waits for the sweep, then finds its upload gone, instead
+            // of keeping tables the sweep drops.
+            $site->luster()->pdo()->exec('CREATE TABLE `lstr_tmp_eeeeeeeeeeeeeeee_owned` (`id` int) ENGINE=InnoDB');
+            $runner = new ImportKeeps($site->root . '/storage/cache', static fn(): int => time(), 0);
+            $upload = ['files' => [], 'prefix' => 'lstr_tmp_eeeeeeeeeeeeeeee_', 'tables' => ['owned']];
+            /** @var HookedPdo $hooked */
+            $hooked = $server->connect($site->database, HookedPdo::class);
+            $during = null;
+            $hooked->beforeStatement = static function (string $sql) use (&$during, $runner, $upload, $site): void {
+                if ($during === null && str_contains($sql, 'INFORMATION_SCHEMA.TABLES')) {
+                    $during = $runner->make(1, 'enthusiast', 'sql_file', $upload, $site->luster()->pdo());
+                }
+            };
+            $sweepApp = new Application($site->root, $site->root . '/config/app.php');
+            (new \ReflectionProperty(Database::class, 'pdo'))->setValue($sweepApp->getDatabase(), $hooked);
+            $sweep->invoke(new ImportController($sweepApp, keeps: new ImportKeeps($site->root . '/storage/cache', static fn(): int => time())), -1);
+            $after = $runner->make(1, 'enthusiast', 'sql_file', $upload, $site->luster()->pdo());
+            $report->check(
+                "{$label}: a keep made while the sweep looks waits for it, then finds its day-old upload gone",
+                $during === ImportKeeps::BUSY && $after === ImportKeeps::MISSING
+                    && $staged('lstr_tmp_eeeeeeeeeeeeeeee_') === 0 && $staged($kprefix) === 3,
+                json_encode(['during' => is_string($during) ? $during : get_debug_type($during), 'after' => is_string($after) ? $after : get_debug_type($after),
+                    'upload' => $staged('lstr_tmp_eeeeeeeeeeeeeeee_'), 'kept' => $staged($kprefix)])
+            );
+
             // A save left open on Luster's own connection: a real transaction with a
             // row lock in it, as an importer that couldn't undo a save leaves it.
             $luster = $site->luster();
@@ -2515,6 +2588,21 @@ final class ImportCheck
                 "{$label}: Delete removes a run's row and the history says so",
                 $runId > 0 && $left === [] && $deleted->status === 200 && $deleted->contains('Import report #' . $runId . ' deleted.'),
                 $deleted->excerpt()
+            );
+
+            // Unit 7-6a: deleting the first run's report leaves the keep (it's the second
+            // run's); Forget, through the real form, drops the tables and the record.
+            $report->check(
+                "{$label}: deleting the old run's report leaves what's kept",
+                ($keepRecord()['record']['run'] ?? null) === $second && $staged($kprefix) === 3,
+                json_encode($keepRecord())
+            );
+            $forgot = $browser->post('/public/admin/import/enthusiast/forget');
+            $report->check(
+                "{$label}: Forget drops the kept tables and the keep, and says so",
+                $forgot->status === 200 && $forgot->contains('Luster has let go of the old database')
+                    && $staged($kprefix) === 0 && (glob($site->root . '/storage/cache/import_keep_*') ?: []) === [],
+                'tables ' . $staged($kprefix) . "\n" . $forgot->excerpt()
             );
         } catch (\Throwable $e) {
             $report->fail("{$label}: the checks ran", get_class($e) . ': ' . $e->getMessage());

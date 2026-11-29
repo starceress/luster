@@ -200,6 +200,22 @@ final class FanaticallyImagesTest extends TestCase
         self::assertSame(self::picture('joined'), $this->stored('joined', $tgt->query('SELECT image FROM lstr_joined')->fetchColumn() ?: null));
         self::assertSame(self::picture('wish'), $this->stored('wishlist', $tgt->query('SELECT image FROM lstr_wishlist')->fetchColumn() ?: null));
         self::assertSame([], $this->requests, 'A ZIP import never downloads');
+        // The ZIP is the import page's, which keeps it for a while after the import (Unit 7-6a).
+        self::assertFileExists($zip, 'the importer leaves the ZIP alone');
+    }
+
+    public function testAnImportRefusedBeforeItStartsLeavesTheZipAlone(): void
+    {
+        $src = $this->site();
+        $this->addSourceListing($src, 1, 'Moon', 'https://fans.test/moon');
+        $zip = $this->zip(['images/listings/moon.png' => self::picture('moon')]);
+        $tgt = $this->luster();
+        $tgt->exec('DROP TABLE owned'); // not a Luster it can import into
+
+        $result = $this->import($src, $tgt, ['import_listings' => '1', '_zip_path' => $zip]);
+
+        self::assertSame(ImportResult::REFUSED, $result->stop);
+        self::assertFileExists($zip, 'the import page keeps it for a while after the import (Unit 7-6a)');
     }
 
     public function testTwoListingsSameNamedButtonsEachGetTheirOwn(): void

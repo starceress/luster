@@ -107,7 +107,7 @@ final class ImportRunHistoryTest extends TestCase
 
     private function controller(Application $app): ImportController
     {
-        return new ImportController($app, $this->runsOn($app->getDatabase()));
+        return new ImportController($app, $this->runsOn($app->getDatabase()), keeps: $this->keepsHere());
     }
 
     /** The Run form's post, with the member-location tick for this upload. */

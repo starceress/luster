@@ -862,6 +862,8 @@ final class ListingAdminCodesImportTest extends TestCase
             $this->assertFileExists($this->publicDir . '/uploads/codes/' . $after[$ref]['filename']);
         }
         $this->assertSame([100, 35], [(int) $after[$this->ref(2)]['width'], (int) $after[$this->ref(2)]['height']]);
+        // The ZIP is the import page's, which keeps it for a while after the import (Unit 7-6a).
+        $this->assertFileExists($zipPath, 'the importer leaves the ZIP alone');
     }
 
     public function testUpdateMatchingKeepsTheCodeAndUpdatesItInPlace(): void

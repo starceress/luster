@@ -34,6 +34,10 @@ declare(strict_types=1);
  pending_digest_enabled, update_email_notify), and need a Contact Email
  (owner_email) to send anything.
 
+ It also removes what finished imports kept for their 2 hours (an old site's
+ uploaded tables and files, Import\ImportKeeps) once that time is up, as
+ signed-in admin pages do.
+
  This script must be run via PHP CLI. Web requests are refused with a 403.
 */
 
@@ -46,3 +50,4 @@ if (PHP_SAPI !== 'cli') {
 $app = require dirname(__DIR__) . '/bootstrap.php';
 
 $app->runScheduledNotifications(\Luster\Support\ScheduledChecks::TASK);
+$app->removeExpiredImportKeeps();

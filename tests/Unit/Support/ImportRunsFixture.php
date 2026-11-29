@@ -6,6 +6,7 @@ namespace Luster\Tests\Unit\Support;
 
 use Luster\Core\Config;
 use Luster\Core\Database;
+use Luster\Import\ImportKeeps;
 use Luster\Import\ImportRuns;
 use PDO;
 
@@ -97,6 +98,18 @@ trait ImportRunsFixture
     private function runsOn(Database $db, ?\Closure $separate = null): ImportRuns
     {
         return new ImportRuns($db, $this->runsLockDir(), $separate ?? fn(): Database => self::runsWrap($this->runsConnection()));
+    }
+
+    /**
+     * Where this test's finished imports keep what they read (ImportKeeps): its lock
+     * folder, removed with it. $now is the keeps' clock (the real one by default). Its list
+     * lock is never waited for: a test that holds it sees BUSY at once.
+     *
+     * @param (\Closure(): int)|null $now
+     */
+    private function keepsHere(?\Closure $now = null): ImportKeeps
+    {
+        return new ImportKeeps($this->runsLockDir(), $now ?? static fn(): int => time(), 0);
     }
 
     /** @return array<string,mixed>|null the row, read on a connection of its own */

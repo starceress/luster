@@ -16,6 +16,7 @@ declare(strict_types=1);
 namespace Luster\Core;
 
 use Luster\Controllers\Admin\LinkCheckerController;
+use Luster\Import\ImportKeeps;
 use Luster\Middleware\AuthMiddleware;
 use Luster\Middleware\CsrfMiddleware;
 use Luster\Repositories\ActivityRepo;
@@ -396,6 +397,7 @@ final class Application
         $this->session->start();
         if ($this->session->has('lstr_admin_id')) {
             $this->runScheduledNotifications();
+            $this->removeExpiredImportKeeps();
         }
 
         $this->boot('admin', $this->adminMiddlewares());
@@ -422,6 +424,24 @@ final class Application
     // -----------------------------------------------------------------------
     // Internals
     // -----------------------------------------------------------------------
+
+    /**
+     * Removes what finished imports kept (ImportKeeps: an old site's staging tables and
+     * uploaded files) once their 2 hours are up and nobody's using them, so they never
+     * stay much longer than that. Run on signed-in admin pages and by public/cron.php.
+     * Only reads storage/cache when nothing's run out. Never throws.
+     */
+    public function removeExpiredImportKeeps(): void
+    {
+        try {
+            $keeps = new ImportKeeps($this->basePath . '/storage/cache', static fn(): int => time());
+            if ($keeps->hasExpired()) {
+                $keeps->removeExpired($this->database->pdo());
+            }
+        } catch (Throwable $e) {
+            error_log('[Luster] Import: kept imports could not be tidied: ' . $e::class . ': ' . $e->getMessage());
+        }
+    }
 
     /**
      * Runs whichever of the owner's own emails are due: the overdue reminder, the

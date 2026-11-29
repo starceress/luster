@@ -8,7 +8,8 @@
  says it's running (with what the run's lock says about that: still running,
  didn't finish, or can't tell). Expects $source, $source_name, $outcome (an
  ImportReport outcome, or '' when the report couldn't be read), $error, $state,
- $not_saved, $other_run, $run_id, $in_wizard and $report_url.
+ $not_saved, $other_run, $run_id, $in_wizard and $report_url; in the wizard, also
+ $kept, $flash_success and $flash_error (_kept.php).
 */
 use Luster\Core\View;
 use Luster\Import\ImportReport;
@@ -40,7 +41,8 @@ if ($outcome === ImportReport::RUNNING && $state === ImportRuns::STILL_RUNNING) 
     $title   = "Luster couldn't show this import";
     $message = '';
 }
-$canRetry  = $inWizard && in_array($outcome, [ImportReport::REFUSED, ImportReport::FAILED], true);
+// While the import's old database is kept, Run Again (_kept.php) is the way to try again.
+$canRetry  = $inWizard && !is_array($kept ?? null) && in_array($outcome, [ImportReport::REFUSED, ImportReport::FAILED], true);
 $canCheck  = $outcome === ImportReport::RUNNING && $state !== ImportRuns::UNFINISHED;
 $checkHref = $inWizard || $runId === null ? $b . '/admin/import/' . $src . '/result' : $b . '/admin/import/runs/' . (int) $runId;
 ?>
@@ -98,6 +100,9 @@ $checkHref = $inWizard || $runId === null ? $b . '/admin/import/' . $src . '/res
     <?php endif; ?>
   </div>
 </div>
+<?php if ($inWizard): ?>
+  <?php require __DIR__ . '/_kept.php'; ?>
+<?php endif; ?>
 
 <div class="actions-row actions-row--wrap" style="justify-content:space-between;margin-top:1.5rem">
   <?php if ($inWizard): ?>

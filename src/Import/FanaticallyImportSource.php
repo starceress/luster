@@ -2150,9 +2150,6 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             }
         }
         if ($earlyRefusal !== null) {
-            if ($options->zipPath !== '' && is_file($options->zipPath)) {
-                @unlink($options->zipPath);
-            }
             return $this->runResult([[
                 'type' => $earlyRefusal[0], 'imported' => 0, 'skipped' => 0, 'warnings' => [],
                 'errors' => [$earlyRefusal[1] . ' Nothing was imported.'], 'skipped_items' => [],
@@ -2194,9 +2191,6 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             default                                            => null,
         };
         if ($refusal !== null) {
-            if ($options->zipPath !== '' && is_file($options->zipPath)) {
-                @unlink($options->zipPath);
-            }
             return $this->runResult([[
                 'type' => $refusal[0], 'imported' => 0, 'skipped' => 0, 'warnings' => [],
                 'errors' => [$refusal[1] . ' Nothing was imported.'], 'skipped_items' => [],
@@ -2404,7 +2398,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             $rows[] = $this->runSiteSettings($source, $target, $p, $options);
         }
 
-        $this->closeActiveZip($options);
+        $this->closeActiveZip();
 
         return $this->runResult($rows, $imgRows, $start);
     }
@@ -2489,16 +2483,16 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         return $row['imported'] + $row['skipped'] > 0 || $row['warnings'] !== [] || $row['errors'] !== [];
     }
 
-    /** Closes and removes the image ZIP once the import is done with it. */
-    private function closeActiveZip(ImportOptions $options): void
+    /**
+     * Closes the image ZIP once the import is done with it. The file is the import
+     * page's: it keeps it for a while after the import (ImportKeeps), then removes it.
+     */
+    private function closeActiveZip(): void
     {
         $this->zipIndex = null;
         if ($this->activeZip !== null) {
             $this->activeZip->close();
             $this->activeZip = null;
-            if ($options->zipPath !== '') {
-                @unlink($options->zipPath);
-            }
         }
     }
 
@@ -2516,7 +2510,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
     {
         $rows[] = ['type' => 'Import stopped', 'imported' => 0, 'skipped' => 0, 'warnings' => [],
                    'errors' => [$this->transactionLeftOpen ? self::TRANSACTION_LEFT_OPEN : $this->runLockLostMessage], 'skipped_items' => []];
-        $this->closeActiveZip($options);
+        $this->closeActiveZip();
         return $this->runResult($rows, $imgRows, $start, ImportResult::STOPPED);
     }
 

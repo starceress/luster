@@ -69,7 +69,7 @@ final class ImportHistoryPagesTest extends TestCase
         (new \ReflectionProperty(Database::class, 'pdo'))->setValue($app->getDatabase(), $pdo);
         $this->pdo = $pdo;
 
-        return [new ImportController($app, $this->runsOn($app->getDatabase())), $pdo];
+        return [new ImportController($app, $this->runsOn($app->getDatabase()), keeps: $this->keepsHere()), $pdo];
     }
 
     private static function get(array $query = []): Request
