@@ -25,6 +25,8 @@ final class ImportPreviewConfirmationTemplateTest extends TestCase
         $conn_host   = 'localhost';
         $conn_db     = 'enth';
         $csrf_token  = 'token';
+        // The backup card (unit 7-5b), as ImportController::backupCard() gives it.
+        $backup      = ['needed' => 'database', 'why' => 'A database backup is enough.', 'made' => [], 'counting' => null, 'outside' => []];
         $options     = ImportOptions::fromPost(['source' => 'enthusiast', 'conflict_strategy' => 'skip', 'import_members' => '1']);
         $preview     = new ImportPreview(
             [['type' => 'Members', 'found' => 1, 'import' => 0, 'skip' => 0, 'warnings' => $warnings]],

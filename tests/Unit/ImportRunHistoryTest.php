@@ -117,10 +117,15 @@ final class ImportRunHistoryTest extends TestCase
         return self::post(['confirm_member_location' => '1', 'member_location_fingerprint' => (string) $preview->memberConfirmation['fingerprint']]);
     }
 
-    /** @param array<string,string> $post */
+    /**
+     * The Run form's post, with "I have my own backup" ticked (the backup step is
+     * ImportBackupGateTest's).
+     *
+     * @param array<string,string> $post
+     */
     private static function post(array $post): Request
     {
-        return new Request([], $post, ['REQUEST_METHOD' => 'POST'], [], []);
+        return new Request([], $post + ['own_backup' => '1'], ['REQUEST_METHOD' => 'POST'], [], []);
     }
 
     private static function get(): Request

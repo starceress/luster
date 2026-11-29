@@ -453,6 +453,8 @@ final class ListingAdminPrefixDetectionTest extends TestCase
             'conn_type'   => 'SQL dump',
             'conn_host'   => 'SQL dump',
             'conn_db'     => '',
+            // The backup card (unit 7-5b), as ImportController::backupCard() gives it.
+            'backup'      => ['needed' => 'database', 'why' => 'A database backup is enough.', 'made' => [], 'counting' => null, 'outside' => []],
         ]);
 
         $this->assertStringContainsString('Automatic &mdash; Luster finds them from your Listing Admin settings', $html);

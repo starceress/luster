@@ -704,6 +704,9 @@ return [
             ImportController::class, 'preview');
         $router->post('/admin/import/{source}/preview',
             ImportController::class, 'preview');
+        // The backup this import needs, from the Preview (Run needs one, or the owner's own)
+        $router->post('/admin/import/{source}/backup',
+            ImportController::class, 'backup');
         // Step 5: Run + result
         $router->post('/admin/import/{source}/run',
             ImportController::class, 'run');

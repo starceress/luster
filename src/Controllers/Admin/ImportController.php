@@ -18,6 +18,8 @@ declare(strict_types=1);
 namespace Luster\Controllers\Admin;
 
 use Luster\Core\Application;
+use Luster\Core\BackupRecord;
+use Luster\Core\BackupService;
 use Luster\Core\Database;
 use Luster\Core\Request;
 use Luster\Core\Response;
@@ -30,6 +32,7 @@ use Luster\Import\FanaticallyStockTemplates;
 use Luster\Import\FanaticallyTemplateTranslator;
 use Luster\Import\FanUpdateImportSource;
 use Luster\Import\ImageMigrator;
+use Luster\Import\ImportBackup;
 use Luster\Import\ImportError;
 use Luster\Import\ImportFailure;
 use Luster\Import\ImportLocks;
@@ -93,8 +96,15 @@ final class ImportController extends AdminController
      *                                            with their own lock folder and second connection.
      * @param (\Closure(): \PDO)|null $ownConnection How the Preview opens a connection of its own to
      *                                            Luster's database (MatchesAddresses); tests give one.
+     * @param (\Closure(): BackupService)|null $backups How the Preview's backup is made; tests give one
+     *                                            with a folder and an export connection of their own.
      */
-    public function __construct(Application $app, private ?ImportRuns $runs = null, private ?\Closure $ownConnection = null)
+    public function __construct(
+        Application $app,
+        private ?ImportRuns $runs = null,
+        private ?\Closure $ownConnection = null,
+        private ?\Closure $backups = null,
+    )
     {
         parent::__construct($app);
     }
@@ -1032,10 +1042,116 @@ final class ImportController extends AdminController
             'conn_type'   => $connType,
             'conn_host'   => $connHost,
             'conn_db'     => $connDb,
+            'backup'      => $this->backupCard($source, $options),
         ], '', [
             $this->crumb('Import Data', $this->adminUrl('/admin/import')),
             $this->crumb($this->sourceName($source), $this->adminUrl("/admin/import/{$source}/connect")),
         ]);
+    }
+
+    // -----------------------------------------------------------------------
+    // Step 4 — the backup before Run
+    // POST /admin/import/{source}/backup
+    // -----------------------------------------------------------------------
+
+    /**
+     * Makes the backup this import needs (ImportBackup::kindFor()) and downloads it.
+     * BackupService checks it and notes it (BackupRecord), which is what Run looks for.
+     * The kind comes from the Options in the session, never from the form, so it's the
+     * one Run checks for. A backup that can't be made goes back to the Preview with why.
+     */
+    public function backup(Request $request, array $params): Response
+    {
+        $source  = $this->resolveSource($params);
+        $session = $this->app->getSession();
+        $baseUrl = $this->app->getBaseUrl();
+
+        if ($source === null || !$request->isPost()) {
+            return Response::redirect($baseUrl . '/admin/import');
+        }
+
+        $scopePost = (array) ($session->get(self::SESSION_SCOPE) ?? []);
+        $kind      = ImportBackup::kindFor($source, ImportOptions::fromPost($scopePost));
+
+        try {
+            $service = $this->backups();
+            $service->cleanupStale();
+            $backup = $service->createZip($kind);
+        } catch (\Throwable $e) {
+            $session->set('lstr_flash_error', 'Backup failed: ' . ImportError::message($e));
+            return Response::redirect($baseUrl . "/admin/import/{$source}/preview");
+        }
+
+        return Response::streamFile($backup['path'], $backup['filename'], 'application/zip');
+    }
+
+    /**
+     * The Preview's "Back Up Luster First" card: the kind this import needs and why,
+     * when Luster last made a checked backup of each kind (null when it can't say), the
+     * one that counts for Run if there is one, and the tables a backup can't read at one
+     * moment (null when it can't tell).
+     *
+     * @return array{needed: string, why: string, made: array<string, array{at: int, bytes: int}>|null, counting: array{profile: string, at: int, bytes: int}|null, outside: list<string>|null}
+     */
+    private function backupCard(string $source, ImportOptions $options): array
+    {
+        $needed = ImportBackup::kindFor($source, $options);
+        try {
+            $made = $this->backupRecord()->made();
+        } catch (\Throwable) {
+            $made = null;
+        }
+        try {
+            $outside = $this->backups()->tablesOutsideTheSnapshot();
+        } catch (\Throwable) {
+            $outside = null;
+        }
+
+        return [
+            'needed'   => $needed,
+            'why'      => ImportBackup::why($source, $options),
+            'made'     => $made,
+            'counting' => $made === null ? null : BackupRecord::counting($made, $needed, time()),
+            'outside'  => $outside,
+        ];
+    }
+
+    /**
+     * Why Run can't start yet for want of a backup (S3), or null when it can: the owner
+     * ticked "I have my own backup from before this import", or Luster made and checked
+     * a backup covering this import in the last 24 hours (BackupRecord::counting()).
+     */
+    private function backupMissing(string $source, ImportOptions $options, bool $ownBackup): ?string
+    {
+        if ($ownBackup) {
+            return null;
+        }
+        $needed = ImportBackup::kindFor($source, $options);
+        try {
+            $made = $this->backupRecord()->made();
+        } catch (\Throwable) {
+            return "Luster couldn't read when it last made a backup, so it can't tell whether you have one. Download a backup below, or tick \"I have my own backup from before this import\", then run the import again.";
+        }
+        if (BackupRecord::counting($made, $needed, time()) !== null) {
+            return null;
+        }
+
+        return $needed === 'complete'
+            ? 'Back up Luster first: this import needs a complete backup (with your uploads) from the last 24 hours. Download one below, or tick "I have my own backup from before this import".'
+            : 'Back up Luster first: download a backup below (Luster needs one from the last 24 hours), or tick "I have my own backup from before this import".';
+    }
+
+    private function backupRecord(): BackupRecord
+    {
+        return new BackupRecord(new SiteSettingsRepo($this->app->getDatabase()));
+    }
+
+    /** The backup service: on Luster's own database and folder, unless a test gave one. */
+    private function backups(): BackupService
+    {
+        return $this->backups !== null
+            ? ($this->backups)()
+            : new BackupService($this->app->getDatabase(), $this->app->getBasePath(), (string) $this->app->getConfig()->get('enth_table_prefix', ''));
     }
 
     // -----------------------------------------------------------------------
@@ -1109,6 +1225,17 @@ final class ImportController extends AdminController
         }
 
         $options = ImportOptions::fromPost($scopePost);
+
+        // S3: a backup of the kind this import needs, made and checked by Luster in the
+        // last 24 hours, or the owner's tick that they have their own. Nothing has started
+        // yet, so there's no run row. The wizard's script always loads /result next, so
+        // /result is told to come back here too.
+        $needsBackup = $this->backupMissing($source, $options, (string) $request->post('own_backup', '') === '1');
+        if ($needsBackup !== null) {
+            $session->set('lstr_flash_error', $needsBackup);
+            $session->set(self::SESSION_BACK_TO_PREVIEW, true);
+            return Response::redirect($baseUrl . "/admin/import/{$source}/preview");
+        }
 
         // 1. The run's lock and row, before anything else, and it's the session's run
         // from now on.

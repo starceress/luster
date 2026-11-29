@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace Luster\Tests\Unit;
 
+use Luster\Core\BackupRecord;
 use Luster\Core\BackupService;
+use Luster\Core\Database;
+use Luster\Repositories\SiteSettingsRepo;
 use Luster\Tests\Unit\Support\SqliteDatabase;
 use Luster\Tests\Unit\Support\TracingPdo;
 use PDO;
@@ -73,7 +76,28 @@ final class BackupDumpTest extends TestCase
      */
     private function service(PDO $pdo, ?\Closure $write = null, ?\Closure $afterFilesAdded = null): BackupService
     {
-        return new BackupService(SqliteDatabase::make(''), $this->base, '', static fn(): PDO => $pdo, $write, $afterFilesAdded);
+        return new BackupService($this->lusterDb(), $this->base, '', static fn(): PDO => $pdo, $write, $afterFilesAdded);
+    }
+
+    /** Where the backup notes go (BackupRecord): Luster's own connection, not the export one. */
+    private ?TracingPdo $notes = null;
+
+    private function lusterDb(): Database
+    {
+        if ($this->notes === null) {
+            $this->notes = TracingPdo::memory();
+            $this->notes->exec('CREATE TABLE lstr_site_settings (setting_key TEXT PRIMARY KEY, setting_value TEXT NULL)');
+            $this->notes->upsertKey = 'setting_key';
+        }
+        $db = SqliteDatabase::make('');
+        (new \ReflectionProperty(Database::class, 'pdo'))->setValue($db, $this->notes);
+        return $db;
+    }
+
+    /** @return array<string, array{at:int, bytes:int}> the backups noted so far */
+    private function noted(): array
+    {
+        return (new BackupRecord(new SiteSettingsRepo($this->lusterDb())))->made();
     }
 
     /** @return array<string,string> every entry in the ZIP => its contents */
@@ -120,6 +144,48 @@ final class BackupDumpTest extends TestCase
         self::assertStringEndsWith("-- End of Luster backup: 4 tables\n", $sql);
         self::assertStringContainsString('Profile: database', $entries['BACKUP-NOTES.txt']);
         self::assertSame([$backup['filename']], $this->leftInCache(), 'The temporary SQL file is gone');
+
+        // Noted as checked (unit 7-5b), with the ZIP's size, on Luster's own connection.
+        $noted = $this->noted();
+        self::assertSame(['database'], array_keys($noted));
+        self::assertSame(filesize($backup['path']), $noted['database']['bytes']);
+        self::assertEqualsWithDelta(time(), $noted['database']['at'], 5);
+    }
+
+    public function testEachKindIsNotedAndAFailedBackupIsnt(): void
+    {
+        $this->service(self::luster())->createZip('complete');
+        $this->service(self::luster())->createZip('rollback');
+        $pdo         = self::luster();
+        $pdo->failOn = '/^SELECT \* FROM `moon`$/';
+        try {
+            $this->service($pdo)->createZip('database');
+            self::fail('A backup missing a table was kept');
+        } catch (\Throwable) {
+        }
+
+        self::assertSame(['rollback', 'complete'], array_keys($this->noted()), 'Only the ones that checked out (in BackupService::PROFILES order)');
+    }
+
+    public function testANoteThatCantBeSavedStillHandsTheBackupOver(): void
+    {
+        $this->lusterDb();
+        $this->notes->exec('DROP TABLE lstr_site_settings');
+        $log = ini_set('error_log', (string) tempnam(sys_get_temp_dir(), 'lstr_log'));
+        try {
+            $backup = $this->service(self::luster())->createZip('database');
+            self::assertFileExists($backup['path']);
+            self::assertStringContainsString("A database backup was made, but Luster couldn't note it", (string) file_get_contents((string) ini_get('error_log')));
+        } finally {
+            unlink((string) ini_get('error_log'));
+            ini_set('error_log', (string) $log);
+        }
+    }
+
+    public function testEveryTableIsReadAtOneMomentOnSqlite(): void
+    {
+        // The MyISAM case (tables listed) is the real-database check's.
+        self::assertSame([], $this->service(self::luster())->tablesOutsideTheSnapshot());
     }
 
     public function testCompleteAndRollbackBackupsStillHoldTheirFiles(): void

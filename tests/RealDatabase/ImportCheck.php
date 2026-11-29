@@ -2373,7 +2373,25 @@ final class ImportCheck
             $browser->upload('/public/admin/import/enthusiast/connect', 'sql_dump', $dump, ['_conn_mode' => 'dump']);
             unlink($dump);
             $browser->post('/public/admin/import/enthusiast/options', ['conflict_strategy' => 'skip', 'import_owned_listings' => '1', 'import_members' => '1']);
-            $browser->get('/public/admin/import/enthusiast/preview');
+            $preview = $browser->get('/public/admin/import/enthusiast/preview');
+
+            // Unit 7-5b: Run needs a checked backup first (or the owner's tick). Without
+            // one nothing starts; the Preview's backup is made, checked and noted on this
+            // server (an upsert into lstr_site_settings), and then Run starts.
+            $runsBefore = (int) $site->value('SELECT COUNT(*) FROM lstr_import_runs');
+            $back       = $browser->post('/public/admin/import/enthusiast/run'); // back on the Preview, with why
+            $download   = $browser->post('/public/admin/import/enthusiast/backup');
+            $noted      = json_decode((string) $site->value("SELECT setting_value FROM lstr_site_settings WHERE setting_key = 'backup_checked_database'"), true);
+            $report->check(
+                "{$label}: Run waits for a backup; the Preview's backup is a checked database one, noted",
+                $preview->contains('Back Up Luster First') && $preview->contains('name="own_backup"')
+                    && (int) $site->value('SELECT COUNT(*) FROM lstr_import_runs') === $runsBefore
+                    && $back->contains('Back up Luster first')
+                    && $download->status === 200 && str_starts_with($download->body, 'PK')
+                    && is_array($noted) && ($noted['bytes'] ?? 0) === strlen($download->body)
+                    && abs(time() - (int) ($noted['at'] ?? 0)) < 300,
+                "status {$download->status}, {$download->contentType}, noted " . json_encode($noted) . "\n" . $back->excerpt()
+            );
             $page = $browser->post('/public/admin/import/enthusiast/run');
 
             $row   = $site->rows('SELECT * FROM lstr_import_runs ORDER BY id DESC LIMIT 1')[0] ?? null;

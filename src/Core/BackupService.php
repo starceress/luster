@@ -23,8 +23,8 @@ declare(strict_types=1);
 
 namespace Luster\Core;
 
+use Luster\Repositories\SiteSettingsRepo;
 use PDO;
-use RuntimeException;
 use ZipArchive;
 
 /**
@@ -46,6 +46,10 @@ use ZipArchive;
  * Left out on purpose: the import wizard's staging tables (lstr_tmp_<16 hex>_*, an
  * uploaded SQL file's rows, old password hashes included), which restoring would bring
  * back.
+ *
+ * Every backup that checks out is noted in BackupRecord (when, which kind, how big),
+ * whoever asked for it (Settings, the updater, the import wizard), so the import
+ * wizard knows whether one counts before Run.
  */
 final class BackupService
 {
@@ -99,7 +103,7 @@ final class BackupService
      *
      * @param  string $profile 'rollback', 'complete' or 'database' (see the top of this file)
      * @return array{path:string,filename:string}
-     * @throws RuntimeException when the backup can't be made whole; nothing is left behind
+     * @throws BackupFailed when the backup can't be made whole; nothing is left behind
      */
     public function createZip(string $profile = 'rollback'): array
     {
@@ -107,7 +111,7 @@ final class BackupService
             throw new \InvalidArgumentException("Unknown backup profile '{$profile}'.");
         }
         if (!class_exists(ZipArchive::class)) {
-            throw new RuntimeException('The PHP zip extension is required to create backups.');
+            throw new BackupFailed('The PHP zip extension is required to create backups.');
         }
 
         $cacheDir = $this->cacheDir();
@@ -126,7 +130,7 @@ final class BackupService
             $written = $this->writeDump($sqlPath);
 
             if ($zip->open($path, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
-                throw new RuntimeException('Could not create backup ZIP.');
+                throw new BackupFailed('Could not create backup ZIP.');
             }
             $zipOpen = true;
 
@@ -169,13 +173,13 @@ final class BackupService
                 ($this->afterFilesAdded)($sqlPath);
             }
             if (!$zip->addFile($sqlPath, self::SQL_ENTRY)) {
-                throw new RuntimeException("Luster couldn't add the database to the backup ZIP.");
+                throw new BackupFailed("Luster couldn't add the database to the backup ZIP.");
             }
             // ZipArchive writes the archive here, reading the files added above. Closed
             // either way: a close that fails discards the archive.
             $zipOpen = false;
             if (!$zip->close()) {
-                throw new RuntimeException("Luster couldn't finish writing the backup ZIP (the disk may be full).");
+                throw new BackupFailed("Luster couldn't finish writing the backup ZIP (the disk may be full).");
             }
 
             $this->checkZip($path, $written);
@@ -190,7 +194,46 @@ final class BackupService
         }
         self::remove($sqlPath);
 
+        // It checked out. A note that can't be saved never stops the backup.
+        (new BackupRecord(new SiteSettingsRepo($this->db)))->note($profile, $path, time());
+
         return ['path' => $path, 'filename' => $filename];
+    }
+
+    /**
+     * The tables a backup holds that its snapshot can't read at one moment: those that
+     * aren't InnoDB (MyISAM, on installs that began on Enthusiast). The Preview's backup
+     * card asks for the backup to be made while nothing else is changing when there are
+     * any. Null when Luster can't tell.
+     *
+     * @return list<string>|null
+     */
+    public function tablesOutsideTheSnapshot(): ?array
+    {
+        try {
+            $pdo = $this->db->pdo();
+            if ($pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite') {
+                return []; // one file, read in one transaction
+            }
+            $inBackup = $this->lusterTableNames($pdo);
+            $stmt     = $pdo->query('SELECT TABLE_NAME, ENGINE FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE()');
+            if ($stmt === false) {
+                return null;
+            }
+            $rows = $stmt->fetchAll(PDO::FETCH_NUM);
+            $stmt->closeCursor();
+        } catch (\Throwable) {
+            return null;
+        }
+        $outside = [];
+        foreach ($rows as [$table, $engine]) {
+            // A view has no engine and no rows of its own.
+            if ($engine !== null && strcasecmp((string) $engine, 'InnoDB') !== 0 && in_array((string) $table, $inBackup, true)) {
+                $outside[] = (string) $table;
+            }
+        }
+        sort($outside);
+        return $outside;
     }
 
     private function addDirectoryToZip(ZipArchive $zip, string $dir, string $zipPrefix, bool $includeUploads, bool $includeVendor): void
@@ -238,13 +281,13 @@ final class BackupService
      *
      * @return array{bytes: int, crc: string, tables: int} what was written: its size, its
      *         CRC-32 (hex, as hash('crc32b') gives it) and how many tables it holds
-     * @throws RuntimeException when anything can't be read or written
+     * @throws BackupFailed when anything can't be read or written
      */
     private function writeDump(string $sqlPath): array
     {
         $handle = fopen($sqlPath, 'xb');
         if ($handle === false) {
-            throw new RuntimeException("Luster couldn't start writing the database backup in storage/cache.");
+            throw new BackupFailed("Luster couldn't start writing the database backup in storage/cache.");
         }
         $hash   = hash_init('crc32b');
         $bytes  = 0;
@@ -270,7 +313,7 @@ final class BackupService
 
                 $stmt = $pdo->query('SELECT * FROM ' . $quoted);
                 if ($stmt === false) {
-                    throw new RuntimeException("Luster couldn't read {$table} for the backup.");
+                    throw new BackupFailed("Luster couldn't read {$table} for the backup.");
                 }
                 // Closed however the rows end: an unbuffered result still open would
                 // refuse the ROLLBACK that ends the snapshot after a failure.
@@ -301,7 +344,7 @@ final class BackupService
             throw $e;
         }
         if (!fclose($handle)) {
-            throw new RuntimeException("Luster couldn't finish writing the database backup (the disk may be full).");
+            throw new BackupFailed("Luster couldn't finish writing the database backup (the disk may be full).");
         }
 
         return ['bytes' => $bytes, 'crc' => hash_final($hash), 'tables' => count($tables)];
@@ -317,7 +360,7 @@ final class BackupService
     {
         $written = $this->write !== null ? ($this->write)($handle, $data) : fwrite($handle, $data);
         if ($written !== strlen($data)) {
-            throw new RuntimeException("Luster couldn't write the database to the backup (the disk may be full), so no backup was made.");
+            throw new BackupFailed("Luster couldn't write the database to the backup (the disk may be full), so no backup was made.");
         }
         hash_update($hash, $data);
         $bytes += $written;
@@ -392,11 +435,11 @@ final class BackupService
      * line has to be the closing line with the same count of tables.
      *
      * @param array{bytes: int, crc: string, tables: int} $written
-     * @throws RuntimeException when it isn't; the caller deletes the ZIP
+     * @throws BackupFailed when it isn't; the caller deletes the ZIP
      */
     private function checkZip(string $path, array $written): void
     {
-        $fail = static fn(string $why): RuntimeException => new RuntimeException(
+        $fail = static fn(string $why): BackupFailed => new BackupFailed(
             "Luster made the backup but it didn't check out ({$why}), so it wasn't kept. Try again; if it keeps happening, the server may be short of disk space."
         );
 
@@ -446,7 +489,7 @@ final class BackupService
      * a backup.
      *
      * @return array<int,string>
-     * @throws RuntimeException when the tables or the registry can't be listed or read
+     * @throws BackupFailed when the tables or the registry can't be listed or read
      */
     private function lusterTableNames(PDO $pdo): array
     {
@@ -455,7 +498,7 @@ final class BackupService
             ? $pdo->query("SELECT name FROM sqlite_master WHERE type = 'table'")
             : $pdo->query('SHOW TABLES');
         if ($listed === false) {
-            throw new RuntimeException("Luster couldn't list its database tables, so no backup was made.");
+            throw new BackupFailed("Luster couldn't list its database tables, so no backup was made.");
         }
         foreach ($listed->fetchAll(PDO::FETCH_NUM) as $row) {
             $allTables[] = (string) ($row[0] ?? '');
@@ -489,18 +532,18 @@ final class BackupService
         // connection) would leave every member table out of a backup that checks out.
         $registry = $find($this->registryTable());
         if ($registry === null || !preg_match('/^[a-zA-Z0-9_]+$/', $registry)) {
-            throw new RuntimeException("Luster couldn't find its list of listings ({$this->registryTable()}), so it can't tell which member tables to back up, and no backup was made.");
+            throw new BackupFailed("Luster couldn't find its list of listings ({$this->registryTable()}), so it can't tell which member tables to back up, and no backup was made.");
         }
         $tables[] = $registry;
         try {
             $stmt = $pdo->query("SELECT `{$memberCol}` FROM `{$registry}`");
             if ($stmt === false) {
-                throw new RuntimeException("the database didn't answer");
+                throw new BackupFailed("the database didn't answer");
             }
             $members = $stmt->fetchAll(PDO::FETCH_NUM);
             $stmt->closeCursor();
         } catch (\Throwable $e) {
-            throw new RuntimeException("Luster couldn't list your member tables, so no backup was made: a backup without them isn't one.", 0, $e);
+            throw new BackupFailed("Luster couldn't list your member tables, so no backup was made: a backup without them isn't one.", 0, $e);
         }
         foreach ($members as $row) {
             $memberPrefix = (string) ($row[0] ?? '');
@@ -521,7 +564,7 @@ final class BackupService
      * Whether this MySQL or MariaDB server ignores capitals in table names
      * (lower_case_table_names isn't 0).
      *
-     * @throws RuntimeException if it won't say
+     * @throws BackupFailed if it won't say
      */
     private static function namesIgnoreCase(PDO $pdo): bool
     {
@@ -533,10 +576,10 @@ final class BackupService
                 $stmt->closeCursor();
             }
         } catch (\Throwable $e) {
-            throw new RuntimeException("Luster couldn't tell whether the database ignores capitals in table names, so no backup was made.", 0, $e);
+            throw new BackupFailed("Luster couldn't tell whether the database ignores capitals in table names, so no backup was made.", 0, $e);
         }
         if ($rule === false || $rule === null) {
-            throw new RuntimeException("Luster couldn't tell whether the database ignores capitals in table names, so no backup was made.");
+            throw new BackupFailed("Luster couldn't tell whether the database ignores capitals in table names, so no backup was made.");
         }
         return (int) $rule !== 0;
     }
@@ -550,7 +593,7 @@ final class BackupService
     private function quoteIdentifier(string $identifier): string
     {
         if (!preg_match('/^[a-zA-Z0-9_]+$/', $identifier)) {
-            throw new RuntimeException('Unsafe database identifier in backup.');
+            throw new BackupFailed('Unsafe database identifier in backup.');
         }
         return '`' . $identifier . '`';
     }
@@ -567,7 +610,7 @@ final class BackupService
     {
         $dir = $this->path('storage/cache');
         if (!is_dir($dir) && !mkdir($dir, 0755, true)) {
-            throw new RuntimeException('Could not create storage/cache directory for backup.');
+            throw new BackupFailed('Could not create storage/cache directory for backup.');
         }
         return $dir;
     }

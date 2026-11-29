@@ -17,6 +17,7 @@ use ZipArchive;
  *    restored into an empty database, has every table's rows and no staging tables;
  *  - a member table the registry writes with capitals is backed up, on a server that
  *    ignores them in table names and on one that doesn't;
+ *  - a MyISAM table in the backup is named as one it can't read at one moment (7-5b);
  *  - a table bigger than PHP's memory limit: backed up by a child process with a 32 MB
  *    limit, through the backup's own connection (unbuffered), and checked.
  */
@@ -39,7 +40,30 @@ final class BackupCheck
         self::midRowFailure($report, $server, $site);
         self::restored($report, $server, $site);
         self::memberTableCase($report, $site);
+        self::notAtOneMoment($report, $site);
         self::biggerThanMemory($report, $site);
+    }
+
+    /**
+     * Unit 7-5b: the tables a backup can't read at one moment (not InnoDB) are the ones
+     * the Preview's backup card names, and a MyISAM table outside the backup isn't one.
+     */
+    private static function notAtOneMoment(Report $report, LusterSite $site): void
+    {
+        $pdo = $site->pdo();
+        $pdo->exec('CREATE TABLE `lstr_old_myisam` (`id` INT NOT NULL PRIMARY KEY) ENGINE=MyISAM');
+        $pdo->exec('CREATE TABLE `not_luster_myisam` (`id` INT NOT NULL PRIMARY KEY) ENGINE=MyISAM');
+        try {
+            $outside = (new BackupService($site->luster(), $site->root, ''))->tablesOutsideTheSnapshot();
+        } finally {
+            $pdo->exec('DROP TABLE `lstr_old_myisam`');
+            $pdo->exec('DROP TABLE `not_luster_myisam`');
+        }
+        $report->check(
+            'Backups: a MyISAM table in the backup is named as one it can\'t read at one moment, and only that one',
+            $outside === ['lstr_old_myisam'],
+            json_encode($outside)
+        );
     }
 
     /**
@@ -156,6 +180,9 @@ final class BackupCheck
         $pdo = $site->pdo();
         $pdo->exec('CREATE TABLE `' . self::STAGING . '` (`email` VARCHAR(255), `password` VARCHAR(255)) ENGINE=InnoDB');
         $pdo->exec('INSERT INTO `' . self::STAGING . "` VALUES ('old@example.com', '\$2y\$10\$oldsitehash')");
+        // A setting to compare row for row, with a line break and a quote in it.
+        $pdo->prepare('INSERT INTO lstr_site_settings (setting_key, setting_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)')
+            ->execute(['owned_template', "<p>It's {title};\nrestored</p>"]);
 
         try {
             $backup = (new BackupService($site->luster(), $site->root, ''))->createZip('database');
@@ -194,8 +221,15 @@ final class BackupCheck
                 $differ[] = "{$table}: {$want} here, {$have} restored";
             }
         }
-        $sameSettings = $pdo->query('SELECT * FROM lstr_site_settings ORDER BY 1')->fetchAll(PDO::FETCH_ASSOC)
-            === $restored->query('SELECT * FROM lstr_site_settings ORDER BY 1')->fetchAll(PDO::FETCH_ASSOC);
+        // Row for row, but for the backups' own notes (BackupRecord, unit 7-5b): each
+        // backup notes itself once it has checked out, after its dump was read.
+        $settings     = "SELECT setting_key, setting_value FROM lstr_site_settings WHERE setting_key NOT LIKE 'backup\\_checked\\_%' ORDER BY 1";
+        $here         = $pdo->query($settings)->fetchAll(PDO::FETCH_KEY_PAIR);
+        $there        = $restored->query($settings)->fetchAll(PDO::FETCH_KEY_PAIR);
+        $sameSettings = $here === $there && $here !== [];
+        if (!$sameSettings) {
+            $differ[] = 'lstr_site_settings differs at: ' . implode(', ', array_keys(array_diff_assoc($here, $there) + array_diff_assoc($there, $here)));
+        }
         $report->check(
             'Backups: restored into an empty database, every table has its rows, and there are no staging tables',
             $got === $expected && $differ === [] && $sameSettings,

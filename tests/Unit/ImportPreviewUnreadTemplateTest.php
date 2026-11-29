@@ -27,6 +27,8 @@ final class ImportPreviewUnreadTemplateTest extends TestCase
         $conn_host   = 'localhost';
         $conn_db     = 'fan';
         $csrf_token  = 'token';
+        // The backup card (unit 7-5b), as ImportController::backupCard() gives it.
+        $backup      = ['needed' => 'database', 'why' => 'A database backup is enough.', 'made' => [], 'counting' => null, 'outside' => []];
         $options     = ImportOptions::fromPost(['source' => 'fanatically', 'conflict_strategy' => 'skip', 'import_affiliates' => '1']);
         $preview     = new ImportPreview($rows, 'fanatically_1x', false);
 

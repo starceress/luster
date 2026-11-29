@@ -320,6 +320,54 @@ $src = View::e($source);
       <?= View::icon('alert') ?>
       <span>Running the import will write <strong><?= number_format($totalImport) ?> record(s)</strong> to Luster<?= $anyUnread ? ', plus whatever is in the rows marked ? (Luster couldn\'t count those)' : '' ?>. The old source files and old database are not modified.<?= $anyWalked ? ' The result can still list problems Luster only finds while saving.' : '' ?></span>
     </div></div>
+    <?php
+      // Back up Luster first (S3): the kind this import needs, when Luster last made a
+      // checked backup of each kind, and whether one counts for Run.
+      $bk        = $backup;
+      $bkKinds   = ['database' => 'Database only', 'complete' => 'Complete (with uploads)', 'rollback' => 'Update rollback (no uploads)'];
+      $bkSize    = static fn(int $bytes): string => $bytes >= 1048576
+          ? number_format($bytes / 1048576, 1) . ' MB'
+          : number_format(max(1, (int) ceil($bytes / 1024))) . ' KB';
+      $bkWhen    = static fn(int $at): string => date((string) ($admin_date_format ?? 'j M Y') . ' ' . (string) ($admin_time_format ?? 'H:i'), $at);
+    ?>
+    <div class="card-body">
+      <div class="section-label">Back Up Luster First</div>
+      <div class="update-action-grid">
+        <form method="POST" action="<?= $b ?>/admin/import/<?= $src ?>/backup" class="surface update-action-card">
+          <input type="hidden" name="_csrf" value="<?= View::e($csrf_token) ?>">
+          <h3><?= $bk['needed'] === 'complete' ? 'Complete Backup' : 'Database Backup' ?></h3>
+          <span><?= View::e($bk['why']) ?></span>
+          <?php if ($bk['made'] === null): ?>
+            <p class="form-hint">Luster couldn't read when it last made a backup.</p>
+          <?php elseif ($bk['made'] === []): ?>
+            <p class="form-hint">Luster hasn't made a backup yet.</p>
+          <?php else: ?>
+            <p class="form-hint">Last checked backups Luster made:<br>
+              <?php foreach ($bk['made'] as $bkKind => $bkEntry): ?>
+                <?= View::e($bkKinds[$bkKind] ?? $bkKind) ?>: <?= View::e($bkWhen($bkEntry['at'])) ?>, <?= View::e($bkSize($bkEntry['bytes'])) ?><br>
+              <?php endforeach; ?>
+            </p>
+          <?php endif; ?>
+          <?php if ($bk['outside'] === null): ?>
+            <p class="form-hint">Luster couldn't check whether it can read all your tables at one moment, so make the backup while nothing else is changing (nobody joining or updating).</p>
+          <?php elseif ($bk['outside'] !== []): ?>
+            <p class="form-hint">Some of your tables (<?= View::e(implode(', ', array_slice($bk['outside'], 0, 5))) ?><?= count($bk['outside']) > 5 ? ', and ' . number_format(count($bk['outside']) - 5) . ' more' : '' ?>) aren't InnoDB, as on sites that began on Enthusiast, so Luster can't read them all at one moment: make the backup while nothing else is changing (nobody joining or updating).</p>
+          <?php endif; ?>
+          <button type="submit" class="btn btn-primary"><?= View::icon('download') ?> Download Backup</button>
+        </form>
+
+        <div class="surface update-action-card">
+          <h3>To Undo This Import</h3>
+          <span>Restore the backup you made before it. That rewinds the whole database to that moment, so anything changed in Luster since is undone too. There's no undo button: Luster can't tell your own changes from the import's.</span>
+          <p class="form-hint"><a href="https://luster.nu/backups#recover" target="_blank" rel="noopener noreferrer" class="link">How to restore a Luster backup</a></p>
+          <?php if ($bk['counting'] !== null): ?>
+            <p class="form-hint"><strong>Ready:</strong> <?= View::e($bkKinds[$bk['counting']['profile']] ?? $bk['counting']['profile']) ?> backup made <?= View::e($bkWhen($bk['counting']['at'])) ?> counts for this import.</p>
+          <?php else: ?>
+            <p class="form-hint">Run needs a backup of this kind that Luster made in the last 24 hours, or the tick below.</p>
+          <?php endif; ?>
+        </div>
+      </div>
+    </div>
 
     <form id="js-import-run-form" method="POST" action="<?= $b ?>/admin/import/<?= $src ?>/run">
       <input type="hidden" name="_csrf" value="<?= View::e($csrf_token) ?>">
@@ -336,6 +384,17 @@ $src = View::e($source);
               <li>#<?= (int) $listing['id'] ?> <?= View::e($listing['title']) ?>: table <code><?= View::e($listing['table']) ?></code>, saved as <?= View::e($listing['database'] !== '' ? $listing['database'] : '(no database)') ?> on <?= View::e($listing['server'] !== '' ? $listing['server'] : '(no server)') ?></li>
               <?php endforeach; ?>
             </ul>
+          </div>
+        </div>
+      </div>
+      <?php endif; ?>
+      <?php if ($backup['counting'] === null): ?>
+      <div class="card-body">
+        <div class="import-chk">
+          <input type="checkbox" name="own_backup" value="1" id="ck-own-backup">
+          <div class="import-chk-body">
+            <label class="import-chk-lbl" for="ck-own-backup">I have my own backup from before this import.</label>
+            <div class="import-chk-sub">Or download the backup above first: Run checks for it. The tick only covers this one run.</div>
           </div>
         </div>
       </div>

@@ -28,6 +28,11 @@ final class InMemorySettings extends SiteSettingsRepo
         return array_key_exists($key, $this->store) ? $this->store[$key] : $default;
     }
 
+    public function getStrict(string $key): ?string
+    {
+        return $this->store[$key] ?? null;
+    }
+
     public function set(string $key, ?string $value): void
     {
         $this->store[$key] = $value;

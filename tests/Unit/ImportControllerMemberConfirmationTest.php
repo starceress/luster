@@ -89,10 +89,15 @@ final class ImportControllerMemberConfirmationTest extends TestCase
         return (string) $preview->memberConfirmation['fingerprint'];
     }
 
-    /** @param array<string, string> $post */
+    /**
+     * The Run form's post, with "I have my own backup" ticked (the backup step is
+     * ImportBackupGateTest's).
+     *
+     * @param array<string, string> $post
+     */
     private function post(array $post): Request
     {
-        return new Request([], $post, ['REQUEST_METHOD' => 'POST'], [], []);
+        return new Request([], $post + ['own_backup' => '1'], ['REQUEST_METHOD' => 'POST'], [], []);
     }
 
     private function location(\Luster\Core\Response $response): string
