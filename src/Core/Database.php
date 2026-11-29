@@ -40,6 +40,15 @@ final class Database
     public function __construct(private readonly Config $config) {}
 
     /**
+     * A Database of its own on the same settings: a second connection to the same
+     * database, made when it's first used (a backup reads everything on one).
+     */
+    public function another(): self
+    {
+        return new self($this->config);
+    }
+
+    /**
      * Returns the raw PDO instance, connecting on first call.
      */
     public function pdo(): PDO

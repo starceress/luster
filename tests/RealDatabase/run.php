@@ -27,6 +27,7 @@ declare(strict_types=1);
 
 use Luster\Tests\RealDatabase\AddonsSwitchedOffCheck;
 use Luster\Tests\RealDatabase\AutoLinkCheckCheck;
+use Luster\Tests\RealDatabase\BackupCheck;
 use Luster\Tests\RealDatabase\CapitalsCheck;
 use Luster\Tests\RealDatabase\CompatBridgesCheck;
 use Luster\Tests\RealDatabase\DatabaseServer;
@@ -76,6 +77,7 @@ try {
     TemplateContractsCheck::run($report, $main, $ids);
     CompatBridgesCheck::run($report, $main, $ids);
     ImportCheck::run($report, $server, $newSite('imports'));
+    BackupCheck::run($report, $server, $newSite('backups'));
 
     foreach (UpgradeCheck::STARTING_POINTS as $label => $gitRef) {
         UpgradeCheck::run($report, $newSite('from' . $label), $gitRef, $label);
