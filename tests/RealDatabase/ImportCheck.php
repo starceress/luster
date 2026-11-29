@@ -150,6 +150,20 @@ final class ImportCheck
         $page  = $site->browser->get('/public/admin/import/enthusiast/preview');
         $label = SourceConnection::label($login);
         $report->check("Port box: the Preview names {$label}", $page->contains('<span style="color:var(--text-dim)">&mdash;</span>') && $page->contains(View::e($label)), $page->excerpt());
+        // Unit 7-6b: and says what it reads, by kind of host only.
+        $report->check('Port box: the Preview reads the old database as it is now', $page->contains('The old database as it is now, on '), $page->excerpt());
+
+        // Blank boxes: Connect puts Luster's own login in, and the Preview says it reads
+        // Luster's own database (not a live one on this server).
+        $site->browser->get('/public/admin/import');
+        $site->browser->get('/public/admin/import/enthusiast/connect');
+        $site->browser->post('/public/admin/import/enthusiast/connect', ['_conn_mode' => 'live', 'db_host' => '', 'db_port' => '', 'db_name' => '', 'db_user' => '', 'db_pass' => '']);
+        $page = $site->browser->get('/public/admin/import/enthusiast/preview');
+        $report->check(
+            "Port box: with blank boxes the Preview reads Luster's own database",
+            $page->contains(View::e("The old tables in Luster's own database, as they are now")) && !$page->contains('The old database as it is now'),
+            $page->excerpt()
+        );
 
         // Leaving through the import page forgets the login, as an owner's Back does.
         $site->browser->get('/public/admin/import');
@@ -2475,6 +2489,14 @@ final class ImportCheck
                 $again->status === 200 && $again->contains('Back Up Luster First') && $second > $runId
                     && ($handed['file'] ?? null) === $kept['file'] && ($handed['record']['run'] ?? null) === $second && $staged($kprefix) === 3,
                 json_encode($handed) . "\n" . $again->excerpt()
+            );
+            // Unit 7-6b: both pages say what Run again reads: the SQL file and when it was
+            // uploaded, a copy from then.
+            $report->check(
+                "{$label}: the Preview and step 5 name the SQL file, when it was uploaded, and that it's a copy",
+                $again->contains('The SQL file you uploaded on ') && $again->contains('An uploaded file is a copy from when it was exported')
+                    && $page->contains('Run again reads the SQL file you uploaded on ') && !$again->contains('old_user'),
+                $again->excerpt() . "\n" . $page->excerpt()
             );
 
             // The 24-hour sweep, made to count every staging table as old: the kept ones stay,

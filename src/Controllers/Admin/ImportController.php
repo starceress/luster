@@ -60,6 +60,7 @@ use Luster\Import\TemplateCoverage;
 use Luster\Import\TemplateRescueGroups;
 use Luster\Import\TemplateRescueReportText;
 use Luster\Import\TemplateRescueScope;
+use Luster\Import\WhatItReads;
 use Luster\Import\WritesMembers;
 use Luster\Import\ZipTemplateReader;
 use Luster\Repositories\ActivityRepo;
@@ -774,6 +775,13 @@ final class ImportController extends AdminController
             return Response::redirect($baseUrl . "/admin/import/{$source}/connect");
         }
 
+        // Another source's Options would save over the import whose things are kept.
+        $setUpFor = $this->wizardSetUpForAnother($source, false);
+        if ($setUpFor !== null) {
+            $session->set('lstr_flash_error', $this->setUpForAnotherMessage($setUpFor, $source, ''));
+            return Response::redirect($baseUrl . "/admin/import/{$source}/connect");
+        }
+
         if ($source === 'bellabuffs') {
             return $this->scopeBellaBuffs($request);
         }
@@ -987,6 +995,14 @@ final class ImportController extends AdminController
             return Response::redirect($baseUrl . "/admin/import/{$source}/connect");
         }
 
+        // The wizard holds one import at a time: another source's Preview would read this
+        // one's connection and uploads. Nothing's read.
+        $setUpFor = $this->wizardSetUpForAnother($source);
+        if ($setUpFor !== null) {
+            $session->set('lstr_flash_error', $this->setUpForAnotherMessage($setUpFor, $source, ''));
+            return Response::redirect($baseUrl . "/admin/import/{$source}/connect");
+        }
+
         $dumpPrefix  = $session->get(self::SESSION_DUMP_PREFIX);
         $credentials = $session->get(self::SESSION_CREDS);
         $scopePost   = (array) ($session->get(self::SESSION_SCOPE) ?? []);
@@ -995,9 +1011,18 @@ final class ImportController extends AdminController
             return Response::redirect($baseUrl . "/admin/import/{$source}/connect");
         }
 
+        // After a run, its keep is held shared while the Preview reads what it holds, so
+        // nothing removes them halfway (a removal, or a run, waits). Nothing's read while a
+        // run holds it.
+        $held = $this->holdSessionKeep($source);
+        if ($held instanceof Response) {
+            return $held;
+        }
+
         $adapter     = $this->getAdapter($source);
         $previewData = null;
-        $error       = '';
+        $error       = is_string($held) ? $held : '';
+        $held        = $held instanceof ImportKeep ? $held : null;
         $targetPdo   = $this->app->getDatabase()->pdo();
 
         // Why the owner was sent back here, if they were. It's shown above the preview.
@@ -1037,7 +1062,9 @@ final class ImportController extends AdminController
         }
 
         try {
-            if ($source === 'bellabuffs') {
+            if ($error !== '') {
+                // Nothing's read: the keep is in use.
+            } elseif ($source === 'bellabuffs') {
                 $previewData = $adapter->preview($targetPdo, $targetPdo, $options);
             } elseif ($dumpPrefix !== null) {
                 $pdo         = $targetPdo;
@@ -1052,10 +1079,12 @@ final class ImportController extends AdminController
             }
         } catch (\Throwable $e) {
             $error = 'Could not run preview: ' . ImportError::detail($e);
+        } finally {
+            $held?->release();
         }
 
         // Build summary data for the summary card
-        $isSameDb = $source !== 'bellabuffs' && $this->shouldUsePrimaryDatabase($credentials ?? []);
+        $isSameDb = $source !== 'bellabuffs' && $this->readsLustersOwnDatabase($credentials);
 
         $connType = 'bellabuffs';
         $connHost = '';
@@ -1090,6 +1119,7 @@ final class ImportController extends AdminController
             'conn_type'   => $connType,
             'conn_host'   => $connHost,
             'conn_db'     => $connDb,
+            'reads'       => $this->whatItReads($source, $options),
             'backup'      => $this->backupCard($source, $options),
         ], '', [
             $this->crumb('Import Data', $this->adminUrl('/admin/import')),
@@ -1260,16 +1290,7 @@ final class ImportController extends AdminController
         // first would take them from the other. So nothing starts.
         $setUpFor = $this->wizardSetUpForAnother($source);
         if ($setUpFor !== null) {
-            // The keep is named by its own source: the Options can name another one than
-            // the keep's (another tab's Options step saved over them).
-            $kept       = $session->get(self::SESSION_KEEP);
-            $keptSource = is_array($kept) && is_string($kept['source'] ?? null) ? $kept['source'] : null;
-            $session->set('lstr_flash_error', sprintf(
-                'Nothing was imported: that Run button was on an older page, and Luster is set up for an import from %1$s now. To import from %2$s, connect below%3$s.',
-                $this->sourceName($setUpFor),
-                $this->sourceName($source),
-                $keptSource !== null ? ' (Luster then lets go of what it kept from the ' . $this->sourceName($keptSource) . ' import)' : '',
-            ));
+            $session->set('lstr_flash_error', $this->setUpForAnotherMessage($setUpFor, $source, 'Nothing was imported: that Run button was on an older page, and '));
             $session->set(self::SESSION_BACK_TO_CONNECT, true);
             return Response::redirect($baseUrl . "/admin/import/{$source}/connect");
         }
@@ -1553,7 +1574,7 @@ final class ImportController extends AdminController
         return match (true) {
             $source === 'bellabuffs' => 'files',
             $dump                    => 'sql_file',
-            is_array($credentials) && $this->shouldUsePrimaryDatabase($credentials) => 'same_database',
+            $this->readsLustersOwnDatabase($credentials) => 'same_database',
             default                  => 'live',
         };
     }
@@ -2104,6 +2125,9 @@ final class ImportController extends AdminController
         // Rows the file had that couldn't be loaded, for the Options step to mention.
         // Kept with the tables, so it goes when they do.
         $tables['_refused'] = $loader->refusedRows();
+        // When it was uploaded: the file is a copy of the old site from then, and the
+        // Preview and step 5 say so (WhatItReads).
+        $tables['_uploaded'] = time();
         $session->set(self::SESSION_DUMP_TABLES, $tables);
         $session->remove(self::SESSION_CREDS);
 
@@ -2407,14 +2431,18 @@ final class ImportController extends AdminController
 
     /**
      * The other source this session's wizard is set up for, when it isn't $source: the
-     * source of its keep (from its last import) or of its Options. Null when both are
-     * $source's, or there's neither.
+     * source of its keep (from its last import) or, with $optionsToo, of its Options.
+     * Null when they're $source's, or there's neither.
+     *
+     * The Options step asks only about the keep: a new connection keeps the last
+     * Options until the new source's Options step saves its own, and only a keep holds
+     * what another import read.
      */
-    private function wizardSetUpForAnother(string $source): ?string
+    private function wizardSetUpForAnother(string $source, bool $optionsToo = true): ?string
     {
         $session = $this->app->getSession();
         $kept    = $session->get(self::SESSION_KEEP);
-        $scope   = $session->get(self::SESSION_SCOPE);
+        $scope   = $optionsToo ? $session->get(self::SESSION_SCOPE) : null;
         foreach ([is_array($kept) ? ($kept['source'] ?? null) : null, is_array($scope) ? ($scope['source'] ?? null) : null] as $other) {
             if (is_string($other) && $other !== '' && $other !== $source) {
                 return $other;
@@ -2422,6 +2450,25 @@ final class ImportController extends AdminController
         }
 
         return null;
+    }
+
+    /**
+     * What a page for $source says when the wizard is set up for $setUpFor: $lead (Run's
+     * "Nothing was imported: ..."), then where to go. The keep is named by its own source:
+     * the Options can name another one than the keep's (another tab's Options step).
+     */
+    private function setUpForAnotherMessage(string $setUpFor, string $source, string $lead): string
+    {
+        $kept       = $this->app->getSession()->get(self::SESSION_KEEP);
+        $keptSource = is_array($kept) && is_string($kept['source'] ?? null) ? $kept['source'] : null;
+
+        return sprintf(
+            '%1$sLuster is set up for an import from %2$s now. To import from %3$s, connect below%4$s.',
+            $lead,
+            $this->sourceName($setUpFor),
+            $this->sourceName($source),
+            $keptSource !== null ? ' (Luster then lets go of what it kept from the ' . $this->sourceName($keptSource) . ' import)' : '',
+        );
     }
 
     /** This session's keep from its last import of $source, by its handle, or null. */
@@ -2632,7 +2679,98 @@ final class ImportController extends AdminController
             return null;
         }
 
-        return ['until' => $record['expires'], 'connection' => $record['connection']];
+        $scope = (array) ($this->app->getSession()->get(self::SESSION_SCOPE) ?? []);
+        return [
+            'until'      => $record['expires'],
+            'connection' => $record['connection'],
+            'reads'      => $this->whatItReads($source, ImportOptions::fromPost($scope)),
+        ];
+    }
+
+    /**
+     * The Preview's hold on this session's keep of $source (after a run): shared, taken
+     * without waiting, so nothing removes what it holds while the Preview reads it. Null
+     * when there's no keep (before a first run). The Preview's error when it can't be had
+     * now (a run, or a removal, holds it): then nothing's read. A Response when it's gone,
+     * run out, someone else's or no longer whole: the session's connection and uploads go
+     * with it (endKeptSession()), as for Run.
+     */
+    private function holdSessionKeep(string $source): ImportKeep|Response|string|null
+    {
+        $handle = $this->sessionKeepHandle($source);
+        if ($handle === null) {
+            return null;
+        }
+        $session = $this->app->getSession();
+        $adminId = (int) $session->get('lstr_admin_id', 0);
+        $pdo     = $this->app->getDatabase()->pdo();
+
+        $keep = $this->keeps()->use($handle, $adminId, $source, null, $pdo);
+        if ($keep instanceof ImportKeep) {
+            return $keep;
+        }
+        if ($keep === ImportKeeps::BUSY) {
+            return 'Luster is running this import right now, or tidying away what it kept, so the Preview can\'t read the old data yet. Open the Preview again in a moment.';
+        }
+
+        $this->keeps()->forget($handle, $adminId, $pdo);
+        $this->endKeptSession();
+        $session->set('lstr_flash_error', self::KEEP_GONE);
+        return Response::redirect($this->app->getBaseUrl() . "/admin/import/{$source}/connect");
+    }
+
+    /**
+     * What an import of $source reads as the session stands now (WhatItReads), so what
+     * the Preview and Run again read: the connection by kind (a live one's host by kind
+     * too: this server, Luster's database server or another one), or an upload and when
+     * it was uploaded, and the picture ZIP the Options name. Never an address or a path.
+     *
+     * @return array{kind: string, where: ?string, uploaded: ?int, zip: bool, zip_at: ?int}
+     */
+    private function whatItReads(string $source, ImportOptions $options): array
+    {
+        $session     = $this->app->getSession();
+        $credentials = $session->get(self::SESSION_CREDS);
+        $where       = null;
+        $uploaded    = null;
+
+        if ($source === 'bellabuffs') {
+            $upload   = is_array($credentials) && ($credentials['bb_mode'] ?? '') === 'upload';
+            $kind     = $upload ? WhatItReads::FILES : WhatItReads::FOLDER;
+            $uploaded = $upload ? self::fileTime((string) ($session->get(self::SESSION_BB_APPROVED) ?? '')) : null;
+        } elseif ($session->get(self::SESSION_DUMP_PREFIX) !== null) {
+            $kind     = WhatItReads::SQL_FILE;
+            $at       = ((array) ($session->get(self::SESSION_DUMP_TABLES) ?? []))['_uploaded'] ?? null;
+            $uploaded = is_int($at) ? $at : null;
+        } elseif ($this->readsLustersOwnDatabase($credentials)) {
+            $kind = WhatItReads::SAME_DATABASE;
+        } else {
+            $kind  = WhatItReads::LIVE;
+            $where = $this->hostKind(is_array($credentials) ? (string) ($credentials['host'] ?? '') : '');
+        }
+
+        $zip = $source !== 'bellabuffs' && $options->imageMode === 'zip' && $options->zipPath !== '' && is_file($options->zipPath);
+
+        return ['kind' => $kind, 'where' => $where, 'uploaded' => $uploaded, 'zip' => $zip, 'zip_at' => $zip ? self::fileTime($options->zipPath) : null];
+    }
+
+    /** Where a live database's host is, by kind only (WhatItReads), never its address. */
+    private function hostKind(string $host): string
+    {
+        $host = strtolower(trim($host, " []"));
+        if (in_array($host, ['', 'localhost', '127.0.0.1', '::1'], true)) {
+            return WhatItReads::THIS_SERVER;
+        }
+        $lusters = strtolower(trim((string) $this->app->getConfig()->get('db_host', ''), " []"));
+
+        return $host === $lusters ? WhatItReads::LUSTERS_SERVER : WhatItReads::ANOTHER_SERVER;
+    }
+
+    /** When a file was last written (an upload: when it was uploaded), or null. */
+    private static function fileTime(string $path): ?int
+    {
+        $at = $path !== '' && is_file($path) ? filemtime($path) : false;
+        return $at === false ? null : $at;
     }
 
     /**
@@ -2714,7 +2852,7 @@ final class ImportController extends AdminController
         $prefix  = $session->get(self::SESSION_DUMP_PREFIX);
         $tables  = (array) ($session->get(self::SESSION_DUMP_TABLES) ?? []);
         // Remove internal metadata keys before passing to cleanup
-        unset($tables['_schema'], $tables['_refused']);
+        unset($tables['_schema'], $tables['_refused'], $tables['_uploaded']);
 
         if (!is_string($prefix) || $prefix === '' || empty($tables)) {
             return;
@@ -2889,6 +3027,17 @@ final class ImportController extends AdminController
             && ($credentials['name'] ?? '') === ''
             && ($credentials['user'] ?? '') === ''
             && ($credentials['pass'] ?? '') === '';
+    }
+
+    /**
+     * Whether the session's connection details are Luster's own database: Connect puts
+     * Luster's own login in when its boxes were left blank, marked 'same_database'
+     * (resolveImportCredentials()), and debug mode's shortcut leaves them blank.
+     */
+    private function readsLustersOwnDatabase(mixed $credentials): bool
+    {
+        return is_array($credentials)
+            && (($credentials['same_database'] ?? false) === true || $this->shouldUsePrimaryDatabase($credentials));
     }
 
     /**

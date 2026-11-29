@@ -11,6 +11,7 @@ use Luster\Core\View;
 use Luster\Import\ImportPreview;
 use Luster\Import\ImportOptions;
 use Luster\Import\ImportResult;
+use Luster\Import\WhatItReads;
 $b   = rtrim(View::e($base_url), '/');
 $src = View::e($source);
 ?>
@@ -179,6 +180,18 @@ $src = View::e($source);
         <?php endif; ?>
       </div>
 
+      <?php
+        // What this import reads: the old database as it is now, or an upload (a copy
+        // from when it was made). WhatItReads has the words.
+        $readsWords = isset($reads) && is_array($reads)
+            ? WhatItReads::describe($reads, (string) ($admin_date_format ?? 'j M Y'), (string) ($admin_time_format ?? 'H:i'))
+            : null;
+      ?>
+      <?php if ($readsWords !== null): ?>
+        <div class="field-label">Reads</div>
+        <div style="display:flex;align-items:center;flex-wrap:wrap;gap:.35rem;color:var(--text);font-size:var(--fs-md)"><?= View::e(ucfirst($readsWords['reads'])) ?></div>
+      <?php endif; ?>
+
       <?php if (!empty($importChips)): ?>
         <div class="field-label">Importing</div>
         <div style="display:flex;align-items:center;flex-wrap:wrap;gap:.35rem;color:var(--text);font-size:var(--fs-md)">
@@ -216,6 +229,12 @@ $src = View::e($source);
         <div style="display:flex;align-items:center;flex-wrap:wrap;gap:.35rem;color:var(--text);font-size:var(--fs-md)">The old member tables are already in Luster's database, so member rows do not need to be copied.</div>
       <?php endif; ?>
     </div>
+    <?php if ($readsWords !== null && $readsWords['note'] !== ''): ?>
+      <div class="callout callout-info mt-md mb-0">
+        <?= View::icon('timer') ?>
+        <div><?= View::e($readsWords['note']) ?></div>
+      </div>
+    <?php endif; ?>
   </div>
       </div>
 

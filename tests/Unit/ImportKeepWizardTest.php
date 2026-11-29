@@ -863,9 +863,10 @@ final class ImportKeepWizardTest extends TestCase
         $handle = $this->handle();
         $older  = $this->confirmed($pdo); // the Enthusiast Preview's Run form, left open
 
-        // Fanatically's Options step, sent from another tab, saves over Enthusiast's.
-        $controller->scope(self::post(['conflict_strategy' => 'skip', 'import_members' => '1']), ['source' => 'fanatically']);
-        self::assertSame('fanatically', $_SESSION['lstr_import_scope']['source'] ?? null);
+        // Options that say Fanatically over the Enthusiast keep. The Options step can't
+        // save them any more (Unit 7-6b, below), so they're set here, as a session could
+        // still have them from before.
+        $_SESSION['lstr_import_scope']['source'] = 'fanatically';
 
         $response = $controller->run($older, self::PARAMS);
 
@@ -880,6 +881,297 @@ final class ImportKeepWizardTest extends TestCase
         // Enthusiast's earlier run is still the session's, but /result goes on to Connect.
         $this->assertResultGoesToConnectWithTheMessage($controller, 'enthusiast');
         self::assertStringContainsString('Run Again With the Same Settings', $controller->result(self::get(), self::PARAMS)->getBody(), 'and only once');
+    }
+
+    // ---- The Options and the Preview for another source (Unit 7-6b) -------------
+
+    public function testAnotherSourcesOptionsCantSaveOverTheKeptImport(): void
+    {
+        [$app, $pdo] = $this->app();
+        $controller  = $this->controller($app);
+        $controller->run($this->confirmed($pdo), self::PARAMS);
+        $older = $this->confirmed($pdo);
+
+        foreach ([self::post(['conflict_strategy' => 'skip', 'import_members' => '1']), self::get()] as $request) {
+            $response = $controller->scope($request, ['source' => 'fanatically']);
+            self::assertStringEndsWith('/admin/import/fanatically/connect', (string) $response->getRedirectUrl());
+            self::assertSame(
+                'Luster is set up for an import from Enthusiast now. To import from Fanatically, connect below (Luster then lets go of what it kept from the Enthusiast import).',
+                $_SESSION['lstr_flash_error'] ?? null,
+            );
+            unset($_SESSION['lstr_flash_error']);
+        }
+        self::assertSame($this->scope(), $_SESSION['lstr_import_scope'], 'the Enthusiast Options are as they were');
+
+        // So the Enthusiast Preview's Run form runs again as it would have.
+        $controller->run($older, self::PARAMS);
+        self::assertCount(2, $this->runIds($pdo));
+    }
+
+    public function testAnotherSourcesOptionsStillOpenWhenNothingsKept(): void
+    {
+        [$app] = $this->app(); // the Options say Enthusiast, nothing has run: a new connection keeps them
+        $response = $this->controller($app)->scope(self::get(), ['source' => 'fanatically']);
+
+        self::assertNull($response->getRedirectUrl());
+        self::assertStringContainsString('Import Options', $response->getBody());
+    }
+
+    public function testAnotherSourcesPreviewReadsNothing(): void
+    {
+        [$app, $pdo] = $this->app();
+        $controller  = $this->controller($app);
+        $controller->run($this->confirmed($pdo), self::PARAMS);
+        $read = [];
+        $pdo->beforeStatement = static function (string $sql) use (&$read): void {
+            if (str_contains($sql, self::PREFIX)) {
+                $read[] = $sql;
+            }
+        };
+
+        $response = $controller->preview(self::get(), ['source' => 'fanatically']);
+        $pdo->beforeStatement = null;
+
+        self::assertStringEndsWith('/admin/import/fanatically/connect', (string) $response->getRedirectUrl());
+        self::assertSame([], $read, 'nothing of the Enthusiast upload was read');
+        self::assertStringContainsString('Luster is set up for an import from Enthusiast now. To import from Fanatically, connect below', (string) ($_SESSION['lstr_flash_error'] ?? ''));
+        $this->assertKept($pdo, 'the Enthusiast keep is as it was');
+    }
+
+    public function testAnotherSourcesPreviewBeforeAnyRunReadsNothingEither(): void
+    {
+        [$app, $pdo] = $this->app(); // the Options say Enthusiast
+        $response = $this->controller($app)->preview(self::get(), ['source' => 'fanatically']);
+
+        self::assertStringEndsWith('/admin/import/fanatically/connect', (string) $response->getRedirectUrl());
+        self::assertSame('Luster is set up for an import from Enthusiast now. To import from Fanatically, connect below.', $_SESSION['lstr_flash_error'] ?? null);
+    }
+
+    // ---- The Preview holds the keep while it reads (Unit 7-6b) -------------------
+
+    public function testThePreviewHoldsTheKeepWhileItReads(): void
+    {
+        [$app, $pdo] = $this->app();
+        $controller  = $this->controller($app);
+        $controller->run($this->confirmed($pdo), self::PARAMS);
+        $handle = $this->handle();
+
+        $seen = null;
+        $pdo->beforeStatement = function (string $sql) use (&$seen, $handle, $pdo): void {
+            if ($seen !== null || !str_contains($sql, self::PREFIX . 'owned') || str_starts_with($sql, 'SELECT 1 FROM')) {
+                return;
+            }
+            // Other requests, while the Preview reads the kept tables. A Compare can read
+            // alongside; a Forget and a run can't have it.
+            $shared = $this->keeps()->use($handle, 7, 'enthusiast', null, $pdo);
+            $seen   = [
+                'shared' => $shared instanceof ImportKeep ? 'held' : $shared,
+                'forget' => $this->keeps()->forget($handle, 7, $pdo),
+                'run'    => $this->keeps()->takeForRun($handle, 7, 'enthusiast', $pdo),
+            ];
+            if ($shared instanceof ImportKeep) {
+                $shared->release();
+            }
+            // Its time is up meanwhile, too: the sweep leaves it while it's read.
+            $this->now += ImportKeeps::KEEP_SECONDS;
+            $this->keeps()->removeExpired($pdo);
+            $seen['after_sweep'] = $this->keeps()->read($handle) !== null;
+            $this->now -= ImportKeeps::KEEP_SECONDS;
+        };
+        $page = $controller->preview(self::get(), self::PARAMS);
+        $pdo->beforeStatement = null;
+
+        self::assertSame(['shared' => 'held', 'forget' => ImportKeeps::BUSY, 'run' => ImportKeeps::BUSY, 'after_sweep' => true], $seen);
+        self::assertStringContainsString('Dry Run Results', $page->getBody(), 'the Preview read it all');
+        $this->assertKept($pdo, 'nothing was removed while the Preview read it');
+        self::assertSame(ImportKeeps::REMOVED, $this->keeps()->forget($handle, 7, $pdo), 'and it was let go of after');
+    }
+
+    public function testThePreviewReadsNothingWhileARunHoldsTheKeep(): void
+    {
+        [$app, $pdo] = $this->app();
+        $controller  = $this->controller($app);
+        $controller->run($this->confirmed($pdo), self::PARAMS);
+        $running = $this->keeps()->takeForRun($this->handle(), 7, 'enthusiast', $pdo);
+        self::assertInstanceOf(ImportKeep::class, $running);
+        $read = [];
+        $pdo->beforeStatement = static function (string $sql) use (&$read): void {
+            if (str_contains($sql, self::PREFIX)) {
+                $read[] = $sql;
+            }
+        };
+
+        $page = $controller->preview(self::get(), self::PARAMS)->getBody();
+        $pdo->beforeStatement = null;
+        $running->release();
+
+        self::assertSame([], $read, 'nothing was read');
+        self::assertStringContainsString(htmlspecialchars("Luster is running this import right now, or tidying away what it kept, so the Preview can't read the old data yet. Open the Preview again in a moment.", ENT_QUOTES), $page);
+        self::assertStringNotContainsString('Dry Run Results', $page);
+        $this->assertKept($pdo, 'and the keep is as it was');
+        self::assertSame(ImportKeeps::REMOVED, $this->keeps()->forget($this->handle(), 7, $pdo), 'the Preview let go of nothing it didn\'t hold');
+    }
+
+    public function testThePreviewOfAKeepNoLongerWholeStartsAgain(): void
+    {
+        [$app, $pdo] = $this->app();
+        $controller  = $this->controller($app);
+        $controller->run($this->confirmed($pdo), self::PARAMS);
+        $pdo->exec('DROP TABLE ' . self::PREFIX . 'moon'); // removed by hand
+
+        $response = $controller->preview(self::get(), self::PARAMS);
+
+        self::assertStringEndsWith('/admin/import/enthusiast/connect', (string) $response->getRedirectUrl());
+        self::assertStringContainsString("isn't connected any more", (string) ($_SESSION['lstr_flash_error'] ?? ''));
+        self::assertSame([], $this->keepHandles(), 'the keep went');
+        self::assertFileDoesNotExist($this->zipPath(), 'with what it held');
+        self::assertArrayNotHasKey('lstr_import_dump_prefix', $_SESSION, 'and the wizard starts again');
+    }
+
+    public function testBeforeAFirstRunThePreviewHoldsNothing(): void
+    {
+        [$app, $pdo] = $this->app();
+        $page = $this->controller($app)->preview(self::get(), self::PARAMS)->getBody();
+
+        self::assertStringContainsString('Dry Run Results', $page);
+        self::assertSame([], $this->keepHandles(), 'no keep is made by a Preview');
+    }
+
+    // ---- What it reads (Unit 7-6b) -----------------------------------------------
+
+    public function testANewSqlUploadNotesWhenItWasUploaded(): void
+    {
+        [$app] = $this->app();
+        $sql = $this->runsLockDir() . DIRECTORY_SEPARATOR . 'another.sql';
+        file_put_contents($sql, 'CREATE TABLE owned (listingid INT);' . PHP_EOL . 'INSERT INTO owned VALUES (1);' . PHP_EOL);
+        $upload = new Request([], ['_conn_mode' => 'dump'], ['REQUEST_METHOD' => 'POST'], [
+            'sql_dump' => ['name' => 'another.sql', 'tmp_name' => $sql, 'error' => UPLOAD_ERR_OK, 'size' => filesize($sql)],
+        ], []);
+
+        $before = time();
+        $this->controller($app)->connect($upload, self::PARAMS);
+
+        $at = $_SESSION['lstr_import_dump_tables']['_uploaded'] ?? null;
+        self::assertIsInt($at);
+        self::assertGreaterThanOrEqual($before, $at);
+        self::assertLessThanOrEqual(time(), $at);
+        self::assertSame(['owned'], array_values(array_filter($_SESSION['lstr_import_dump_tables'], 'is_int', ARRAY_FILTER_USE_KEY)), 'the tables are still the list');
+    }
+
+    public function testTidyingAnUploadDropsOnlyItsTables(): void
+    {
+        [$app, $pdo] = $this->app();
+        $_SESSION['lstr_import_dump_tables']['_uploaded'] = time();
+        $dropped = [];
+        $pdo->beforeStatement = static function (string $sql) use (&$dropped): void {
+            if (str_starts_with($sql, 'DROP TABLE')) {
+                $dropped[] = $sql;
+            }
+        };
+
+        $this->controller($app)->index(self::get(), []); // Import Data tidies the session's upload away
+
+        $pdo->beforeStatement = null;
+        self::assertSame(
+            ['DROP TABLE IF EXISTS `' . self::PREFIX . 'owned`', 'DROP TABLE IF EXISTS `' . self::PREFIX . 'category`', 'DROP TABLE IF EXISTS `' . self::PREFIX . 'moon`'],
+            $dropped,
+            'never a table named after the upload\'s time',
+        );
+    }
+
+    public function testThePreviewAndStepFiveNameTheUploadedFileAndWhen(): void
+    {
+        [$app, $pdo] = $this->app();
+        $at = mktime(8, 50, 0, 11, 29, 2026);
+        $_SESSION['lstr_import_dump_tables']['_uploaded'] = $at;
+        touch($this->zipPath(), $at + 3600);
+        $controller = $this->controller($app);
+
+        $preview = $controller->preview(self::get(), self::PARAMS)->getBody();
+        self::assertStringContainsString('<div class="field-label">Reads</div>', $preview);
+        self::assertStringContainsString('The SQL file you uploaded on 29 Nov 2026 at 08:50, and the picture ZIP you uploaded on 29 Nov 2026 at 09:50', $preview);
+        self::assertStringContainsString(htmlspecialchars('An uploaded file is a copy from when it was exported: it doesn\'t have anything that changed on the old site since. For the last import before you switch over, start again from Import Data', ENT_QUOTES), $preview);
+
+        $controller->run($this->confirmed($pdo), self::PARAMS);
+        $result = $controller->result(self::get(), self::PARAMS)->getBody();
+        self::assertStringContainsString('Run again reads the SQL file you uploaded on 29 Nov 2026 at 08:50, and the picture ZIP you uploaded on 29 Nov 2026 at 09:50.', $result);
+        self::assertStringContainsString(htmlspecialchars('The picture ZIP is a copy too: if any picture changed on the old site since, upload a new one.', ENT_QUOTES), $result);
+    }
+
+    public function testALiveDatabaseIsNamedByItsKindOfHostOnly(): void
+    {
+        [$app] = $this->app();
+        $controller = $this->controller($app);
+        unset($_SESSION['lstr_import_dump_prefix'], $_SESSION['lstr_import_dump_tables']);
+        $reads   = new \ReflectionMethod(ImportController::class, 'whatItReads');
+        $options = ImportOptions::fromPost(['source' => 'enthusiast']);
+
+        $cases = [
+            'localhost'        => 'this_server',
+            'LocalHost'        => 'this_server',
+            '127.0.0.1'        => 'this_server',
+            '::1'              => 'this_server',
+            '[::1]'            => 'this_server',
+            'db.example.test'  => 'another_server',
+        ];
+        foreach ($cases as $host => $where) {
+            $_SESSION['lstr_import_credentials'] = ['host' => $host, 'port' => 3306, 'name' => 'old', 'user' => 'u', 'pass' => 'p'];
+            self::assertSame(['kind' => 'live', 'where' => $where, 'uploaded' => null, 'zip' => false, 'zip_at' => null], $reads->invoke($controller, 'enthusiast', $options), $host);
+        }
+
+        $_SESSION['lstr_import_credentials'] = ['host' => '', 'port' => '', 'name' => '', 'user' => '', 'pass' => ''];
+        self::assertSame('same_database', $reads->invoke($controller, 'enthusiast', $options)['kind']);
+    }
+
+    public function testAConnectionWithItsBoxesLeftBlankReadsLustersOwnDatabase(): void
+    {
+        [$app] = $this->app();
+        $controller = $this->controller($app);
+        unset($_SESSION['lstr_import_dump_prefix'], $_SESSION['lstr_import_dump_tables']);
+        // What Connect stores when its database boxes are left blank: Luster's own login, marked.
+        [$credentials] = (new \ReflectionMethod(ImportController::class, 'resolveImportCredentials'))
+            ->invoke($controller, ['host' => '', 'port' => '', 'name' => '', 'user' => '', 'pass' => '']);
+        self::assertTrue($credentials['same_database'] ?? null);
+        $_SESSION['lstr_import_credentials'] = $credentials;
+
+        $reads = (new \ReflectionMethod(ImportController::class, 'whatItReads'))->invoke($controller, 'enthusiast', ImportOptions::fromPost(['source' => 'enthusiast']));
+        self::assertSame('same_database', $reads['kind'], 'the Preview and step 5 say Luster\'s own database');
+        self::assertSame('same_database', (new \ReflectionMethod(ImportController::class, 'connectionKind'))->invoke($controller, 'enthusiast', $credentials, false), 'and so does the saved report');
+    }
+
+    public function testLustersOwnDatabaseServerIsNamedSo(): void
+    {
+        [$app] = $this->app();
+        $controller = $this->controller($app);
+        $hostKind   = new \ReflectionMethod(ImportController::class, 'hostKind');
+
+        // Luster's own database is on mysql.host.test.
+        $config = $app->getConfig();
+        $data   = new \ReflectionProperty($config, 'data');
+        $data->setValue($config, ['db_host' => 'mysql.host.test'] + $data->getValue($config));
+
+        self::assertSame('lusters_server', $hostKind->invoke($controller, 'MySQL.Host.Test'));
+        self::assertSame('another_server', $hostKind->invoke($controller, 'mysql2.host.test'));
+        self::assertSame('this_server', $hostKind->invoke($controller, 'localhost'));
+    }
+
+    public function testBellaBuffsFilesAndFolder(): void
+    {
+        [$app] = $this->app();
+        $controller = $this->controller($app);
+        unset($_SESSION['lstr_import_dump_prefix'], $_SESSION['lstr_import_dump_tables']);
+        $reads   = new \ReflectionMethod(ImportController::class, 'whatItReads');
+        $options = ImportOptions::fromPost(['source' => 'bellabuffs', 'image_mode' => 'zip', '_zip_path' => $this->zipPath()]);
+
+        $approved = $this->runsLockDir() . DIRECTORY_SEPARATOR . 'import_bb_approved_5555555555555555.txt';
+        file_put_contents($approved, "a@example.test\n");
+        touch($approved, 1795942200);
+        $_SESSION['lstr_import_credentials'] = ['bb_mode' => 'upload'];
+        $_SESSION['lstr_import_bb_approved'] = $approved;
+        self::assertSame(['kind' => 'files', 'where' => null, 'uploaded' => 1795942200, 'zip' => false, 'zip_at' => null], $reads->invoke($controller, 'bellabuffs', $options), 'BellaBuffs reads no picture ZIP');
+
+        $_SESSION['lstr_import_credentials'] = ['bb_mode' => 'path', 'bb_path' => '/home/someone/bb'];
+        self::assertSame(['kind' => 'folder', 'where' => null, 'uploaded' => null, 'zip' => false, 'zip_at' => null], $reads->invoke($controller, 'bellabuffs', $options));
     }
 
     public function testWithoutTheScriptTheRefusalsOwnRedirectToConnectUsesItUp(): void
