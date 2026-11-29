@@ -9,7 +9,8 @@
  picked, every step's counts and messages, the listing map and what comes over.
  Expects $result, $report, $outcome, $source, $source_name, $not_saved,
  $other_run, $run_id, $in_wizard, $report_url and $templates; in the wizard, also
- $kept, $flash_success and $flash_error (_kept.php). A page drawn from a result
+ $kept (_kept.php); $flash_success and $flash_error; and for a Fanatically run
+ with a row, $compare (_compare.php). A page drawn from a result
  alone (tests) works without $report: it leaves out what was picked, and without
  $kept.
 */
@@ -157,7 +158,15 @@ if ($h !== null) {
 </div>
 <?php if ($inWizard): ?>
   <?php require __DIR__ . '/_kept.php'; ?>
+<?php else: ?>
+  <?php if ((string) ($flash_success ?? '') !== ''): ?>
+    <div class="alert alert-success"><?= View::e((string) $flash_success) ?></div>
+  <?php endif; ?>
+  <?php if ((string) ($flash_error ?? '') !== ''): ?>
+    <div class="alert alert-error"><?= View::e((string) $flash_error) ?></div>
+  <?php endif; ?>
 <?php endif; ?>
+<?php require __DIR__ . '/_compare.php'; ?>
 
 <!-- ──── WHERE THINGS STAND ─────────────────────────────────────────── -->
 <div class="card">

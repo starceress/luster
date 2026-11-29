@@ -222,6 +222,65 @@ final class ImportRuns
         return ['row' => $row, 'report' => $report, 'state' => $state, 'error' => $error];
     }
 
+    /**
+     * A run's last Compare with Fanatically, from its checks (plan design F): null when
+     * it has none, with why when one is there but can't be read.
+     *
+     * @return array{compare: ?FanaticallyComparison, error: string}
+     */
+    public function lastCompare(int $id): array
+    {
+        try {
+            $checks = (new ImportRunRepo($this->db))->checks($id);
+        } catch (\Throwable $e) {
+            error_log('[Luster] Import history: run #' . $id . "'s checks could not be read: " . $e::class . ': ' . $e->getMessage());
+            return ['compare' => null, 'error' => "Luster couldn't read this import's last Compare."];
+        }
+        if (!is_string($checks)) {
+            return ['compare' => null, 'error' => ''];
+        }
+        $data = json_decode($checks, true);
+        if (!is_array($data) || !array_key_exists('compare', $data)) {
+            return ['compare' => null, 'error' => is_array($data) ? '' : "This Compare can't be read."];
+        }
+        try {
+            return ['compare' => FanaticallyComparison::fromArray($data['compare']), 'error' => ''];
+        } catch (ImportFailure $e) {
+            return ['compare' => null, 'error' => $e->getMessage()];
+        }
+    }
+
+    /**
+     * Saves a Compare in its run's checks, in place of the last one and keeping the
+     * rest (the checklist's ticks), within what the report leaves of the budget
+     * (ImportReport::BUDGET for the two together). Whether it was saved; why not goes
+     * to PHP's error log.
+     */
+    public function saveCompare(int $id, FanaticallyComparison $comparison): bool
+    {
+        try {
+            $repo = new ImportRunRepo($this->db);
+            $row  = $repo->find($id);
+            if ($row === null) {
+                return false;
+            }
+            $old    = $repo->checks($id);
+            $checks = is_string($old) ? json_decode($old, true) : null;
+            $checks = is_array($checks) ? $checks : [];
+            unset($checks['compare']);
+            $checks['format'] = 1;
+
+            $flags  = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE;
+            $rest   = strlen((string) json_encode($checks, $flags)) + strlen(',"compare":');
+            $budget = ImportReport::BUDGET - strlen((string) ($row['report'] ?? '')) - $rest;
+            $checks['compare'] = json_decode($comparison->encode(max(0, $budget)), true, 512, JSON_THROW_ON_ERROR);
+            return $repo->saveChecks($id, (string) json_encode($checks, $flags));
+        } catch (\Throwable $e) {
+            error_log('[Luster] Import history: a Compare for run #' . $id . ' could not be saved: ' . $e::class . ': ' . $e->getMessage());
+            return false;
+        }
+    }
+
     /** This admin's newest run of $source with an id above $afterId (ImportRunRepo::newestSince()). */
     public function newestSince(int $adminId, string $source, int $afterId): ?int
     {

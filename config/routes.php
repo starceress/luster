@@ -676,6 +676,9 @@ return [
             ImportController::class, 'runReport');
         $router->post('/admin/import/runs/{id}/delete',
             ImportController::class, 'deleteRun');
+        // Compare with Fanatically (reads both databases, saves what it found)
+        $router->post('/admin/import/runs/{id}/compare',
+            ImportController::class, 'compareRun');
         // Step 2: Connect (credentials)
         $router->get('/admin/import/{source}/connect',
             ImportController::class, 'connect');

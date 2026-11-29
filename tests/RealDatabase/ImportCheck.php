@@ -754,6 +754,31 @@ final class ImportCheck
         $report->check('Fanatically: adoption applications come in as pending', $statuses === ['pending', 'pending'], implode(', ', $statuses));
         $requests = array_column($site->rows("SELECT member_email FROM lstr_pending_updates WHERE import_ref LIKE 'fanatically:%' ORDER BY id"), 'member_email');
         $report->check("Fanatically: each site's queued update is queued once", $requests === ['fan-a@example.com', 'fan-b@example.com'], implode(', ', $requests));
+
+        // Unit 7-7a1: Compare on a strict server. Each site compares clean, through its own
+        // records; a status changed in Luster since is one difference, on that site's only.
+        $compare = static fn(string $name): \Luster\Import\FanaticallyComparison => (new FanaticallyImportSource($publicDir))->compare(
+            $sources[$name], $target, ImportOptions::fromPost($choices('skip')),
+            ['at' => gmdate('Y-m-d\TH:i:s\Z'), 'copy' => ['kind' => 'live', 'where' => 'this_server', 'uploaded' => null]],
+        );
+        foreach (['a', 'b'] as $name) {
+            $listings = $compare($name)->section('listings');
+            $report->check(
+                'Fanatically Compare: site ' . strtoupper($name) . ' compares clean',
+                $listings['state'] === 'compared' && $listings['matched'] > 0 && $listings['items'] === [],
+                json_encode($listings)
+            );
+        }
+        $status = (int) $site->value('SELECT status FROM owned WHERE listingid = ?', [$moon]);
+        $target->prepare('UPDATE owned SET status = 0 WHERE listingid = ?')->execute([$moon]);
+        $siteA  = $compare('a')->section('listings');
+        $siteB  = $compare('b')->section('listings');
+        $target->prepare('UPDATE owned SET status = ? WHERE listingid = ?')->execute([$status, $moon]);
+        $report->check(
+            'Fanatically Compare: a status changed in Luster is one unknown difference, on that site only',
+            $siteA['counts']['unknown'] === 1 && str_contains($siteA['items'][0]['what'] ?? '', 'but Inactive in Luster') && $siteB['items'] === [],
+            json_encode([$siteA, $siteB])
+        );
         // A category's old links (CATEGORY_SLUG, 6-4b) aren't rows of their own, so they're not counted here.
         $records = (int) $site->value("SELECT COUNT(*) FROM lstr_import_records WHERE source LIKE 'fanatically:%' AND entity <> 'category_slug'");
         $report->check('Fanatically: every one of them is recorded once', $records === 14, "found {$records}");

@@ -234,6 +234,26 @@ final class ImportKeepWizardTest extends TestCase
         self::assertMatchesRegularExpression('#<form method="POST" action="https://luster.test/admin/import/enthusiast/forget"[^>]*>\s*<input type="hidden" name="_csrf" value="[^"]+">#', $page);
     }
 
+    public function testTheSessionsKeepRemembersItsRunAndTheOptionsItReadWith(): void
+    {
+        [$app, $pdo] = $this->app();
+        $controller  = $this->controller($app);
+
+        $controller->run($this->confirmed($pdo), self::PARAMS);
+
+        $kept = $_SESSION['lstr_import_keep'];
+        self::assertSame($this->runIds($pdo), [$kept['run']]);
+        self::assertSame('enthusiast', $kept['options']['source']);
+        self::assertSame(self::PREFIX, $kept['options']['_dump_table_prefix'], 'what the run read');
+        self::assertArrayNotHasKey('_member_consent', $kept['options']);
+
+        // Run again: the new run's, with the Options it read with then.
+        $_SESSION['lstr_import_scope']['conflict_strategy'] = 'overwrite';
+        $controller->run($this->confirmed($pdo), self::PARAMS);
+        self::assertSame(max($this->runIds($pdo)), $_SESSION['lstr_import_keep']['run']);
+        self::assertSame('overwrite', $_SESSION['lstr_import_keep']['options']['conflict_strategy']);
+    }
+
     public function testARunWithErrorsKeepsItToo(): void
     {
         [$app, $pdo] = $this->app();

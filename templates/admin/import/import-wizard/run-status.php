@@ -102,6 +102,13 @@ $checkHref = $inWizard || $runId === null ? $b . '/admin/import/' . $src . '/res
 </div>
 <?php if ($inWizard): ?>
   <?php require __DIR__ . '/_kept.php'; ?>
+<?php else: ?>
+  <?php if ((string) ($flash_success ?? '') !== ''): ?>
+    <div class="alert alert-success"><?= View::e((string) $flash_success) ?></div>
+  <?php endif; ?>
+  <?php if ((string) ($flash_error ?? '') !== ''): ?>
+    <div class="alert alert-error"><?= View::e((string) $flash_error) ?></div>
+  <?php endif; ?>
 <?php endif; ?>
 
 <div class="actions-row actions-row--wrap" style="justify-content:space-between;margin-top:1.5rem">

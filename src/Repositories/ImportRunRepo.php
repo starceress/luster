@@ -195,6 +195,34 @@ final class ImportRunRepo
     }
 
     /** Deletes a run's row, report and all. True only when that row was there. */
+    /**
+     * A run's checks (Compare's results, the checklist's ticks): its JSON, null when it
+     * has none yet, or false when there's no such run.
+     */
+    public function checks(int $id): string|false|null
+    {
+        $stmt = $this->db->prepare('SELECT checks FROM lstr_import_runs WHERE id = :id');
+        $stmt->execute(['id' => $id]);
+        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
+        $stmt->closeCursor();
+        if (!is_array($row)) {
+            return false;
+        }
+        return $row['checks'] === null ? null : (string) $row['checks'];
+    }
+
+    /** Saves a run's checks JSON. Whether its row was there to take them. */
+    public function saveChecks(int $id, string $checks): bool
+    {
+        $stmt = $this->db->prepare('UPDATE lstr_import_runs SET checks = :checks WHERE id = :id');
+        $stmt->execute(['checks' => $checks, 'id' => $id]);
+        if ($stmt->rowCount() === 1) {
+            return true;
+        }
+        // MySQL counts an update that changed nothing as 0 rows: the same checks again.
+        return $this->checks($id) === $checks;
+    }
+
     public function delete(int $id): bool
     {
         $stmt = $this->db->prepare('DELETE FROM lstr_import_runs WHERE id = :id');

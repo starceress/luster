@@ -2105,6 +2105,324 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
     }
 
     // -----------------------------------------------------------------------
+    // Compare (read-only, plan design F)
+    // -----------------------------------------------------------------------
+
+    /** The sections compare() compares so far; the rest say they're not compared yet. */
+    public const COMPARED_SECTIONS = ['listings'];
+
+    /**
+     * Compares this Fanatically site with what's in Luster now, reading both and
+     * writing neither. It starts from Fanatically's rows, so a listing that was never
+     * imported shows up too, and each Fanatically listing is found in Luster only
+     * through its import record (lstr_listing_external_refs for this site's Source ID),
+     * never by guessing. Values are compared as the import writes them (its status
+     * mapping, its category records).
+     *
+     * @param array{at: string, copy: array{kind: string, where: ?string, uploaded: ?int}} $header
+     * @param list<array<string,mixed>> $listingMap the run's own listing map (ImportResult),
+     *        for why the import left a listing out
+     */
+    public function compare(PDO $source, PDO $target, ImportOptions $options, array $header, array $listingMap = []): FanaticallyComparison
+    {
+        $comparison = new FanaticallyComparison($header['at'], $header['copy']);
+
+        $p = $options->tablePrefix . $options->fnTablePrefix;
+        try {
+            if ($p !== '') {
+                self::assertValidPrefix($p);
+            }
+            if ($this->detectTargetSchema($target) !== 'enthusiast_unprefixed') {
+                throw new ImportFailure(self::ENTH_LAYOUT_UNSUPPORTED);
+            }
+            $states  = $this->capabilityStates($source, $p);
+            $refusal = self::capabilityRefusal($states, $p) ?? $this->resolveSourceKey($source, $p, $options, true);
+            if ($refusal !== null) {
+                throw new ImportFailure($refusal);
+            }
+            $comparison->setSourceKey($this->knownSourceKey());
+        } catch (\Throwable $e) {
+            $comparison->unreadAll("Luster couldn't start comparing: " . ImportError::detail($e), self::COMPARED_SECTIONS);
+            return $comparison;
+        }
+        $caps = self::capabilityFlags($states);
+
+        $this->compareListings($source, $target, $p, $caps, $listingMap, $comparison);
+
+        return $comparison;
+    }
+
+    /**
+     * Compare's Listings: every Fanatically listing, in Luster or not (and why not, where
+     * the import said), and for one that is, its status, categories and how many
+     * previous owners it has, each as the import writes them.
+     *
+     * @param array<string, bool>       $caps
+     * @param list<array<string,mixed>> $listingMap
+     */
+    private function compareListings(PDO $source, PDO $target, string $p, array $caps, array $listingMap, FanaticallyComparison $c): void
+    {
+        $section = 'listings';
+        try {
+            $rows = self::strictRows($source, "SELECT * FROM `{$p}listings` ORDER BY id ASC");
+            [$regTable, $pkCol, $isOwned] = $this->targetRegistryInfo($this->detectTargetSchema($target));
+            $registry = [];
+            foreach (self::strictRows($target, "SELECT * FROM `{$regTable}`") as $row) {
+                $registry[(int) $row[$pkCol]] = $row;
+            }
+            $records = $this->readListingRecords($target, $this->listingRefSource(), $registry);
+
+            $lifecycle    = [];
+            $hasLifecycle = $this->lifecycleTableState($target) !== 'missing';
+            if ($hasLifecycle) {
+                foreach (self::strictRows($target, 'SELECT fanlisting_id, lifecycle_status FROM `lstr_listing_lifecycle`') as $row) {
+                    $lifecycle[(int) $row['fanlisting_id']] = (string) $row['lifecycle_status'];
+                }
+            }
+            $ownersTable = $this->previousOwnersTableState($target) === 'present';
+
+            // Categories: Fanatically's for each listing, and which Luster category each
+            // became (the Categories step's records), by name for the words.
+            $fnCategories = null; // listing id => category ids; null without the table
+            $categoryNames = [];
+            $categoryTo    = [];
+            if ($caps['has_listing_categories']) {
+                $fnCategories = [];
+                foreach (self::strictRows($source, "SELECT listing_id, category_id FROM `{$p}listing_categories`") as $row) {
+                    $fnCategories[(int) $row['listing_id']][] = (int) $row['category_id'];
+                }
+                foreach (self::strictRows($source, "SELECT id, name FROM `{$p}categories`") as $row) {
+                    $categoryNames['f' . (int) $row['id']] = trim((string) $row['name']);
+                }
+                foreach ((new ImportRecordRepo($target))->forSource($this->listingRefSource(), ImportRecordRepo::CATEGORY) as $record) {
+                    $categoryTo[(int) $record['external_id']] = (int) $record['target_id'];
+                }
+                foreach (self::strictRows($target, 'SELECT id, name FROM lstr_categories') as $row) {
+                    $categoryNames['l' . (int) $row['id']] = trim((string) $row['name']);
+                }
+            }
+        } catch (\Throwable $e) {
+            $c->unread($section, "Luster couldn't read the listings: " . ImportError::detail($e));
+            return;
+        }
+
+        // Why the import left a listing out, from the run's own listing map.
+        $leftOut = [];
+        foreach ($listingMap as $entry) {
+            if (is_array($entry) && ($entry['outcome'] ?? null) === 'not_imported' && is_int($entry['id'] ?? null)) {
+                $leftOut[$entry['id']] = trim((string) ($entry['reason'] ?? ''));
+            }
+        }
+
+        $c->compared($section);
+
+        // Fanatically listings that went into one Luster listing are compared together,
+        // the way Run made it (C9): its own fields (the status) come from the lowest id
+        // going there, its categories and previous owners from all of them combined.
+        $groups = []; // Luster id => the Fanatically rows going there, lowest id first ($rows is in id order)
+        foreach ($rows as $lst) {
+            $srcId = (int) $lst['id'];
+            $id    = $records[(string) $srcId] ?? null;
+            if ($id !== null) {
+                $groups[$id][] = $lst;
+                continue;
+            }
+            $label = self::comparedListingLabel($lst);
+            if (($leftOut[$srcId] ?? '') !== '') {
+                $c->add($section, FanaticallyComparison::EXPECTED, '', $label, "Not in Luster: the import left it out ({$leftOut[$srcId]}).");
+            } else {
+                $c->add($section, FanaticallyComparison::UNKNOWN, '', $label, 'Not in Luster: it was never imported, or it was deleted in Luster since.');
+            }
+        }
+
+        foreach ($groups as $id => $group) {
+            $lead  = $group[0];
+            $label = implode(' and ', array_map(self::comparedListingLabel(...), $group));
+            try {
+                $differences = [];
+
+                // Status: the lead's, the way the import maps it, against both parts Luster
+                // keeps (a lifecycle row, and the listing's own row), which have to agree.
+                $fnStatus = (string) ($lead['status'] ?? 'current');
+                $now      = self::lusterListingStatus($registry[$id], $isOwned, $lifecycle[$id] ?? null);
+                $wanted   = self::comparedListingStatus($fnStatus, rtrim(trim((string) ($lead['url'] ?? '')), '/'), $hasLifecycle, $now['lifecycle']);
+                if ($wanted !== $now) {
+                    $differences[] = 'its status is ' . self::statusPairWords($wanted) . ' from Fanatically (' . self::fnStatusWords($fnStatus) . ') but '
+                        . self::statusPairWords($now) . ' in Luster';
+                }
+
+                // Categories: every listing's going there, through the Categories step's records.
+                if ($fnCategories !== null) {
+                    $theirs  = [];
+                    $missing = []; // a Fanatically category Luster has no record of
+                    foreach ($group as $lst) {
+                        foreach ($fnCategories[(int) $lst['id']] ?? [] as $catId) {
+                            if (isset($categoryTo[$catId])) {
+                                $theirs[$categoryTo[$catId]] = true;
+                            } else {
+                                $missing[$catId] = $categoryNames['f' . $catId] ?? "#{$catId}";
+                            }
+                        }
+                    }
+                    $st = $target->prepare('SELECT category_id FROM lstr_listing_categories WHERE fanlisting_id = :id');
+                    if ($st === false || !$st->execute(['id' => $id])) {
+                        throw new ImportFailure("the database didn't answer");
+                    }
+                    $ours = array_fill_keys(array_map('intval', $st->fetchAll(PDO::FETCH_COLUMN)), true);
+                    $name = static fn(int $cid): string => "'" . ($categoryNames['l' . $cid] ?? "#{$cid}") . "'";
+                    $onlyTheirs = array_map($name, array_keys(array_diff_key($theirs, $ours)));
+                    $onlyOurs   = array_map($name, array_keys(array_diff_key($ours, $theirs)));
+                    if ($onlyTheirs !== [] || $missing !== []) {
+                        $differences[] = 'in Fanatically it has the categor(ies) ' . implode(', ', array_merge($onlyTheirs, array_map(static fn(string $n): string => "'{$n}'", array_values($missing))))
+                            . ($missing !== [] ? ' (' . count($missing) . " of them not in Luster's categories)" : '') . ' that the Luster listing doesn\'t';
+                    }
+                    if ($onlyOurs !== []) {
+                        $differences[] = 'in Luster it has the categor(ies) ' . implode(', ', $onlyOurs) . ' that Fanatically doesn\'t';
+                    }
+                }
+
+                // How many previous owners, combined as Run combines them (planPreviousOwners():
+                // an entry an earlier listing going there has is dropped from a later one), and
+                // only when Fanatically says (an empty list included). A list it can't read or
+                // use changes what the import did in ways Compare can't see (a new listing gets
+                // the usable ones, one already in Luster keeps its own), so then they aren't
+                // compared, and the listing doesn't count as agreeing.
+                $says     = false;
+                $unusable = [];
+                $combined = 0;
+                $earlier  = [];
+                foreach ($group as $lst) {
+                    $owners = $this->parsePreviousOwners($lst, self::comparedListingLabel($lst));
+                    if (in_array($owners['state'], ['malformed', 'unusable'], true)) {
+                        $unusable[] = self::comparedListingLabel($lst);
+                    }
+                    if (!in_array($owners['state'], ['clear', 'list'], true)) {
+                        continue;
+                    }
+                    $says  = true;
+                    $added = [];
+                    foreach ($owners['owners'] as $owner) {
+                        if (!isset($earlier[$owner['key']])) {
+                            $combined++;
+                            $added[$owner['key']] = true;
+                        }
+                    }
+                    $earlier += $added;
+                }
+                if ($unusable !== []) {
+                    $c->add($section, FanaticallyComparison::EXPECTED, '', $label,
+                        'Its previous owners weren\'t compared: the list ' . (count($group) > 1 ? 'of ' . implode(' and ', $unusable) . ' ' : '')
+                        . "in Fanatically can't be used, so the import left it out. Check this listing's previous owners in Luster by hand.");
+                } elseif ($says) {
+                    $ourCount = $ownersTable ? count($this->readPreviousOwnerRows($target, $id)) : 0;
+                    if ($combined !== $ourCount) {
+                        $differences[] = "it has {$combined} previous owner(s) in Fanatically and {$ourCount} in Luster";
+                    }
+                }
+            } catch (\Throwable $e) {
+                $c->add($section, FanaticallyComparison::CHECK, '', $label, "Luster couldn't compare it: " . ImportError::detail($e));
+                continue;
+            }
+
+            if ($differences === []) {
+                if ($unusable === []) {
+                    $c->matched($section, count($group));
+                }
+                continue;
+            }
+            $c->add($section, FanaticallyComparison::UNKNOWN, '', $label,
+                ucfirst(implode('; ', $differences)) . '. It was changed in Fanatically or in Luster since the import: check which is right.');
+        }
+    }
+
+    /** A Fanatically listing as Compare names it: its title and number. */
+    private static function comparedListingLabel(array $lst): string
+    {
+        $title = trim((string) ($lst['title'] ?? ''));
+        return ($title !== '' ? "'{$title}'" : 'Untitled') . ' (Fanatically #' . (int) $lst['id'] . ')';
+    }
+
+    /**
+     * The status the import gives a Fanatically listing, as Luster keeps it: a lifecycle
+     * row (or none) and the listing row's own status (runListings()' mapping and
+     * importLifecycle()). 'current' and 'upcoming' keep theirs, with no lifecycle row;
+     * 'closed' and 'adopted_out' are that lifecycle row with an inactive listing row
+     * (only inactive where Luster keeps no lifecycle rows); 'pending' and a listing with
+     * no address are inactive with no lifecycle row. A status Luster doesn't know is
+     * inactive too, and the import leaves any lifecycle row as it is ($lifecycleNow).
+     *
+     * @return array{lifecycle: ?string, registry: string}
+     */
+    private static function comparedListingStatus(string $status, string $url, bool $hasLifecycle, ?string $lifecycleNow): array
+    {
+        if (in_array($status, ['closed', 'adopted_out'], true)) {
+            return ['lifecycle' => $hasLifecycle ? $status : null, 'registry' => 'inactive'];
+        }
+        if (!in_array($status, ['current', 'upcoming', 'pending'], true)) {
+            return ['lifecycle' => $lifecycleNow, 'registry' => 'inactive'];
+        }
+        if ($url === '' || $status === 'pending') {
+            return ['lifecycle' => null, 'registry' => 'inactive'];
+        }
+        return ['lifecycle' => null, 'registry' => $status];
+    }
+
+    /**
+     * A Luster listing's status as it's kept: its lifecycle row ('closed' /
+     * 'adopted_out', or none) and its listing row's own status.
+     *
+     * @param array<string,mixed> $row its registry row
+     * @return array{lifecycle: ?string, registry: string}
+     */
+    private static function lusterListingStatus(array $row, bool $isOwned, ?string $lifecycle): array
+    {
+        $lifecycle = $lifecycle !== null && $lifecycle !== '' ? $lifecycle : null;
+        if ($isOwned) {
+            $registry = match ((int) ($row['status'] ?? 0)) {
+                2       => 'current',
+                1       => 'upcoming',
+                default => 'inactive',
+            };
+        } elseif ((int) ($row['upcoming'] ?? 0) === 1) {
+            $registry = 'upcoming';
+        } else {
+            $registry = (int) ($row['trouble'] ?? 0) === 1 ? 'inactive' : 'current';
+        }
+
+        return ['lifecycle' => $lifecycle, 'registry' => $registry];
+    }
+
+    /** A status pair in words: "Closed", or "Closed, with its listing row saying Current" when they disagree. */
+    private static function statusPairWords(array $pair): string
+    {
+        if ($pair['lifecycle'] === null) {
+            return self::statusWords($pair['registry']);
+        }
+        return self::statusWords($pair['lifecycle'])
+            . ($pair['registry'] === 'inactive' ? '' : ', with its listing row saying ' . self::statusWords($pair['registry']));
+    }
+
+    private static function statusWords(string $status): string
+    {
+        return match ($status) {
+            'current'     => 'Current',
+            'upcoming'    => 'Upcoming',
+            'closed'      => 'Closed',
+            'adopted_out' => 'Adopted Out',
+            'inactive'    => 'Inactive',
+            default       => $status,
+        };
+    }
+
+    private static function fnStatusWords(string $status): string
+    {
+        return match ($status) {
+            'pending' => 'Pending',
+            default   => self::statusWords($status),
+        };
+    }
+
+    // -----------------------------------------------------------------------
     // Run (writes to $target)
     // -----------------------------------------------------------------------
 
@@ -9746,12 +10064,13 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
      * one that isn't a web address, refuses, and so does a settings table that
      * can't be read. Nothing has been written when it refuses.
      */
-    private function resolveSourceKey(PDO $source, string $p, ImportOptions $options): ?string
+    private function resolveSourceKey(PDO $source, string $p, ImportOptions $options, bool $always = false): ?string
     {
         $this->sourceKey       = null;
         $this->sourceKeyOrigin = '';
 
-        if ($options->fnSourceId === '' && !self::usesSourceKey($options)) {
+        // Compare always reads this site's records ($always), whatever the run imported.
+        if (!$always && $options->fnSourceId === '' && !self::usesSourceKey($options)) {
             return null;
         }
 

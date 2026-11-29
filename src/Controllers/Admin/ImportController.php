@@ -1487,8 +1487,13 @@ final class ImportController extends AdminController
         // One that couldn't be handed on stays as it was (the run didn't start).
         if ($keep !== null) {
             try {
-                if ($handedOn) {
-                    $this->keeps()->keepAfterRun($keep, $run->id, $things, $this->app->getDatabase()->pdo());
+                if ($handedOn && $this->keeps()->keepAfterRun($keep, $run->id, $things, $this->app->getDatabase()->pdo())) {
+                    // The Options this run read with, for its Compare: the Options step can
+                    // change the session's afterwards (another Source ID, another table
+                    // prefix), and a Compare has to read what this run read.
+                    $ranWith = $scopePost;
+                    unset($ranWith['_member_consent']);
+                    $session->set(self::SESSION_KEEP, ['handle' => $keep->handle, 'source' => $source, 'run' => $run->id, 'options' => $ranWith]);
                 }
             } finally {
                 $keep->release();
@@ -1768,16 +1773,17 @@ final class ImportController extends AdminController
             'report_url'  => $runId !== null ? '/admin/import/runs/' . $runId . '/report' : '/admin/import/' . $source . '/report',
             // The wizard's step 5 only: what's still kept for this run, and what Forget said.
             'kept'          => $inWizard ? $this->keptFor($source, $current) : null,
+            // A Fanatically run with a row: its Compare card (_compare.php).
+            'compare'       => $source === 'fanatically' && $runId !== null ? $this->compareCard($runId, $inWizard) : null,
             'flash_success' => '',
             'flash_error'   => '',
         ];
-        if ($inWizard) {
-            $session = $this->app->getSession();
-            $data['flash_success'] = (string) ($session->get('lstr_flash_success') ?? '');
-            $data['flash_error']   = (string) ($session->get('lstr_flash_error') ?? '');
-            $session->remove('lstr_flash_success');
-            $session->remove('lstr_flash_error');
-        }
+        // What Forget or a Compare said, on whichever page they came back to.
+        $session = $this->app->getSession();
+        $data['flash_success'] = (string) ($session->get('lstr_flash_success') ?? '');
+        $data['flash_error']   = (string) ($session->get('lstr_flash_error') ?? '');
+        $session->remove('lstr_flash_success');
+        $session->remove('lstr_flash_error');
 
         if ($report !== null && $report->result !== null) {
             $data['result']    = $report->result;
@@ -1863,7 +1869,7 @@ final class ImportController extends AdminController
             return Response::redirect($this->app->getBaseUrl() . '/admin/import');
         }
 
-        return Response::download($current['report']->toText($current['state']), 'luster-import-report.txt', 'text/plain; charset=UTF-8');
+        return Response::download($this->reportText($current, $current['saved'] ? $current['id'] : null), 'luster-import-report.txt', 'text/plain; charset=UTF-8');
     }
 
     // -----------------------------------------------------------------------
@@ -1989,7 +1995,155 @@ final class ImportController extends AdminController
             return Response::redirect($this->app->getBaseUrl() . '/admin/import/history');
         }
 
-        return Response::download($current['report']->toText($current['state']), 'luster-import-report-' . $id . '.txt', 'text/plain; charset=UTF-8');
+        return Response::download($this->reportText($current, $id), 'luster-import-report-' . $id . '.txt', 'text/plain; charset=UTF-8');
+    }
+
+    // -----------------------------------------------------------------------
+    // Compare with Fanatically
+    // POST /admin/import/runs/{id}/compare
+    // -----------------------------------------------------------------------
+
+    /**
+     * Compares the old Fanatically database with what's in Luster now (plan design F)
+     * and saves the result in the run's checks, then goes back to the page it came
+     * from (step 5, or the run's page in the history).
+     *
+     * It reads the old database the way the run did, through this session's keep, and
+     * only while that keep belongs to this run: a connection kept for one run is never
+     * used for another's Compare. It holds the keep shared while it reads, so nothing
+     * removes what it reads halfway. Once the keep is gone, the page says to connect
+     * again and import again (Skip adds only what's new), then compare from that one.
+     */
+    public function compareRun(Request $request, array $params): Response
+    {
+        $session = $this->app->getSession();
+        $baseUrl = $this->app->getBaseUrl();
+        $id      = self::runIdOf($params);
+        if ($id === null || !$request->isPost()) {
+            return Response::redirect($baseUrl . '/admin/import/history');
+        }
+        $back = $baseUrl . ((string) $request->post('from', '') === 'wizard' ? '/admin/import/fanatically/result' : '/admin/import/runs/' . $id);
+
+        $current = $this->savedRun($id);
+        if ($current['row'] === null || $current['row']['source'] !== 'fanatically') {
+            $session->set('lstr_flash_error', $current['row'] === null ? ($current['error'] !== '' ? $current['error'] : "Luster couldn't find this import's report.") : 'Only a Fanatically import can be compared with Fanatically.');
+            return Response::redirect($back);
+        }
+
+        $adminId = (int) $session->get('lstr_admin_id', 0);
+        $handle  = $this->sessionKeepHandle('fanatically');
+        $ranWith = $this->optionsRunWith($id);
+        $keep    = $handle !== null && $ranWith !== null && $this->wizardSetUpForAnother('fanatically') === null
+            ? $this->keeps()->use($handle, $adminId, 'fanatically', $id, $this->app->getDatabase()->pdo())
+            : ImportKeeps::GONE;
+        if (!$keep instanceof ImportKeep) {
+            $session->set('lstr_flash_error', match ($keep) {
+                ImportKeeps::BUSY      => 'Luster is running this import right now, or tidying away what it kept, so it can\'t compare yet. Try again in a moment.',
+                ImportKeeps::OTHER_RUN => 'The old database Luster keeps belongs to a later import now. Compare from that import\'s page.',
+                default                => self::COMPARE_NEEDS_CONNECTION,
+            });
+            return Response::redirect($back);
+        }
+
+        try {
+            set_time_limit(0); // like Run: a big site takes a while to read
+            $options     = ImportOptions::fromPost($ranWith);
+            $credentials = $session->get(self::SESSION_CREDS);
+            $target      = $this->app->getDatabase()->pdo();
+            $adapter     = new FanaticallyImportSource();
+            if ($session->get(self::SESSION_DUMP_PREFIX) !== null) {
+                $sourcePdo = $target;
+            } else {
+                $guardError = $this->validateStoredCredentials($credentials);
+                if ($guardError !== null) {
+                    throw new ImportFailure($guardError);
+                }
+                $sourcePdo = $adapter->openConnection($credentials);
+            }
+            $reads      = $this->whatItReads('fanatically', $options);
+            $comparison = $adapter->compare(
+                $sourcePdo,
+                $target,
+                $options,
+                ['at' => gmdate('Y-m-d\TH:i:s\Z'), 'copy' => ['kind' => $reads['kind'], 'where' => $reads['where'], 'uploaded' => $reads['uploaded']]],
+                $current['report']?->result?->listingMap ?? [],
+            );
+        } catch (\Throwable $e) {
+            $session->set('lstr_flash_error', "Luster couldn't compare: " . ImportError::message($e));
+            return Response::redirect($back);
+        } finally {
+            $keep->release();
+        }
+
+        // Under another Source ID, Compare would look for another site's records.
+        $runKey = (string) $current['row']['source_key'];
+        if ($runKey !== '' && $comparison->sourceKey() !== '' && $comparison->sourceKey() !== $runKey) {
+            $session->set('lstr_flash_error', "Luster didn't compare: this import was for Source ID {$runKey}, but the old database gives {$comparison->sourceKey()} now (its address in Fanatically may have changed), and its listings in Luster are under {$runKey}.");
+            return Response::redirect($back);
+        }
+
+        if ($this->runs()->saveCompare($id, $comparison)) {
+            $session->set('lstr_flash_success', 'Compared with Fanatically. What Luster found is below.');
+        } else {
+            $session->set('lstr_flash_error', "Luster compared, but couldn't save what it found (the details are in your server's PHP error log). Try again.");
+        }
+
+        return Response::redirect($back);
+    }
+
+    /**
+     * A Fanatically run page's Compare card: its last Compare (or why it can't be read),
+     * and whether Compare can run now: this session's keep is this admin's, belongs to
+     * this run and hasn't run out, and the wizard is set up for Fanatically.
+     *
+     * @return array{run_id: int, last: ?FanaticallyComparison, error: string, can: bool, from: string}
+     */
+    private function compareCard(int $runId, bool $inWizard): array
+    {
+        $last   = $this->runs()->lastCompare($runId);
+        $handle = $this->sessionKeepHandle('fanatically');
+        $record = $handle !== null ? $this->keeps()->read($handle) : null;
+        $can    = $record !== null
+            && $record['run'] === $runId
+            && $record['admin'] === (int) $this->app->getSession()->get('lstr_admin_id', 0)
+            && $record['expires'] > $this->keeps()->now()
+            && $this->optionsRunWith($runId) !== null
+            && $this->wizardSetUpForAnother('fanatically') === null;
+
+        return ['run_id' => $runId, 'last' => $last['compare'], 'error' => $last['error'], 'can' => $can, 'from' => $inWizard ? 'wizard' : 'history'];
+    }
+
+    /**
+     * The Options run $id read with (run() keeps them with the session's keep), while
+     * that keep still belongs to it; null otherwise. Compare reads with these, never the
+     * session's Options, which the Options step can change after the run.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function optionsRunWith(int $id): ?array
+    {
+        $kept = $this->app->getSession()->get(self::SESSION_KEEP);
+        return is_array($kept) && ($kept['run'] ?? null) === $id && is_array($kept['options'] ?? null) ? $kept['options'] : null;
+    }
+
+    /** Why a run's Compare can't read the old database now (its keep is gone). */
+    private const COMPARE_NEEDS_CONNECTION = 'Compare reads the old database, which Luster keeps connected for 2 hours after an import, and that time is over for this one. To compare, connect again and import again (Skip adds only what\'s new), then compare from that import\'s page.';
+
+    /**
+     * A saved run's report as text (ImportReport::toText()), with its last Compare when
+     * it has one.
+     *
+     * @param array{report: ImportReport|null, state: string} $current
+     */
+    private function reportText(array $current, ?int $id): string
+    {
+        $text = $current['report']->toText($current['state']);
+        if ($id === null) {
+            return $text;
+        }
+        $compare = $this->runs()->lastCompare($id)['compare'];
+
+        return $compare === null ? $text : rtrim($text) . "\n\n" . implode("\n", $compare->textLines()) . "\n";
     }
 
     /**
