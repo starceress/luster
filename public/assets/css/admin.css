@@ -347,6 +347,8 @@ button.link { background: none; border: none; padding: 0; font-family: inherit; 
 
 [data-theme="light"] .btn-download-fill:hover { background: linear-gradient(rgb(from var(--brand-primary) r g b / 0.07), rgb(from var(--brand-secondary) r g b / 0.04)) padding-box, linear-gradient(135deg, var(--gradient)) border-box; color: var(--text); }
 
+.btn:disabled { opacity: .5; cursor: not-allowed; box-shadow: none !important; }
+
 .btn-download-fill:disabled, .btn-download-fill[disabled] { opacity: 0.35; pointer-events: none; cursor: not-allowed; box-shadow: none; }
 
 .btn-block-center { width: 100%; justify-content: center; }
@@ -835,8 +837,6 @@ textarea:focus { border-color: var(--accent); box-shadow: var(--glow); }
 input.form:disabled,
 select:disabled,
 textarea:disabled { opacity: .7; cursor: not-allowed; }
-
-#archived-at-row .btn:disabled { opacity: .5; cursor: not-allowed; box-shadow: none; }
 
 input::placeholder, textarea::placeholder { color: var(--text-dim); }
 
