@@ -28,6 +28,8 @@ use Luster\Repositories\ListingRepo;
 use Luster\Repositories\MemberLinkCheckRepo;
 use Luster\Repositories\MemberRepo;
 use Luster\Repositories\SiteSettingsRepo;
+use Luster\Support\AutoLinkCheck;
+use Luster\Support\AutoLinkCheckState;
 use Luster\Support\ReciprocalUrl;
 
 /**
@@ -361,6 +363,8 @@ final class LinkCheckerController extends AdminController
         $cronEnabled  = ($settingsRepo->get('auto_link_check_enabled', '0') ?? '0') === '1';
         $cronToken    = (string) ($settingsRepo->get('auto_link_check_token', '') ?? '');
         $cronLastRun  = (string) ($settingsRepo->get('auto_link_check_last_run', '') ?? '');
+        // A run part-way: the card shows how far it's got instead of "Due now".
+        $cronRun      = AutoLinkCheckState::parse($settingsRepo->get(AutoLinkCheck::STATE_KEY));
         if ($cronToken === '') {
             $cronToken = bin2hex(random_bytes(16));
             $settingsRepo->set('auto_link_check_token', $cronToken);
@@ -380,6 +384,7 @@ final class LinkCheckerController extends AdminController
                 'cron_enabled'    => $cronEnabled,
                 'cron_token'      => $cronToken,
                 'cron_last_run'   => $cronLastRun,
+                'cron_run'        => $cronRun,
                 'cron_url'        => $cronUrl,
                 'success'         => $success,
                 'error'           => $error,

@@ -106,8 +106,13 @@ $b = rtrim(View::e($base_url), '/');
   <form method="POST" action="<?= $b ?>/admin/link-checker/save-cron-settings">
     <input type="hidden" name="_csrf" value="<?= View::e($csrf_token) ?>">
       <?php
-        $cronLastTs = $cron_last_run !== '' ? (int) strtotime($cron_last_run) : null;
-        $cronIsDue  = $cronLastTs !== null && ($cronLastTs + 30 * 24 * 3600) <= time();
+        /** @var \Luster\Support\AutoLinkCheckState|null $cron_run */
+        $cronLastTs  = $cron_last_run !== '' ? (int) strtotime($cron_last_run) : null;
+        $cronRun     = $cron_run ?? null;
+        $cronRunning = $cronRun !== null && $cronRun->isRunning();
+        // A run part-way says how far it's got, instead of "Due now".
+        $cronIsDue   = !$cronRunning && $cronLastTs !== null && ($cronLastTs + 30 * 24 * 3600) <= time();
+        $cronCount   = static fn(int $n, string $one, string $many): string => $n . ' ' . ($n === 1 ? $one : $many);
       ?>
       <div class="card-body">
         <div class="field-row">
@@ -119,6 +124,14 @@ $b = rtrim(View::e($base_url), '/');
               <?php if ($cronIsDue): ?>
                 &nbsp;<span class="badge badge-redirect">Due now</span>
               <?php endif; ?>
+            <?php endif; ?>
+            <?php if ($cronRunning): ?>
+              <p class="form-hint"><?= View::e(
+                  ($cron_enabled ? 'In progress: ' : 'Paused: ')
+                  . $cronCount($cronRun->affiliatesDone, 'affiliate', 'affiliates') . ' and '
+                  . $cronCount($cronRun->joinedDone, 'joined listing', 'joined listings') . ' checked so far. '
+                  . ($cron_enabled ? 'It carries on at the next visit to the Cron URL.' : 'It carries on when Auto-Check is switched back on.')
+              ) ?></p>
             <?php endif; ?>
           </div>
         </div>
@@ -137,7 +150,7 @@ $b = rtrim(View::e($base_url), '/');
           <label class="field-label">Cron URL</label>
           <div>
             <div class="readonly-field embed-snippet"><?= View::e($cron_url) ?></div>
-            <p class="form-hint">Call this URL from your cron manager once daily. Keep the token secret.</p>
+            <p class="form-hint">Call this URL from your cron manager. Once an hour is best. Once a day works too, a long list just takes longer. Keep the token secret.</p>
           </div>
         </div>
       </div>
