@@ -2195,8 +2195,8 @@ $embedBaseUrl   = rtrim((string) ($cfg['embed_base_url'] ?? ''), '/') ?: rtrim((
           <input id="fl-form-codes-submit" type="text" name="form_url_codes_submit" class="form"
                  maxlength="200"
                  value="<?= View::e($embedSettings['form_url_codes_submit']) ?>"
-                 placeholder="<?= View::e(($_gfUrls['global_form_url_codes_submit'] ?? '') ?: 'codes-submit.php') ?>">
-          <p class="form-hint">The public page where visitors can donate codes for this listing. Leave blank to use the default <code>codes-submit.php</code>.</p>
+                 placeholder="<?= View::e(($_gfUrls['global_form_url_codes_submit'] ?? '') ?: 'codes.php') ?>">
+          <p class="form-hint">The public page where visitors can donate codes for this listing. Leave blank to use the default <code>codes.php</code>.</p>
         </div>
       </div>
 

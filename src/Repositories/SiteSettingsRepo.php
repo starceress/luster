@@ -45,7 +45,7 @@ class SiteSettingsRepo
         'global_form_url_update'          => 'update.php',
         'global_form_url_reset'           => 'reset.php',
         'global_form_url_affiliate_apply' => 'affiliates.php',
-        'global_form_url_codes_submit'    => 'codes-submit.php',
+        'global_form_url_codes_submit'    => 'codes.php',
         'global_form_url_contact'         => 'contact.php',
     ];
 

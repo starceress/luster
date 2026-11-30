@@ -182,7 +182,7 @@ SQL;
         self::assertSame('update.php', $keys['global_form_url_update']);
         self::assertSame('reset.php', $keys['global_form_url_reset']);
         self::assertSame('affiliates.php', $keys['global_form_url_affiliate_apply']);
-        self::assertSame('codes-submit.php', $keys['global_form_url_codes_submit']);
+        self::assertSame('codes.php', $keys['global_form_url_codes_submit']);
         self::assertSame('contact.php', $keys['global_form_url_contact']);
     }
 }
