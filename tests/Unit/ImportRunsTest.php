@@ -102,7 +102,7 @@ final class ImportRunsTest extends TestCase
         $lock->release();
 
         self::assertSame([], $this->runLockFiles());
-        self::assertSame(ImportRunLock::UNKNOWN, ImportRunLock::check($this->runsLockDir(), $lock->token(), static fn(): null => null)[0]);
+        self::assertSame(ImportRunLock::UNKNOWN, ImportRunLock::check($this->runsLockDir(), $lock->token(), static fn(): mixed => null)[0]);
     }
 
     public function testNoFolderMeansNoLock(): void
@@ -127,7 +127,7 @@ final class ImportRunsTest extends TestCase
         self::assertNull($row['finished_at']);
         self::assertSame($run->lock?->token(), $row['lease'], 'the row keeps the lock\'s token');
         self::assertSame(['import_run_' . $row['lease'] . '.lock'], $this->runLockFiles(), 'the lock came first and is held');
-        self::assertSame(ImportRunLock::BUSY, ImportRunLock::check($this->runsLockDir(), $row['lease'], static fn(): null => null)[0]);
+        self::assertSame(ImportRunLock::BUSY, ImportRunLock::check($this->runsLockDir(), $row['lease'], static fn(): mixed => null)[0]);
         self::assertSame('4', (string) $row['admin_id']);
         self::assertSame('enthusiast', ImportReport::fromJson($row['report'])->header['source'], 'the header is saved from the start');
 
