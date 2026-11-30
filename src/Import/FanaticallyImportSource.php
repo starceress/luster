@@ -2109,7 +2109,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
     // -----------------------------------------------------------------------
 
     /** The sections compare() compares so far; the rest say they're not compared yet. */
-    public const COMPARED_SECTIONS = ['listings', 'members', 'queued'];
+    public const COMPARED_SECTIONS = ['listings', 'members', 'queued', 'codes'];
 
     /**
      * Compares this Fanatically site with what's in Luster now, reading both and
@@ -2149,6 +2149,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
 
         $this->compareListings($source, $target, $p, $caps, $listingMap, $comparison);
         $this->compareMembers($source, $target, $p, $caps, $options, $comparison);
+        $this->compareCodes($source, $target, $p, $comparison);
 
         return $comparison;
     }
@@ -2783,6 +2784,174 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         $c->add($section, $waiting > 0 ? FanaticallyComparison::EXPECTED : FanaticallyComparison::CHECK, $group, $label, $waiting > 0
             ? "Another request for this member was waiting in Luster, so the import didn't queue this one."
             : 'In Fanatically but not waiting in Luster: it was made after the import, or Luster\'s was removed since.');
+    }
+
+    /**
+     * Compare's Codes, sizes and donors: every Fanatically listing code (a collective
+     * one, listing 0, is the collective part's), in runCodes()' order, found in Luster
+     * only through its import_ref, then compared the way the import writes it: its
+     * Luster listing, its file (import_source_file), its approval, and its size and
+     * donor through the code's own size_id and donor_id (those tables have no
+     * import_ref), each worked out the way Run works them out (resolveCodeSize(), the
+     * donor by its name with the database's `=`). Then every Luster code with this
+     * site's import_ref whose Fanatically code is gone. Fanatically's codes are read by
+     * id in pages; only code numbers are kept.
+     */
+    private function compareCodes(PDO $source, PDO $target, string $p, FanaticallyComparison $c): void
+    {
+        $section = 'codes';
+        try {
+            if (!$this->hasCodeRefColumns($target)) {
+                throw new ImportFailure(self::CODES_NEED_MIGRATION);
+            }
+            [$regTable, $pkCol] = $this->targetRegistryInfo($this->detectTargetSchema($target));
+            $registry = [];
+            foreach (self::strictRows($target, "SELECT * FROM `{$regTable}`") as $row) {
+                $registry[(int) $row[$pkCol]] = $row;
+            }
+            $listings = $this->readListingRecords($target, $this->listingRefSource(), $registry);
+            $recorded = $this->recordedCodes($target);
+            $st       = $source->query("SELECT MAX(id) FROM `{$p}codes`");
+            if ($st === false) {
+                throw new ImportFailure("the database didn't answer");
+            }
+            $max  = $st->fetchColumn();
+            $upTo = $max === null || $max === false ? null : (int) $max;
+            $code = $target->prepare('SELECT fanlisting_id, size_id, donor_id, status, import_source_file FROM lstr_codes WHERE id = :id');
+            $donor = $target->prepare('SELECT id FROM lstr_code_donors WHERE fanlisting_id = :fid AND name = :name LIMIT 1');
+            if ($code === false || $donor === false) {
+                throw new ImportFailure("the database didn't answer");
+            }
+        } catch (\Throwable $e) {
+            $c->unread($section, "Luster couldn't read the codes: " . ImportError::detail($e));
+            return;
+        }
+
+        $groupOf = static function (int $lusterId) use ($registry): string {
+            $title = trim((string) ($registry[$lusterId]['title'] ?? ''));
+            return $title !== '' ? "'{$title}'" : "Luster listing #{$lusterId}";
+        };
+
+        $c->compared($section);
+        $seen  = []; // Fanatically code numbers this site still has
+        $sizes = []; // Luster listing => its sizes (codeSizesOf()), read once
+        try {
+            $lastId = null;
+            while ($upTo !== null) {
+                $page = self::sourcePage($source, "{$p}codes", $lastId, $upTo);
+                if ($page === []) {
+                    break;
+                }
+                $lastId = (int) $page[array_key_last($page)]['id'];
+
+                foreach ($page as $row) {
+                    $srcCodeId    = (int) ($row['id'] ?? 0);
+                    $srcListingId = (int) ($row['listing_id'] ?? 0);
+                    $sizeLabel    = trim((string) ($row['size_label'] ?? ''));
+                    $fileName     = trim((string) ($row['file_name'] ?? ''));
+                    if ($srcListingId === 0) {
+                        continue; // a collective code: the collective part's
+                    }
+                    $seen[$srcCodeId] = true;
+                    $label     = $fileName !== '' ? PictureLabel::of($fileName) : "Code #{$srcCodeId}";
+                    $listingId = $listings[(string) $srcListingId] ?? null;
+
+                    $why = match (true) {
+                        $listingId === null => "Not in Luster: its listing isn't in Luster (see Listings).",
+                        $fileName === ''    => 'Not in Luster: it has no file name in Fanatically, so the import left it out.',
+                        default             => null,
+                    };
+                    $cantTrack = $why === null
+                        ? ($this->codeIdProblem($srcCodeId) ?? CodeIdentity::cantTrack($fileName, true) ?? $this->codeSizeProblem($sizeLabel))
+                        : null;
+                    if ($cantTrack !== null) {
+                        $why = 'Not in Luster: ' . rtrim($cantTrack, '.') . '.';
+                    }
+                    $mine = $recorded[$srcCodeId] ?? null;
+                    if ($why === null && $mine !== null && $mine['listing'] === null) {
+                        $why = 'Not a listing code in Luster: ' . rtrim(self::CODE_IS_COLLECTIVE_HERE, '.') . '.';
+                    }
+                    $group = $listingId !== null ? $groupOf($listingId) : '';
+                    if ($why !== null) {
+                        $c->add($section, FanaticallyComparison::EXPECTED, $group, $label, $why);
+                        continue;
+                    }
+                    if ($mine === null) {
+                        $c->add($section, FanaticallyComparison::CHECK, $group, $label, 'In Fanatically but not in Luster: it was added to Fanatically after the import, or it was removed in Luster since.');
+                        continue;
+                    }
+
+                    $code->execute(['id' => $mine['id']]);
+                    $ours = $code->fetch(PDO::FETCH_ASSOC);
+                    $code->closeCursor();
+                    if ($ours === false) {
+                        continue; // removed between the two reads: the last pass doesn't list it either
+                    }
+
+                    // Its size and donor as the import works them out.
+                    $sizes[$listingId] ??= $this->codeSizesOf($target, $listingId);
+                    $wantedSize = $sizeLabel === '' ? null : $this->resolveCodeSize($sizes[$listingId], $sizeLabel);
+                    $donorName  = trim((string) ($row['donor_name'] ?? ''));
+                    $wantedDonor = null;
+                    if ($donorName !== '') {
+                        $donor->execute(['fid' => $listingId, 'name' => $donorName]);
+                        $found = $donor->fetchColumn();
+                        $donor->closeCursor();
+                        $wantedDonor = $found === false ? -1 : (int) $found; // -1: Luster has no such donor
+                    }
+
+                    $differ = [];
+                    if ((int) $ours['fanlisting_id'] !== $listingId) {
+                        $differ[] = 'listing';
+                    }
+                    // Its file. A code an import claimed under Skip keeps no file name
+                    // (import_source_file): Run found it by its name, which is cut at 150
+                    // characters and can be edited since, so nothing says which file it
+                    // is now. Then the file isn't compared, and the code doesn't count as
+                    // agreeing; its other parts still are.
+                    $fileUnknown = $ours['import_source_file'] === null;
+                    if (!$fileUnknown && (string) $ours['import_source_file'] !== $fileName) {
+                        $differ[] = 'file';
+                    }
+                    if ((string) $ours['status'] !== ((int) ($row['is_approved'] ?? 1) === 1 ? 'approved' : 'pending')) {
+                        $differ[] = 'approval';
+                    }
+                    if (($ours['size_id'] === null ? null : (int) $ours['size_id']) !== $wantedSize || ($sizeLabel !== '' && $wantedSize === null)) {
+                        $differ[] = 'size';
+                    }
+                    if (($ours['donor_id'] === null ? null : (int) $ours['donor_id']) !== $wantedDonor) {
+                        $differ[] = 'donor';
+                    }
+                    if ($fileUnknown) {
+                        $c->add($section, FanaticallyComparison::EXPECTED, $group, $label,
+                            "Its file wasn't compared: an import under Skip found this code in Luster by its name and didn't note which file it was. Importing with Overwrite notes it.");
+                    }
+                    if ($differ === []) {
+                        if (!$fileUnknown) {
+                            $c->matched($section);
+                        }
+                        continue;
+                    }
+                    $c->add($section, FanaticallyComparison::UNKNOWN, $group, $label,
+                        'Its ' . implode(', ', $differ) . ' ' . (count($differ) > 1 ? 'differ' : 'differs')
+                        . '. It was changed in Fanatically or in Luster since the import: check which is right.');
+                }
+                if (count($page) < self::CHUNK) {
+                    break;
+                }
+            }
+        } catch (\Throwable $e) {
+            $c->unread($section, "Luster couldn't compare the codes: " . ImportError::detail($e));
+            return;
+        }
+
+        // Every listing code of this site's whose Fanatically code is gone.
+        foreach ($recorded as $srcCodeId => $mine) {
+            if ($mine['listing'] !== null && !isset($seen[$srcCodeId])) {
+                $c->add($section, FanaticallyComparison::UNKNOWN, $groupOf($mine['listing']), "Code #{$srcCodeId}",
+                    'In Luster but not in Fanatically any more: removed from Fanatically, or moved to its collective codes, since.');
+            }
+        }
     }
 
     /** A Fanatically listing as Compare names it: its title and number. */

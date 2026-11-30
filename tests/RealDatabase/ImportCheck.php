@@ -770,14 +770,14 @@ final class ImportCheck
         foreach (['a', 'b'] as $name) {
             $c     = $compare($name);
             $clean = [];
-            foreach (['listings', 'members', 'queued'] as $section) {
+            foreach (['listings', 'members', 'queued', 'codes'] as $section) {
                 $s = $c->section($section);
                 $clean[$section] = $s['state'] === 'compared' && $s['counts']['unknown'] === 0 && $s['counts']['check'] === 0;
             }
             $report->check(
-                'Fanatically Compare: site ' . strtoupper($name) . ' compares clean, its members and queued updates too',
-                $clean === ['listings' => true, 'members' => true, 'queued' => true] && $c->section('listings')['matched'] > 0 && $c->section('members')['matched'] > 0,
-                json_encode([$c->section('listings'), $c->section('members'), $c->section('queued')])
+                'Fanatically Compare: site ' . strtoupper($name) . ' compares clean, its members, queued updates and codes too',
+                $clean === ['listings' => true, 'members' => true, 'queued' => true, 'codes' => true] && $c->section('listings')['matched'] > 0 && $c->section('members')['matched'] > 0 && $c->section('codes')['matched'] > 0,
+                json_encode([$c->section('listings'), $c->section('members'), $c->section('queued'), $c->section('codes')])
             );
         }
 
