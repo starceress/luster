@@ -49,7 +49,6 @@ $snip = static function(array $lines): string {
 
       <?php $_s = $snip([
           '<?php',
-          '// Requires Adoption add-on (Admin → Add-ons)',
           "require LUSTER_EMBED . '/adopt.php';",
       ]); ?>
       <li class="es-item">
@@ -68,16 +67,15 @@ $snip = static function(array $lines): string {
 
       <?php $_s = $snip([
           '<?php',
-          '// Enable collective affiliate applications in Admin → Collective → Collective Settings',
-          '$luster_fanlisting_id = 0; // collective affiliate application',
+          '$luster_fanlisting_id = 0;',
           "require LUSTER_EMBED . '/affiliate-apply.php';",
       ]); ?>
       <li class="es-item">
         <div class="es-item-row">
           <span class="es-item-icon"><?= View::icon('link', ['width' => 15, 'height' => 15]) ?></span>
           <div class="es-item-meta">
-            <span class="es-item-label">Affiliate Application</span>
-            <span class="es-item-desc">Lets visitors apply as collective affiliates.</span>
+            <span class="es-item-label">Affiliate Application ONLY</span>
+            <span class="es-item-desc">Only the application form, for a page of its own. The Affiliates snippet already includes this form, so use this one only to put the form somewhere else. Turn applications on in Collective Settings.</span>
           </div>
           <span class="badge badge-info2">Form</span> ✦
           <button type="button" class="btn btn-quaternary btn-xs es-toggle" aria-expanded="false">View Code</button>
@@ -88,7 +86,7 @@ $snip = static function(array $lines): string {
 
       <?php $_s = $snip([
           '<?php',
-          '$luster_fanlisting_id = 0; // collective affiliates',
+          '$luster_fanlisting_id = 0;',
           "require LUSTER_EMBED . '/affiliates.php';",
       ]); ?>
       <li class="es-item">
@@ -96,7 +94,7 @@ $snip = static function(array $lines): string {
           <span class="es-item-icon"><?= View::icon('link', ['width' => 15, 'height' => 15]) ?></span>
           <div class="es-item-meta">
             <span class="es-item-label">Affiliates</span>
-            <span class="es-item-desc">Shows only collective affiliates.</span>
+            <span class="es-item-desc">Shows your collective affiliates, and the affiliate application form with them when applications are on.</span>
           </div>
           <span class="badge badge-info">Data</span> ✦
           <button type="button" class="btn btn-quaternary btn-xs es-toggle" aria-expanded="false">View Code</button>
@@ -107,7 +105,7 @@ $snip = static function(array $lines): string {
 
       <?php $_s = $snip([
           '<?php',
-          '$luster_fanlisting_id = 0; // collective codes',
+          '$luster_fanlisting_id = 0;',
           "require LUSTER_EMBED . '/codes.php';",
       ]); ?>
       <li class="es-item">
@@ -115,7 +113,7 @@ $snip = static function(array $lines): string {
           <span class="es-item-icon"><?= View::icon('image', ['width' => 15, 'height' => 15]) ?></span>
           <div class="es-item-meta">
             <span class="es-item-label">Codes</span>
-            <span class="es-item-desc">Shows collective-wide fan codes.</span>
+            <span class="es-item-desc">Shows your collective codes, and the code donation form with them when donations are on.</span>
           </div>
           <span class="badge badge-info">Data</span> ✦
           <button type="button" class="btn btn-quaternary btn-xs es-toggle" aria-expanded="false">View Code</button>
@@ -126,15 +124,15 @@ $snip = static function(array $lines): string {
 
       <?php $_s = $snip([
           '<?php',
-          '$luster_fanlisting_id = 0; // collective codes',
+          '$luster_fanlisting_id = 0;',
           "require LUSTER_EMBED . '/collective-codes-submit.php';",
       ]); ?>
       <li class="es-item">
         <div class="es-item-row">
           <span class="es-item-icon"><?= View::icon('image', ['width' => 15, 'height' => 15]) ?></span>
           <div class="es-item-meta">
-            <span class="es-item-label">Code Donation Form</span>
-            <span class="es-item-desc">Lets visitors submit fan codes for review.</span>
+            <span class="es-item-label">Code Donation Form ONLY</span>
+            <span class="es-item-desc">Only the code donation form, for a page of its own. The Codes snippet already includes this form, so use this one only to put the form somewhere else.</span>
           </div>
           <span class="badge badge-info2">Form</span> ✦
           <button type="button" class="btn btn-quaternary btn-xs es-toggle" aria-expanded="false">View Code</button>
@@ -199,7 +197,6 @@ $snip = static function(array $lines): string {
 
       <?php $_s = $snip([
           '<?php',
-          '// Requires KIM List add-on (Admin → Add-ons)',
           "require LUSTER_EMBED . '/kim-list.php';",
       ]); ?>
       <li class="es-item">
@@ -207,7 +204,7 @@ $snip = static function(array $lines): string {
           <span class="es-item-icon"><?= View::icon('kim', ['width' => 15, 'height' => 15]) ?></span>
           <div class="es-item-meta">
             <span class="es-item-label">KIM List</span>
-            <span class="es-item-desc">Shows approved KIM entries.</span>
+            <span class="es-item-desc">Shows approved KIM entries. Requires the Keep In Mind (KIM) add-on.</span>
           </div>
           <span class="badge badge-upcoming">Add-on</span> <span class="badge badge-info">Data</span> ✦
           <button type="button" class="btn btn-quaternary btn-xs es-toggle" aria-expanded="false">View Code</button>
@@ -218,7 +215,6 @@ $snip = static function(array $lines): string {
 
       <?php $_s = $snip([
           '<?php',
-          '// Requires KIM List add-on (Admin → Add-ons)',
           "require LUSTER_EMBED . '/kim-reset.php';",
       ]); ?>
       <li class="es-item">
@@ -226,7 +222,7 @@ $snip = static function(array $lines): string {
           <span class="es-item-icon"><?= View::icon('kim', ['width' => 15, 'height' => 15]) ?></span>
           <div class="es-item-meta">
             <span class="es-item-label">KIM Password Reset</span>
-            <span class="es-item-desc">Shows the KIM password reset form.</span>
+            <span class="es-item-desc">Shows the KIM password reset form. Requires the Keep In Mind (KIM) add-on.</span>
           </div>
           <span class="badge badge-upcoming">Add-on</span> <span class="badge badge-info2">Form</span> ✦
           <button type="button" class="btn btn-quaternary btn-xs es-toggle" aria-expanded="false">View Code</button>
@@ -237,7 +233,6 @@ $snip = static function(array $lines): string {
 
       <?php $_s = $snip([
           '<?php',
-          '// Requires KIM List add-on (Admin → Add-ons)',
           "require LUSTER_EMBED . '/kim-signup.php';",
       ]); ?>
       <li class="es-item">
@@ -245,7 +240,7 @@ $snip = static function(array $lines): string {
           <span class="es-item-icon"><?= View::icon('kim', ['width' => 15, 'height' => 15]) ?></span>
           <div class="es-item-meta">
             <span class="es-item-label">KIM Signup Form</span>
-            <span class="es-item-desc">KIM List signup form. Requires the Keep In Mind add-on.</span>
+            <span class="es-item-desc">KIM List signup form. Requires the Keep In Mind (KIM) add-on.</span>
           </div>
           <span class="badge badge-upcoming">Add-on</span> <span class="badge badge-info2">Form</span> ✦
           <button type="button" class="btn btn-quaternary btn-xs es-toggle" aria-expanded="false">View Code</button>
@@ -256,7 +251,6 @@ $snip = static function(array $lines): string {
 
       <?php $_s = $snip([
           '<?php',
-          '// Requires KIM List add-on (Admin → Add-ons)',
           "require LUSTER_EMBED . '/kim-update.php';",
       ]); ?>
       <li class="es-item">
@@ -264,7 +258,7 @@ $snip = static function(array $lines): string {
           <span class="es-item-icon"><?= View::icon('kim', ['width' => 15, 'height' => 15]) ?></span>
           <div class="es-item-meta">
             <span class="es-item-label">KIM Update Form</span>
-            <span class="es-item-desc">Lets KIM members update their details.</span>
+            <span class="es-item-desc">Lets KIM members update their details. Requires the Keep In Mind (KIM) add-on.</span>
           </div>
           <span class="badge badge-upcoming">Add-on</span> <span class="badge badge-info2">Form</span> ✦
           <button type="button" class="btn btn-quaternary btn-xs es-toggle" aria-expanded="false">View Code</button>
@@ -275,7 +269,6 @@ $snip = static function(array $lines): string {
 
       <?php $_s = $snip([
           '<?php',
-          "// Renders the joined listing with the most recent join date.",
           "require LUSTER_EMBED . '/latest-joined-listing.php';",
       ]); ?>
       <li class="es-item">
@@ -294,7 +287,6 @@ $snip = static function(array $lines): string {
 
       <?php $_s = $snip([
           '<?php',
-          "// Renders the listing with the most recent open date.",
           "require LUSTER_EMBED . '/latest-listing.php';",
       ]); ?>
       <li class="es-item">
@@ -313,7 +305,6 @@ $snip = static function(array $lines): string {
 
       <?php $_s = $snip([
           '<?php',
-          '// Requires News Feed add-on (Admin → Add-ons)',
           "require LUSTER_EMBED . '/collective-newsfeed.php';",
       ]); ?>
       <li class="es-item">
@@ -350,7 +341,7 @@ $snip = static function(array $lines): string {
 
       <?php $_s = $snip([
           '<?php',
-          "\$luster_status = 'past'; // combines Closed + Adopted Out",
+          "\$luster_status = 'past';",
           "require LUSTER_EMBED . '/owned.php';",
       ]); ?>
       <li class="es-item">
@@ -369,7 +360,6 @@ $snip = static function(array $lines): string {
 
       <?php $_s = $snip([
           '<?php',
-          "// Renders one active, approved joined listing at random.",
           "require LUSTER_EMBED . '/random-joined-listing.php';",
       ]); ?>
       <li class="es-item">
@@ -388,7 +378,6 @@ $snip = static function(array $lines): string {
 
       <?php $_s = $snip([
           '<?php',
-          "// Renders one current owned listing at random.",
           "require LUSTER_EMBED . '/random-listing.php';",
       ]); ?>
       <li class="es-item">
@@ -425,7 +414,6 @@ $snip = static function(array $lines): string {
 
       <?php $_s = $snip([
           '<?php',
-          '// Requires Wishlist add-on (Admin → Add-ons)',
           "require LUSTER_EMBED . '/wishlist.php';",
       ]); ?>
       <li class="es-item">

@@ -2079,26 +2079,26 @@ require LUSTER_BASE . '/templates/admin/codes/_listing_panel.php';
           "require LUSTER_EMBED . '/stats.php';",
       ]); ?>
 
-      <?php $snipRow('image', 'Codes', 'Shows approved fan codes for this listing.', 'badge-info', [
+      <?php $snipRow('image', 'Codes', 'Shows approved fan codes for this listing, and the code donation form with them when donations are on.', 'badge-info', [
           '<?php',
           "\$luster_fanlisting_id = {$_snipId};",
           "require LUSTER_EMBED . '/codes.php';",
       ]); ?>
 
-      <?php $snipRow('image', 'Code Donation Form', 'Lets fans submit codes for review.', 'badge-info2', [
+      <?php $snipRow('image', 'Code Donation Form ONLY', 'Only the code donation form, for a page of its own. The Codes snippet already includes this form, so use this one only to put the form somewhere else.', 'badge-info2', [
           '<?php',
           "\$luster_fanlisting_id = {$_snipId};",
           "require LUSTER_EMBED . '/codes-submit.php';",
       ]); ?>
 
-      <?php $snipRow('link', 'Affiliates', 'Shows this listing\'s affiliates.', 'badge-info', [
+      <?php $snipRow('link', 'Affiliates', 'Shows this listing\'s affiliates, and the affiliate application form with them when applications are on.', 'badge-info', [
           '<?php',
           "\$luster_fanlisting_id = {$_snipId};",
           "require LUSTER_EMBED . '/affiliates.php';",
       ]); ?>
 
       <?php if ($affiliate_apply_enabled ?? false): ?>
-        <?php $snipRow('link', 'Affiliate Application', 'Lets visitors apply to affiliate with this listing.', 'badge-info2', [
+        <?php $snipRow('link', 'Affiliate Application ONLY', 'Only the application form, for a page of its own. The Affiliates snippet already includes this form, so use this one only to put the form somewhere else.', 'badge-info2', [
             '<?php',
             "\$luster_fanlisting_id = {$_snipId};",
             "require LUSTER_EMBED . '/affiliate-apply.php';",
