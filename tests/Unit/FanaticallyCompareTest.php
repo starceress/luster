@@ -82,7 +82,7 @@ final class FanaticallyCompareTest extends TestCase
 
         $c = $this->compare($src, $tgt);
 
-        foreach (['affiliates', 'kim', 'pictures', 'collective'] as $section) {
+        foreach (['collective'] as $section) {
             self::assertSame(FanaticallyComparison::NOT_YET, $c->section($section)['state'], $section);
             self::assertStringStartsWith('not compared yet', FanaticallyComparison::stateWords($c->section($section)), 'never "all match"');
         }
@@ -370,7 +370,7 @@ final class FanaticallyCompareTest extends TestCase
         self::assertSame(FanaticallyComparison::UNREAD, $c->section('listings')['state']);
         self::assertStringStartsWith("Luster couldn't start comparing: ", $c->section('listings')['why']);
         self::assertSame(FanaticallyComparison::UNREAD, $c->section('members')['state'], 'every section it covers');
-        self::assertSame(FanaticallyComparison::NOT_YET, $c->section('affiliates')['state'], 'and only those');
+        self::assertSame(FanaticallyComparison::NOT_YET, $c->section('collective')['state'], 'and only those');
     }
 
     // ---- The result itself ---------------------------------------------------
@@ -448,6 +448,6 @@ final class FanaticallyCompareTest extends TestCase
         self::assertStringContainsString('Source ID: test-site', $text);
         self::assertStringContainsString('Listings: 1 agree; 0 to check, 1 unknown, 0 expected', $text);
         self::assertStringContainsString("  [Unknown] 'Sun' (Fanatically #2): Not in Luster", $text);
-        self::assertStringContainsString("Affiliates: not compared yet (Luster doesn't compare this part yet)", $text);
+        self::assertStringContainsString("The collective and site-wide: not compared yet (Luster doesn't compare this part yet)", $text);
     }
 }

@@ -2109,7 +2109,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
     // -----------------------------------------------------------------------
 
     /** The sections compare() compares so far; the rest say they're not compared yet. */
-    public const COMPARED_SECTIONS = ['listings', 'members', 'queued', 'codes'];
+    public const COMPARED_SECTIONS = ['listings', 'members', 'queued', 'codes', 'affiliates', 'kim', 'pictures'];
 
     /**
      * Compares this Fanatically site with what's in Luster now, reading both and
@@ -2150,6 +2150,9 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         $this->compareListings($source, $target, $p, $caps, $listingMap, $comparison);
         $this->compareMembers($source, $target, $p, $caps, $options, $comparison);
         $this->compareCodes($source, $target, $p, $comparison);
+        $this->compareAffiliates($source, $target, $p, $comparison);
+        $this->compareKim($source, $target, $p, $caps, $options, $comparison);
+        $this->comparePictures($source, $target, $p, $comparison);
 
         return $comparison;
     }
@@ -2951,6 +2954,357 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                 $c->add($section, FanaticallyComparison::UNKNOWN, $groupOf($mine['listing']), "Code #{$srcCodeId}",
                     'In Luster but not in Fanatically any more: removed from Fanatically, or moved to its collective codes, since.');
             }
+        }
+    }
+
+    /**
+     * Compare's Affiliates: every Fanatically affiliate's placement on a listing
+     * (affiliatePlacements(), Run's own; a collective one is the collective part's),
+     * found in Luster only through its import record, then compared the way the import
+     * writes it: its listing, address, name, email and approval (never its link-check
+     * results, which Luster's own link check changes). Then every record of this site's
+     * whose placement Fanatically doesn't have any more.
+     */
+    private function compareAffiliates(PDO $source, PDO $target, string $p, FanaticallyComparison $c): void
+    {
+        $section = 'affiliates';
+        try {
+            [$regTable, $pkCol] = $this->targetRegistryInfo($this->detectTargetSchema($target));
+            $registry = [];
+            foreach (self::strictRows($target, "SELECT * FROM `{$regTable}`") as $row) {
+                $registry[(int) $row[$pkCol]] = $row;
+            }
+            $listingIdMap = [];
+            foreach ($this->readListingRecords($target, $this->listingRefSource(), $registry) as $srcId => $lusterId) {
+                $listingIdMap[(int) $srcId] = (int) $lusterId;
+            }
+            $rows    = self::strictRows($source, "SELECT * FROM `{$p}affiliates` ORDER BY id ASC");
+            $records = (new ImportRecordRepo($target))->forSource($this->listingRefSource(), ImportRecordRepo::AFFILIATE);
+            $find    = $target->prepare('SELECT fanlisting_id, name, url, email, pending FROM lstr_affiliates WHERE id = :id');
+            if ($find === false) {
+                throw new ImportFailure("the database didn't answer");
+            }
+        } catch (\Throwable $e) {
+            $c->unread($section, "Luster couldn't read the affiliates: " . ImportError::detail($e));
+            return;
+        }
+        $groupOf = static function (int $lusterId) use ($registry): string {
+            $title = trim((string) ($registry[$lusterId]['title'] ?? ''));
+            return $title !== '' ? "'{$title}'" : "Luster listing #{$lusterId}";
+        };
+        $rowOf = static function (int $id) use ($find): array|false {
+            $find->execute(['id' => $id]);
+            $row = $find->fetch(PDO::FETCH_ASSOC);
+            $find->closeCursor();
+            return $row;
+        };
+
+        $c->compared($section);
+        $seen = []; // record keys of the placements Fanatically has
+        try {
+            foreach ($rows as $aff) {
+                $affId = (int) ($aff['id'] ?? 0);
+                $url   = rtrim(trim((string) ($aff['url'] ?? '')), '/');
+                $label = $url !== '' ? $url : ((string) ($aff['subject'] ?? '') ?: "Affiliate #{$affId}");
+
+                [$scope, $decoded] = $this->parseAffiliateListingIds($aff['listing_ids'] ?? null);
+                if ($scope === 'malformed') {
+                    $c->add($section, FanaticallyComparison::EXPECTED, '', $label, "Not in Luster: its list of fanlistings (listing_ids) in Fanatically can't be read, so the import left it out.");
+                    continue;
+                }
+                [$placements, $lost] = self::affiliatePlacements($scope, $decoded, $listingIdMap);
+                foreach ($lost as $lid) {
+                    $c->add($section, FanaticallyComparison::EXPECTED, '', $label, "Not on Fanatically listing #{$lid} in Luster: that listing isn't in Luster (see Listings).");
+                }
+
+                foreach ($placements as $placement => $fid) {
+                    if ($placement === 'collective') {
+                        continue; // a collective affiliate: the collective part's
+                    }
+                    $key        = ImportRecordRepo::key((string) $affId, $placement);
+                    $seen[$key] = true;
+                    $recorded   = $records[$key]['target_id'] ?? null;
+                    $ours       = $recorded !== null ? $rowOf((int) $recorded) : false;
+                    if ($ours === false) {
+                        $c->add($section, FanaticallyComparison::CHECK, $groupOf($fid), $label, 'In Fanatically but not in Luster: it was added to Fanatically after the import, or it was removed in Luster since.');
+                        continue;
+                    }
+
+                    $differ = [];
+                    if ((int) ($ours['fanlisting_id'] ?? 0) !== $fid) {
+                        $differ[] = 'listing';
+                    }
+                    if ((string) $ours['url'] !== $url) {
+                        $differ[] = 'address';
+                    }
+                    if ((string) $ours['name'] !== (string) ($aff['subject'] ?? '')) {
+                        $differ[] = 'name';
+                    }
+                    if ((string) $ours['email'] !== (string) ($aff['email'] ?? '')) {
+                        $differ[] = 'email';
+                    }
+                    if ((int) $ours['pending'] !== ((int) ($aff['is_approved'] ?? 1) === 0 ? 1 : 0)) {
+                        $differ[] = 'approval';
+                    }
+                    if ($differ === []) {
+                        $c->matched($section);
+                        continue;
+                    }
+                    $c->add($section, FanaticallyComparison::UNKNOWN, $groupOf($fid), $label,
+                        'Its ' . implode(', ', $differ) . ' ' . (count($differ) > 1 ? 'differ' : 'differs')
+                        . '. It was changed in Fanatically or in Luster since the import: check which is right.');
+                }
+            }
+
+            // Every listing placement of this site's that Fanatically doesn't have any more.
+            foreach ($records as $key => $record) {
+                if (!str_starts_with((string) $record['placement'], 'listing:') || isset($seen[$key])) {
+                    continue;
+                }
+                $ours = $rowOf((int) $record['target_id']);
+                if ($ours === false) {
+                    continue;
+                }
+                $c->add($section, FanaticallyComparison::UNKNOWN, $groupOf((int) ($ours['fanlisting_id'] ?? 0)), rtrim((string) $ours['url'], '/') ?: "Affiliate #{$record['external_id']}",
+                    'In Luster but not in Fanatically any more (or not on this listing there): removed from Fanatically, or taken off this listing, since.');
+            }
+        } catch (\Throwable $e) {
+            $c->unread($section, "Luster couldn't compare the affiliates: " . ImportError::detail($e));
+        }
+    }
+
+    /**
+     * Compare's KIM: every Fanatically KIM entry with a listing in Luster, by listing and
+     * address the way the database compares them (KIM has no import records), compared
+     * the way runKim() writes it: name, website and approval (kimPendingValue(), with the
+     * run's own Options). An address Fanatically has more than once on one listing is one
+     * entry: Overwrite leaves the last one's values, Skip the first one's. Then every
+     * entry on those listings nobody in Fanatically has.
+     *
+     * @param array<string, bool> $caps
+     */
+    private function compareKim(PDO $source, PDO $target, string $p, array $caps, ImportOptions $options, FanaticallyComparison $c): void
+    {
+        $section = 'kim';
+        if (!$caps['has_kim']) {
+            $c->compared($section); // Fanatically has no KIM list, so there's nothing to compare
+            return;
+        }
+        $plan = new FanaticallyRunPlan();
+        try {
+            try {
+                [$regTable, $pkCol] = $this->targetRegistryInfo($this->detectTargetSchema($target));
+                $registry = [];
+                foreach (self::strictRows($target, "SELECT * FROM `{$regTable}`") as $row) {
+                    $registry[(int) $row[$pkCol]] = $row;
+                }
+                $listingIdMap = [];
+                foreach ($this->readListingRecords($target, $this->listingRefSource(), $registry) as $srcId => $lusterId) {
+                    $listingIdMap[(int) $srcId] = (int) $lusterId;
+                }
+                $rows = self::strictRows($source, "SELECT * FROM `{$p}kim` ORDER BY id ASC");
+                if ($options->conflictStrategy !== 'skip') {
+                    $rows = array_reverse($rows); // Overwrite: the last one's values are what's left
+                }
+                $noMatcher = $this->openWalkMatcher($plan);
+                if ($noMatcher !== '') {
+                    throw new ImportFailure($noMatcher);
+                }
+                $plan->matcher->trackScoped('kimall', 'lstr_kim_members', 'email');
+                $plan->matcher->trackScoped('kimtwice', 'lstr_kim_members', 'email');
+                $find = $target->prepare('SELECT name, url, pending FROM lstr_kim_members WHERE fanlisting_id = :fid AND email = :email');
+                if ($find === false) {
+                    throw new ImportFailure("the database didn't answer");
+                }
+            } catch (\Throwable $e) {
+                $c->unread($section, "Luster couldn't read the KIM lists: " . ImportError::detail($e));
+                return;
+            }
+            $groupOf = static function (int $lusterId) use ($registry): string {
+                $title = trim((string) ($registry[$lusterId]['title'] ?? ''));
+                return $title !== '' ? "'{$title}'" : "Luster listing #{$lusterId}";
+            };
+
+            $c->compared($section);
+            try {
+                foreach ($rows as $kim) {
+                    $srcListingId = (int) ($kim['listing_id'] ?? 0);
+                    $email        = strtolower(trim((string) ($kim['email'] ?? '')));
+                    $label        = $email !== '' ? $email : 'KIM #' . (int) ($kim['id'] ?? 0);
+                    if ($srcListingId === 0) {
+                        $c->add($section, FanaticallyComparison::EXPECTED, '', $label, "Not in Luster: it's on no fanlisting in Fanatically (listing 0), so Luster has nowhere to put it.");
+                        continue;
+                    }
+                    $fid = $listingIdMap[$srcListingId] ?? null;
+                    if ($fid === null) {
+                        $c->add($section, FanaticallyComparison::EXPECTED, '', $label, "Not in Luster: its listing isn't in Luster (see Listings).");
+                        continue;
+                    }
+                    if ($plan->matcher->hasIn('kimall', $fid, $email)) {
+                        if (!$plan->matcher->hasIn('kimtwice', $fid, $email)) {
+                            $plan->matcher->addIn('kimtwice', $fid, $email);
+                            $c->add($section, FanaticallyComparison::EXPECTED, $groupOf($fid), $label, 'On its KIM list in Fanatically more than once: the import made it one entry in Luster.');
+                        }
+                        continue;
+                    }
+                    $plan->matcher->addIn('kimall', $fid, $email);
+
+                    $find->execute(['fid' => $fid, 'email' => $email]);
+                    $ours = $find->fetch(PDO::FETCH_ASSOC);
+                    $find->closeCursor();
+                    if ($ours === false) {
+                        $c->add($section, FanaticallyComparison::CHECK, $groupOf($fid), $label, 'In Fanatically but not in Luster: it was added to Fanatically after the import, or it was removed in Luster since.');
+                        continue;
+                    }
+                    $differ = [];
+                    if ((string) $ours['name'] !== (string) ($kim['name'] ?? '')) {
+                        $differ[] = 'name';
+                    }
+                    if ((string) $ours['url'] !== (string) ($kim['url'] ?? '')) {
+                        $differ[] = 'website';
+                    }
+                    if ((int) $ours['pending'] !== $this->kimPendingValue($kim, $options)) {
+                        $differ[] = 'approval';
+                    }
+                    if ($differ === []) {
+                        $c->matched($section);
+                        continue;
+                    }
+                    $c->add($section, FanaticallyComparison::UNKNOWN, $groupOf($fid), $label,
+                        'Its ' . implode(', ', $differ) . ' ' . (count($differ) > 1 ? 'differ' : 'differs')
+                        . '. It was changed in Fanatically or in Luster since the import: check which is right.');
+                }
+
+                // Every entry on those listings nobody in Fanatically has.
+                $onList = $target->prepare('SELECT email FROM lstr_kim_members WHERE fanlisting_id = :fid');
+                if ($onList === false) {
+                    throw new ImportFailure("the database didn't answer");
+                }
+                foreach (array_unique(array_values($listingIdMap)) as $fid) {
+                    $onList->execute(['fid' => $fid]);
+                    foreach ($onList->fetchAll(PDO::FETCH_COLUMN) as $email) {
+                        if (!$plan->matcher->hasIn('kimall', $fid, (string) $email)) {
+                            $c->add($section, FanaticallyComparison::UNKNOWN, $groupOf($fid), (string) $email, 'In Luster but not in Fanatically: added in Luster, or removed from Fanatically since.');
+                        }
+                    }
+                }
+            } catch (\Throwable $e) {
+                $c->unread($section, "Luster couldn't compare the KIM lists: " . ImportError::detail($e));
+            }
+        } finally {
+            $plan->close();
+        }
+    }
+
+    /**
+     * Compare's Pictures: whether each record that has a picture in Fanatically (a
+     * listing, a listing code, an affiliate on a listing) has one in Luster, with its file
+     * really in Luster's uploads folder. It can't tell whether a picture Luster has still
+     * matches Fanatically's (design F); the section's lines say which part is which.
+     */
+    private function comparePictures(PDO $source, PDO $target, string $p, FanaticallyComparison $c): void
+    {
+        $section = 'pictures';
+        try {
+            [$regTable, $pkCol] = $this->targetRegistryInfo($this->detectTargetSchema($target));
+            $registry = [];
+            foreach (self::strictRows($target, "SELECT * FROM `{$regTable}`") as $row) {
+                $registry[(int) $row[$pkCol]] = $row;
+            }
+            $listingIdMap = [];
+            foreach ($this->readListingRecords($target, $this->listingRefSource(), $registry) as $srcId => $lusterId) {
+                $listingIdMap[(int) $srcId] = (int) $lusterId;
+            }
+            $settingsImage = $target->prepare('SELECT image FROM lstr_fanlisting_settings WHERE fanlisting_id = :id');
+            $codeFile      = $target->prepare('SELECT filename FROM lstr_codes WHERE id = :id');
+            $affImage      = $target->prepare('SELECT image FROM lstr_affiliates WHERE id = :id');
+            if ($settingsImage === false || $codeFile === false || $affImage === false) {
+                throw new ImportFailure("the database didn't answer");
+            }
+            $codes = $this->hasCodeRefColumns($target) ? $this->recordedCodes($target) : [];
+            $affs  = (new ImportRecordRepo($target))->forSource($this->listingRefSource(), ImportRecordRepo::AFFILIATE);
+        } catch (\Throwable $e) {
+            $c->unread($section, "Luster couldn't read the pictures: " . ImportError::detail($e));
+            return;
+        }
+        $groupOf = static function (int $lusterId) use ($registry): string {
+            $title = trim((string) ($registry[$lusterId]['title'] ?? ''));
+            return $title !== '' ? "'{$title}'" : "Luster listing #{$lusterId}";
+        };
+        $value = static function (\PDOStatement $st, int $id): string {
+            $st->execute(['id' => $id]);
+            $found = $st->fetchColumn();
+            $st->closeCursor();
+            return $found === false || $found === null ? '' : (string) $found;
+        };
+        // One record's picture: agrees, or none in Luster, or Luster's file missing.
+        $check = function (string $group, string $label, string $folder, string $ours) use ($c, $section): void {
+            if ($ours === '') {
+                $c->add($section, FanaticallyComparison::CHECK, $group, $label, "It has a picture in Fanatically but none in Luster. Importing again with Skip fills in a missing picture.");
+            } elseif ($this->uploadedFile($folder, $ours) === null) {
+                $c->add($section, FanaticallyComparison::CHECK, $group, $label, "Luster has a picture for it, but its file isn't in Luster's uploads folder any more. Importing again with Skip fills it in.");
+            } else {
+                $c->matched($section);
+            }
+        };
+
+        $c->compared($section);
+        try {
+            // Listings.
+            foreach (self::strictRows($source, "SELECT id, title, image_file FROM `{$p}listings` ORDER BY id ASC") as $lst) {
+                $fid = $listingIdMap[(int) $lst['id']] ?? null;
+                if ($fid === null || trim((string) ($lst['image_file'] ?? '')) === '') {
+                    continue;
+                }
+                $check($groupOf($fid), 'Its listing picture', 'listings', $value($settingsImage, $fid));
+            }
+
+            // Listing codes: every code has its picture (its file).
+            $st = $source->query("SELECT MAX(id) FROM `{$p}codes`");
+            $max  = $st === false ? null : $st->fetchColumn();
+            $upTo = $max === null || $max === false ? null : (int) $max;
+            $lastId = null;
+            while ($upTo !== null) {
+                $page = self::sourcePage($source, "{$p}codes", $lastId, $upTo);
+                if ($page === []) {
+                    break;
+                }
+                $lastId = (int) $page[array_key_last($page)]['id'];
+                foreach ($page as $code) {
+                    $mine     = $codes[(int) ($code['id'] ?? 0)] ?? null;
+                    $fileName = trim((string) ($code['file_name'] ?? ''));
+                    if ($mine === null || $mine['listing'] === null || $fileName === '' || (int) ($code['listing_id'] ?? 0) === 0) {
+                        continue; // not a listing code Luster has (the Codes section says so)
+                    }
+                    $check($groupOf((int) $mine['listing']), PictureLabel::of($fileName), 'codes', $value($codeFile, (int) $mine['id']));
+                }
+                if (count($page) < self::CHUNK) {
+                    break;
+                }
+            }
+
+            // Affiliates with a picture in Fanatically, on each listing Fanatically has them
+            // on now (affiliatePlacements(), as Run visits them, so a Skip import can fill
+            // in a missing one). One taken off a listing since is the Affiliates section's.
+            foreach (self::strictRows($source, "SELECT id, url, subject, image_file, listing_ids FROM `{$p}affiliates` ORDER BY id ASC") as $aff) {
+                if (trim((string) ($aff['image_file'] ?? '')) === '') {
+                    continue;
+                }
+                [$scope, $decoded] = $this->parseAffiliateListingIds($aff['listing_ids'] ?? null);
+                if ($scope === 'malformed') {
+                    continue;
+                }
+                $label = rtrim(trim((string) ($aff['url'] ?? '')), '/') ?: (string) ($aff['subject'] ?? '');
+                foreach (self::affiliatePlacements($scope, $decoded, $listingIdMap)[0] as $placement => $fid) {
+                    $record = $placement === 'collective' ? null : ($affs[ImportRecordRepo::key((string) (int) $aff['id'], $placement)] ?? null);
+                    if ($record === null) {
+                        continue; // collective (the collective part's), or not in Luster (the Affiliates section's)
+                    }
+                    $check($groupOf($fid), $label, 'affiliates', $value($affImage, (int) $record['target_id']));
+                }
+            }
+        } catch (\Throwable $e) {
+            $c->unread($section, "Luster couldn't compare the pictures: " . ImportError::detail($e));
         }
     }
 
