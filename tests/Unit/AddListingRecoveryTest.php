@@ -632,17 +632,18 @@ final class AddListingRecoveryTest extends TestCase
         self::assertSame($lines, self::reportLines());
     }
 
-    private static function assertLandedOnListingsClean(Response $response): void
+    private static function assertLandedOnEditClean(Response $response): void
     {
-        self::assertSame(self::LISTINGS, $response->getRedirectUrl());
+        self::assertSame(self::EDIT, $response->getRedirectUrl());
+        self::assertSame('Listing added.', $_SESSION['lstr_flash_success'] ?? null);
         self::assertArrayNotHasKey(self::REPORT, $_SESSION);
     }
 
-    public function testEverythingSavedGoesToOwnedListingsAsBefore(): void
+    public function testEverythingSavedGoesToTheNewListingsEditPage(): void
     {
         [$app, $pdo] = $this->fixture();
 
-        self::assertLandedOnListingsClean($this->addListing($app));
+        self::assertLandedOnEditClean($this->addListing($app));
         self::assertSame('moon', $this->dbtable($pdo));
         self::assertSame(['listing_type' => 'clique', 'description' => 'All about the moon'], $this->settingsRow($pdo));
     }
@@ -698,7 +699,7 @@ final class AddListingRecoveryTest extends TestCase
         [$app, $pdo] = $this->fixture();
         $pdo->failOn = '/INSERT INTO lstr_fanlisting_settings/';
 
-        self::assertLandedOnListingsClean($this->addListing($app, ['listing_type' => 'listing', 'description' => '']));
+        self::assertLandedOnEditClean($this->addListing($app, ['listing_type' => 'listing', 'description' => '']));
     }
 
     public function testASettingThatThrowsAfterLandingIsntReported(): void
@@ -713,7 +714,7 @@ final class AddListingRecoveryTest extends TestCase
         };
         $pdo->failOn = '/\(fanlisting_id, listing_type\)/';
 
-        self::assertLandedOnListingsClean($this->addListing($app));
+        self::assertLandedOnEditClean($this->addListing($app));
     }
 
     public function testAnEmbedSettingsFailureStopsNothingAndIsntReported(): void
@@ -721,7 +722,7 @@ final class AddListingRecoveryTest extends TestCase
         [$app, $pdo] = $this->fixture();
         $pdo->failOn = '/form_url_join/';
 
-        self::assertLandedOnListingsClean($this->addListing($app));
+        self::assertLandedOnEditClean($this->addListing($app));
         self::assertSame(['listing_type' => 'clique', 'description' => 'All about the moon'], $this->settingsRow($pdo));
     }
 
@@ -755,7 +756,7 @@ final class AddListingRecoveryTest extends TestCase
     {
         [$app, $pdo] = $this->fixture();
 
-        self::assertLandedOnListingsClean($this->addListing($app, self::CLOSED));
+        self::assertLandedOnEditClean($this->addListing($app, self::CLOSED));
         self::assertSame('closed', $pdo->query('SELECT lifecycle_status FROM lstr_listing_lifecycle WHERE fanlisting_id = 1')->fetchColumn());
         self::assertSame('Archived new listing #1 (Moon FL) as Closed', $pdo->query('SELECT description FROM lstr_activity_log')->fetchColumn());
     }
@@ -765,7 +766,7 @@ final class AddListingRecoveryTest extends TestCase
         [$app, $pdo] = $this->fixture();
         $pdo->failOn = '/INSERT INTO lstr_activity_log/';
 
-        self::assertLandedOnListingsClean($this->addListing($app, self::CLOSED));
+        self::assertLandedOnEditClean($this->addListing($app, self::CLOSED));
         self::assertSame('closed', $pdo->query('SELECT lifecycle_status FROM lstr_listing_lifecycle WHERE fanlisting_id = 1')->fetchColumn());
     }
 
@@ -881,7 +882,7 @@ final class AddListingRecoveryTest extends TestCase
         ], []), []);
         unlink($upload);
 
-        self::assertSame(self::LISTINGS, $response->getRedirectUrl());
+        self::assertSame(self::EDIT, $response->getRedirectUrl());
         $folder = $base . '/public/uploads/listings';
         self::assertFileExists($folder . '/.htaccess');
         $saved = (string) $pdo->query('SELECT image FROM lstr_fanlisting_settings WHERE fanlisting_id = 1')->fetchColumn();

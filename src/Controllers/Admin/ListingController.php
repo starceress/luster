@@ -691,7 +691,8 @@ final class ListingController extends AdminController
         ]);
 
         if ($problems === []) {
-            return Response::redirect($this->app->getBaseUrl() . '/admin/listings');
+            $session->set('lstr_flash_success', 'Listing added.');
+            return Response::redirect($this->app->getBaseUrl() . '/admin/listings/' . $newId . '/edit');
         }
 
         $session->set(self::setupReportKey($newId), [
