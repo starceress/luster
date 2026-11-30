@@ -40,6 +40,15 @@ final class View
     /** Above 0 while withoutAttribution() runs: attribution() returns '' and leaves the line for later. */
     private static int $holdingAttribution = 0;
 
+    /** What each embed after the first leaves where the "Powered by Luster" line could move to, while the host page is buffered. */
+    private const ATTRIBUTION_MARKER = '<!--luster-powered-by-->';
+
+    /**
+     * True while the host page's own buffer (serveEmbedAsset()) is open: embeds after the
+     * first leave a marker, and placeAttribution() moves the line to the last one.
+     */
+    private static bool $hostBuffered = false;
+
     /**
      * Sets variables that are injected into every PHP template render.
      * Useful for values that every admin template needs (e.g. admin_date_format).
@@ -258,18 +267,63 @@ final class View
     }
 
     /**
-     * Returns the "Powered by Luster" attribution line appended to every embed fragment.
-     * Deduplicates across nested embeds (e.g. affiliates + affiliate-apply on one page)
-     * using a request-scoped constant — only the first call emits the line. While
-     * withoutAttribution() runs it returns '' and leaves the line for later.
+     * The "Powered by Luster" line, once a page, under the page's last embed. The first
+     * embed gives the line itself, as it always has (a request-scoped constant remembers
+     * it's been given). While the host page is buffered by its setup line
+     * (serveEmbedAsset()), every later embed leaves a marker, and placeAttribution()
+     * moves the line down to the last one when the page is done. Whatever stops that
+     * (HTML printed after the buffer ended, a page that takes its own buffer, a
+     * minifier that removes comments) leaves the line under the first embed: never
+     * gone and never twice. While withoutAttribution() runs it returns '' and leaves
+     * the line for later.
      */
     public static function attribution(): string
     {
-        if (self::$holdingAttribution > 0 || defined('FL_ATTRIBUTION_LOADED')) {
+        if (self::$holdingAttribution > 0) {
             return '';
         }
-        define('FL_ATTRIBUTION_LOADED', true);
+        if (!defined('FL_ATTRIBUTION_LOADED')) {
+            define('FL_ATTRIBUTION_LOADED', true);
+            return self::attributionLine();
+        }
+        return self::$hostBuffered ? self::ATTRIBUTION_MARKER : '';
+    }
+
+    private static function attributionLine(): string
+    {
         return "\n" . '<p class="fl-powered-by">Powered by <a href="https://luster.nu/" rel="noopener noreferrer" target="_blank" title="Luster ✦ Fanlisting Management Script">Luster</a></p>';
+    }
+
+    /**
+     * The host page buffer's handler: when a marker comes after the line, the line
+     * moves to the last marker; every marker goes. Usually it runs once, with the whole
+     * page. When the page flushes its buffer early, each part is decided as it goes, so
+     * a line sent in an earlier part stays where it is. A buffer the page throws away
+     * (ob_clean()) decides nothing. Once the buffer ends, embeds go back to the
+     * unbuffered way.
+     */
+    private static function placeAttribution(string $buffer, int $phase): string
+    {
+        if (($phase & PHP_OUTPUT_HANDLER_FINAL) !== 0) {
+            self::$hostBuffered = false;
+        }
+        if (($phase & PHP_OUTPUT_HANDLER_CLEAN) !== 0) {
+            return $buffer;
+        }
+
+        $lastMarker = strrpos($buffer, self::ATTRIBUTION_MARKER);
+        if ($lastMarker === false) {
+            return $buffer;
+        }
+        $line = self::attributionLine();
+        $at   = strpos($buffer, $line);
+        if ($at !== false && $at < $lastMarker) {
+            // The later spot first, so the earlier one hasn't moved when it's taken out.
+            $buffer = substr_replace($buffer, $line, $lastMarker, strlen(self::ATTRIBUTION_MARKER));
+            $buffer = substr_replace($buffer, '', $at, strlen($line));
+        }
+
+        return str_replace(self::ATTRIBUTION_MARKER, '', $buffer);
     }
 
     /**
@@ -495,7 +549,8 @@ final class View
     /**
      * Starts one output buffer for the host page — see serveEmbedAsset().
      * Only once per request, so a host page that pastes the setup line into
-     * more than one include doesn't stack buffers.
+     * more than one include doesn't stack buffers. Its handler puts the
+     * "Powered by Luster" line under the page's last embed (placeAttribution()).
      */
     private static function bufferHostPage(): void
     {
@@ -504,7 +559,7 @@ final class View
             return;
         }
         $started = true;
-        ob_start();
+        self::$hostBuffered = ob_start(static fn(string $buffer, int $phase): string => self::placeAttribution($buffer, $phase));
     }
 
     /**
