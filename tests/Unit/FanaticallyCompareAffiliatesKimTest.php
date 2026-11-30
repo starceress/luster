@@ -196,6 +196,20 @@ final class FanaticallyCompareAffiliatesKimTest extends TestCase
         self::assertSame([FanaticallyComparison::COMPARED, 0, []], [$kim['state'], $kim['matched'], $kim['items']]);
     }
 
+    public function testWithoutAKimTableInLusterOneLineSaysSo(): void
+    {
+        [$src, $tgt] = $this->imported();
+        $tgt->exec('DROP TABLE lstr_kim_members'); // its add-on uninstalled
+
+        $c = $this->compare($src, $tgt);
+
+        self::assertSame(FanaticallyComparison::COMPARED, $c->section('kim')['state']);
+        self::assertSame(
+            ["check: : 2 in Fanatically: Luster has no lstr_kim_members table (its KIM add-on isn't installed, or KIM was never imported), so none of them are in Luster."],
+            self::items($c, 'kim'),
+        );
+    }
+
     // ---- Pictures ---------------------------------------------------------------
 
     public function testEachPictureIsThereOrSaidToBeMissing(): void

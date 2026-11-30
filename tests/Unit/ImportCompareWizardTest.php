@@ -175,7 +175,7 @@ final class ImportCompareWizardTest extends TestCase
         self::assertStringContainsString('It read the SQL file you uploaded on ', $page);
         self::assertStringContainsString('Source ID: <code>test-site</code>', $page);
         self::assertStringContainsString('1 agree; 0 to check, 1 unknown, 0 expected', $page);
-        self::assertStringContainsString('Not compared yet (Luster doesn&#039;t compare this part yet)', $page);
+        self::assertStringNotContainsString('Not compared yet', $page, 'every part of Compare is built');
         self::assertStringContainsString("&#039;Sun&#039; (Fanatically #2)", $page);
         self::assertStringContainsString('Compare Again', $page);
     }

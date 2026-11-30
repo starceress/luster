@@ -76,16 +76,18 @@ final class FanaticallyCompareTest extends TestCase
         self::assertSame('test-site', $c->sourceKey());
     }
 
-    public function testSectionsNotBuiltYetSaySo(): void
+    public function testEverySectionIsComparedAndOneThatIsntSaysSo(): void
     {
         [$src, $tgt] = $this->imported();
 
         $c = $this->compare($src, $tgt);
 
-        foreach (['collective'] as $section) {
-            self::assertSame(FanaticallyComparison::NOT_YET, $c->section($section)['state'], $section);
-            self::assertStringStartsWith('not compared yet', FanaticallyComparison::stateWords($c->section($section)), 'never "all match"');
+        foreach (array_keys(FanaticallyComparison::SECTIONS) as $section) {
+            self::assertSame(FanaticallyComparison::COMPARED, $c->section($section)['state'], $section . ': ' . $c->section($section)['why']);
         }
+        // A section nothing has compared never reads as agreeing.
+        $fresh = new FanaticallyComparison('2026-11-29T10:00:00Z', ['kind' => 'live', 'where' => null, 'uploaded' => null]);
+        self::assertStringStartsWith('not compared yet', FanaticallyComparison::stateWords($fresh->section('collective')));
     }
 
     public function testStatusesTheImportChangesOnPurposeArentDifferences(): void
@@ -370,7 +372,7 @@ final class FanaticallyCompareTest extends TestCase
         self::assertSame(FanaticallyComparison::UNREAD, $c->section('listings')['state']);
         self::assertStringStartsWith("Luster couldn't start comparing: ", $c->section('listings')['why']);
         self::assertSame(FanaticallyComparison::UNREAD, $c->section('members')['state'], 'every section it covers');
-        self::assertSame(FanaticallyComparison::NOT_YET, $c->section('collective')['state'], 'and only those');
+        self::assertSame(FanaticallyComparison::UNREAD, $c->section('collective')['state'], 'the last one too');
     }
 
     // ---- The result itself ---------------------------------------------------
@@ -448,6 +450,6 @@ final class FanaticallyCompareTest extends TestCase
         self::assertStringContainsString('Source ID: test-site', $text);
         self::assertStringContainsString('Listings: 1 agree; 0 to check, 1 unknown, 0 expected', $text);
         self::assertStringContainsString("  [Unknown] 'Sun' (Fanatically #2): Not in Luster", $text);
-        self::assertStringContainsString("The collective and site-wide: not compared yet (Luster doesn't compare this part yet)", $text);
+        self::assertStringContainsString("The collective and site-wide: 0 agree; 0 to check, 0 unknown, 0 expected", $text);
     }
 }

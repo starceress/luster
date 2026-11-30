@@ -2109,7 +2109,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
     // -----------------------------------------------------------------------
 
     /** The sections compare() compares so far; the rest say they're not compared yet. */
-    public const COMPARED_SECTIONS = ['listings', 'members', 'queued', 'codes', 'affiliates', 'kim', 'pictures'];
+    public const COMPARED_SECTIONS = ['listings', 'members', 'queued', 'codes', 'affiliates', 'kim', 'pictures', 'collective'];
 
     /**
      * Compares this Fanatically site with what's in Luster now, reading both and
@@ -2153,6 +2153,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         $this->compareAffiliates($source, $target, $p, $comparison);
         $this->compareKim($source, $target, $p, $caps, $options, $comparison);
         $this->comparePictures($source, $target, $p, $comparison);
+        $this->compareCollective($source, $target, $p, $caps, $comparison);
 
         return $comparison;
     }
@@ -3103,6 +3104,19 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                     $listingIdMap[(int) $srcId] = (int) $lusterId;
                 }
                 $rows = self::strictRows($source, "SELECT * FROM `{$p}kim` ORDER BY id ASC");
+                // Without Luster's KIM add-on there's no list in Luster to compare with.
+                $lusterKim = $this->sourceTableState($target, 'lstr_kim_members');
+                if ($lusterKim === 'unreadable') {
+                    throw new ImportFailure("Luster couldn't check whether it has a KIM list.");
+                }
+                if ($lusterKim === 'absent') {
+                    $c->compared($section);
+                    if ($rows !== []) {
+                        $c->add($section, FanaticallyComparison::CHECK, '', count($rows) . ' in Fanatically',
+                            "Luster has no lstr_kim_members table (its KIM add-on isn't installed, or KIM was never imported), so none of them are in Luster.");
+                    }
+                    return;
+                }
                 if ($options->conflictStrategy !== 'skip') {
                     $rows = array_reverse($rows); // Overwrite: the last one's values are what's left
                 }
@@ -3305,6 +3319,397 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             }
         } catch (\Throwable $e) {
             $c->unread($section, "Luster couldn't compare the pictures: " . ImportError::detail($e));
+        }
+    }
+
+    /**
+     * Compare's collective and site-wide part: collective codes (Fanatically listing 0,
+     * by import_ref), collective affiliates (their 'collective' placement's record),
+     * joined listings, wishes, adoption applications and categories (each through its
+     * import record), each compared the way the import writes it; one the import leaves
+     * out is expected, with Run's reason. Items are grouped by what they are ("Joined",
+     * "Wishlist" ...). Then every record of this site's whose Fanatically row is gone,
+     * while its Luster row is there. A part Fanatically doesn't have (no wishlist table,
+     * say) has nothing to compare; one Luster has no table for says so in one line.
+     *
+     * @param array<string, bool> $caps
+     */
+    private function compareCollective(PDO $source, PDO $target, string $p, array $caps, FanaticallyComparison $c): void
+    {
+        $section = 'collective';
+        try {
+            $records  = new ImportRecordRepo($target);
+            $refSource = $this->listingRefSource();
+            [$regTable, $pkCol] = $this->targetRegistryInfo($this->detectTargetSchema($target));
+            $registry = [];
+            foreach (self::strictRows($target, "SELECT * FROM `{$regTable}`") as $row) {
+                $registry[(int) $row[$pkCol]] = $row;
+            }
+            $listingIdMap = [];
+            foreach ($this->readListingRecords($target, $refSource, $registry) as $srcId => $lusterId) {
+                $listingIdMap[(int) $srcId] = (int) $lusterId;
+            }
+        } catch (\Throwable $e) {
+            $c->unread($section, "Luster couldn't read the collective's records: " . ImportError::detail($e));
+            return;
+        }
+
+        $c->compared($section);
+        $differs = static function (array $differ): ?string {
+            return $differ === [] ? null
+                : 'Its ' . implode(', ', $differ) . ' ' . (count($differ) > 1 ? 'differ' : 'differs')
+                    . '. It was changed in Fanatically or in Luster since the import: check which is right.';
+        };
+        // One record-kept kind: its Fanatically rows, the Luster row each record points
+        // at, the parts to compare; then the records whose Fanatically row is gone (while
+        // their Luster row is there). A row Run leaves out before it looks for it
+        // ($leftOut: its reason) is expected, whether or not Luster has it from before.
+        // A row in Fanatically only is a check, unless Run can't tell which Luster row it
+        // is ($whyNot: its reason).
+        $kind = function (string $group, string $entity, array $rows, \Closure $labelOf, \PDOStatement $find, \Closure $partsOf, \Closure $oursLabel, \Closure $leftOut, \Closure $whyNot) use ($c, $section, $records, $refSource, $differs): void {
+            $mine = $records->forSource($refSource, $entity);
+            $rowOf = static function (int $id) use ($find): array|false {
+                $find->execute(['id' => $id]);
+                $ours = $find->fetch(PDO::FETCH_ASSOC);
+                $find->closeCursor();
+                return $ours;
+            };
+            $seen = [];
+            foreach ($rows as $row) {
+                $srcId = (int) ($row['id'] ?? 0);
+                $key   = ImportRecordRepo::key((string) $srcId, '');
+                $seen[$key] = true;
+                $ours  = isset($mine[$key]) ? $rowOf((int) $mine[$key]['target_id']) : false;
+                $skip  = $leftOut($row);
+                if ($skip !== null) {
+                    $c->add($section, FanaticallyComparison::EXPECTED, $group, $labelOf($row),
+                        $ours === false ? "Not in Luster: {$skip}" : "Not compared: the import leaves it out now, as {$skip}");
+                    continue;
+                }
+                if ($ours === false) {
+                    $why = $whyNot($row);
+                    if ($why !== null) {
+                        $c->add($section, FanaticallyComparison::EXPECTED, $group, $labelOf($row), "Not in Luster: {$why}");
+                    } else {
+                        $c->add($section, FanaticallyComparison::CHECK, $group, $labelOf($row), 'In Fanatically but not in Luster: it was added to Fanatically after the import, or it was removed in Luster since.');
+                    }
+                    continue;
+                }
+                $what = $differs($partsOf($row, $ours));
+                if ($what === null) {
+                    $c->matched($section);
+                } else {
+                    $c->add($section, FanaticallyComparison::UNKNOWN, $group, $labelOf($row), $what);
+                }
+            }
+            foreach ($mine as $key => $record) {
+                if (isset($seen[$key])) {
+                    continue;
+                }
+                $ours = $rowOf((int) $record['target_id']);
+                if ($ours !== false) {
+                    $c->add($section, FanaticallyComparison::UNKNOWN, $group, $oursLabel($ours) ?: "#{$record['external_id']} in Fanatically",
+                        'In Luster but not in Fanatically any more: removed from Fanatically since.');
+                }
+            }
+        };
+        // How many Luster rows at one address no record holds: more than one, and Run
+        // can't tell which one a row is, so it leaves it out (claimable()).
+        $couldBe = static function (PDO $target, string $sql, string $entity, \Closure $keyOf) use ($records): \Closure {
+            $byKey = [];
+            foreach (self::strictRows($target, $sql) as $row) {
+                $key = $keyOf($row);
+                if ($key !== '') {
+                    $byKey[$key][] = (int) $row['id'];
+                }
+            }
+            $held = $records->heldTargets($entity);
+            return static fn(string $key): int => $key === '' ? 0 : self::claimable($byKey[$key] ?? [], $held)[1];
+        };
+
+        // Whether a part can be compared: Fanatically has its table (else there's nothing
+        // to compare), and so does Luster (else one item says none of them are in Luster:
+        // an add-on that isn't installed, or a step that was never imported). A table
+        // whose check fails makes the whole part unread.
+        $present = function (PDO $pdo, string $table): bool {
+            $state = $this->sourceTableState($pdo, $table);
+            if ($state === 'unreadable') {
+                throw new ImportFailure("Luster couldn't check whether {$table} is there.");
+            }
+            return $state === 'present';
+        };
+        $partReady = function (string $group, string $fnTable, string $lusterTable) use ($present, $source, $target, $c, $section): bool {
+            if (!$present($source, $fnTable)) {
+                return false;
+            }
+            if ($present($target, $lusterTable)) {
+                return true;
+            }
+            $st    = $source->query("SELECT COUNT(*) FROM `{$fnTable}`");
+            $count = $st === false ? 0 : (int) $st->fetchColumn();
+            if ($count > 0) {
+                $c->add($section, FanaticallyComparison::CHECK, $group, "{$count} in Fanatically",
+                    "Luster has no {$lusterTable} table (its add-on isn't installed, or these were never imported), so none of them are in Luster.");
+            }
+            return false;
+        };
+
+        try {
+            // Joined listings (runJoined()).
+            if ($partReady('Joined', "{$p}joined", 'lstr_joined')) {
+            $find  = $target->prepare('SELECT name, url, active, status FROM lstr_joined WHERE id = :id');
+            $could = $couldBe($target, 'SELECT id, url FROM lstr_joined', ImportRecordRepo::JOINED,
+                static fn(array $row): string => self::rowAddressKey((string) $row['url']));
+            $kind('Joined', ImportRecordRepo::JOINED, self::strictRows($source, "SELECT * FROM `{$p}joined` ORDER BY id ASC"),
+                static fn(array $jl): string => rtrim(trim((string) ($jl['url'] ?? '')), '/') ?: (trim((string) ($jl['subject'] ?? '')) ?: 'Joined listing #' . (int) ($jl['id'] ?? 0)),
+                $find,
+                static function (array $jl, array $ours): array {
+                    $status = (string) ($jl['status'] ?? 'current');
+                    $differ = [];
+                    if ((string) $ours['name'] !== (string) ($jl['subject'] ?? '')) {
+                        $differ[] = 'name';
+                    }
+                    if ((string) $ours['url'] !== rtrim(trim((string) ($jl['url'] ?? '')), '/')) {
+                        $differ[] = 'address';
+                    }
+                    if ((int) $ours['active'] !== (in_array($status, ['current', 'joined', 'upcoming'], true) ? 1 : 0)
+                        || (string) $ours['status'] !== (in_array($status, ['pending', 'inactive'], true) ? 'pending' : 'approved')) {
+                        $differ[] = 'status';
+                    }
+                    return $differ;
+                },
+                static fn(array $ours): string => rtrim((string) $ours['url'], '/') ?: (string) $ours['name'],
+                static fn(array $jl): ?string => rtrim(trim((string) ($jl['url'] ?? '')), '/') === '' ? 'it has no address, and Luster needs one.' : null,
+                static function (array $jl) use ($could): ?string {
+                    $n = $could(self::rowAddressKey(rtrim(trim((string) ($jl['url'] ?? '')), '/')));
+                    return $n > 1 ? "Luster has {$n} joined listings at this address, so the import couldn't tell which one this is." : null;
+                });
+            }
+
+            // Wishes (runWishlist()).
+            if ($caps['has_wishlist'] && $partReady('Wishlist', "{$p}wishlist", 'lstr_wishlist')) {
+                $typeMap = ['wanted' => 'wanted', 'granted' => 'granted', 'top' => 'top', 'pending' => 'wanted'];
+                $find    = $target->prepare('SELECT subject, url, type FROM lstr_wishlist WHERE id = :id');
+                $could   = $couldBe($target, 'SELECT id, url FROM lstr_wishlist', ImportRecordRepo::WISHLIST,
+                    static fn(array $row): string => self::rowAddressKey((string) $row['url']));
+                $kind('Wishlist', ImportRecordRepo::WISHLIST, self::strictRows($source, "SELECT * FROM `{$p}wishlist` ORDER BY id ASC"),
+                    static fn(array $wl): string => (string) ($wl['subject'] ?? '') ?: (rtrim(trim((string) ($wl['url'] ?? '')), '/') ?: 'Wish #' . (int) ($wl['id'] ?? 0)),
+                    $find,
+                    static function (array $wl, array $ours) use ($typeMap): array {
+                        $differ = [];
+                        if ((string) $ours['subject'] !== (string) ($wl['subject'] ?? '')) {
+                            $differ[] = 'subject';
+                        }
+                        if ((string) $ours['url'] !== rtrim(trim((string) ($wl['url'] ?? '')), '/')) {
+                            $differ[] = 'address';
+                        }
+                        if ((string) $ours['type'] !== ($typeMap[(string) ($wl['type'] ?? 'wanted')] ?? 'wanted')) {
+                            $differ[] = 'type';
+                        }
+                        return $differ;
+                    },
+                    static fn(array $ours): string => (string) $ours['subject'] ?: rtrim((string) $ours['url'], '/'),
+                    static fn(array $wl): ?string => null,
+                    static function (array $wl) use ($could): ?string {
+                        $n = $could(self::rowAddressKey(rtrim(trim((string) ($wl['url'] ?? '')), '/')));
+                        return $n > 1 ? "Luster has {$n} wishes at this address, so the import couldn't tell which one this is." : null;
+                    });
+            }
+
+            // Adoption applications (runAdoption()); their status is Luster's to keep.
+            if ($caps['has_adoption'] && $partReady('Adoption', "{$p}adoption_applications", 'lstr_adoption_applications')) {
+                $find  = $target->prepare('SELECT fanlisting_id, name, email, url FROM lstr_adoption_applications WHERE id = :id');
+                $could = $couldBe($target, 'SELECT id, fanlisting_id, email FROM lstr_adoption_applications', ImportRecordRepo::ADOPTION,
+                    static fn(array $row): string => ($email = strtolower(trim((string) $row['email']))) === '' ? '' : (int) $row['fanlisting_id'] . ':' . $email);
+                $kind('Adoption', ImportRecordRepo::ADOPTION, self::strictRows($source, "SELECT * FROM `{$p}adoption_applications` ORDER BY id ASC"),
+                    static fn(array $app): string => strtolower(trim((string) ($app['email'] ?? ''))) ?: 'Application #' . (int) ($app['id'] ?? 0),
+                    $find,
+                    static function (array $app, array $ours) use ($listingIdMap): array {
+                        $differ = [];
+                        if ((int) $ours['fanlisting_id'] !== $listingIdMap[(int) $app['listing_id']]) {
+                            $differ[] = 'listing';
+                        }
+                        if ((string) $ours['name'] !== (string) ($app['name'] ?? '')) {
+                            $differ[] = 'name';
+                        }
+                        if ((string) $ours['email'] !== strtolower(trim((string) ($app['email'] ?? '')))) {
+                            $differ[] = 'email';
+                        }
+                        if ((string) ($ours['url'] ?? '') !== (string) ($app['url'] ?? '')) {
+                            $differ[] = 'website';
+                        }
+                        return $differ;
+                    },
+                    static fn(array $ours): string => (string) $ours['email'] ?: (string) $ours['name'],
+                    static fn(array $app): ?string => isset($listingIdMap[(int) ($app['listing_id'] ?? 0)]) ? null : "the listing it's for isn't in Luster (see Listings).",
+                    static function (array $app) use ($could, $listingIdMap): ?string {
+                        $email = strtolower(trim((string) ($app['email'] ?? '')));
+                        $n     = $email === '' ? 0 : $could($listingIdMap[(int) $app['listing_id']] . ':' . $email);
+                        return $n > 1 ? "Luster has {$n} applications from this address for this listing, so the import couldn't tell which one this is." : null;
+                    });
+            }
+
+            // Categories: whether each is there (its name can have had " (2)" added, to
+            // keep two sites' apart, so it isn't compared).
+            if ($partReady('Categories', "{$p}categories", 'lstr_categories')) {
+                $find = $target->prepare('SELECT id, name FROM lstr_categories WHERE id = :id');
+                $kind('Categories', ImportRecordRepo::CATEGORY, self::strictRows($source, "SELECT * FROM `{$p}categories` ORDER BY id ASC"),
+                    static fn(array $cat): string => ($name = trim((string) ($cat['name'] ?? ''))) !== '' ? "'{$name}'" : 'Category #' . (int) ($cat['id'] ?? 0),
+                    $find,
+                    static fn(array $cat, array $ours): array => [],
+                    static fn(array $ours): string => "'" . (string) $ours['name'] . "'",
+                    static fn(array $cat): ?string => trim((string) ($cat['name'] ?? '')) === '' ? 'it has no name.' : null,
+                    static fn(array $cat): ?string => null);
+            }
+
+            // Collective codes (Fanatically listing 0), by import_ref, each decided the way
+            // Run decides it (collectiveCodeDecision(), against the codes no import owns,
+            // in Run's order): one Run leaves out is expected, with Run's reason. Without
+            // Migration 104's columns nothing can be found by import_ref, and one line
+            // says so.
+            $codeRows = [];
+            $hasRefs  = false;
+            if ($partReady('Collective codes', "{$p}codes", 'lstr_codes')) {
+                $codeRows = self::strictRows($source, "SELECT * FROM `{$p}codes` WHERE listing_id = 0 ORDER BY id ASC");
+                $hasRefs  = $this->hasCodeRefColumns($target);
+                if (!$hasRefs && $codeRows !== []) {
+                    $c->add($section, FanaticallyComparison::CHECK, 'Collective codes', count($codeRows) . ' in Fanatically',
+                        "Not compared: Luster's codes table can't tell which codes an import brought in yet (it needs Migration 104: run the migration page).");
+                }
+            }
+            if ($hasRefs) {
+                $recorded  = $this->recordedCodes($target);
+                $stored    = $this->unownedCollectiveCodes($target);
+                $ambiguous = $this->ambiguousCollectiveCodes(array_map(static fn(array $row): array => [
+                    'id'      => (int) ($row['id'] ?? 0),
+                    'listing' => 0,
+                    'label'   => trim((string) ($row['size_label'] ?? '')),
+                    'file'    => trim((string) ($row['file_name'] ?? '')),
+                ], $codeRows), $stored);
+                $code      = $target->prepare('SELECT fanlisting_id, status, import_source_file FROM lstr_codes WHERE id = :id');
+                $seen      = [];
+                foreach ($codeRows as $row) {
+                    $srcCodeId = (int) ($row['id'] ?? 0);
+                    $fileName  = trim((string) ($row['file_name'] ?? ''));
+                    $seen[$srcCodeId] = true;
+                    $mine  = $recorded[$srcCodeId] ?? null;
+                    $label = $fileName !== '' ? PictureLabel::of($fileName) : "Code #{$srcCodeId}";
+                    $ours  = false;
+                    if ($mine !== null && $mine['listing'] === null) {
+                        $code->execute(['id' => $mine['id']]);
+                        $ours = $code->fetch(PDO::FETCH_ASSOC);
+                        $code->closeCursor();
+                    }
+                    $decision = $fileName === ''
+                        ? ['id' => null, 'reason' => 'It has no file name in Fanatically.']
+                        : $this->collectiveCodeDecision($srcCodeId, $mine, $fileName, trim((string) ($row['size_label'] ?? '')), $ambiguous, $stored);
+                    if ($decision['reason'] === self::CODE_IS_IN_A_LISTING_HERE) {
+                        $c->add($section, FanaticallyComparison::EXPECTED, 'Collective codes', $label, 'Not a collective code in Luster: ' . rtrim(self::CODE_IS_IN_A_LISTING_HERE, '.') . '.');
+                        continue;
+                    }
+                    if ($decision['reason'] !== null) {
+                        $c->add($section, FanaticallyComparison::EXPECTED, 'Collective codes', $label,
+                            ($ours === false ? 'Not in Luster: ' : 'Not compared: the import leaves it out now. ') . $decision['reason']);
+                        continue;
+                    }
+                    if ($mine === null && $decision['id'] !== null) {
+                        $stored = self::withoutCode($stored, $decision['id']); // Run would claim it
+                    }
+                    if ($ours === false) {
+                        $c->add($section, FanaticallyComparison::CHECK, 'Collective codes', $label, 'In Fanatically but not in Luster: it was added to Fanatically after the import, or it was removed in Luster since.');
+                        continue;
+                    }
+                    $differ      = [];
+                    $fileUnknown = $ours['import_source_file'] === null;
+                    if (!$fileUnknown && (string) $ours['import_source_file'] !== $fileName) {
+                        $differ[] = 'file';
+                    }
+                    if ((string) $ours['status'] !== ((int) ($row['is_approved'] ?? 1) === 1 ? 'approved' : 'pending')) {
+                        $differ[] = 'approval';
+                    }
+                    if ($fileUnknown) {
+                        $c->add($section, FanaticallyComparison::EXPECTED, 'Collective codes', $label,
+                            "Its file wasn't compared: an import under Skip found this code in Luster by its name and didn't note which file it was. Importing with Overwrite notes it.");
+                    }
+                    $what = $differs($differ);
+                    if ($what !== null) {
+                        $c->add($section, FanaticallyComparison::UNKNOWN, 'Collective codes', $label, $what);
+                    } elseif (!$fileUnknown) {
+                        $c->matched($section);
+                    }
+                }
+                foreach ($recorded as $srcCodeId => $mine) {
+                    if ($mine['listing'] === null && !isset($seen[$srcCodeId])) {
+                        $c->add($section, FanaticallyComparison::UNKNOWN, 'Collective codes', "Code #{$srcCodeId}",
+                            'In Luster but not in Fanatically any more: removed from Fanatically, or moved to a listing, since.');
+                    }
+                }
+            }
+
+            // Collective affiliates: their 'collective' placement's record.
+            if (!$partReady('Collective affiliates', "{$p}affiliates", 'lstr_affiliates')) {
+                return;
+            }
+            $affs = $records->forSource($refSource, ImportRecordRepo::AFFILIATE);
+            $aff  = $target->prepare('SELECT fanlisting_id, name, url, email, pending FROM lstr_affiliates WHERE id = :id');
+            $seen = [];
+            foreach (self::strictRows($source, "SELECT * FROM `{$p}affiliates` ORDER BY id ASC") as $row) {
+                [$scope, $decoded] = $this->parseAffiliateListingIds($row['listing_ids'] ?? null);
+                if ($scope === 'malformed' || !isset(self::affiliatePlacements($scope, $decoded, $listingIdMap)[0]['collective'])) {
+                    continue; // the Affiliates section's
+                }
+                $affId = (int) ($row['id'] ?? 0);
+                $key   = ImportRecordRepo::key((string) $affId, 'collective');
+                $seen[$key] = true;
+                $url   = rtrim(trim((string) ($row['url'] ?? '')), '/');
+                $label = $url !== '' ? $url : ((string) ($row['subject'] ?? '') ?: "Affiliate #{$affId}");
+                $ours  = false;
+                if (isset($affs[$key])) {
+                    $aff->execute(['id' => (int) $affs[$key]['target_id']]);
+                    $ours = $aff->fetch(PDO::FETCH_ASSOC);
+                    $aff->closeCursor();
+                }
+                if ($ours === false) {
+                    $c->add($section, FanaticallyComparison::CHECK, 'Collective affiliates', $label, 'In Fanatically but not in Luster: it was added to Fanatically after the import, or it was removed in Luster since.');
+                    continue;
+                }
+                $differ = [];
+                if ($ours['fanlisting_id'] !== null && (int) $ours['fanlisting_id'] !== 0) {
+                    $differ[] = 'listing';
+                }
+                if ((string) $ours['url'] !== $url) {
+                    $differ[] = 'address';
+                }
+                if ((string) $ours['name'] !== (string) ($row['subject'] ?? '')) {
+                    $differ[] = 'name';
+                }
+                if ((string) $ours['email'] !== (string) ($row['email'] ?? '')) {
+                    $differ[] = 'email';
+                }
+                if ((int) $ours['pending'] !== ((int) ($row['is_approved'] ?? 1) === 0 ? 1 : 0)) {
+                    $differ[] = 'approval';
+                }
+                $what = $differs($differ);
+                if ($what === null) {
+                    $c->matched($section);
+                } else {
+                    $c->add($section, FanaticallyComparison::UNKNOWN, 'Collective affiliates', $label, $what);
+                }
+            }
+            foreach ($affs as $key => $record) {
+                if ((string) $record['placement'] !== 'collective' || isset($seen[$key])) {
+                    continue;
+                }
+                $aff->execute(['id' => (int) $record['target_id']]);
+                $ours = $aff->fetch(PDO::FETCH_ASSOC);
+                $aff->closeCursor();
+                if ($ours !== false) {
+                    $c->add($section, FanaticallyComparison::UNKNOWN, 'Collective affiliates', rtrim((string) $ours['url'], '/') ?: "Affiliate #{$record['external_id']}",
+                        'In Luster but not in Fanatically any more (or not collective there): removed from Fanatically, or put on a listing, since.');
+                }
+            }
+        } catch (\Throwable $e) {
+            $c->unread($section, "Luster couldn't compare the collective: " . ImportError::detail($e));
         }
     }
 
@@ -8298,27 +8703,34 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
      *
      * @return array<string, 'present'|'absent'|'unreadable'> keyed by self::CAPABILITY_PARTS
      */
-    private function capabilityStates(PDO $source, string $p): array
+    /**
+     * Whether a Fanatically table is there: 'present', 'absent' or 'unreadable' (the
+     * check itself failed). $table is the prefixed name, made from a checked prefix.
+     */
+    private function sourceTableState(PDO $source, string $table): string
     {
-        $tableState = function (string $table) use ($source): string {
-            try {
-                $driver = $source->getAttribute(PDO::ATTR_DRIVER_NAME);
-                if ($driver === 'sqlite') {
-                    $st = $source->prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=:t");
-                    if ($st === false || !$st->execute(['t' => $table])) {
-                        return 'unreadable';
-                    }
-                    return $st->fetchColumn() !== false ? 'present' : 'absent';
-                }
-                $st = $source->query("SHOW TABLES LIKE '{$table}'");
-                if ($st === false) {
+        try {
+            $driver = $source->getAttribute(PDO::ATTR_DRIVER_NAME);
+            if ($driver === 'sqlite') {
+                $st = $source->prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=:t");
+                if ($st === false || !$st->execute(['t' => $table])) {
                     return 'unreadable';
                 }
                 return $st->fetchColumn() !== false ? 'present' : 'absent';
-            } catch (\Throwable) {
+            }
+            $st = $source->query("SHOW TABLES LIKE '{$table}'");
+            if ($st === false) {
                 return 'unreadable';
             }
-        };
+            return $st->fetchColumn() !== false ? 'present' : 'absent';
+        } catch (\Throwable) {
+            return 'unreadable';
+        }
+    }
+
+    private function capabilityStates(PDO $source, string $p): array
+    {
+        $tableState = fn(string $table): string => $this->sourceTableState($source, $table);
 
         $columnState = function (string $table, string $column) use ($source): string {
             try {
