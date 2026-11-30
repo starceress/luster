@@ -102,6 +102,28 @@ final class ImportConnectionPortTest extends TestCase
         ], $credentials);
     }
 
+    /**
+     * The Preview's Connection line says "Same database" for it. Connect fills Luster's
+     * own login in, so the boxes aren't blank any more: what says so is the mark
+     * (readsLustersOwnDatabase()), never shouldUsePrimaryDatabase() on the filled-in login.
+     */
+    public function testLustersOwnLoginFilledInStillReadsAsTheSameDatabase(): void
+    {
+        $controller = $this->controller();
+        $reads      = new \ReflectionMethod(ImportController::class, 'readsLustersOwnDatabase');
+        $blank      = new \ReflectionMethod(ImportController::class, 'shouldUsePrimaryDatabase');
+
+        [$own] = $this->resolve($controller, []);
+        self::assertFalse($blank->invoke($controller, $own), 'filled in, so not blank');
+        self::assertTrue($reads->invoke($controller, $own), 'but marked as Luster\'s own');
+
+        [$typed] = $this->resolve($controller, ['host' => 'db.luster.test', 'name' => 'luster_db', 'user' => 'luster_user', 'pass' => 'luster_pass']);
+        self::assertFalse($reads->invoke($controller, $typed), 'the same login typed in by hand is a live connection');
+
+        $source = (string) file_get_contents(dirname(__DIR__, 2) . '/src/Controllers/Admin/ImportController.php');
+        self::assertStringContainsString('$isSameDb = $source !== \'bellabuffs\' && $this->readsLustersOwnDatabase($credentials);', $source, 'the Preview asks it');
+    }
+
     public function testLustersOwnDatabaseWithNoPortSetIsOn3306(): void
     {
         [$credentials] = $this->resolve($this->controller(), []);
