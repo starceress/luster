@@ -897,7 +897,7 @@
 [data-skin="floating-lights"][data-theme="light"] .btn-warning:hover { background: #a8370a; color: #ffffff; border-color: #a8370a; }
 [data-skin="floating-lights"][data-theme="light"] .alert-warning { border-color: rgb(234 88 12 / 0.45); }
 [data-skin="floating-lights"][data-theme="light"] .callout-warn { border-color: rgb(234 88 12 / 0.45); }
-[data-skin="floating-lights"][data-theme="light"] .callout-warn strong { color: #297832; }
+[data-skin="floating-lights"][data-theme="light"] .callout-warn strong { color: #287631; }
 
 [data-skin="floating-lights"][data-theme="light"] .badge-error {
   background:   color-mix(in srgb, rgb(196 48 48) 22%, var(--tint-base));
