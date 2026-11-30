@@ -120,9 +120,10 @@ final class ImportCompareWizardTest extends TestCase
         return [$app, $pdo, $runId, $keep->handle];
     }
 
+    /** The controller, its "own" connection the test's database (Compare's address matching), never a server of the machine's. */
     private function controller(Application $app): ImportController
     {
-        return new ImportController($app, $this->runsOn($app->getDatabase()), keeps: $this->keepsHere());
+        return new ImportController($app, $this->runsOn($app->getDatabase()), static fn(): \PDO => $app->getDatabase()->pdo(), keeps: $this->keepsHere());
     }
 
     /** @param array<string,string> $post */
@@ -165,6 +166,9 @@ final class ImportCompareWizardTest extends TestCase
         self::assertSame(['kind' => 'sql_file', 'where' => null, 'uploaded' => 1795942200], $compare->copy);
         self::assertSame(1, $compare->section('listings')['matched']);
         self::assertSame(1, $compare->section('listings')['counts']['unknown']);
+        // Members and queued updates too (Unit 7-7a2), on the connection it was given.
+        self::assertSame(FanaticallyComparison::COMPARED, $compare->section('members')['state'], $compare->section('members')['why']);
+        self::assertSame(FanaticallyComparison::COMPARED, $compare->section('queued')['state'], $compare->section('queued')['why']);
 
         $page = $controller->showRun(self::get(), ['id' => (string) $runId])->getBody();
         self::assertStringContainsString('Compared with Fanatically. What Luster found is below.', $page);

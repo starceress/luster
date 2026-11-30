@@ -30,9 +30,10 @@ final class FanaticallyCompareTest extends TestCase
         return ['at' => '2026-11-29T10:00:00Z', 'copy' => ['kind' => 'sql_file', 'where' => null, 'uploaded' => 1795942200]];
     }
 
+    /** Compare with its "own" connection being the target, as the Preview tests do (an in-memory database can't be opened twice). */
     private function compare(PDO $src, PDO $tgt, array $listingMap = [], array $choices = []): FanaticallyComparison
     {
-        return (new FanaticallyImportSource())->compare($src, $tgt, $this->options($choices), self::header(), $listingMap);
+        return $this->previewAdapter($tgt)->compare($src, $tgt, $this->options($choices), self::header(), $listingMap);
     }
 
     /** Moon and Sun, imported. @return array{0: PDO, 1: PDO} */
@@ -81,7 +82,7 @@ final class FanaticallyCompareTest extends TestCase
 
         $c = $this->compare($src, $tgt);
 
-        foreach (['members', 'queued', 'codes', 'affiliates', 'kim', 'pictures', 'collective'] as $section) {
+        foreach (['codes', 'affiliates', 'kim', 'pictures', 'collective'] as $section) {
             self::assertSame(FanaticallyComparison::NOT_YET, $c->section($section)['state'], $section);
             self::assertStringStartsWith('not compared yet', FanaticallyComparison::stateWords($c->section($section)), 'never "all match"');
         }
@@ -368,7 +369,8 @@ final class FanaticallyCompareTest extends TestCase
 
         self::assertSame(FanaticallyComparison::UNREAD, $c->section('listings')['state']);
         self::assertStringStartsWith("Luster couldn't start comparing: ", $c->section('listings')['why']);
-        self::assertSame(FanaticallyComparison::NOT_YET, $c->section('members')['state']);
+        self::assertSame(FanaticallyComparison::UNREAD, $c->section('members')['state'], 'every section it covers');
+        self::assertSame(FanaticallyComparison::NOT_YET, $c->section('codes')['state'], 'and only those');
     }
 
     // ---- The result itself ---------------------------------------------------
@@ -446,6 +448,6 @@ final class FanaticallyCompareTest extends TestCase
         self::assertStringContainsString('Source ID: test-site', $text);
         self::assertStringContainsString('Listings: 1 agree; 0 to check, 1 unknown, 0 expected', $text);
         self::assertStringContainsString("  [Unknown] 'Sun' (Fanatically #2): Not in Luster", $text);
-        self::assertStringContainsString("Members: not compared yet (Luster doesn't compare this part yet)", $text);
+        self::assertStringContainsString("Codes, sizes and donors: not compared yet (Luster doesn't compare this part yet)", $text);
     }
 }

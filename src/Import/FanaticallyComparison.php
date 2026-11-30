@@ -109,7 +109,9 @@ final class FanaticallyComparison
     /** A section Luster couldn't read, and why. Anything it had found there is dropped. */
     public function unread(string $section, string $why): void
     {
-        $this->sections[self::known($section)] = ['why' => $why] + self::emptySection(self::UNREAD);
+        $unread        = self::emptySection(self::UNREAD);
+        $unread['why'] = $why;
+        $this->sections[self::known($section)] = $unread;
         foreach (array_keys($this->listed) as $key) {
             if (str_starts_with($key, $section . "\0")) {
                 unset($this->listed[$key]);

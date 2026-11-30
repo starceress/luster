@@ -2051,6 +2051,9 @@ final class ImportController extends AdminController
             $credentials = $session->get(self::SESSION_CREDS);
             $target      = $this->app->getDatabase()->pdo();
             $adapter     = new FanaticallyImportSource();
+            // Members are matched the way the database matches addresses, in temporary
+            // tables on a connection of its own (AddressMatcher), as in the Preview.
+            $adapter->useOwnConnection($this->ownConnection());
             if ($session->get(self::SESSION_DUMP_PREFIX) !== null) {
                 $sourcePdo = $target;
             } else {

@@ -755,20 +755,53 @@ final class ImportCheck
         $requests = array_column($site->rows("SELECT member_email FROM lstr_pending_updates WHERE import_ref LIKE 'fanatically:%' ORDER BY id"), 'member_email');
         $report->check("Fanatically: each site's queued update is queued once", $requests === ['fan-a@example.com', 'fan-b@example.com'], implode(', ', $requests));
 
-        // Unit 7-7a1: Compare on a strict server. Each site compares clean, through its own
-        // records; a status changed in Luster since is one difference, on that site's only.
-        $compare = static fn(string $name): \Luster\Import\FanaticallyComparison => (new FanaticallyImportSource($publicDir))->compare(
-            $sources[$name], $target, ImportOptions::fromPost($choices('skip')),
-            ['at' => gmdate('Y-m-d\TH:i:s\Z'), 'copy' => ['kind' => 'live', 'where' => 'this_server', 'uploaded' => null]],
-        );
+        // Unit 7-7a1 and 7-7a2: Compare on a strict server. Each site compares clean, through
+        // its own records, members and queued updates included (addresses matched in
+        // temporary tables on a connection of its own); a status changed in Luster since is
+        // one difference, on that site's only.
+        $compare = static function (string $name) use ($sources, $target, $choices, $publicDir, $site): \Luster\Import\FanaticallyComparison {
+            $adapter = new FanaticallyImportSource($publicDir);
+            $adapter->useOwnConnection(static fn(): \PDO => $site->luster()->pdo());
+            return $adapter->compare(
+                $sources[$name], $target, ImportOptions::fromPost($choices('skip')),
+                ['at' => gmdate('Y-m-d\TH:i:s\Z'), 'copy' => ['kind' => 'live', 'where' => 'this_server', 'uploaded' => null]],
+            );
+        };
         foreach (['a', 'b'] as $name) {
-            $listings = $compare($name)->section('listings');
+            $c     = $compare($name);
+            $clean = [];
+            foreach (['listings', 'members', 'queued'] as $section) {
+                $s = $c->section($section);
+                $clean[$section] = $s['state'] === 'compared' && $s['counts']['unknown'] === 0 && $s['counts']['check'] === 0;
+            }
             $report->check(
-                'Fanatically Compare: site ' . strtoupper($name) . ' compares clean',
-                $listings['state'] === 'compared' && $listings['matched'] > 0 && $listings['items'] === [],
-                json_encode($listings)
+                'Fanatically Compare: site ' . strtoupper($name) . ' compares clean, its members and queued updates too',
+                $clean === ['listings' => true, 'members' => true, 'queued' => true] && $c->section('listings')['matched'] > 0 && $c->section('members')['matched'] > 0,
+                json_encode([$c->section('listings'), $c->section('members'), $c->section('queued')])
             );
         }
+
+        // Under Overwrite (site A's last run), members are read from the last id back.
+        $adapter = new FanaticallyImportSource($publicDir);
+        $adapter->useOwnConnection(static fn(): \PDO => $site->luster()->pdo());
+        $members = $adapter->compare($sources['a'], $target, ImportOptions::fromPost($choices('overwrite')),
+            ['at' => gmdate('Y-m-d\TH:i:s\Z'), 'copy' => ['kind' => 'live', 'where' => 'this_server', 'uploaded' => null]])->section('members');
+        $report->check(
+            'Fanatically Compare: with Overwrite\'s Options too',
+            $members['state'] === 'compared' && $members['matched'] > 0 && $members['counts']['unknown'] === 0 && $members['counts']['check'] === 0,
+            json_encode($members)
+        );
+
+        // An address Fanatically spells with an accent where Luster has none is the same
+        // member to the database (utf8mb4_unicode_ci), so Compare finds it the same way.
+        $sources['a']->exec("UPDATE fanatic_members SET email = 'fán-a@example.com' WHERE email = 'fan-a@example.com'");
+        $members = $compare('a')->section('members');
+        $sources['a']->exec("UPDATE fanatic_members SET email = 'fan-a@example.com' WHERE email = 'fán-a@example.com'");
+        $report->check(
+            'Fanatically Compare: an address the database treats as the same is the same member',
+            $members['state'] === 'compared' && $members['counts']['unknown'] === 0 && $members['counts']['check'] === 0 && $members['matched'] > 0,
+            json_encode($members)
+        );
         $status = (int) $site->value('SELECT status FROM owned WHERE listingid = ?', [$moon]);
         $target->prepare('UPDATE owned SET status = 0 WHERE listingid = ?')->execute([$moon]);
         $siteA  = $compare('a')->section('listings');

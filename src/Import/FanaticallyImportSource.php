@@ -2109,7 +2109,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
     // -----------------------------------------------------------------------
 
     /** The sections compare() compares so far; the rest say they're not compared yet. */
-    public const COMPARED_SECTIONS = ['listings'];
+    public const COMPARED_SECTIONS = ['listings', 'members', 'queued'];
 
     /**
      * Compares this Fanatically site with what's in Luster now, reading both and
@@ -2148,6 +2148,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         $caps = self::capabilityFlags($states);
 
         $this->compareListings($source, $target, $p, $caps, $listingMap, $comparison);
+        $this->compareMembers($source, $target, $p, $caps, $options, $comparison);
 
         return $comparison;
     }
@@ -2333,6 +2334,455 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             $c->add($section, FanaticallyComparison::UNKNOWN, '', $label,
                 ucfirst(implode('; ', $differences)) . '. It was changed in Fanatically or in Luster since the import: check which is right.');
         }
+    }
+
+    /**
+     * Compare's Members, then its Queued updates (compareQueued(), which needs the same
+     * member storage). Every Fanatically member goes through its listing's Luster member
+     * table, by address the way the database compares them; then every Luster member
+     * nobody in Fanatically has.
+     *
+     * A Fanatically member's values are made what the import writes (memberDecision(),
+     * as Overwrite writes them) before they're compared: approval, name, website,
+     * country and field answers. Never a password, the joined date, or a member's own
+     * privacy choices (show email, show website), which the import leaves as Luster has
+     * them. Values that differ are named, never shown.
+     *
+     * An address Fanatically has more than once in a Luster listing (the same one, or
+     * two listings that came over as one) is one member, with what Run leaves it:
+     * Overwrite writes each in turn, so the last one's values (and an earlier one's
+     * answers the later ones don't have); Skip keeps the first one's. So the members are
+     * read twice: first to find the repeated addresses, then to compare.
+     *
+     * Each listing's member table and fields are worked out the way Run works them out
+     * for a listing that's already there (walkMemberStorage() with every recorded listing
+     * 'kept'). Addresses are matched in AddressMatcher's temporary sets, on a connection
+     * of its own, and the Luster row is found with the database's own `=`, so cafe@ and
+     * café@ are one member where the database says so. Fanatically's members are read by
+     * id in pages; what grows with the members is the temporary sets, in the database
+     * (and, for a repeated address, its rows until it's compared).
+     *
+     * @param array<string, bool> $caps
+     */
+    private function compareMembers(PDO $source, PDO $target, string $p, array $caps, ImportOptions $options, FanaticallyComparison $c): void
+    {
+        $section = 'members';
+        $plan    = new FanaticallyRunPlan();
+        try {
+            try {
+                $schema = $this->detectTargetSchema($target);
+                [$regTable, $pkCol, $isOwned] = $this->targetRegistryInfo($schema);
+                $registry = [];
+                foreach (self::strictRows($target, "SELECT * FROM `{$regTable}`") as $row) {
+                    $registry[(int) $row[$pkCol]] = $row;
+                }
+                $records = $this->readListingRecords($target, $this->listingRefSource(), $registry);
+                $state   = $this->readListingTargetState($target, $schema, true, $options->fnMatchEarlier);
+                if ($state === null) {
+                    throw new ImportFailure(self::TARGET_UNREADABLE);
+                }
+                [$fieldPlans, , $fieldError] = $this->readCustomFieldPlans($source, $target, $p, $options, $state['index']);
+                if ($fieldError !== null) {
+                    throw new ImportFailure($fieldError);
+                }
+                foreach ($records as $srcId => $lusterId) {
+                    $plan->listingIdMap[(int) $srcId]    = (int) $lusterId;
+                    $plan->listingOutcomes[(int) $srcId] = 'kept';
+                }
+                $this->walkMemberStorage($target, $state, $fieldPlans, $plan);
+                if ($plan->storageUnread !== '') {
+                    throw new ImportFailure("Luster couldn't {$plan->storageUnread}");
+                }
+                $bound = $this->membersBound($source, $p);
+                if ($bound['error'] !== '') {
+                    throw new ImportFailure($bound['error']);
+                }
+                $noMatcher = $this->openWalkMatcher($plan);
+                if ($noMatcher !== '') {
+                    throw new ImportFailure($noMatcher);
+                }
+            } catch (\Throwable $e) {
+                $why = "Luster couldn't read the members: " . ImportError::detail($e);
+                $c->unread($section, $why);
+                $c->unread('queued', $why);
+                return;
+            }
+
+            // Items are grouped by the Luster listing (or the Fanatically one, for a
+            // member whose listing isn't in Luster).
+            $titles  = $this->listingTitlesOnce($source, $p);
+            $groupOf = static function (int $lusterId) use ($registry): string {
+                $title = trim((string) ($registry[$lusterId]['title'] ?? ''));
+                return $title !== '' ? "'{$title}'" : "Luster listing #{$lusterId}";
+            };
+            $fnGroupOf = static function (int $srcListing) use ($titles): string {
+                $title = trim((string) ($titles()[$srcListing] ?? ''));
+                return ($title !== '' ? "'{$title}'" : 'Untitled') . " (Fanatically #{$srcListing})";
+            };
+
+            // Three temporary sets per member table, each scoped by the Luster listing:
+            // every address Fanatically has, the ones it has more than once, and the ones
+            // compared so far. Keyed by the table's own name: where the database tells
+            // capitals apart, Fans and fans are two tables (a spelling the database takes
+            // as one table just gets its own sets, which is harmless, being scoped).
+            $sets  = []; // table => ['all' => set, 'twice' => set, 'done' => set]
+            $finds = []; // table => its prepared `=` look-up
+            $setsOf = function (string $table) use (&$sets, &$finds, $plan, $target): array {
+                if (!isset($sets[$table])) {
+                    $n = count($sets);
+                    $sets[$table] = ['all' => "cmp{$n}a", 'twice' => "cmp{$n}t", 'done' => "cmp{$n}d"];
+                    foreach ($sets[$table] as $set) {
+                        $plan->matcher->trackScoped($set, $table, 'email');
+                    }
+                    $find = $target->prepare("SELECT * FROM `{$table}` WHERE email = :email");
+                    if ($find === false) {
+                        throw new ImportFailure("Luster couldn't prepare its look-up in {$table}.");
+                    }
+                    $finds[$table] = $find;
+                }
+                return $sets[$table];
+            };
+            $lookUp = static function (string $table, string $email) use (&$finds): array|false {
+                $finds[$table]->execute(['email' => $email]);
+                $row = $finds[$table]->fetch(PDO::FETCH_ASSOC);
+                $finds[$table]->closeCursor();
+                return $row;
+            };
+            // Fanatically's members, page by page, each with its decision; $each gets them.
+            // In id order, or ($lastFirst) from the last id back.
+            $everyMember = function (\Closure $each, bool $lastFirst = false) use ($source, $p, $bound, $plan, $isOwned, $titles): void {
+                $from = null; // the last id the page before read
+                while ($bound['upTo'] !== null) {
+                    $page = $lastFirst
+                        ? self::sourcePageBack($source, "{$p}members", $from, $bound['upTo'])
+                        : self::sourcePage($source, "{$p}members", $from, $bound['upTo']);
+                    if ($page === []) {
+                        return;
+                    }
+                    $from = (int) $page[array_key_last($page)]['id'];
+                    foreach ($page as $mem) {
+                        $each($mem, $this->memberDecision($mem, $plan->listingIdMap, $plan->memberStorage, $isOwned, true, $titles));
+                    }
+                    if (count($page) < self::CHUNK) {
+                        return;
+                    }
+                }
+            };
+
+            $c->compared($section);
+            $overwrite = $options->conflictStrategy !== 'skip';
+            $dropped   = []; // Luster listing => field answers with nowhere to go
+            // A repeated address, by its table, Luster listing and Luster's own spelling of it:
+            // which of its parts are decided and which differ. Never a value.
+            $repeated  = []; // key => ['listing' => int, 'email' => string, 'decided' => array<string,true>, 'differ' => array<string,true>]
+            try {
+                // First: the skips, and every address, noting the ones that come more than once.
+                $everyMember(function (array $mem, array $decision) use ($c, $section, $fnGroupOf, $groupOf, $setsOf, $plan): void {
+                    if (isset($decision['skip'])) {
+                        $c->add($section, FanaticallyComparison::EXPECTED, $fnGroupOf((int) ($mem['listing_id'] ?? 0)), $decision['skip']['label'], match ($decision['skip']['reason']) {
+                            'No email address'     => 'Not in Luster: it has no email address, and every Luster member needs one.',
+                            'Listing not imported' => "Not in Luster: its listing isn't in Luster (see Listings).",
+                            default                => "Not in Luster: {$decision['skip']['reason']}.",
+                        });
+                        return;
+                    }
+                    $sets = $setsOf($decision['table']);
+                    if (!$plan->matcher->hasIn($sets['all'], $decision['listing'], $decision['email'])) {
+                        $plan->matcher->addIn($sets['all'], $decision['listing'], $decision['email']);
+                    } elseif (!$plan->matcher->hasIn($sets['twice'], $decision['listing'], $decision['email'])) {
+                        $plan->matcher->addIn($sets['twice'], $decision['listing'], $decision['email']);
+                        $c->add($section, FanaticallyComparison::EXPECTED, $groupOf($decision['listing']), $decision['email'],
+                            'In Fanatically more than once (the same address, or two listings that came over as one): the import made it one member in Luster.');
+                    }
+                });
+
+                // Then each member against its Luster row. A repeated address is one member,
+                // with what Run leaves it: Skip keeps the first one's values, so they're read in
+                // id order and only its first row counts; Overwrite writes each in turn, so they're
+                // read from the last id back and each part counts from the last row that has it.
+                $everyMember(function (array $mem, array $decision) use ($c, $section, $groupOf, $setsOf, $lookUp, $plan, $isOwned, $overwrite, &$dropped, &$repeated): void {
+                    if (isset($decision['skip'])) {
+                        return;
+                    }
+                    $table     = $decision['table'];
+                    $listingId = $decision['listing'];
+                    $email     = $decision['email'];
+                    $sets      = $setsOf($table);
+                    $twice     = $plan->matcher->hasIn($sets['twice'], $listingId, $email);
+                    $first     = !$plan->matcher->hasIn($sets['done'], $listingId, $email);
+                    if ($first) {
+                        $plan->matcher->addIn($sets['done'], $listingId, $email);
+                    }
+
+                    $row = $lookUp($table, $email);
+                    if ($row === false) {
+                        if ($first) {
+                            $c->add($section, FanaticallyComparison::CHECK, $groupOf($listingId), $email, 'In Fanatically but not in Luster: it joined Fanatically after the import, or it was removed in Luster since.');
+                        }
+                        return;
+                    }
+                    $dropped[$listingId] = ($dropped[$listingId] ?? 0) + $decision['dropped'];
+
+                    if (!$twice) {
+                        self::compareMemberRow($c, $section, $groupOf($listingId), $email, (array) $decision['update'], $row, $isOwned);
+                        return;
+                    }
+                    if (!$first && !$overwrite) {
+                        return; // Skip: only its first row counts
+                    }
+                    // Luster's own spelling, whatever its email column is called.
+                    $key = $table . "\0" . $listingId . "\0" . (string) (array_change_key_case($row, CASE_LOWER)['email'] ?? '');
+                    $repeated[$key] ??= ['listing' => $listingId, 'email' => $email, 'decided' => [], 'differ' => []];
+                    $writes = array_diff_key((array) $decision['update'], $repeated[$key]['decided']);
+                    foreach (array_keys($writes) as $column) {
+                        $repeated[$key]['decided'][$column] = true;
+                    }
+                    foreach (self::memberDifferences($writes, $row, $isOwned) as $part) {
+                        $repeated[$key]['differ'][$part] = true;
+                    }
+                }, $overwrite);
+
+                foreach ($repeated as $member) {
+                    $differ = array_keys($member['differ']);
+                    if ($differ === []) {
+                        $c->matched($section);
+                        continue;
+                    }
+                    $c->add($section, FanaticallyComparison::UNKNOWN, $groupOf($member['listing']), $member['email'],
+                        'Its ' . implode(', ', $differ) . ' ' . (count($differ) > 1 ? 'differ' : 'differs')
+                        . '. It was changed in Fanatically or in Luster since the import: check which is right.');
+                }
+
+                // Every Luster member nobody in Fanatically has.
+                $tables = []; // Luster listing => its member table
+                foreach ($plan->listingIdMap as $srcId => $lusterId) {
+                    $storage = $plan->memberStorage[$srcId] ?? null;
+                    if ($storage !== null && $storage['usable']) {
+                        $tables[$lusterId] ??= (string) $storage['table'];
+                    }
+                }
+                foreach ($tables as $lusterId => $table) {
+                    $all  = $setsOf($table)['all'];
+                    $rows = $target->query("SELECT email FROM `{$table}`");
+                    if ($rows === false) {
+                        throw new ImportFailure("Luster couldn't read {$table}.");
+                    }
+                    foreach ($rows->fetchAll(PDO::FETCH_COLUMN) as $email) {
+                        if (!$plan->matcher->hasIn($all, $lusterId, (string) $email)) {
+                            $c->add($section, FanaticallyComparison::UNKNOWN, $groupOf($lusterId), (string) $email, 'In Luster but not in Fanatically: added in Luster, or removed from Fanatically since.');
+                        }
+                    }
+                }
+            } catch (\Throwable $e) {
+                $c->unread($section, "Luster couldn't compare the members: " . ImportError::detail($e));
+                $c->unread('queued', "Luster couldn't compare the members, which the queued updates go with.");
+                return;
+            }
+
+            foreach ($dropped as $lusterId => $count) {
+                if ($count > 0) {
+                    $c->add($section, FanaticallyComparison::EXPECTED, $groupOf($lusterId), 'Field answers',
+                        "{$count} answer(s) in Fanatically are to fields this Luster listing doesn't have, so the import left them out (a listing that was already in Luster keeps its own fields under Skip).");
+                }
+            }
+
+            $this->compareQueued($source, $target, $p, $caps, $isOwned, $plan, $groupOf, $c);
+        } finally {
+            $plan->close();
+        }
+    }
+
+    /** One member's Luster row against what the import writes for it: agrees, or which parts differ. */
+    private static function compareMemberRow(FanaticallyComparison $c, string $section, string $group, string $email, array $writes, array $row, bool $isOwned): void
+    {
+        $differ = self::memberDifferences($writes, $row, $isOwned);
+        if ($differ === []) {
+            $c->matched($section);
+            return;
+        }
+        $c->add($section, FanaticallyComparison::UNKNOWN, $group, $email,
+            'Its ' . implode(', ', $differ) . ' ' . (count($differ) > 1 ? 'differ' : 'differs')
+            . '. It was changed in Fanatically or in Luster since the import: check which is right.');
+    }
+
+    /**
+     * Which of the compared values differ between what the import writes for a member
+     * ($update, memberDecision()'s, as Overwrite writes it) and their Luster row, by
+     * name: approval, name, website, country, and each field ("the answer to 'colour'").
+     * The password, the joined date and the last-updated time are never compared.
+     *
+     * @param array<string, mixed> $update
+     * @param array<string, mixed> $row
+     * @return list<string>
+     */
+    private static function memberDifferences(array $update, array $row, bool $isOwned): array
+    {
+        $row    = array_change_key_case($row, CASE_LOWER);
+        $words  = ['name' => 'name', 'url' => 'website', 'country' => 'country', 'pending' => 'approval', 'approved' => 'approval'];
+        $differ = [];
+        foreach ($update as $column => $value) {
+            $column = (string) $column;
+            if (in_array($column, ['password', 'added', 'updated'], true) || !array_key_exists(strtolower($column), $row)) {
+                continue;
+            }
+            if ((string) $value === (string) ($row[strtolower($column)] ?? '')) {
+                continue;
+            }
+            $differ[] = $words[$column] ?? "answer to '" . (!$isOwned && str_starts_with($column, 'additional_') ? substr($column, 11) : $column) . "'";
+        }
+
+        return array_values(array_unique($differ));
+    }
+
+    /**
+     * Compare's Queued updates: every member's request in Fanatically (pending_update),
+     * made what the import queues (queuedChanges(), the fingerprint it keeps), against
+     * Luster's queued request for this site (by its import_ref) and the import's history
+     * of what it queued. A request still waiting as the history has it agrees; one Luster
+     * approved or rejected since is expected; one changed on either side since is unknown.
+     * Then every request Luster has for this site that Fanatically doesn't any more.
+     * Fanatically's requests are read by id in pages, and Luster's one at a time, so their
+     * answers are never all in memory.
+     *
+     * @param array<string, bool>      $caps
+     * @param \Closure(int): string    $groupOf a Luster listing's group label
+     */
+    private function compareQueued(PDO $source, PDO $target, string $p, array $caps, bool $isOwned, FanaticallyRunPlan $plan, \Closure $groupOf, FanaticallyComparison $c): void
+    {
+        $section = 'queued';
+        try {
+            if (!$this->tableHasColumn($target, 'lstr_pending_updates', 'import_ref', true)) {
+                throw new ImportFailure(self::QUEUE_NEEDS_MIGRATION);
+            }
+            $ours = $target->prepare('SELECT fanlisting_id, member_email, changes FROM lstr_pending_updates WHERE import_ref = :ref');
+            $others = $target->prepare(
+                'SELECT COUNT(*) FROM lstr_pending_updates WHERE fanlisting_id = :fid AND member_email = :email AND (import_ref IS NULL OR import_ref <> :ref)'
+            );
+            if ($ours === false || $others === false) {
+                throw new ImportFailure("the database didn't answer");
+            }
+            $records = new ImportRecordRepo($target);
+        } catch (\Throwable $e) {
+            $c->unread($section, "Luster couldn't read the queued updates: " . ImportError::detail($e));
+            return;
+        }
+
+        $c->compared($section);
+        $seen = []; // the import_refs of Fanatically's requests (short strings, never the answers)
+        try {
+            $lastId = 0;
+            while ($caps['has_pending_update']) {
+                $st = $source->prepare(
+                    "SELECT id, listing_id, email, pending_update FROM `{$p}members`
+                      WHERE pending_update IS NOT NULL AND pending_update != '' AND id > :after ORDER BY id ASC LIMIT :limit"
+                );
+                $st->bindValue(':after', $lastId, PDO::PARAM_INT);
+                $st->bindValue(':limit', self::CHUNK, PDO::PARAM_INT);
+                $st->execute();
+                $page = $st->fetchAll(PDO::FETCH_ASSOC);
+                if ($page === []) {
+                    break;
+                }
+                $lastId = (int) $page[array_key_last($page)]['id'];
+
+                foreach ($page as $mem) {
+                    $this->compareOneRequest($mem, $isOwned, $plan, $groupOf, $records, $ours, $others, $seen, $c);
+                }
+                if (count($page) < self::CHUNK) {
+                    break;
+                }
+            }
+
+            // Every request Luster has for this site that Fanatically doesn't any more.
+            $prefix = FanaticallySourceKey::refSource($this->knownSourceKey()) . ':';
+            $st     = $target->prepare('SELECT fanlisting_id, member_email, import_ref FROM lstr_pending_updates WHERE SUBSTR(import_ref, 1, :n) = :prefix');
+            if ($st === false || !$st->execute(['n' => strlen($prefix), 'prefix' => $prefix])) {
+                throw new ImportFailure("the database didn't answer");
+            }
+            foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $row) {
+                if (!isset($seen[(string) $row['import_ref']])) {
+                    $c->add($section, FanaticallyComparison::UNKNOWN, $groupOf((int) $row['fanlisting_id']), strtolower(trim((string) $row['member_email'])),
+                        'Waiting in Luster but not in Fanatically any more: approved or rejected in Fanatically, or the member removed there, since.');
+                }
+            }
+        } catch (\Throwable $e) {
+            $c->unread($section, "Luster couldn't compare the queued updates: " . ImportError::detail($e));
+        }
+    }
+
+    /**
+     * One Fanatically request for compareQueued(), in runPendingUpdates()' order.
+     *
+     * @param array<string, mixed> $mem   its {p}members row (id, listing_id, email, pending_update)
+     * @param array<string, true>  $seen  the import_refs seen so far, added to
+     */
+    private function compareOneRequest(
+        array $mem, bool $isOwned, FanaticallyRunPlan $plan, \Closure $groupOf, ImportRecordRepo $records,
+        \PDOStatement $ours, \PDOStatement $others, array &$seen, FanaticallyComparison $c
+    ): void {
+        $section    = 'queued';
+        $memberId   = (int) ($mem['id'] ?? 0);
+        $email      = strtolower(trim((string) ($mem['email'] ?? '')));
+        $label      = $email !== '' ? $email : "Member #{$memberId}";
+        $srcListing = (int) ($mem['listing_id'] ?? 0);
+        $listingId  = $plan->listingIdMap[$srcListing] ?? null;
+        $storage    = $plan->memberStorage[$srcListing] ?? null;
+        $group      = $listingId !== null ? $groupOf($listingId) : '';
+
+        $why = match (true) {
+            $listingId === null                       => "Not queued in Luster: the member's listing isn't in Luster (see Listings).",
+            $storage === null || !$storage['usable']  => 'Not queued in Luster: ' . rtrim((string) ($storage['reason'] ?? 'the listing has no member table'), '.') . '.',
+            $memberId <= 0                            => "Not queued in Luster: it has no member ID in Fanatically, so Luster can't keep track of it.",
+            $email === ''                             => 'Not queued in Luster: the member has no email address.',
+            default                                   => null,
+        };
+        if ($why !== null) {
+            $c->add($section, FanaticallyComparison::EXPECTED, $group, $label, $why);
+            return;
+        }
+
+        [$changes, $empty] = $this->queuedChanges((string) $mem['pending_update'], $storage, $isOwned);
+        if ($changes === null) {
+            $c->add($section, FanaticallyComparison::EXPECTED, $group, $label, match ($empty) {
+                'password'   => 'Not queued in Luster: it only changes a password, and Luster never queues one.',
+                'unreadable' => "Not queued in Luster: Fanatically's request can't be read.",
+                default      => 'Not queued in Luster: it asks for nothing Luster keeps.',
+            });
+            return;
+        }
+
+        $ref        = FanaticallySourceKey::requestRef($this->knownSourceKey(), $memberId);
+        $seen[$ref] = true;
+        $wanted     = self::requestFingerprint((int) $listingId, $email, (string) json_encode($changes, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+        $last       = $records->find($this->listingRefSource(), ImportRecordRepo::QUEUED_UPDATE, (string) $memberId)['fingerprint'] ?? null;
+
+        $ours->execute(['ref' => $ref]);
+        $mine = $ours->fetch(PDO::FETCH_ASSOC);
+        $ours->closeCursor();
+        // Luster's own request as it is now: its listing, address and changes, the way the
+        // history's fingerprint was made.
+        $mineNow = $mine === false ? null : self::requestFingerprint((int) $mine['fanlisting_id'], (string) $mine['member_email'], (string) $mine['changes']);
+
+        if ($last !== null && hash_equals((string) $last, $wanted)) {
+            if ($mineNow === null) {
+                $c->add($section, FanaticallyComparison::EXPECTED, $group, $label, 'Approved or rejected in Luster already, so it isn\'t waiting there.');
+            } elseif (hash_equals((string) $last, $mineNow)) {
+                $c->matched($section);
+            } else {
+                $c->add($section, FanaticallyComparison::UNKNOWN, $group, $label, "Luster's queued request was changed in Luster since the import (its changes, address or listing). Check which is right.");
+            }
+            return;
+        }
+        if ($mineNow !== null) {
+            $c->add($section, FanaticallyComparison::UNKNOWN, $group, $label, "Luster's queued request isn't the one in Fanatically. It was changed in Fanatically or in Luster since the import: check which is right.");
+            return;
+        }
+        $others->execute(['fid' => $listingId, 'email' => $email, 'ref' => $ref]);
+        $waiting = (int) $others->fetchColumn();
+        $others->closeCursor();
+        $c->add($section, $waiting > 0 ? FanaticallyComparison::EXPECTED : FanaticallyComparison::CHECK, $group, $label, $waiting > 0
+            ? "Another request for this member was waiting in Luster, so the import didn't queue this one."
+            : 'In Fanatically but not waiting in Luster: it was made after the import, or Luster\'s was removed since.');
     }
 
     /** A Fanatically listing as Compare names it: its title and number. */
@@ -4163,6 +4613,28 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
      * @return list<array<string,mixed>>
      * @throws \Throwable If it can't be read.
      */
+    /**
+     * sourcePage() from the other end: the page of rows up to $upTo below $beforeId (all
+     * up to $upTo on the first page), highest id first. Compare reads members this way
+     * to find what Overwrite leaves a repeated address (the last row's values).
+     *
+     * @return list<array<string,mixed>>
+     */
+    private static function sourcePageBack(PDO $source, string $table, ?int $beforeId, int $upTo): array
+    {
+        if ($beforeId === null) {
+            $st = $source->prepare("SELECT * FROM `{$table}` WHERE id <= :upTo ORDER BY id DESC LIMIT :limit");
+        } else {
+            $st = $source->prepare("SELECT * FROM `{$table}` WHERE id < :before AND id <= :upTo ORDER BY id DESC LIMIT :limit");
+            $st->bindValue(':before', $beforeId, PDO::PARAM_INT);
+        }
+        $st->bindValue(':upTo',  $upTo,       PDO::PARAM_INT);
+        $st->bindValue(':limit', self::CHUNK, PDO::PARAM_INT);
+        $st->execute();
+
+        return $st->fetchAll(PDO::FETCH_ASSOC);
+    }
+
     private static function sourcePage(PDO $source, string $table, ?int $afterId, int $upTo): array
     {
         if ($afterId === null) {
