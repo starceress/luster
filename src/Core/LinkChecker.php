@@ -31,6 +31,11 @@ namespace Luster\Core;
  * each fetch waits no longer than the time left, and a backlink search that
  * runs out of time says OUT_OF_TIME rather than 'missing'. The automatic link
  * check uses this so one slow site can't use up its whole request.
+ *
+ * A page that stalls partway (it sends part of itself, then nothing until the
+ * usual TIMEOUT runs out) isn't the whole page either, deadline or not. A
+ * backlink in the part that arrived still counts as found; otherwise the search
+ * says 'unchecked', never 'missing', and safeGet() gives null.
  */
 final class LinkChecker
 {
@@ -45,6 +50,9 @@ final class LinkChecker
      * passes a deadline can get it.
      */
     public const OUT_OF_TIME = 'out_of_time';
+
+    /** reciprocalOnPage()'s "the page stalled partway, no back-link in the part that came". Never returned publicly. */
+    private const STALLED = 'stalled';
 
     /**
      * Tests only: a stand-in for the curl transfer at the very end of
@@ -158,11 +166,24 @@ final class LinkChecker
      * Returns:
      *   'found'       — back-link detected in the response body
      *   'missing'     — fetch succeeded but no back-link found
-     *   'unchecked'   — fetch failed or host is private (result indeterminate)
+     *   'unchecked'   — fetch failed or host is private (result indeterminate), or
+     *                   the page stalled partway before a back-link turned up
      *   OUT_OF_TIME   — only with a $deadline: it stopped the page being read to
      *                   the end (or at all) before a back-link turned up
      */
     public static function checkReciprocal(string $affiliateUrl, string $ownerUrl, ?float $deadline = null): string
+    {
+        $result = self::reciprocalOnPage($affiliateUrl, $ownerUrl, $deadline);
+
+        return $result === self::STALLED ? 'unchecked' : $result;
+    }
+
+    /**
+     * checkReciprocal()'s search of one page and its redirects, which can also say
+     * STALLED: the page stalled partway and the part that arrived had no back-link.
+     * checkReciprocalDeep() keeps looking elsewhere then, but can't call it missing.
+     */
+    private static function reciprocalOnPage(string $affiliateUrl, string $ownerUrl, ?float $deadline): string
     {
         $needle = UrlNormalizer::normalizeUrlForSearch($ownerUrl);
         if ($needle === '') {
@@ -181,7 +202,7 @@ final class LinkChecker
                 return 'unchecked';
             }
 
-            [$code, $body, $location, $outOfTime] = self::singleGet($url, $deadline);
+            [$code, $body, $location, $outOfTime, $stalled] = self::singleGet($url, $deadline);
 
             // The part of a page that did arrive still counts when it has the back-link.
             if ($code >= 200 && $code < 300 && $body !== '' && stripos($body, $needle) !== false) {
@@ -198,8 +219,9 @@ final class LinkChecker
                 return 'unchecked';
             }
 
+            // A page that stalled partway wasn't read to the end either.
             if ($code >= 200 && $code < 300) {
-                return 'missing';
+                return $stalled ? self::STALLED : 'missing';
             }
 
             if ($code >= 300 && $code < 400) {
@@ -244,13 +266,18 @@ final class LinkChecker
      * different thing: reaching them means the search finished without a
      * match, so the answer is still 'missing', as it is without a deadline.
      *
+     * A page that stalled partway (the homepage, a sub-path or a crawl page) keeps
+     * the search going, since the back-link may be elsewhere, but if it isn't
+     * found the answer is 'unchecked', not 'missing': that page wasn't read to the end.
+     *
      * Returns 'found', 'missing', or 'unchecked' (same contract as checkReciprocal),
      * or OUT_OF_TIME when a $deadline passed first.
      */
     public static function checkReciprocalDeep(string $affiliateUrl, string $ownerUrl, ?float $deadline = null): string
     {
-        $result = self::checkReciprocal($affiliateUrl, $ownerUrl, $deadline);
-        if ($result !== 'missing') {
+        $result = self::reciprocalOnPage($affiliateUrl, $ownerUrl, $deadline);
+        $stalled = $result === self::STALLED;
+        if ($result !== 'missing' && !$stalled) {
             return $result;
         }
 
@@ -258,12 +285,12 @@ final class LinkChecker
         $host   = parse_url($affiliateUrl, PHP_URL_HOST);
 
         if (!is_string($host) || $host === '' || !in_array($scheme, ['http', 'https'], true)) {
-            return 'missing';
+            return $stalled ? 'unchecked' : 'missing';
         }
 
         // Reject if the URL embeds credentials — don't pass user:pass to sub-paths.
         if (parse_url($affiliateUrl, PHP_URL_USER) !== null) {
-            return 'missing';
+            return $stalled ? 'unchecked' : 'missing';
         }
 
         // The host check below looks the host up again, and a DNS lookup has
@@ -278,10 +305,11 @@ final class LinkChecker
 
         foreach (self::RECIPROCAL_SUB_PATHS as $path) {
             $candidate = $scheme . '://' . $host . $path;
-            $subResult = self::checkReciprocal($candidate, $ownerUrl, $deadline);
+            $subResult = self::reciprocalOnPage($candidate, $ownerUrl, $deadline);
             if ($subResult === 'found' || $subResult === self::OUT_OF_TIME) {
                 return $subResult;
             }
+            $stalled = $stalled || $subResult === self::STALLED;
         }
 
         $needle = UrlNormalizer::normalizeUrlForSearch($ownerUrl);
@@ -302,7 +330,7 @@ final class LinkChecker
             $current = array_shift($queue);
             $budget--;
 
-            [$body, $outOfTime] = self::fetchFollowingRedirects($current, $deadline);
+            [$body, $outOfTime, $pageStalled] = self::fetchFollowingRedirects($current, $deadline);
 
             // The homepage itself was already covered by checkReciprocal() above.
             if ($body !== null && $current !== $affiliateUrl && stripos($body, $needle) !== false) {
@@ -312,6 +340,9 @@ final class LinkChecker
             if ($outOfTime) {
                 return self::OUT_OF_TIME;
             }
+
+            // The part that arrived still leads on to other pages.
+            $stalled = $stalled || $pageStalled;
 
             if ($body === null) {
                 continue;
@@ -341,7 +372,7 @@ final class LinkChecker
             }
         }
 
-        return 'missing';
+        return $stalled ? 'unchecked' : 'missing';
     }
 
     /**
@@ -619,47 +650,48 @@ final class LinkChecker
      * Uses the same NetworkAddressGuard-validated, 256 KB-capped transport as
      * check() and checkReciprocal(). Safe for fetching TFL/TAFL category pages.
      *
-     * With a $deadline, it also returns null when the deadline stopped the
-     * fetch, since a page cut short isn't the whole page.
+     * It also returns null when the deadline stopped the fetch, or the page
+     * stalled partway, since a page cut short isn't the whole page.
      */
     public static function safeGet(string $url, ?float $deadline = null): ?string
     {
-        [$body, $outOfTime] = self::fetchFollowingRedirects($url, $deadline);
+        [$body, $outOfTime, $stalled] = self::fetchFollowingRedirects($url, $deadline);
 
-        return $outOfTime ? null : $body;
+        return $outOfTime || $stalled ? null : $body;
     }
 
     /**
-     * What safeGet() does, plus whether the deadline stopped it. The body is
-     * a 2xx page's body, or null; when the deadline stopped a 2xx page partway,
-     * it's the part that arrived, so a caller can still find a back-link in it.
+     * What safeGet() does, plus whether the deadline stopped it and whether the
+     * page stalled partway. The body is a 2xx page's body, or null; when the
+     * deadline stopped a 2xx page partway, or it stalled, it's the part that
+     * arrived, so a caller can still find a back-link in it.
      *
-     * @return array{0: ?string, 1: bool}  [body, out_of_time]
+     * @return array{0: ?string, 1: bool, 2: bool}  [body, out_of_time, stalled]
      */
     private static function fetchFollowingRedirects(string $url, ?float $deadline): array
     {
         for ($hop = 0; $hop <= self::MAX_HOPS; $hop++) {
             if (self::deadlinePassed($deadline)) {
-                return [null, true];
+                return [null, true, false];
             }
 
             $host = parse_url($url, PHP_URL_HOST);
             if (!is_string($host) || $host === '' || NetworkAddressGuard::validatePublicHost($host) !== null) {
-                return [null, false];
+                return [null, false, false];
             }
 
-            [$code, $body, $location, $outOfTime] = self::singleGet($url, $deadline);
+            [$code, $body, $location, $outOfTime, $stalled] = self::singleGet($url, $deadline);
 
             if ($code >= 200 && $code < 300) {
-                return [$body, $outOfTime];
+                return [$body, $outOfTime, $stalled];
             }
 
             if ($outOfTime) {
-                return [null, true];
+                return [null, true, false];
             }
 
             if ($code === 0) {
-                return [null, false];
+                return [null, false, false];
             }
 
             if ($code >= 300 && $code < 400 && $location !== null) {
@@ -667,10 +699,10 @@ final class LinkChecker
                 continue;
             }
 
-            return [null, false];
+            return [null, false, false];
         }
 
-        return [null, false];
+        return [null, false, false];
     }
 
     // -----------------------------------------------------------------------
@@ -752,37 +784,38 @@ final class LinkChecker
      * transfer ran out of the time left that it was given. That's decided
      * here, from what happened, never guessed later from the clock. A site
      * that uses up a full TIMEOUT is just slow, with or without a deadline,
-     * so that isn't out of time.
+     * so that isn't out of time: it's the fifth value, stalled, when a page
+     * had started to arrive (the part that did is the body).
      *
-     * @return array{int, string, ?string, bool}  [http_code, body, location_header_value, out_of_time]
+     * @return array{int, string, ?string, bool, bool}  [http_code, body, location_header_value, out_of_time, stalled]
      */
     private static function singleGet(string $url, ?float $deadline = null): array
     {
         if (self::deadlinePassed($deadline)) {
-            return [0, '', null, true];
+            return [0, '', null, true, false];
         }
 
         $host = parse_url($url, PHP_URL_HOST);
         if (!is_string($host) || $host === '') {
-            return [0, '', null, false];
+            return [0, '', null, false, false];
         }
 
         $result = NetworkAddressGuard::validateAndResolve($host);
         if ($result['error'] !== null || $result['ips'] === []) {
-            return [0, '', null, false];
+            return [0, '', null, false, false];
         }
 
         // After the lookup, so a slow DNS answer counts against the time left.
         [$timeoutMs, $setByDeadline] = self::transferTimeout($deadline);
         if ($timeoutMs === 0) {
-            return [0, '', null, true];
+            return [0, '', null, true, false];
         }
 
         [$code, $body, $location, $timedOut] = self::$testTransfer !== null
             ? (self::$testTransfer)($url, $result['ips'], $timeoutMs)
             : self::curlTransfer($url, $host, $result['ips'], $timeoutMs);
 
-        return [$code, $body, $location, $timedOut && $setByDeadline];
+        return [$code, $body, $location, $timedOut && $setByDeadline, $timedOut && !$setByDeadline && $code !== 0];
     }
 
     /**

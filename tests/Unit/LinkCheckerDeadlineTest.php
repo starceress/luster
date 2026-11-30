@@ -296,16 +296,73 @@ final class LinkCheckerDeadlineTest extends TestCase
 
     /**
      * Only a timeout the deadline set makes a fetch out of time. A page that
-     * stalls for the usual full 10 seconds is the site being slow: it's read the
-     * way it always has been, deadline or not, the same as on the page.
+     * stalls for the usual full 10 seconds is the site being slow, deadline or
+     * not, and the page wasn't read to the end, so it's unchecked, never missing.
      */
-    public function testAStallThatUsesTheUsualTenSecondsIsNotOutOfTime(): void
+    public function testAStallThatUsesTheUsualTenSecondsIsUncheckedNotOutOfTime(): void
     {
         $this->stalling(self::HOME, '<p>Our affiliates:</p>');
 
-        self::assertSame('missing', LinkChecker::checkReciprocal(self::HOME, self::OWNER, $this->clock + 60.0));
-        self::assertSame('missing', LinkChecker::checkReciprocal(self::HOME, self::OWNER));
+        self::assertSame('unchecked', LinkChecker::checkReciprocal(self::HOME, self::OWNER, $this->clock + 60.0));
+        self::assertSame('unchecked', LinkChecker::checkReciprocal(self::HOME, self::OWNER));
         self::assertSame([10000, 10000], array_column($this->transfers, 'timeout'));
+    }
+
+    // -----------------------------------------------------------------------
+    // A page that stalls for the usual ten seconds, everywhere
+    // -----------------------------------------------------------------------
+
+    public function testSafeGetGivesNothingForAStalledPage(): void
+    {
+        $this->stalling(self::HOME, '<p>Our affiliates:</p>');
+        $this->page('https://fan.test/whole.php', '<p>All of it.</p>');
+
+        self::assertNull(LinkChecker::safeGet(self::HOME));
+        self::assertSame('<p>All of it.</p>', LinkChecker::safeGet('https://fan.test/whole.php'));
+    }
+
+    public function testTheDeepSearchKeepsLookingPastAStalledHomePage(): void
+    {
+        $this->stalling(self::HOME, '<p>Welcome</p>');
+        $this->page('https://fan.test/links/', self::BACKLINK);
+
+        self::assertSame('found', LinkChecker::checkReciprocalDeep(self::HOME, self::OWNER));
+    }
+
+    public function testTheDeepSearchSaysUncheckedWhenTheHomePageStalledAndNothingElseHasIt(): void
+    {
+        $this->stalling(self::HOME, '<p>Welcome</p>');
+        foreach (['fanlistings/', 'affiliates/', 'links/'] as $path) {
+            $this->page(self::HOME . $path, '<p>Nothing here.</p>');
+        }
+
+        self::assertSame('unchecked', LinkChecker::checkReciprocalDeep(self::HOME, self::OWNER));
+    }
+
+    public function testTheDeepSearchSaysUncheckedWhenAUsualPageStalled(): void
+    {
+        $this->page(self::HOME, '<p>Welcome</p>');
+        $this->stalling('https://fan.test/affiliates/', '<p>Our affiliates:</p>');
+
+        self::assertSame('unchecked', LinkChecker::checkReciprocalDeep(self::HOME, self::OWNER));
+    }
+
+    public function testTheDeepSearchSaysUncheckedWhenACrawlPageStalled(): void
+    {
+        $this->crawlSite(0.5);
+        $this->stalling('https://fan.test/aff2.php', '<p>Our affiliates:</p>');
+
+        self::assertSame('unchecked', LinkChecker::checkReciprocalDeep(self::HOME, self::OWNER));
+    }
+
+    public function testWithNoStallTheDeepSearchStillSaysMissing(): void
+    {
+        $this->page(self::HOME, '<p>Welcome</p>');
+        foreach (['fanlistings/', 'affiliates/', 'links/'] as $path) {
+            $this->page(self::HOME . $path, '<p>Nothing here.</p>');
+        }
+
+        self::assertSame('missing', LinkChecker::checkReciprocalDeep(self::HOME, self::OWNER));
     }
 
     // -----------------------------------------------------------------------
