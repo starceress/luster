@@ -277,13 +277,21 @@
   margin-top: 0.75em;
 }
 
+/* Submit, Clear and the other form buttons look like the affiliate and code
+   donation toggle buttons below: a thin border in the text colour. */
 .fl-submit,
-.fl-btn {
-  --fl: ; /* Intentionally empty - inherit button styles from host */
-}
-
+.fl-btn,
 .fl-btn-secondary {
-  --fl: ; /* Secondary ghost button variant - host can style */
+  cursor: pointer;
+  background: none;
+  font: inherit;
+  color: inherit;
+  appearance: none;
+  -webkit-appearance: none;
+  padding: 0.4em 1em;
+  border: 1px solid currentColor;
+  border-radius: var(--fl-radius, 3px);
+  text-decoration: none;
 }
 
 /* ------------------------------------------------------------------------
