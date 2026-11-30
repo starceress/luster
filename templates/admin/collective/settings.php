@@ -130,8 +130,8 @@ $_affiliateOn = ($site_settings['collective_affiliate_apply_enabled'] ?? '1') ==
         <div>
           <input id="s-form-url-codes-submit" type="text" name="collective_form_url_codes_submit" class="form" maxlength="200"
                  value="<?= View::e($site_settings['collective_form_url_codes_submit'] ?? '') ?>"
-                 placeholder="codes-submit.php">
-          <p class="form-hint">The public page on your site where visitors can donate codes to your collective. Leave blank to use <code>codes-submit.php</code> under your Website Public URL.</p>
+                 placeholder="codes.php">
+          <p class="form-hint">The public page on your site where visitors can donate codes to your collective. Leave blank to use <code>codes.php</code> under your Website Public URL.</p>
         </div>
       </div>
     </div>
@@ -154,14 +154,14 @@ $_affiliateOn = ($site_settings['collective_affiliate_apply_enabled'] ?? '1') ==
     <?php if ($kim_installed ?? false): ?>
     <div class="card-body" id="collective-kim-urls">
       <div class="section-label">KIM Page URLs</div>
-      <p>The public pages on your site hosting the respective KIM pages and forms. Leave blank to use the defaults (<code>kim.php</code>, <code>kim-update.php</code>, <code>kim-reset.php</code>, <code>kim-list.php</code>) under your Website Public URL.</p>
+      <p>The public pages on your site hosting the respective KIM pages and forms. Leave blank to use the defaults (<code>kim-join.php</code>, <code>kim-update.php</code>, <code>kim-reset.php</code>, <code>kim.php</code>) under your Website Public URL.</p>
 
       <div class="field-row">
         <label class="field-label" for="s-kim-url-signup">Sign Up Page</label>
         <div>
           <input id="s-kim-url-signup" type="text" name="kim_url_signup" class="form" maxlength="500"
                  value="<?= View::e($site_settings['kim_url_signup'] ?? '') ?>"
-                 placeholder="kim.php">
+                 placeholder="kim-join.php">
         </div>
       </div>
 
@@ -188,7 +188,7 @@ $_affiliateOn = ($site_settings['collective_affiliate_apply_enabled'] ?? '1') ==
         <div>
           <input id="s-kim-url-list" type="text" name="kim_url_list" class="form" maxlength="500"
                  value="<?= View::e($site_settings['kim_url_list'] ?? '') ?>"
-                 placeholder="kim-list.php">
+                 placeholder="kim.php">
         </div>
       </div>
     </div>

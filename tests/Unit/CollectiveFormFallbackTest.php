@@ -78,7 +78,7 @@ final class CollectiveFormFallbackTest extends TestCase
     {
         return [
             'Contact'        => ['collective_form_url_contact', 'contact.php'],
-            'Code Donations' => ['collective_form_url_codes_submit', 'codes-submit.php'],
+            'Code Donations' => ['collective_form_url_codes_submit', 'codes.php'],
             'Adoptions'      => ['collective_form_url_adopt', 'adopt.php'],
             'Affiliates'     => ['collective_form_url_affiliate_apply', 'affiliates.php'],
         ];

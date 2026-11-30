@@ -80,7 +80,7 @@ final class KimSignupController
         $embedReturnTo = (string) $session->get('lstr_embed_return_to', '');
         $siteUrl       = (string) $this->app->getConfig()->get('site_url', '');
         $fallbackUrl   = \Luster\Addons\Kim\KimPageLink::address(
-            (new SiteSettingsRepo($this->app->getDatabase()))->get('kim_url_signup') ?: 'kim.php',
+            (new SiteSettingsRepo($this->app->getDatabase()))->get('kim_url_signup') ?: 'kim-join.php',
             $siteUrl !== '' ? $siteUrl : $baseUrl,
         );
 

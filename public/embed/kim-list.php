@@ -116,8 +116,8 @@ $_lusterKimUrls      = $_lusterSiteSettings->getMany([
 $_lusterKimConfig  = $_lusterApp->getConfig();
 $_lusterKimSiteUrl = ((string) $_lusterKimConfig->get('site_url', '')) ?: (string) $_lusterKimConfig->get('app_url', '');
 
-$_lusterLinkSignup = $luster_kim_signup_url ?? KimPageLink::to($_lusterKimUrls['kim_url_signup'] ?? null, $_lusterKimSiteUrl, 'kim.php');
-$_lusterListBase   = $_lusterListBaseOverride ?? KimPageLink::to($_lusterKimUrls['kim_url_list'] ?? null, $_lusterKimSiteUrl, 'kim-list.php');
+$_lusterLinkSignup = $luster_kim_signup_url ?? KimPageLink::to($_lusterKimUrls['kim_url_signup'] ?? null, $_lusterKimSiteUrl, 'kim-join.php');
+$_lusterListBase   = $_lusterListBaseOverride ?? KimPageLink::to($_lusterKimUrls['kim_url_list'] ?? null, $_lusterKimSiteUrl, 'kim.php');
 
 // A listing's own list ("See all", the overview's links), and "Back to KIM List",
 // which leaves the listing (and the page number) out.

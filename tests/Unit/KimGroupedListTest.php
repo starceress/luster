@@ -97,7 +97,7 @@ final class KimGroupedListTest extends TestCase
             self::assertStringContainsString(sprintf('>Fan %02d<', $n), $html);
         }
         self::assertStringNotContainsString('>Fan 51<', $html, 'At most 50 a group');
-        self::assertStringContainsString('<a href="kim-list.php?id=3">See all 51</a>', $html);
+        self::assertStringContainsString('<a href="kim.php?id=3">See all 51</a>', $html);
         self::assertSame(1, substr_count($html, 'See all'), 'Only the capped group has one');
         self::assertStringContainsString('<a class="fl-kim-member-name" href="https://fan01.test/"', $html);
 
@@ -151,7 +151,7 @@ final class KimGroupedListTest extends TestCase
         ]);
 
         self::assertStringContainsString(
-            '<i>Fan 50</i><p class="fl-kim-more"><a href="kim-list.php?id=3">See all 51</a></p><h4>Group 02</h4>',
+            '<i>Fan 50</i><p class="fl-kim-more"><a href="kim.php?id=3">See all 51</a></p><h4>Group 02</h4>',
             $html,
             'At the end of the capped group',
         );
@@ -166,7 +166,7 @@ final class KimGroupedListTest extends TestCase
             self::list(self::GROUPED),
         ]);
 
-        self::assertStringContainsString('<a class="mine" href="kim-list.php?id=3">all 51</a>', $html);
+        self::assertStringContainsString('<a class="mine" href="kim.php?id=3">all 51</a>', $html);
         self::assertStringNotContainsString('fl-kim-more', $html);
         self::assertStringNotContainsString('fl-pagination-wrap', $html);
         self::assertSame(1, substr_count($html, 'class="fl-pagination-nav"'), 'Pagination once, where the template puts it');
@@ -213,9 +213,10 @@ final class KimGroupedListTest extends TestCase
             self::list(['luster_kim_subject_id' => 3], 'https://fans.test/kim.php?theme=dark&id=3'),
         ]);
 
-        self::assertStringContainsString('href="kim-list.php?id=3"', $overview);
+        self::assertStringContainsString('href="kim.php?id=3"', $overview);
+        self::assertStringContainsString('<a href="kim-join.php">Sign up</a>', $overview, 'with nothing saved, Sign Up is kim-join.php');
         self::assertStringContainsString('href="/kim.php?id=3&amp;page=2"', $subject);
-        self::assertStringContainsString('<a href="kim-list.php">&larr; Back to KIM List</a>', $subject);
+        self::assertStringContainsString('<a href="kim.php">&larr; Back to KIM List</a>', $subject);
     }
 
     /**
