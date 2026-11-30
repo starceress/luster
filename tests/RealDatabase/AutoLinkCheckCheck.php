@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Luster\Tests\RealDatabase;
 
 use Luster\Core\Database;
+use Luster\Repositories\AffiliateRepo;
 use Luster\Support\AutoLinkCheck;
 use Luster\Support\AutoLinkCheckState;
 use PDOException;
@@ -65,7 +66,7 @@ final class AutoLinkCheckCheck
             foreach (['no state row' => false, 'an idle state row' => 'idle 4 0 affiliates 0 - 0 0 0 0 0 0'] as $label => $start) {
                 self::startRace($report, $server, $site, $label, $start);
             }
-            self::staleCall($report, $server, $site, $added[0]);
+            self::staleCall($report, $server, $site);
             self::rowLock($report, $server, $site);
             self::arrivingWhileFinishing($report, $server, $site);
             self::failedFinish($report, $server, $site);
@@ -133,17 +134,27 @@ final class AutoLinkCheckCheck
      * has run out. B takes over on its own connection, finds the backlink, and
      * finishes. A then comes back with "missing": its save's claim changes no
      * row, the transaction rolls back, and B's "found" stays.
+     *
+     * The first affiliate is the one the run reaches first (approved, lowest id,
+     * AffiliateRepo::nextForAutoCheck()), not necessarily one this check added: in
+     * the full run, EverydayWorkCheck's affiliate comes before this check's two.
      */
-    private static function staleCall(Report $report, DatabaseServer $server, LusterSite $site, int $affiliateId): void
+    private static function staleCall(Report $report, DatabaseServer $server, LusterSite $site): void
     {
         self::remove($site, AutoLinkCheck::LAST_RUN_KEY);
         self::remove($site, AutoLinkCheck::STATE_KEY);
+
+        $first = (new AffiliateRepo($site->luster()))->nextForAutoCheck(0);
+        if ($first === null) {
+            throw new RuntimeException('No approved affiliate for the stale call to stall on.');
+        }
+        $affiliateId = $first->id;
         $site->pdo()->prepare("UPDATE lstr_affiliates SET reciprocal_status = 'unchecked' WHERE id = ?")->execute([$affiliateId]);
 
         $now     = time();
         $bReply  = null;
         $stalled = false;
-        $url     = (string) $site->value('SELECT url FROM lstr_affiliates WHERE id = ?', [$affiliateId]);
+        $url     = $first->url;
         [$a]     = self::hookedConnection($server, $site);
 
         $aReply = (new AutoLinkCheck(
