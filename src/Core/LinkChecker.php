@@ -163,6 +163,10 @@ final class LinkChecker
      * `https://www.example.com/path`, and `//example.com/path` all match
      * an $ownerUrl of `https://example.com/path`.
      *
+     * $alsoLookFor are more addresses that count as a back-link, matched the same
+     * way: a listing's affiliate may link to that listing's own page rather than
+     * to anywhere under $ownerUrl.
+     *
      * Returns:
      *   'found'       — back-link detected in the response body
      *   'missing'     — fetch succeeded but no back-link found
@@ -170,23 +174,65 @@ final class LinkChecker
      *                   the page stalled partway before a back-link turned up
      *   OUT_OF_TIME   — only with a $deadline: it stopped the page being read to
      *                   the end (or at all) before a back-link turned up
+     *
+     * @param list<string> $alsoLookFor
      */
-    public static function checkReciprocal(string $affiliateUrl, string $ownerUrl, ?float $deadline = null): string
+    public static function checkReciprocal(string $affiliateUrl, string $ownerUrl, ?float $deadline = null, array $alsoLookFor = []): string
     {
-        $result = self::reciprocalOnPage($affiliateUrl, $ownerUrl, $deadline);
+        $result = self::reciprocalOnPage($affiliateUrl, self::backlinkNeedles($ownerUrl, $alsoLookFor), $deadline);
 
         return $result === self::STALLED ? 'unchecked' : $result;
+    }
+
+    /**
+     * What a back-link search looks for in a page: $ownerUrl and each of
+     * $alsoLookFor, put in the form UrlNormalizer::normalizeUrlForSearch() gives
+     * (no scheme, no www.), with blanks and repeats left out. Each is trimmed first:
+     * an address of only spaces would otherwise be searched for as spaces, and match
+     * any page with indented HTML.
+     *
+     * @param list<string> $alsoLookFor
+     * @return list<string>
+     */
+    private static function backlinkNeedles(string $ownerUrl, array $alsoLookFor): array
+    {
+        $needles = [];
+        foreach ([$ownerUrl, ...$alsoLookFor] as $address) {
+            $needle = UrlNormalizer::normalizeUrlForSearch(trim((string) $address));
+            if ($needle !== '' && !in_array($needle, $needles, true)) {
+                $needles[] = $needle;
+            }
+        }
+
+        return $needles;
+    }
+
+    /**
+     * True when $body has any of the back-link addresses in it.
+     *
+     * @param list<string> $needles from backlinkNeedles()
+     */
+    private static function hasBacklink(string $body, array $needles): bool
+    {
+        foreach ($needles as $needle) {
+            if (stripos($body, $needle) !== false) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
      * checkReciprocal()'s search of one page and its redirects, which can also say
      * STALLED: the page stalled partway and the part that arrived had no back-link.
      * checkReciprocalDeep() keeps looking elsewhere then, but can't call it missing.
+     *
+     * @param list<string> $needles from backlinkNeedles()
      */
-    private static function reciprocalOnPage(string $affiliateUrl, string $ownerUrl, ?float $deadline): string
+    private static function reciprocalOnPage(string $affiliateUrl, array $needles, ?float $deadline): string
     {
-        $needle = UrlNormalizer::normalizeUrlForSearch($ownerUrl);
-        if ($needle === '') {
+        if ($needles === []) {
             return 'unchecked';
         }
 
@@ -205,7 +251,7 @@ final class LinkChecker
             [$code, $body, $location, $outOfTime, $stalled] = self::singleGet($url, $deadline);
 
             // The part of a page that did arrive still counts when it has the back-link.
-            if ($code >= 200 && $code < 300 && $body !== '' && stripos($body, $needle) !== false) {
+            if ($code >= 200 && $code < 300 && $body !== '' && self::hasBacklink($body, $needles)) {
                 return 'found';
             }
 
@@ -271,11 +317,15 @@ final class LinkChecker
      * found the answer is 'unchecked', not 'missing': that page wasn't read to the end.
      *
      * Returns 'found', 'missing', or 'unchecked' (same contract as checkReciprocal),
-     * or OUT_OF_TIME when a $deadline passed first.
+     * or OUT_OF_TIME when a $deadline passed first. $alsoLookFor is as for
+     * checkReciprocal(): every page searched counts any of the addresses.
+     *
+     * @param list<string> $alsoLookFor
      */
-    public static function checkReciprocalDeep(string $affiliateUrl, string $ownerUrl, ?float $deadline = null): string
+    public static function checkReciprocalDeep(string $affiliateUrl, string $ownerUrl, ?float $deadline = null, array $alsoLookFor = []): string
     {
-        $result = self::reciprocalOnPage($affiliateUrl, $ownerUrl, $deadline);
+        $needles = self::backlinkNeedles($ownerUrl, $alsoLookFor);
+        $result  = self::reciprocalOnPage($affiliateUrl, $needles, $deadline);
         $stalled = $result === self::STALLED;
         if ($result !== 'missing' && !$stalled) {
             return $result;
@@ -305,16 +355,11 @@ final class LinkChecker
 
         foreach (self::RECIPROCAL_SUB_PATHS as $path) {
             $candidate = $scheme . '://' . $host . $path;
-            $subResult = self::reciprocalOnPage($candidate, $ownerUrl, $deadline);
+            $subResult = self::reciprocalOnPage($candidate, $needles, $deadline);
             if ($subResult === 'found' || $subResult === self::OUT_OF_TIME) {
                 return $subResult;
             }
             $stalled = $stalled || $subResult === self::STALLED;
-        }
-
-        $needle = UrlNormalizer::normalizeUrlForSearch($ownerUrl);
-        if ($needle === '') {
-            return 'unchecked';
         }
 
         $visited       = [$affiliateUrl];
@@ -333,7 +378,7 @@ final class LinkChecker
             [$body, $outOfTime, $pageStalled] = self::fetchFollowingRedirects($current, $deadline);
 
             // The homepage itself was already covered by checkReciprocal() above.
-            if ($body !== null && $current !== $affiliateUrl && stripos($body, $needle) !== false) {
+            if ($body !== null && $current !== $affiliateUrl && self::hasBacklink($body, $needles)) {
                 return 'found';
             }
 

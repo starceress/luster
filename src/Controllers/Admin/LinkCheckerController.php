@@ -533,7 +533,9 @@ final class LinkCheckerController extends AdminController
 
         $reciprocalStatus = 'unchecked';
         if ($result['status'] !== 'dead') {
-            $reciprocalStatus = LinkChecker::checkReciprocalDeep($aff->url, $this->resolveReciprocalUrl());
+            // A listing's affiliate may link to that listing instead (ReciprocalUrl).
+            $listingAddresses = ReciprocalUrl::listingAddresses($aff->listingId, new ListingRepo($db, $this->app->getConfig()));
+            $reciprocalStatus = LinkChecker::checkReciprocalDeep($aff->url, $this->resolveReciprocalUrl(), null, $listingAddresses);
             $repo->updateReciprocalStatus($id, $reciprocalStatus);
         }
 

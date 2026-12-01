@@ -44,12 +44,11 @@ if ($expected === '' || !hash_equals($expected, $submitted)) {
 
 $force = isset($_GET['force']) && $_GET['force'] === '1';
 
-// The same address the Link Checker page looks for: the saved Reciprocal URL, or
-// else the Website Public URL.
-$ownerUrl = \Luster\Support\ReciprocalUrl::resolve($app->getConfig());
-
+// AutoLinkCheck::for() looks for the same addresses the Link Checker page does: the
+// saved Reciprocal URL (or else the Website Public URL), and for a listing's
+// affiliate that listing's own address too (ReciprocalUrl).
 try {
-    $result = (new \Luster\Support\AutoLinkCheck($db, $ownerUrl))->run($force);
+    $result = \Luster\Support\AutoLinkCheck::for($app)->run($force);
 } catch (\Throwable $e) {
     // Only reading the settings or taking the run can fail this far out; the
     // checks themselves report their errors in the reply.

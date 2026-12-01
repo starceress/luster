@@ -13,12 +13,14 @@ declare(strict_types=1);
 
 namespace Luster\Support;
 
+use Luster\Core\Application;
 use Luster\Core\Database;
 use Luster\Core\LinkChecker;
 use Luster\Repositories\ActivityRepo;
 use Luster\Repositories\AffiliateRepo;
 use Luster\Repositories\ErrorLogRepo;
 use Luster\Repositories\JoinedListingRepo;
+use Luster\Repositories\ListingRepo;
 use Luster\Repositories\SiteSettingsRepo;
 
 /**
@@ -78,8 +80,15 @@ final class AutoLinkCheck
     /** @var \Closure(string): array{status: string, redirect_url: ?string} the link check, LinkChecker::check() */
     private readonly \Closure $checkLink;
 
-    /** @var \Closure(string, string, float): string the backlink search, LinkChecker::checkReciprocalDeep() */
+    /**
+     * @var \Closure(string, string, float, list<string>): string the backlink search,
+     *      LinkChecker::checkReciprocalDeep(): the page, the Reciprocal URL, the deadline,
+     *      and the affiliate's other addresses (its listing's, from $listingAddresses)
+     */
     private readonly \Closure $checkBacklink;
+
+    /** @var \Closure(?int): list<string> an affiliate's listing's addresses, ReciprocalUrl::listingAddresses() */
+    private readonly \Closure $listingAddresses;
 
     /** @var \Closure(): int Unix time, for holds, the 30 days and the saved dates */
     private readonly \Closure $now;
@@ -88,11 +97,15 @@ final class AutoLinkCheck
     private readonly \Closure $clock;
 
     /**
+     * public/cron/link-check.php builds it with for(). Without $listingAddresses only
+     * the Reciprocal URL counts as a back-link.
+     *
      * @param string $ownerUrl the address to look for on affiliates' pages (ReciprocalUrl::resolve())
      * @param (\Closure(string): array{status: string, redirect_url: ?string})|null $checkLink
-     * @param (\Closure(string, string, float): string)|null $checkBacklink
+     * @param (\Closure(string, string, float, list<string>): string)|null $checkBacklink
      * @param (\Closure(): int)|null $now
      * @param (\Closure(): float)|null $clock
+     * @param (\Closure(?int): list<string>)|null $listingAddresses
      */
     public function __construct(
         private readonly Database $db,
@@ -101,6 +114,7 @@ final class AutoLinkCheck
         ?\Closure $checkBacklink = null,
         ?\Closure $now = null,
         ?\Closure $clock = null,
+        ?\Closure $listingAddresses = null,
     ) {
         $this->affiliates = new AffiliateRepo($db);
         $this->joined     = new JoinedListingRepo($db);
@@ -110,9 +124,27 @@ final class AutoLinkCheck
 
         $this->checkLink     = $checkLink ?? static fn (string $url): array => LinkChecker::check($url);
         $this->checkBacklink = $checkBacklink
-            ?? static fn (string $url, string $owner, float $deadline): string => LinkChecker::checkReciprocalDeep($url, $owner, $deadline);
+            ?? static fn (string $url, string $owner, float $deadline, array $also = []): string => LinkChecker::checkReciprocalDeep($url, $owner, $deadline, $also);
+        $this->listingAddresses = $listingAddresses ?? static fn (?int $listingId): array => [];
         $this->now   = $now ?? static fn (): int => time();
         $this->clock = $clock ?? static fn (): float => LinkChecker::now();
+    }
+
+    /**
+     * The real thing, as the Cron URL runs it: the Reciprocal URL the Link Checker page
+     * uses, and each listing affiliate's listing address too (ReciprocalUrl), so the two
+     * never look for different addresses.
+     */
+    public static function for(Application $app): self
+    {
+        $db       = $app->getDatabase();
+        $listings = new ListingRepo($db, $app->getConfig());
+
+        return new self(
+            $db,
+            ReciprocalUrl::resolve($app->getConfig()),
+            listingAddresses: static fn (?int $listingId): array => ReciprocalUrl::listingAddresses($listingId, $listings),
+        );
     }
 
     /**
@@ -249,21 +281,21 @@ final class AutoLinkCheck
      * The next record after the saved place: the next approved affiliate, or,
      * once those are done, the next joined listing.
      *
-     * @return array{stage: string, id: int, url: string}|null
+     * @return array{stage: string, id: int, url: string, listing_id: ?int}|null
      */
     private function nextRecord(AutoLinkCheckState $state): ?array
     {
         if ($state->stage === AutoLinkCheckState::AFFILIATES) {
             $affiliate = $this->affiliates->nextForAutoCheck($state->lastId);
             if ($affiliate !== null) {
-                return ['stage' => AutoLinkCheckState::AFFILIATES, 'id' => $affiliate->id, 'url' => $affiliate->url];
+                return ['stage' => AutoLinkCheckState::AFFILIATES, 'id' => $affiliate->id, 'url' => $affiliate->url, 'listing_id' => $affiliate->listingId];
             }
             $joined = $this->joined->nextForAutoCheck(0);
         } else {
             $joined = $this->joined->nextForAutoCheck($state->lastId);
         }
 
-        return $joined === null ? null : ['stage' => AutoLinkCheckState::JOINED, 'id' => $joined->id, 'url' => $joined->url];
+        return $joined === null ? null : ['stage' => AutoLinkCheckState::JOINED, 'id' => $joined->id, 'url' => $joined->url, 'listing_id' => null];
     }
 
     /**
@@ -272,7 +304,10 @@ final class AutoLinkCheck
      * both within RECORD_SECONDS of starting. A joined listing gets the link
      * check only.
      *
-     * @param array{stage: string, id: int, url: string} $record
+     * An affiliate of one listing also counts a link to that listing's own address
+     * ($listingAddresses), as the Link Checker page does.
+     *
+     * @param array{stage: string, id: int, url: string, listing_id: ?int} $record
      * @return array{0: array{status: string, redirect_url: ?string}, 1: ?string} [link result, backlink result or null]
      */
     private function checkRecord(array $record): array
@@ -285,7 +320,7 @@ final class AutoLinkCheck
         $link     = ($this->checkLink)($record['url']);
         $backlink = $link['status'] === 'dead'
             ? null
-            : ($this->checkBacklink)($record['url'], $this->ownerUrl, $deadline);
+            : ($this->checkBacklink)($record['url'], $this->ownerUrl, $deadline, ($this->listingAddresses)($record['listing_id']));
 
         return [$link, $backlink];
     }
@@ -298,7 +333,7 @@ final class AutoLinkCheck
      * A backlink search that ran out of time leaves the saved backlink result and
      * its date as they were: the search didn't finish, so it can't say anything.
      *
-     * @param array{stage: string, id: int, url: string} $record
+     * @param array{stage: string, id: int, url: string, listing_id: ?int} $record
      * @param array{status: string, redirect_url: ?string} $link
      */
     private function saveRecord(AutoLinkCheckState $committed, array $record, array $link, ?string $backlink): ?AutoLinkCheckState
@@ -335,7 +370,7 @@ final class AutoLinkCheck
      * past it and write the Error Log line, so it's never skipped without one.
      * Null when the claim lost. A failure rolls both back and is thrown on.
      *
-     * @param array{stage: string, id: int, url: string} $record
+     * @param array{stage: string, id: int, url: string, listing_id: ?int} $record
      */
     private function skip(AutoLinkCheckState $committed, array $record): ?AutoLinkCheckState
     {

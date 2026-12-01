@@ -3,8 +3,9 @@
  Luster — https://luster.nu | https://github.com/starceress/luster
  Copyright (c) 2026 Star (https://dreamesque.net)
 
- The address the Link Checker looks for on an affiliate's page to see whether they
- link back. One rule, shared by the Link Checker page and the automatic check
+ The addresses the Link Checker looks for on an affiliate's page to see whether they
+ link back: the Reciprocal URL, and for a listing's affiliate that listing's own
+ address too. One rule, shared by the Link Checker page and the automatic check
  (public/cron/link-check.php), so the two never look for different addresses.
 */
 
@@ -13,6 +14,7 @@ declare(strict_types=1);
 namespace Luster\Support;
 
 use Luster\Core\Config;
+use Luster\Repositories\ListingRepo;
 
 final class ReciprocalUrl
 {
@@ -51,6 +53,25 @@ final class ReciprocalUrl
         $posted = self::clean($posted);
 
         return $posted === self::fallback($config) ? '' : $posted;
+    }
+
+    /**
+     * The other addresses that count as an affiliate's back-link, besides resolve():
+     * for an affiliate of one listing, that listing's own Website URL, when it has one.
+     * Its affiliates often link to the listing itself, which can be anywhere, not only
+     * under the Reciprocal URL (Fanatically looks for the listing's address too). A
+     * collective affiliate ($listingId null) has none.
+     *
+     * @return list<string>
+     */
+    public static function listingAddresses(?int $listingId, ListingRepo $listings): array
+    {
+        if ($listingId === null || $listingId <= 0) {
+            return [];
+        }
+        $url = self::clean($listings->getById($listingId)?->url ?? '');
+
+        return $url === '' ? [] : [$url];
     }
 
     private static function clean(mixed $value): string
