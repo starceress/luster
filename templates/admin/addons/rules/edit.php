@@ -8,7 +8,9 @@
  must agree before joining", and, while they must agree, the gate type (checkbox or
  single button) and gate label. A note at the top says when the switch for every
  listing overrides this choice. Falls back to the default body template when no
- custom content has been set.
+ custom content has been set. Included in Edit Listing's Forms tab too, where it
+ shows the editor only for Custom rules (without the choice) and otherwise a line
+ saying where the rules come from.
 */
 
 declare(strict_types=1);
@@ -64,6 +66,46 @@ $_globalHasText = (bool) ($global_has_text ?? true);
 <?php endif; ?>
 <?php endif; ?>
 
+<?php
+// Edit Listing's Forms tab (Join Rules plan, J4) has the editor for Custom rules only.
+// Otherwise it says where this listing's rules come from, and links to the page that
+// changes that. The choice itself (Off / Global / Custom) is made on the listing's own
+// rules page, so the Forms tab never posts it, and a save there keeps it (editSave()).
+$_rulesEmbedded  = (bool) ($_rules_embedded ?? false);
+$_rulesFormsNote = null;
+if ($_rulesEmbedded) {
+    $_rulesFormsNote = match (true) {
+        $_rulesMode === 'off'                                       => 'off-everywhere',
+        $_rulesChoice === 'custom'                                  => null,
+        $_rulesChoice === 'global', $_rulesMode === 'every_listing' => 'global',
+        default                                                     => 'off',
+    };
+}
+$_rulesOwnPage = $b . '/admin/rules/' . (int) $listing_id . '/edit';
+?>
+
+<?php if ($_rulesFormsNote !== null): ?>
+  <div class="card card--gradient">
+    <div class="panel-header">
+      <div class="panel-header-icon"><?= View::icon('rules') ?></div>
+      <div class="panel-header-meta">
+        <div class="panel-header-title">Join Rules</div>
+        <div class="panel-header-sub">What this listing&rsquo;s fans see before they join.</div>
+      </div>
+    </div>
+    <div class="card-body">
+      <?php if ($_rulesFormsNote === 'off-everywhere'): ?>
+      <p>Join Rules are off for every listing right now. To turn them back on, go to the <a href="<?= $b ?>/admin/rules" class="link">Join Rules page</a>.</p>
+      <?php elseif ($_rulesFormsNote === 'global'): ?>
+      <p>This listing uses the global rules<?= $_rulesChoice === 'off' ? ', because &ldquo;Every listing has rules&rdquo; is on' : '' ?>.
+        Edit them on the <a href="<?= $b ?>/admin/rules/global" class="link">Global Rules Template</a>, or give this listing rules of its own on its <a href="<?= $_rulesOwnPage ?>" class="link">Join Rules page</a>.</p>
+      <?php else: ?>
+      <p>Join Rules are not currently enabled for this listing. To turn them on, go to its <a href="<?= $_rulesOwnPage ?>" class="link">Join Rules page</a>.</p>
+      <?php endif; ?>
+    </div>
+  </div>
+<?php else: ?>
+
   <div class="composer-grid">
 
     <!-- ── Main form ──────────────────────────────────────────────────── -->
@@ -96,6 +138,7 @@ $_globalHasText = (bool) ($global_has_text ?? true);
           </div>
           <?php endif; ?>
 
+          <?php if (!$_rulesEmbedded): // The choice is made here, not in Edit Listing's Forms tab. ?>
           <div class="field-row">
             <span class="field-label">Rules for this listing</span>
             <div>
@@ -127,6 +170,7 @@ $_globalHasText = (bool) ($global_has_text ?? true);
             </div>
             <?php endif; ?>
           </div>
+          <?php endif; ?>
 
           <div id="rules-custom-part"<?= $_rulesChoice === 'custom' ? '' : ' hidden' ?>>
           <div class="field-row">
@@ -220,6 +264,7 @@ $_globalHasText = (bool) ($global_has_text ?? true);
 
     </div>
   </div>
+<?php endif; ?>
 
 <?php if (!($_rules_embedded ?? false)): ?>
 <script type="application/json" id="luster-coltpl-defaults">

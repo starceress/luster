@@ -2588,11 +2588,8 @@ final class ListingController extends AdminController
                 $rulesSet = null;
             }
         }
-        // What fans get (ActiveRules: its own rules, else the global rules), which is
-        // what decides the Code Snippets row. $rulesSet above is the saved row, for
-        // the Forms tab's editor, whether or not it's in use.
-        $rulesEnabledForListing = $rulesAddonInstalled
-            && \Luster\Addons\Rules\ActiveRules::for($this->app)->forListing($id) !== null;
+        // $rulesSet above is the saved row, for the Forms tab's editor, whether or not
+        // it's in use. The Code Snippets Rules row shows whenever the add-on is on.
         $rulesSettings          = new SiteSettingsRepo($db);
         $rulesMode              = \Luster\Addons\Rules\ActiveRules::modeFrom($rulesSettings);
         $globalRulesHaveText    = trim((string) ($rulesSettings->get('rules_global_body') ?? '')) !== '';
@@ -2770,7 +2767,6 @@ final class ListingController extends AdminController
             'adoption_addon_installed'       => $adoptionAddonInstalled,
             'newsfeed_addon_installed'        => $updatesAddonInstalled,
             'rules_addon_installed'          => $rulesAddonInstalled,
-            'rules_enabled_for_listing'      => $rulesEnabledForListing,
             'rules'                           => $rulesSet,
             // The Forms tab's rules editor: the switch for every listing, and whether the
             // global rules have text, for its notes.

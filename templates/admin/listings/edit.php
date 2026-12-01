@@ -40,7 +40,6 @@ $approval_url                    ??= '';
 $adoption_addon_installed         ??= false;
 $newsfeed_addon_installed          ??= false;
 $rules_addon_installed             ??= false;
-$rules_enabled_for_listing          ??= false;
 $rules                               ??= null;
 $for_adoption                        ??= false;
 $adoption_count                      ??= 0;
@@ -669,7 +668,6 @@ $dataExisting = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON_H
 // Templates tab — local helpers
 $hasNewsfeedAddon = (bool) ($newsfeed_addon_installed ?? false);
 $hasCodesSubmit   = (bool) ($embed_settings['codes_submit_enabled'] ?? true);
-$hasRulesAddon    = (bool) ($rules_addon_installed ?? false) && (bool) ($rules_enabled_for_listing ?? false);
 
 // Whatever lands in these textareas is what the next save writes, so a saved
 // template only gets swapped for a default when it exactly matches an old
@@ -1689,7 +1687,7 @@ $listing_id      = (int) $listing->id;
 $_rules_embedded = true;
 include LUSTER_BASE . '/templates/admin/addons/rules/edit.php';
 unset($listing_id, $_rules_embedded, $defaultBody, $bodyVal, $currentGateType, $defaultGateLabel,
-    $_rulesChoice, $_rulesAsk, $_rulesMode, $_globalHasText);
+    $_rulesChoice, $_rulesAsk, $_rulesMode, $_globalHasText, $_rulesEmbedded, $_rulesFormsNote, $_rulesOwnPage);
 ?>
 </section>
 <?php endif; ?>
@@ -2048,8 +2046,8 @@ require LUSTER_BASE . '/templates/admin/codes/_listing_panel.php';
           "require LUSTER_EMBED . '/members.php';",
       ]); ?>
 
-      <?php if (($rules_addon_installed ?? false) && ($rules_enabled_for_listing ?? false)): ?>
-        <?php $snipRow('rules', 'Rules', 'Shows the joining rules and an agreement checkbox. Place it before the Join Form.', 'badge-info', [
+      <?php if ($rules_addon_installed ?? false): ?>
+        <?php $snipRow('rules', 'Rules', 'Shows the joining rules and an agreement checkbox. Place it before the Join Form. It prints nothing while this listing has no rules, or its rules don\'t ask fans to agree.', 'badge-info', [
             '<?php',
             "\$luster_fanlisting_id = {$_snipId};",
             "require LUSTER_EMBED . '/rules-gate.php';",
