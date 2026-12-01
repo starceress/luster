@@ -3,10 +3,11 @@
  Luster — https://luster.nu | https://github.com/starceress/luster
  Copyright (c) 2026 Star (https://dreamesque.net)
 
- The one place that decides which Join Rules a fan gets on a listing: the
- listing's own rules, the global rules, or none. The rules gate, the agree step,
- the join form's agreement check and Edit Listing's Code Snippets row all ask
- here, so they can't disagree about it.
+ The one place that decides which Join Rules a fan gets on a listing (the
+ listing's own rules, the global rules, or none) and whether they have to agree
+ to them before joining. The rules gate, the agree step, the join form's
+ agreement check and Edit Listing's Code Snippets row all ask here, so they can't
+ disagree about it.
 */
 
 declare(strict_types=1);
@@ -17,13 +18,22 @@ use Luster\Core\Application;
 use Luster\Repositories\SiteSettingsRepo;
 
 /**
- * Which rules apply, in this order:
+ * Which rules apply (Join Rules plan, docs/PLAN_join-rules-2026-11-30.md):
  *
- *  1. The Rules add-on is switched off: none.
- *  2. The listing's own rules, when they're enabled and the text isn't blank.
- *  3. The global rules (Join Rules → Global Rules Template), when Gate Enabled is
- *     ticked there and the global text isn't blank.
- *  4. Otherwise none.
+ *  1. The Rules add-on is switched off, or the every-listing switch (rules_mode) says
+ *     "No listing has rules" (off): none. Nothing saved changes, so switching back
+ *     restores everything.
+ *  2. The listing's row is on (enabled):
+ *     - Use the global rules (use_global): the global rules, when their text isn't blank.
+ *     - Custom rules with text: the listing's own rules.
+ *     - Custom rules with blank text count as Off (what bulk Enable can leave).
+ *  3. Off (or no row): the global rules while the switch says "Every listing has rules"
+ *     (every_listing), none while it says "Choose per listing" (per_listing).
+ *
+ * forListing() is what rules a listing has (a Rules page shows them); toAgreeTo() is
+ * the same rules, but only when they ask fans to agree before joining (the gate and the
+ * join form). Custom rules ask while their ask_agreement is on; the global rules while
+ * rules_global_ask_agreement isn't '0'.
  *
  * This only decides what fans get. The admin editors and saving (RulesRepo), the
  * Listing Admin importer and the listing delete clean-up (their own SQL) read and
@@ -37,6 +47,10 @@ use Luster\Repositories\SiteSettingsRepo;
  */
 final class ActiveRules
 {
+    public const MODE_PER_LISTING   = 'per_listing';
+    public const MODE_EVERY_LISTING = 'every_listing';
+    public const MODE_OFF           = 'off';
+
     public function __construct(
         private readonly RulesRepo $rules,
         private readonly SiteSettingsRepo $settings,
@@ -51,6 +65,26 @@ final class ActiveRules
     }
 
     /**
+     * The every-listing switch. Migration 119 writes rules_mode from the old Gate Enabled
+     * checkbox, so until it has run (code updated, migration not run yet) Gate Enabled
+     * still decides, the way it did: ticked meant the global rules on every listing
+     * without rules of its own. A fresh install has neither, which is per_listing.
+     */
+    public static function modeFrom(SiteSettingsRepo $settings): string
+    {
+        try {
+            $mode = $settings->get('rules_mode');
+            if (in_array($mode, [self::MODE_PER_LISTING, self::MODE_EVERY_LISTING, self::MODE_OFF], true)) {
+                return $mode;
+            }
+
+            return $settings->get('rules_global_gate_enabled') === '1' ? self::MODE_EVERY_LISTING : self::MODE_PER_LISTING;
+        } catch (\Throwable) {
+            return self::MODE_PER_LISTING;
+        }
+    }
+
+    /**
      * The rules this listing's fans get, or null when there are none. Global rules
      * come back as a RuleSet with id 0, so their fingerprint is "0:{version}".
      */
@@ -60,24 +94,47 @@ final class ActiveRules
             return null;
         }
 
+        $mode = self::modeFrom($this->settings);
+        if ($mode === self::MODE_OFF) {
+            return null;
+        }
+
         try {
             $own = $this->rules->getForListing($listingId);
         } catch (\Throwable) {
             $own = null;
         }
-        if ($own !== null && $own->enabled && trim($own->body) !== '') {
-            return $own;
+
+        if ($own !== null && $own->enabled) {
+            if ($own->useGlobal) {
+                return $this->globalRules($listingId);
+            }
+            if (trim($own->body) !== '') {
+                return $own;
+            }
+            // Custom with blank text counts as Off, below.
         }
 
-        return $this->globalRules($listingId);
+        return $mode === self::MODE_EVERY_LISTING ? $this->globalRules($listingId) : null;
     }
 
-    /** The global rules, when Gate Enabled is ticked and the text isn't blank. */
+    /**
+     * The rules a fan has to agree to before joining this listing: forListing()'s,
+     * when they ask for agreement. Null when there are none, or they don't ask.
+     */
+    public function toAgreeTo(int $listingId): ?RuleSet
+    {
+        $rules = $this->forListing($listingId);
+
+        return $rules !== null && $rules->askAgreement ? $rules : null;
+    }
+
+    /** The global rules, when their text isn't blank. */
     private function globalRules(int $listingId): ?RuleSet
     {
         try {
             $body = trim((string) ($this->settings->get('rules_global_body') ?? ''));
-            if ($body === '' || $this->settings->get('rules_global_gate_enabled') !== '1') {
+            if ($body === '') {
                 return null;
             }
 
@@ -90,6 +147,8 @@ final class ActiveRules
                 updatedAt:    '',
                 gateType:     (string) ($this->settings->get('rules_global_gate_type') ?? 'checkbox'),
                 gateLabel:    (string) ($this->settings->get('rules_global_gate_label') ?? ''),
+                useGlobal:    true,
+                askAgreement: $this->settings->get('rules_global_ask_agreement') !== '0',
             );
         } catch (\Throwable) {
             return null;

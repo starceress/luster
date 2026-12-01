@@ -64,6 +64,8 @@ final class RulesAddon implements AddonInterface
                 `list_style`    ENUM('numbered','circle') NOT NULL DEFAULT 'numbered',
                 `gate_type`     ENUM('checkbox','button') NOT NULL DEFAULT 'checkbox',
                 `gate_label`    VARCHAR(255) NOT NULL DEFAULT '',
+                `use_global`    TINYINT(1) NOT NULL DEFAULT 0,
+                `ask_agreement` TINYINT(1) NOT NULL DEFAULT 1,
                 `version`       INT UNSIGNED NOT NULL DEFAULT 1,
                 `updated_at`    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
                 PRIMARY KEY (`id`),
@@ -110,6 +112,25 @@ final class RulesAddon implements AddonInterface
                 "ALTER TABLE `lstr_rules`
                  ADD COLUMN `gate_label` VARCHAR(255) NOT NULL DEFAULT '' AFTER `gate_type`"
             );
+        }
+
+        // Migration 119's columns (the listing's Global / Custom choice, and whether fans
+        // must agree), for a table made before them: the migration only reaches tables
+        // that exist when it runs.
+        $hasColumn = $pdo->prepare(
+            "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+              WHERE TABLE_SCHEMA = DATABASE()
+                AND TABLE_NAME   = 'lstr_rules'
+                AND COLUMN_NAME  = :col"
+        );
+        foreach ([
+            'use_global'    => 'ALTER TABLE `lstr_rules` ADD COLUMN `use_global` TINYINT(1) NOT NULL DEFAULT 0 AFTER `gate_label`',
+            'ask_agreement' => 'ALTER TABLE `lstr_rules` ADD COLUMN `ask_agreement` TINYINT(1) NOT NULL DEFAULT 1 AFTER `use_global`',
+        ] as $column => $alter) {
+            $hasColumn->execute(['col' => $column]);
+            if (!(int) $hasColumn->fetchColumn()) {
+                $pdo->exec($alter);
+            }
         }
 
         $hasTitle = $pdo->query(

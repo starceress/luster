@@ -112,14 +112,15 @@ final class RulesPublicController
     // -----------------------------------------------------------------------
 
     /**
-     * Returns the active RuleSet for the listing (ActiveRules: its own rules, else the
-     * global rules), or a 404 Response if none.
+     * Returns the RuleSet a fan agrees to on this listing (ActiveRules::toAgreeTo(): its
+     * own rules or the global rules, when they ask for agreement), or a 404 Response if
+     * none: rules that don't ask have nothing to agree to.
      *
      * @return \Luster\Addons\Rules\RuleSet|Response
      */
     private function requireActiveRules(int $listingId): mixed
     {
-        $ruleSet = ActiveRules::for($this->app)->forListing($listingId);
+        $ruleSet = ActiveRules::for($this->app)->toAgreeTo($listingId);
         return $ruleSet ?? Response::notFound(self::NO_RULES);
     }
 

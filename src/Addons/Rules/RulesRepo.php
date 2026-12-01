@@ -23,6 +23,8 @@ use Luster\Core\Database;
  */
 final class RulesRepo
 {
+    private bool $choiceColumns = false;
+
     public function __construct(private readonly Database $db) {}
 
     // -------------------------------------------------------------------------
@@ -132,22 +134,33 @@ final class RulesRepo
     /**
      * Create or update a rule set for a listing.
      * Bumps the version if the body has changed.
+     *
+     * Every value is required, the listing's choice ($useGlobal) and whether fans must
+     * agree ($askAgreement) included, so a caller can't drop them by leaving one out: a
+     * caller with nothing to change passes the saved row's values back. On a table
+     * Migration 119 hasn't reached yet, those two aren't written (the columns aren't
+     * there; every row then means Custom with agreement).
      */
     public function upsert(
         int $listingId,
         string $body,
         bool $enabled,
-        string $gateType = 'checkbox',
-        string $gateLabel = ''
+        string $gateType,
+        string $gateLabel,
+        bool $useGlobal,
+        bool $askAgreement,
     ): void {
         $existing = $this->getForListing($listingId);
+        $choice   = $this->hasChoiceColumns();
 
         if ($existing === null) {
             $stmt = $this->db->prepare(
                 'INSERT INTO `lstr_rules`
-                    (`fanlisting_id`, `body`, `enabled`, `gate_type`, `gate_label`, `version`, `updated_at`)
+                    (`fanlisting_id`, `body`, `enabled`, `gate_type`, `gate_label`'
+                    . ($choice ? ', `use_global`, `ask_agreement`' : '') . ', `version`, `updated_at`)
                  VALUES
-                    (:fid, :body, :enabled, :gate_type, :gate_label, 1, NOW())'
+                    (:fid, :body, :enabled, :gate_type, :gate_label'
+                    . ($choice ? ', :use_global, :ask_agreement' : '') . ', 1, NOW())'
             );
             $stmt->execute([
                 'fid'        => $listingId,
@@ -155,7 +168,7 @@ final class RulesRepo
                 'enabled'    => $enabled ? 1 : 0,
                 'gate_type'  => $gateType,
                 'gate_label' => $gateLabel,
-            ]);
+            ] + ($choice ? ['use_global' => $useGlobal ? 1 : 0, 'ask_agreement' => $askAgreement ? 1 : 0] : []));
             return;
         }
 
@@ -173,7 +186,8 @@ final class RulesRepo
              SET `body`       = :body,
                  `enabled`    = :enabled,
                  `gate_type`  = :gate_type,
-                 `gate_label` = :gate_label,
+                 `gate_label` = :gate_label,'
+                 . ($choice ? ' `use_global` = :use_global, `ask_agreement` = :ask_agreement,' : '') . '
                  `version`    = ' . $versionExpr . ',
                  `updated_at` = NOW()
              WHERE `fanlisting_id` = :fid'
@@ -184,7 +198,22 @@ final class RulesRepo
             'gate_type'  => $gateType,
             'gate_label' => $gateLabel,
             'fid'        => $listingId,
-        ]);
+        ] + ($choice ? ['use_global' => $useGlobal ? 1 : 0, 'ask_agreement' => $askAgreement ? 1 : 0] : []));
+    }
+
+    /**
+     * Whether Migration 119 has added use_global and ask_agreement yet (or the add-on's
+     * install() made the table with them). Only a yes is remembered, so the first save
+     * after the migration runs writes them.
+     */
+    private function hasChoiceColumns(): bool
+    {
+        if (!$this->choiceColumns) {
+            $columns = array_column($this->db->tableColumns('lstr_rules'), 'name');
+            $this->choiceColumns = in_array('use_global', $columns, true) && in_array('ask_agreement', $columns, true);
+        }
+
+        return $this->choiceColumns;
     }
 
     /**
@@ -261,6 +290,9 @@ final class RulesRepo
             updatedAt:   (string) $row['updated_at'],
             gateType:    (string) ($row['gate_type']  ?? 'checkbox'),
             gateLabel:   (string) ($row['gate_label'] ?? ''),
+            // Before Migration 119 these columns aren't there: Custom, asking to agree.
+            useGlobal:    (bool) ($row['use_global']    ?? false),
+            askAgreement: (bool) ($row['ask_agreement'] ?? true),
         );
     }
 }

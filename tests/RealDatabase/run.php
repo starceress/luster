@@ -36,6 +36,7 @@ use Luster\Tests\RealDatabase\EmailChangesCheck;
 use Luster\Tests\RealDatabase\EverydayWorkCheck;
 use Luster\Tests\RealDatabase\FreshInstallCheck;
 use Luster\Tests\RealDatabase\ImportCheck;
+use Luster\Tests\RealDatabase\JoinRulesUpgradeCheck;
 use Luster\Tests\RealDatabase\LusterSite;
 use Luster\Tests\RealDatabase\PagesCheck;
 use Luster\Tests\RealDatabase\Report;
@@ -78,6 +79,7 @@ try {
     CompatBridgesCheck::run($report, $main, $ids);
     ImportCheck::run($report, $server, $newSite('imports'));
     BackupCheck::run($report, $server, $newSite('backups'));
+    JoinRulesUpgradeCheck::run($report, $newSite('rulesupgrade'));
 
     foreach (UpgradeCheck::STARTING_POINTS as $label => $gitRef) {
         UpgradeCheck::run($report, $newSite('from' . $label), $gitRef, $label);

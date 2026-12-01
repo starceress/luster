@@ -10,7 +10,8 @@ use PHPUnit\Framework\TestCase;
 
 final class RulesRepoTest extends TestCase
 {
-    // SQLite doesn't support ENUM; TEXT is used instead.
+    // SQLite doesn't support ENUM; TEXT is used instead. use_global and ask_agreement
+    // are Migration 119's.
     private const DDL = <<<SQL
 CREATE TABLE lstr_rules (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -20,6 +21,8 @@ CREATE TABLE lstr_rules (
     list_style    TEXT    NOT NULL DEFAULT 'numbered',
     gate_type     TEXT    NOT NULL DEFAULT 'checkbox',
     gate_label    TEXT    NOT NULL DEFAULT '',
+    use_global    INTEGER NOT NULL DEFAULT 0,
+    ask_agreement INTEGER NOT NULL DEFAULT 1,
     version       INTEGER NOT NULL DEFAULT 1,
     updated_at    TEXT    NOT NULL DEFAULT '2025-01-01 00:00:00'
 );
@@ -31,6 +34,21 @@ CREATE TABLE owned (
 )
 SQL;
 
+    /** The table as it is before Migration 119 runs. */
+    private const DDL_BEFORE_119 = <<<SQL
+CREATE TABLE lstr_rules (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    fanlisting_id INTEGER NOT NULL,
+    body          TEXT    NOT NULL,
+    enabled       INTEGER NOT NULL DEFAULT 1,
+    list_style    TEXT    NOT NULL DEFAULT 'numbered',
+    gate_type     TEXT    NOT NULL DEFAULT 'checkbox',
+    gate_label    TEXT    NOT NULL DEFAULT '',
+    version       INTEGER NOT NULL DEFAULT 1,
+    updated_at    TEXT    NOT NULL DEFAULT '2025-01-01 00:00:00'
+)
+SQL;
+
     private RulesRepo $repo;
 
     protected function setUp(): void
@@ -39,13 +57,19 @@ SQL;
         $this->repo = new RulesRepo($db);
     }
 
+    /** upsert() with the choice and agreement as a new Custom row has them. */
+    private function save(int $listingId, string $body, bool $enabled = true, string $gateType = 'checkbox', string $gateLabel = ''): void
+    {
+        $this->repo->upsert($listingId, $body, $enabled, $gateType, $gateLabel, false, true);
+    }
+
     // -------------------------------------------------------------------------
     // upsert (insert) + hydrate round trip
     // -------------------------------------------------------------------------
 
     public function testUpsertInsertsNewRuleSetWithGateSettings(): void
     {
-        $this->repo->upsert(1, "<ol>\n<li>Be nice</li>\n</ol>", true, 'button', 'Continue to Join');
+        $this->save(1, "<ol>\n<li>Be nice</li>\n</ol>", true, 'button', 'Continue to Join');
 
         $rules = $this->repo->getForListing(1);
 
@@ -56,17 +80,67 @@ SQL;
         self::assertSame('button', $rules->gateType);
         self::assertSame('Continue to Join', $rules->gateLabel);
         self::assertSame(1, $rules->version);
+        self::assertFalse($rules->useGlobal);
+        self::assertTrue($rules->askAgreement);
     }
 
-    public function testUpsertDefaultsGateTypeWhenNotProvided(): void
+    public function testUpsertSavesTheListingsChoiceAndWhetherFansAgree(): void
     {
-        $this->repo->upsert(1, 'Be nice.', true);
+        $this->repo->upsert(1, 'Be nice.', true, 'checkbox', '', true, false);
+        $inserted = $this->repo->getForListing(1);
+        self::assertTrue($inserted?->useGlobal, 'Inserted: uses the global rules');
+        self::assertFalse($inserted?->askAgreement, 'Inserted: fans needn\'t agree');
 
-        $rules = $this->repo->getForListing(1);
+        $this->repo->upsert(1, 'Be nice.', true, 'checkbox', '', false, true);
+        $updated = $this->repo->getForListing(1);
+        self::assertFalse($updated?->useGlobal, 'Updated: Custom again');
+        self::assertTrue($updated?->askAgreement, 'Updated: asks again');
+        self::assertSame(1, $updated?->version, 'Neither is a change to the text');
+    }
+
+    public function testARowFromBeforeTheNewColumnsReadsAsCustomAskingToAgree(): void
+    {
+        $db = SqliteDatabase::make(self::DDL_BEFORE_119);
+        $db->prepare("INSERT INTO lstr_rules (fanlisting_id, body) VALUES (1, 'Be kind to the moon.')")->execute();
+
+        $rules = (new RulesRepo($db))->getForListing(1);
 
         self::assertNotNull($rules);
-        self::assertSame('checkbox', $rules->gateType);
-        self::assertSame('', $rules->gateLabel);
+        self::assertFalse($rules->useGlobal);
+        self::assertTrue($rules->askAgreement);
+    }
+
+    /** Until Migration 119 runs, saving still works: the two new values aren't written. */
+    public function testSavingBeforeTheMigrationLeavesTheNewColumnsOut(): void
+    {
+        $db   = SqliteDatabase::make(self::DDL_BEFORE_119);
+        $repo = new RulesRepo($db);
+
+        $repo->upsert(1, 'Be kind.', true, 'button', 'Go', true, false);
+        $repo->upsert(1, 'Be kinder.', false, 'checkbox', '', true, false);
+
+        $rules = $repo->getForListing(1);
+        self::assertSame('Be kinder.', $rules?->body);
+        self::assertFalse($rules?->enabled);
+        self::assertSame(2, $rules?->version);
+        self::assertFalse($rules?->useGlobal, 'Not saved: there is no column for it yet');
+        self::assertTrue($rules?->askAgreement);
+    }
+
+    /** The same repo after the migration adds the columns writes them on its next save. */
+    public function testTheNewColumnsAreWrittenOnceTheyAreThere(): void
+    {
+        $db   = SqliteDatabase::make(self::DDL_BEFORE_119);
+        $repo = new RulesRepo($db);
+        $repo->upsert(1, 'Be kind.', true, 'checkbox', '', false, true);
+
+        $db->prepare('ALTER TABLE lstr_rules ADD COLUMN use_global INTEGER NOT NULL DEFAULT 0')->execute();
+        $db->prepare('ALTER TABLE lstr_rules ADD COLUMN ask_agreement INTEGER NOT NULL DEFAULT 1')->execute();
+        $repo->upsert(1, 'Be kind.', true, 'checkbox', '', true, false);
+
+        $rules = $repo->getForListing(1);
+        self::assertTrue($rules?->useGlobal);
+        self::assertFalse($rules?->askAgreement);
     }
 
     // -------------------------------------------------------------------------
@@ -75,11 +149,11 @@ SQL;
 
     public function testUpsertBumpsVersionWhenBodyChanges(): void
     {
-        $this->repo->upsert(1, 'Original body.', true);
+        $this->save(1, 'Original body.');
         $original = $this->repo->getForListing(1);
         self::assertSame(1, $original?->version);
 
-        $this->repo->upsert(1, 'Updated body.', true);
+        $this->save(1, 'Updated body.');
         $updated = $this->repo->getForListing(1);
 
         self::assertSame(2, $updated?->version);
@@ -87,12 +161,12 @@ SQL;
 
     public function testUpsertDoesNotBumpVersionWhenOnlyGateSettingsChange(): void
     {
-        $this->repo->upsert(1, 'Same body.', true, 'checkbox', '');
+        $this->save(1, 'Same body.', true, 'checkbox', '');
         $original = $this->repo->getForListing(1);
         self::assertSame(1, $original?->version);
 
         // Change gate type and gate label — body untouched.
-        $this->repo->upsert(1, 'Same body.', true, 'button', 'Custom Label');
+        $this->save(1, 'Same body.', true, 'button', 'Custom Label');
         $updated = $this->repo->getForListing(1);
 
         self::assertSame(1, $updated?->version);
@@ -102,11 +176,11 @@ SQL;
 
     public function testUpsertDoesNotBumpVersionWhenBodyOnlyDiffersByWhitespace(): void
     {
-        $this->repo->upsert(1, 'Be nice.', true);
+        $this->save(1, 'Be nice.');
         $original = $this->repo->getForListing(1);
         self::assertSame(1, $original?->version);
 
-        $this->repo->upsert(1, "  Be nice.  \n", true);
+        $this->save(1, "  Be nice.  \n");
         $updated = $this->repo->getForListing(1);
 
         self::assertSame(1, $updated?->version);
@@ -118,7 +192,7 @@ SQL;
 
     public function testEffectiveGateLabelReturnsCustomLabelWhenSet(): void
     {
-        $this->repo->upsert(1, 'Be nice.', true, 'button', 'Click to Join');
+        $this->save(1, 'Be nice.', true, 'button', 'Click to Join');
 
         $rules = $this->repo->getForListing(1);
 
@@ -127,7 +201,7 @@ SQL;
 
     public function testEffectiveGateLabelDefaultsForCheckboxGate(): void
     {
-        $this->repo->upsert(1, 'Be nice.', true, 'checkbox', '');
+        $this->save(1, 'Be nice.', true, 'checkbox', '');
 
         $rules = $this->repo->getForListing(1);
 
@@ -136,7 +210,7 @@ SQL;
 
     public function testEffectiveGateLabelDefaultsForButtonGate(): void
     {
-        $this->repo->upsert(1, 'Be nice.', true, 'button', '');
+        $this->save(1, 'Be nice.', true, 'button', '');
 
         $rules = $this->repo->getForListing(1);
 
@@ -158,7 +232,7 @@ SQL;
 
     public function testSetEnabledTogglesState(): void
     {
-        $this->repo->upsert(1, 'Be nice.', true);
+        $this->save(1, 'Be nice.');
 
         $this->repo->setEnabled(1, false);
         self::assertFalse($this->repo->getForListing(1)?->enabled);
@@ -169,7 +243,7 @@ SQL;
 
     public function testDeleteRemovesRuleSet(): void
     {
-        $this->repo->upsert(1, 'Be nice.', true);
+        $this->save(1, 'Be nice.');
         self::assertNotNull($this->repo->getForListing(1));
 
         $this->repo->delete(1);

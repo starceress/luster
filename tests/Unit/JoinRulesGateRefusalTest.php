@@ -54,8 +54,8 @@ final class JoinRulesGateRefusalTest extends TestCase
                 ['do' => 'admin_user'],
                 ['do' => 'sql', 'sql' => "CREATE TABLE lstr_rules (id INTEGER PRIMARY KEY AUTOINCREMENT, fanlisting_id INTEGER NOT NULL UNIQUE, body TEXT NOT NULL,
                     enabled INTEGER NOT NULL DEFAULT 1, list_style TEXT NOT NULL DEFAULT 'numbered', gate_type TEXT NOT NULL DEFAULT 'checkbox',
-                    gate_label TEXT NOT NULL DEFAULT '', title TEXT NOT NULL DEFAULT '', version INTEGER NOT NULL DEFAULT 1,
-                    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"],
+                    gate_label TEXT NOT NULL DEFAULT '', use_global INTEGER NOT NULL DEFAULT 0, ask_agreement INTEGER NOT NULL DEFAULT 1,
+                    version INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"],
                 ...$rules,
                 ...$steps,
             ],
@@ -193,6 +193,78 @@ final class JoinRulesGateRefusalTest extends TestCase
         self::assertSame(['lstr_rules_agreed_1'], $r['gate on']['rules_agreed'], 'Gate on: agreeing to the global rules was recorded');
         self::assertSame('', $r['gate off']['embeds'][0]['html'], 'Gate off: no gate');
         self::assertSame([], $r['gate off']['rules_agreed'], 'and nothing to agree to');
+    }
+
+    /**
+     * Join Rules plan, J2: rules that don't ask fans to agree draw no gate and never hold
+     * a join up, and "No listing has rules" asks nothing anywhere. In each case the gate
+     * prints nothing and a join sent without agreeing goes straight through.
+     */
+    public function testRulesThatDontAskForAgreementLetTheJoinThrough(): void
+    {
+        $globalRules = [
+            ['do' => 'site_setting', 'key' => 'rules_global_body', 'value' => 'Be kind to the sun.'],
+        ];
+        $setups = [
+            'custom rules, agreement off' => [
+                ['do' => 'site_setting', 'key' => 'rules_mode', 'value' => 'per_listing'],
+                ['do' => 'sql', 'sql' => "INSERT INTO lstr_rules (fanlisting_id, body, ask_agreement) VALUES (1, 'Be kind to the moon.', 0)"],
+            ],
+            'global rules, their agreement off' => [
+                ...$globalRules,
+                ['do' => 'site_setting', 'key' => 'rules_mode', 'value' => 'every_listing'],
+                ['do' => 'site_setting', 'key' => 'rules_global_ask_agreement', 'value' => '0'],
+            ],
+            'no listing has rules' => [
+                ...$globalRules,
+                ['do' => 'site_setting', 'key' => 'rules_mode', 'value' => 'off'],
+                ['do' => 'sql', 'sql' => "INSERT INTO lstr_rules (fanlisting_id, body) VALUES (1, 'Be kind to the moon.')"],
+            ],
+        ];
+        $steps = [
+            ['do' => 'embed', 'embed' => 'rules-gate'],
+            ['do' => 'join', 'email' => 'joiner@x.test', 'post' => ['_luster_embed_form' => 'join:1']],
+        ];
+        $scenarios = [];
+        foreach ($setups as $label => $setup) {
+            $scenarios[$label] = self::scenario($setup, $steps);
+        }
+
+        foreach ($this->runScenarios($scenarios) as $label => $r) {
+            self::assertNull($r['error'], $label);
+            self::assertSame('', $r['embeds'][0]['html'], "{$label}: no gate");
+            self::assertSame(['joiner@x.test'], array_column($r['members'][1], 'email'), "{$label}: the fan joined without agreeing");
+            self::assertArrayNotHasKey('lstr_flash_error:join:1', array_merge(...$r['flashes']), $label);
+        }
+    }
+
+    /**
+     * A listing set to "Use the global rules" gets them while the switch says "Choose per
+     * listing", and its fans agree to the global rules (fingerprint 0:{version}), not to
+     * the listing's own saved text.
+     */
+    public function testAListingSetToUseTheGlobalRulesAsksForThem(): void
+    {
+        $r = $this->runOne(self::scenario(
+            [
+                ['do' => 'site_setting', 'key' => 'rules_global_body', 'value' => 'Be kind to the sun.'],
+                ['do' => 'site_setting', 'key' => 'rules_mode', 'value' => 'per_listing'],
+                ['do' => 'sql', 'sql' => "INSERT INTO lstr_rules (fanlisting_id, body, use_global) VALUES (1, 'Be kind to the moon.', 1)"],
+            ],
+            [
+                ['do' => 'embed', 'embed' => 'rules-gate'],
+                ['do' => 'join', 'email' => 'early@x.test', 'post' => ['_luster_embed_form' => 'join:1']],
+                ['do' => 'rules_agree'],
+                ['do' => 'join', 'email' => 'joiner@x.test', 'post' => ['_luster_embed_form' => 'join:1']],
+            ],
+        ));
+
+        self::assertNull($r['error']);
+        self::assertStringContainsString('Be kind to the sun.', $r['embeds'][0]['html'], 'The gate shows the global rules');
+        self::assertStringNotContainsString('Be kind to the moon.', $r['embeds'][0]['html'], 'not the listing\'s saved text');
+        $flashes = $r['flashes'];
+        self::assertSame(self::MESSAGE, $flashes[count($flashes) - 3]['lstr_flash_error:join:1'] ?? null, 'The join before agreeing was refused');
+        self::assertSame(['joiner@x.test'], array_column($r['members'][1], 'email'), 'The one after agreeing went through');
     }
 
     /** Gate Enabled off: the global text isn't used, so nothing is asked and the join goes through. */

@@ -3818,6 +3818,56 @@ try {
     $errors[] = 'Migration 118 &mdash; ' . htmlspecialchars($e->getMessage(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
 
+// --- Migration 119: Join Rules can use the global rules per listing, and say whether fans must agree.
+// lstr_rules gets use_global (0 = the listing's own Custom rules, 1 = the global rules)
+// and ask_agreement (1 = fans agree before joining). Their defaults are what every row
+// meant before, so fans see no change. Only a table that's there now gets them;
+// RulesAddon::install() adds them when the add-on is enabled later. Then the switch for
+// every listing, rules_mode, is written from the old Gate Enabled checkbox when it isn't
+// set yet: ticked meant the global rules on every listing without rules of its own
+// (every_listing), unticked meant per listing (per_listing). Nothing else is touched,
+// so row ids, versions and fans' agreements stay as they are. Safe to run again.
+try {
+    $hasRulesTable = (int) $pdo->query(
+        "SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'lstr_rules'"
+    )->fetchColumn() > 0;
+    if ($hasRulesTable) {
+        $chkRulesColumn = $pdo->prepare(
+            "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+              WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'lstr_rules' AND COLUMN_NAME = :col"
+        );
+        foreach ([
+            'use_global'    => 'ALTER TABLE `lstr_rules` ADD COLUMN `use_global` TINYINT(1) NOT NULL DEFAULT 0 AFTER `gate_label`',
+            'ask_agreement' => 'ALTER TABLE `lstr_rules` ADD COLUMN `ask_agreement` TINYINT(1) NOT NULL DEFAULT 1 AFTER `use_global`',
+        ] as $rulesColumn => $rulesAlter) {
+            $chkRulesColumn->execute(['col' => $rulesColumn]);
+            if ((int) $chkRulesColumn->fetchColumn() === 0) {
+                $pdo->exec($rulesAlter);
+            }
+        }
+    }
+
+    $rulesSetting = $pdo->prepare('SELECT setting_value FROM `lstr_site_settings` WHERE setting_key = :key');
+    $rulesSetting->execute(['key' => 'rules_mode']);
+    $rulesModeNow = $rulesSetting->fetchColumn();
+    // No row (false), or a row that was cleared (NULL): not set yet.
+    if ($rulesModeNow === false || $rulesModeNow === null) {
+        $rulesSetting->execute(['key' => 'rules_global_gate_enabled']);
+        $rulesMode = (string) $rulesSetting->fetchColumn() === '1' ? 'every_listing' : 'per_listing';
+        $pdo->prepare(
+            'INSERT INTO `lstr_site_settings` (setting_key, setting_value) VALUES (:key, :value)
+             ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)'
+        )->execute(['key' => 'rules_mode', 'value' => $rulesMode]);
+    }
+
+    if (!(int) $pdo->query('SELECT COUNT(*) FROM `lstr_migrations` WHERE migration_number = 119')->fetchColumn()) {
+        $pdo->exec('INSERT IGNORE INTO `lstr_migrations` (migration_number) VALUES (119)');
+        $done[] = 'Migration 119: Join Rules remember each listing\'s choice and whether fans must agree.';
+    }
+} catch (PDOException $e) {
+    $errors[] = 'Migration 119 &mdash; ' . htmlspecialchars($e->getMessage(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+}
+
 // Build results HTML
 
 echo mig_page('Migration Results', 'Migration Results', 'All migrations have been processed.', mig_render_results($done, $errors), false, $migSelectedSkin);

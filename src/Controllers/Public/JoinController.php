@@ -393,10 +393,10 @@ final class JoinController
 
     /**
      * True while this listing's rules gate still stands between the fan and joining:
-     * the Rules add-on is on, the listing has rules (its own, or the global rules), and
-     * this session hasn't agreed to the current version. submit() refuses a join then,
-     * and the join snippet asks too, so it can keep what a refused fan typed until
-     * they've agreed.
+     * the Rules add-on is on, the listing has rules (its own, or the global rules) that
+     * ask fans to agree, and this session hasn't agreed to the current version.
+     * submit() refuses a join then, and the join snippet asks too, so it can keep what
+     * a refused fan typed until they've agreed.
      *
      * The rules come from ActiveRules, the same place the gate gets them, so a listing
      * that shows the global rules' gate also asks for agreement here.
@@ -408,12 +408,12 @@ final class JoinController
 
     /**
      * Returns true if the fan has agreed to the current rules version for this
-     * listing, or if no rules apply. ActiveRules never throws, so a missing
-     * lstr_rules table (addon uninstalled mid-session) never blocks joining.
+     * listing, or if no rules ask for agreement. ActiveRules never throws, so a
+     * missing lstr_rules table (addon uninstalled mid-session) never blocks joining.
      */
     private function rulesAgreed(int $listingId): bool
     {
-        $ruleSet = ActiveRules::for($this->app)->forListing($listingId);
+        $ruleSet = ActiveRules::for($this->app)->toAgreeTo($listingId);
         if ($ruleSet === null) {
             return true;
         }

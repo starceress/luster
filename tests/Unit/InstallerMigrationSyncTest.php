@@ -193,6 +193,30 @@ final class InstallerMigrationSyncTest extends TestCase
     }
 
     /**
+     * lstr_rules belongs to the Rules add-on: a fresh install gets it from
+     * RulesAddon::install() (which the installer runs), an update from Migration 119,
+     * and an add-on enabled later from install()'s own ALTERs. All three give the two
+     * columns the same definition.
+     */
+    public function testRulesAddonColumnsMatchMigration119(): void
+    {
+        $addon = file_get_contents(dirname(__DIR__, 2) . '/src/Addons/Rules/RulesAddon.php');
+        self::assertNotFalse($addon);
+
+        preg_match('/CREATE TABLE IF NOT EXISTS `lstr_rules` \((.*?)\) ENGINE=/s', $addon, $table);
+        self::assertNotEmpty($table, 'Could not find the lstr_rules CREATE TABLE in RulesAddon.php');
+        self::assertMatchesRegularExpression('/`use_global`\s+TINYINT\(1\) NOT NULL DEFAULT 0,/', $table[1]);
+        self::assertMatchesRegularExpression('/`ask_agreement`\s+TINYINT\(1\) NOT NULL DEFAULT 1,/', $table[1]);
+
+        $migration = (string) strstr((string) strstr($this->runner, '// --- Migration 119:'), '// Build results HTML', true);
+        self::assertNotSame('', $migration, 'Could not find Migration 119');
+        foreach ([$migration, $addon] as $source) {
+            self::assertStringContainsString('ADD COLUMN `use_global` TINYINT(1) NOT NULL DEFAULT 0 AFTER `gate_label`', $source);
+            self::assertStringContainsString('ADD COLUMN `ask_agreement` TINYINT(1) NOT NULL DEFAULT 1 AFTER `use_global`', $source);
+        }
+    }
+
+    /**
      * Numbers from real migration headings only. Headings always have a colon
      * after the number ("// Migration 54: ..."); other comments in the runner
      * mention older migrations in passing ("// Migration 47 dropped ...").

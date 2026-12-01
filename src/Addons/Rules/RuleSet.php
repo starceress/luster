@@ -15,7 +15,16 @@ declare(strict_types=1);
 namespace Luster\Addons\Rules;
 
 /**
- * Represents a per-listing rule set.
+ * Represents a per-listing rule set, or the global rules (id 0).
+ *
+ * A listing's row says one of three things (Join Rules plan, S1):
+ *  - enabled false: Off;
+ *  - enabled true, useGlobal true: use the global rules (its own text is kept, unused);
+ *  - enabled true, useGlobal false: its own Custom rules (blank text counts as Off).
+ * askAgreement says whether fans have to agree before joining (Custom rules only; the
+ * global rules have their own setting, rules_global_ask_agreement). Both columns come
+ * from Migration 119; before it they read as false and true, which is what every row
+ * meant then.
  */
 final class RuleSet
 {
@@ -28,6 +37,8 @@ final class RuleSet
         public readonly string $updatedAt,
         public readonly string $gateType  = 'checkbox',
         public readonly string $gateLabel = '',
+        public readonly bool   $useGlobal = false,
+        public readonly bool   $askAgreement = true,
     ) {}
 
     /**

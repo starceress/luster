@@ -163,12 +163,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 // ---------------------------------------------------------------------------
 // 4. Load the rule set — silently returns '' when not needed.
-//    ActiveRules decides (the listing's own rules, else the global rules), the
-//    same way the join form's agreement check does. It never throws, so a
-//    missing table never breaks the host page; the fan goes on to the join form.
+//    ActiveRules decides (the listing's own rules or the global rules, and only
+//    when they ask fans to agree), the same way the join form's agreement check
+//    does. It never throws, so a missing table never breaks the host page; the
+//    fan goes on to the join form.
 // ---------------------------------------------------------------------------
 
-$_lusterRuleSet = ActiveRules::for($_lusterApp)->forListing($_lusterListingId);
+$_lusterRuleSet = ActiveRules::for($_lusterApp)->toAgreeTo($_lusterListingId);
 
 if ($_lusterRuleSet === null) {
     // No active rules for this listing — proceed to join form

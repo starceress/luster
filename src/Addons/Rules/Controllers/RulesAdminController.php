@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Luster\Addons\Rules\Controllers;
 
+use Luster\Addons\Rules\ActiveRules;
 use Luster\Addons\Rules\RulesRepo;
 use Luster\Controllers\Admin\AdminController;
 use Luster\Core\Request;
@@ -234,7 +235,17 @@ final class RulesAdminController extends AdminController
         $existing = $repo->getForListing($listingId);
         $oldVersion = $existing?->version ?? 0;
 
-        $repo->upsert($listingId, $body, $enabled, $gateType, $gateLabel);
+        // This page doesn't choose Global or Custom, or whether fans must agree, yet: the
+        // saved choice is kept (a new row is Custom, asking to agree, as every row was).
+        $repo->upsert(
+            $listingId,
+            $body,
+            $enabled,
+            $gateType,
+            $gateLabel,
+            $existing?->useGlobal ?? false,
+            $existing?->askAgreement ?? true,
+        );
 
         $newVersion = $repo->getForListing($listingId)?->version ?? 0;
         $bumped     = $newVersion > $oldVersion;
@@ -349,9 +360,14 @@ final class RulesAdminController extends AdminController
 
         $siteRepo = new SiteSettingsRepo($this->app->getDatabase());
 
+        // Gate Enabled now stands for the every-listing switch (rules_mode): ticked is
+        // "Every listing has rules", which is what it did before. The Join Rules page
+        // gets the real three-way switch later in the plan (J3).
+        $everyListing = ActiveRules::modeFrom($siteRepo) === ActiveRules::MODE_EVERY_LISTING;
+
         return $this->adminLayout('admin/addons/rules/global.php', 'Global Rules Template', 'rules', [
             'global_body'         => (string) ($siteRepo->get('rules_global_body')         ?? ''),
-            'global_gate_enabled' => (string) ($siteRepo->get('rules_global_gate_enabled') ?? '0'),
+            'global_gate_enabled' => $everyListing ? '1' : '0',
             'global_gate_type'    => (string) ($siteRepo->get('rules_global_gate_type')    ?? 'checkbox'),
             'global_gate_label'   => (string) ($siteRepo->get('rules_global_gate_label')   ?? ''),
             'success'           => $success,
@@ -383,10 +399,14 @@ final class RulesAdminController extends AdminController
         $bumpVersion = $body !== '' && $body !== $existingBody;
         $newVersion  = $bumpVersion ? $existingVer + 1 : $existingVer;
 
-        $gateEnabled = $request->post('gate_enabled', '') !== '' ? '1' : '0';
+        // Gate Enabled writes the every-listing switch (see globalForm()): ticked is
+        // "Every listing has rules", unticked "Choose per listing".
+        $mode = $request->post('gate_enabled', '') !== ''
+            ? ActiveRules::MODE_EVERY_LISTING
+            : ActiveRules::MODE_PER_LISTING;
 
         $siteRepo->set('rules_global_body',         $body);
-        $siteRepo->set('rules_global_gate_enabled', $gateEnabled);
+        $siteRepo->set('rules_mode',                $mode);
         $siteRepo->set('rules_global_gate_type',    $gateType);
         $siteRepo->set('rules_global_gate_label',   $gateLabel);
         $siteRepo->set('rules_global_version',      (string) $newVersion);
