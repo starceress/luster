@@ -149,22 +149,11 @@ $defaultGateLabel = $currentGateType === 'button'
     <!-- ── Sidebar ────────────────────────────────────────────────────── -->
     <div class="composer-side">
 
-      <details class="card chevron">
-        <summary class="chevron-head">Available Tokens</summary>
-        <div class="chevron-body">
-          <p class="form-hint mb-md">Use these in your rules template &mdash; they're replaced when shown to fans.</p>
-          <table class="et-token-table et-token-table--compact"><tbody>
-            <tr><td><code>{subject}</code></td><td>Listing subject name</td></tr>
-            <tr><td><code>{listing_title}</code></td><td>Listing title</td></tr>
-            <tr><td><code>{listing_url}</code></td><td>Listing's external URL</td></tr>
-            <tr><td><code>{join_url}</code></td><td>Link to the join form</td></tr>
-            <tr><td><code>{update_url}</code></td><td>Link to the update form</td></tr>
-            <tr><td><code>{gate_checkbox}</code></td><td>Agreement checkbox (empty in button mode)</td></tr>
-            <tr><td><code>{gate_button}</code></td><td>Agreement button (label from Gate Label)</td></tr>
-            <tr><td><code>{if_gate_checkbox}...{/if_gate_checkbox}</code></td><td>Wraps content shown only when the gate style is "Checkbox + Button" (removed entirely in "Single Button" mode)</td></tr>
-          </tbody></table>
-        </div>
-      </details>
+      <?php
+      $rules_tokens_textarea = 'rules-body';
+      include LUSTER_BASE . '/templates/admin/addons/rules/_tokens.php';
+      unset($rules_tokens_textarea);
+      ?>
 
     </div>
   </div>
