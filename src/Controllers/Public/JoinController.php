@@ -15,6 +15,7 @@ declare(strict_types=1);
 
 namespace Luster\Controllers\Public;
 
+use Luster\Addons\Rules\ActiveRules;
 use Luster\Core\Application;
 use Luster\Core\Captcha;
 use Luster\Core\Countries;
@@ -392,32 +393,32 @@ final class JoinController
 
     /**
      * True while this listing's rules gate still stands between the fan and joining:
-     * the Rules add-on is on, the listing has rules, and this session hasn't agreed to
-     * the current version. submit() refuses a join then, and the join snippet asks too,
-     * so it can keep what a refused fan typed until they've agreed.
+     * the Rules add-on is on, the listing has rules (its own, or the global rules), and
+     * this session hasn't agreed to the current version. submit() refuses a join then,
+     * and the join snippet asks too, so it can keep what a refused fan typed until
+     * they've agreed.
+     *
+     * The rules come from ActiveRules, the same place the gate gets them, so a listing
+     * that shows the global rules' gate also asks for agreement here.
      */
     public function needsRulesAgreement(int $listingId): bool
     {
-        return $this->app->isAddonInstalled('Rules') && !$this->rulesAgreed($listingId);
+        return !$this->rulesAgreed($listingId);
     }
 
     /**
      * Returns true if the fan has agreed to the current rules version for this
-     * listing, or if no active rules exist.  Wrapped in try/catch so a missing
+     * listing, or if no rules apply. ActiveRules never throws, so a missing
      * lstr_rules table (addon uninstalled mid-session) never blocks joining.
      */
     private function rulesAgreed(int $listingId): bool
     {
-        try {
-            $repo    = new \Luster\Addons\Rules\RulesRepo($this->app->getDatabase());
-            $ruleSet = $repo->getForListing($listingId);
-            if ($ruleSet === null || !$ruleSet->enabled || trim($ruleSet->body) === '') {
-                return true;
-            }
-            $stored = (string) $this->app->getSession()->get('lstr_rules_agreed_' . $listingId, '');
-            return $stored === $ruleSet->fingerprint();
-        } catch (\Throwable) {
+        $ruleSet = ActiveRules::for($this->app)->forListing($listingId);
+        if ($ruleSet === null) {
             return true;
         }
+        $stored = (string) $this->app->getSession()->get('lstr_rules_agreed_' . $listingId, '');
+
+        return $stored === $ruleSet->fingerprint();
     }
 }

@@ -13,13 +13,11 @@ declare(strict_types=1);
 
 namespace Luster\Addons\Rules\Controllers;
 
-use Luster\Addons\Rules\RuleSet;
-use Luster\Addons\Rules\RulesRepo;
+use Luster\Addons\Rules\ActiveRules;
 use Luster\Core\Application;
 use Luster\Core\Request;
 use Luster\Core\Response;
 use Luster\Repositories\ListingRepo;
-use Luster\Repositories\SiteSettingsRepo;
 
 /**
  * Public rules gate.
@@ -114,53 +112,15 @@ final class RulesPublicController
     // -----------------------------------------------------------------------
 
     /**
-     * Returns the active RuleSet for the listing, or a 404 Response if none.
-     * Tries per-listing rules first, then falls back to the global template.
+     * Returns the active RuleSet for the listing (ActiveRules: its own rules, else the
+     * global rules), or a 404 Response if none.
      *
      * @return \Luster\Addons\Rules\RuleSet|Response
      */
     private function requireActiveRules(int $listingId): mixed
     {
-        $ruleSet = $this->resolveActiveRules($listingId);
+        $ruleSet = ActiveRules::for($this->app)->forListing($listingId);
         return $ruleSet ?? Response::notFound(self::NO_RULES);
-    }
-
-    /**
-     * Resolves the active RuleSet: per-listing first, then global fallback.
-     * Returns null when no active rules exist anywhere.
-     */
-    private function resolveActiveRules(int $listingId): ?RuleSet
-    {
-        if ($listingId <= 0) {
-            return null;
-        }
-
-        $ruleSet = (new RulesRepo($this->app->getDatabase()))->getForListing($listingId);
-        if ($ruleSet !== null && $ruleSet->enabled && trim($ruleSet->body) !== '') {
-            return $ruleSet;
-        }
-
-        // Global template fallback — same logic as the embed
-        try {
-            $siteRepo   = new SiteSettingsRepo($this->app->getDatabase());
-            $globalBody    = trim((string) ($siteRepo->get('rules_global_body') ?? ''));
-            $globalEnabled = ($siteRepo->get('rules_global_gate_enabled') ?? '0') === '1';
-            if ($globalBody === '' || !$globalEnabled) {
-                return null;
-            }
-            return new RuleSet(
-                id:           0,
-                fanlistingId: $listingId,
-                body:         $globalBody,
-                enabled:      true,
-                version:      (int) ($siteRepo->get('rules_global_version') ?? 1),
-                updatedAt:    '',
-                gateType:     (string) ($siteRepo->get('rules_global_gate_type')  ?? 'checkbox'),
-                gateLabel:    (string) ($siteRepo->get('rules_global_gate_label') ?? ''),
-            );
-        } catch (\Throwable) {
-            return null;
-        }
     }
 
     /**

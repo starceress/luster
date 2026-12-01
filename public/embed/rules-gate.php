@@ -16,8 +16,7 @@
 
 declare(strict_types=1);
 
-use Luster\Addons\Rules\RuleSet;
-use Luster\Addons\Rules\RulesRepo;
+use Luster\Addons\Rules\ActiveRules;
 use Luster\Core\View;
 
 // ---------------------------------------------------------------------------
@@ -164,42 +163,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 // ---------------------------------------------------------------------------
 // 4. Load the rule set — silently returns '' when not needed.
-//    Wrapped in try/catch so a missing table after uninstall never breaks the
-//    host page; failing open is safe (fan proceeds directly to join form).
+//    ActiveRules decides (the listing's own rules, else the global rules), the
+//    same way the join form's agreement check does. It never throws, so a
+//    missing table never breaks the host page; the fan goes on to the join form.
 // ---------------------------------------------------------------------------
 
-try {
-    $_lusterRulesRepo = new RulesRepo($_lusterApp->getDatabase());
-    $_lusterRuleSet   = $_lusterRulesRepo->getForListing($_lusterListingId);
-} catch (\Throwable) {
-    $_lusterRuleSet = null;
-}
+$_lusterRuleSet = ActiveRules::for($_lusterApp)->forListing($_lusterListingId);
 
-if ($_lusterRuleSet === null || !$_lusterRuleSet->enabled || trim($_lusterRuleSet->body) === '') {
-    // No active per-listing rules — try global fallback
-    try {
-        $_lusterSiteRepo    = new \Luster\Repositories\SiteSettingsRepo($_lusterApp->getDatabase());
-        $_lusterGlobalBody    = trim((string) ($_lusterSiteRepo->get('rules_global_body') ?? ''));
-        $_lusterGlobalEnabled = ($_lusterSiteRepo->get('rules_global_gate_enabled') ?? '0') === '1';
-        if ($_lusterGlobalBody !== '' && $_lusterGlobalEnabled) {
-            $_lusterGlobalVer = (int) ($_lusterSiteRepo->get('rules_global_version') ?? 1);
-            $_lusterRuleSet   = new RuleSet(
-                id:           0,
-                fanlistingId: $_lusterListingId,
-                body:         $_lusterGlobalBody,
-                enabled:      true,
-                version:      $_lusterGlobalVer,
-                updatedAt:    '',
-                gateType:     $_lusterSiteRepo->get('rules_global_gate_type')  ?? 'checkbox',
-                gateLabel:    $_lusterSiteRepo->get('rules_global_gate_label') ?? '',
-            );
-        }
-    } catch (\Throwable) {
-        // Site settings unavailable — proceed without global rules
-    }
-}
-
-if ($_lusterRuleSet === null || !$_lusterRuleSet->enabled || trim($_lusterRuleSet->body) === '') {
+if ($_lusterRuleSet === null) {
     // No active rules for this listing — proceed to join form
     if ($luster_return ?? false) {
         return '';

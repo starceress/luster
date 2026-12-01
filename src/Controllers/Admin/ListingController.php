@@ -2588,7 +2588,11 @@ final class ListingController extends AdminController
                 $rulesSet = null;
             }
         }
-        $rulesEnabledForListing = $rulesSet !== null && $rulesSet->enabled && trim($rulesSet->body) !== '';
+        // What fans get (ActiveRules: its own rules, else the global rules), which is
+        // what decides the Code Snippets row. $rulesSet above is the saved row, for
+        // the Forms tab's editor, whether or not it's in use.
+        $rulesEnabledForListing = $rulesAddonInstalled
+            && \Luster\Addons\Rules\ActiveRules::for($this->app)->forListing($id) !== null;
         $forAdoption            = $adoptionAddonInstalled && $settingsRepo->getForAdoption($id);
         $adoptionCount          = $adoptionAddonInstalled
             ? (new \Luster\Addons\Adoption\AdoptionRepo($db))->countForListing($id, 'all')
