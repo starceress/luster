@@ -105,9 +105,24 @@ final class ActiveRules
             $own = null;
         }
 
+        return self::pick($own, $mode, $this->globalRules($listingId));
+    }
+
+    /**
+     * The rule itself, from what's saved: the listing's own row ($own, null for no row),
+     * the every-listing switch ($mode) and the global rules ($global, null when their text
+     * is blank). forListing() uses it, and so does the Join Rules page for every row it
+     * shows, so the page's Status column says exactly what fans get.
+     */
+    public static function pick(?RuleSet $own, string $mode, ?RuleSet $global): ?RuleSet
+    {
+        if ($mode === self::MODE_OFF) {
+            return null;
+        }
+
         if ($own !== null && $own->enabled) {
             if ($own->useGlobal) {
-                return $this->globalRules($listingId);
+                return $global;
             }
             if (trim($own->body) !== '') {
                 return $own;
@@ -115,7 +130,7 @@ final class ActiveRules
             // Custom with blank text counts as Off, below.
         }
 
-        return $mode === self::MODE_EVERY_LISTING ? $this->globalRules($listingId) : null;
+        return $mode === self::MODE_EVERY_LISTING ? $global : null;
     }
 
     /**
@@ -129,8 +144,11 @@ final class ActiveRules
         return $rules !== null && $rules->askAgreement ? $rules : null;
     }
 
-    /** The global rules, when their text isn't blank. */
-    private function globalRules(int $listingId): ?RuleSet
+    /**
+     * The global rules as listing $listingId's fans would get them, when their text
+     * isn't blank (whether any listing uses them is pick()'s question).
+     */
+    public function globalRules(int $listingId): ?RuleSet
     {
         try {
             $body = trim((string) ($this->settings->get('rules_global_body') ?? ''));

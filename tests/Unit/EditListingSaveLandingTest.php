@@ -153,7 +153,9 @@ final class EditListingSaveLandingTest extends TestCase
     {
         $response = (new RulesAdminController($this->app))->editSave(self::post([
             'body'                 => '<p>Be kind to the moon.</p>',
-            'enabled'              => '1',
+            'rules_choice'         => 'custom',
+            'ask_agreement_shown'  => '1',
+            'ask_agreement'        => '1',
             '_redirect_to_listing' => (string) self::LISTING,
         ]), ['id' => (string) self::LISTING]);
 
@@ -165,7 +167,9 @@ final class EditListingSaveLandingTest extends TestCase
     {
         $response = (new RulesAdminController($this->app))->editSave(self::post([
             'body'                 => '',
-            'enabled'              => '1',
+            'rules_choice'         => 'custom',
+            'ask_agreement_shown'  => '1',
+            'ask_agreement'        => '1',
             '_redirect_to_listing' => (string) self::LISTING,
         ]), ['id' => (string) self::LISTING]);
 
@@ -178,7 +182,7 @@ final class EditListingSaveLandingTest extends TestCase
     {
         $response = (new RulesAdminController($this->app))->editSave(self::post([
             'body'    => '<p>Be kind to the moon.</p>',
-            'enabled' => '1',
+            'rules_choice' => 'custom',
         ]), ['id' => (string) self::LISTING]);
 
         self::assertSame('https://luster.test/admin/rules/3/edit', $response->getRedirectUrl());

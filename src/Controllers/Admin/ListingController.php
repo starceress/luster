@@ -2593,6 +2593,9 @@ final class ListingController extends AdminController
         // the Forms tab's editor, whether or not it's in use.
         $rulesEnabledForListing = $rulesAddonInstalled
             && \Luster\Addons\Rules\ActiveRules::for($this->app)->forListing($id) !== null;
+        $rulesSettings          = new SiteSettingsRepo($db);
+        $rulesMode              = \Luster\Addons\Rules\ActiveRules::modeFrom($rulesSettings);
+        $globalRulesHaveText    = trim((string) ($rulesSettings->get('rules_global_body') ?? '')) !== '';
         $forAdoption            = $adoptionAddonInstalled && $settingsRepo->getForAdoption($id);
         $adoptionCount          = $adoptionAddonInstalled
             ? (new \Luster\Addons\Adoption\AdoptionRepo($db))->countForListing($id, 'all')
@@ -2769,6 +2772,10 @@ final class ListingController extends AdminController
             'rules_addon_installed'          => $rulesAddonInstalled,
             'rules_enabled_for_listing'      => $rulesEnabledForListing,
             'rules'                           => $rulesSet,
+            // The Forms tab's rules editor: the switch for every listing, and whether the
+            // global rules have text, for its notes.
+            'rules_mode'                      => $rulesMode,
+            'global_has_text'                 => $globalRulesHaveText,
             'for_adoption'                   => $forAdoption,
             'adoption_count'                 => $adoptionCount,
             'affiliate_apply_enabled'        => $affiliateApplySettings['enabled'],

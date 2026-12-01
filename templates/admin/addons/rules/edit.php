@@ -3,10 +3,12 @@
  Luster — https://luster.nu | https://github.com/starceress/luster
  Copyright (c) 2026 Star (https://dreamesque.net)
 
- Join Rules admin per-listing editor. Allows configuring the rules page body content
- (with token placeholders), the gate type (checkbox or single button), gate label,
- and enabled/disabled toggle for a specific listing. Falls back to the default body
- template when no custom content has been set.
+ Join Rules admin per-listing editor. "Rules for this listing": Off, Use the global
+ rules, or Custom rules; for Custom, the rules text (with token placeholders), "Fans
+ must agree before joining", and, while they must agree, the gate type (checkbox or
+ single button) and gate label. A note at the top says when the switch for every
+ listing overrides this choice. Falls back to the default body template when no
+ custom content has been set.
 */
 
 declare(strict_types=1);
@@ -18,6 +20,8 @@ use Luster\Support\RulesBodyRenderer;
  * @var \Luster\Models\Listing              $listing
  * @var int                                  $listing_id
  * @var \Luster\Addons\Rules\RuleSet|null    $rules      null = no rules yet
+ * @var string                               $rules_mode      the switch for every listing (ActiveRules::modeFrom())
+ * @var bool                                 $global_has_text whether the Global Rules Template has text
  * @var string                               $error
  * @var string                               $base_url
  * @var string                               $csrf_token
@@ -32,6 +36,18 @@ $currentGateType  = $rules?->gateType  ?? 'checkbox';
 $defaultGateLabel = $currentGateType === 'button'
     ? 'Proceed'
     : 'Proceed';
+
+// "Rules for this listing", as fans get it (ActiveRules): Use the global rules while on
+// with use_global; Custom while on with text of its own; otherwise Off (custom rules
+// with no text show nothing, so they're Off too).
+$_rulesChoice = match (true) {
+    $rules !== null && $rules->enabled && $rules->useGlobal       => 'global',
+    $rules !== null && $rules->enabled && trim($rules->body) !== '' => 'custom',
+    default                                                         => 'off',
+};
+$_rulesAsk      = $rules?->askAgreement ?? true;
+$_rulesMode     = (string) ($rules_mode ?? 'per_listing');
+$_globalHasText = (bool) ($global_has_text ?? true);
 ?>
 
 <?php if (!($_rules_embedded ?? false)): ?>
@@ -63,11 +79,56 @@ $defaultGateLabel = $currentGateType === 'button'
           <?= View::icon('rules') ?>
           </div>
           <div class="panel-header-meta">
-          <div class="panel-header-title">Global Join Rules HTML Template</div>
-          <div class="panel-header-sub">Choose the HTML Luster prints for your Per-Listing Join Rules. This template will override the Global Join Rules template for this specific listing only.</div>
+          <div class="panel-header-title">Join Rules HTML Template</div>
+          <div class="panel-header-sub">Choose what this listing&rsquo;s fans see before they join: no rules, the global rules, or rules of its own.</div>
           </div></div>
         <div class="card-body">
 
+          <?php if ($_rulesMode === 'off'): ?>
+          <div class="callout callout-info">
+            <?= View::icon('notes') ?>
+            <span>Join Rules are off for every listing right now (the switch on the <a href="<?= $b ?>/admin/rules" class="link">Join Rules page</a>). What you choose here is kept for when they&rsquo;re back on.</span>
+          </div>
+          <?php elseif ($_rulesMode === 'every_listing' && $_rulesChoice === 'off'): ?>
+          <div class="callout callout-info">
+            <?= View::icon('notes') ?>
+            <span>&ldquo;Every listing has rules&rdquo; is on (the switch on the <a href="<?= $b ?>/admin/rules" class="link">Join Rules page</a>), so while this listing is Off it uses the <a href="<?= $b ?>/admin/rules/global" class="link">global rules</a>.</span>
+          </div>
+          <?php endif; ?>
+
+          <div class="field-row">
+            <span class="field-label">Rules for this listing</span>
+            <div>
+              <div class="radio-group">
+                <label class="radio-label">
+                  <input type="radio" name="rules_choice" value="off" <?= $_rulesChoice === 'off' ? 'checked' : '' ?>> Off
+                </label>
+                <label class="radio-label">
+                  <input type="radio" name="rules_choice" value="global" <?= $_rulesChoice === 'global' ? 'checked' : '' ?>> Use the global rules
+                </label>
+                <label class="radio-label">
+                  <input type="radio" name="rules_choice" value="custom" <?= $_rulesChoice === 'custom' ? 'checked' : '' ?>> Custom rules
+                </label>
+              </div>
+              <p class="form-hint">Off and Use the global rules keep any custom rules you&rsquo;ve written here, so you can come back to them.</p>
+            </div>
+          </div>
+
+          <div id="rules-off-part"<?= $_rulesChoice === 'off' ? '' : ' hidden' ?>>
+            <p class="form-hint">Fans see no rules on this listing and can join without agreeing to any.</p>
+          </div>
+
+          <div id="rules-global-part"<?= $_rulesChoice === 'global' ? '' : ' hidden' ?>>
+            <p class="form-hint">This listing uses the <a href="<?= $b ?>/admin/rules/global" class="link">Global Rules Template</a>: its text, whether fans must agree, and its gate.</p>
+            <?php if (!$_globalHasText): ?>
+            <div class="callout callout-warn">
+              <?= View::icon('alert') ?>
+              <span>The Global Rules Template has no rules text yet. Add some there before choosing this.</span>
+            </div>
+            <?php endif; ?>
+          </div>
+
+          <div id="rules-custom-part"<?= $_rulesChoice === 'custom' ? '' : ' hidden' ?>>
           <div class="field-row">
             <label class="field-label" for="rules-body">
               Rules Template <span class="req">*</span>
@@ -86,18 +147,19 @@ $defaultGateLabel = $currentGateType === 'button'
           </div>
 
           <div class="field-row">
-            <label class="field-label" for="rules-enabled">Enabled</label>
+            <label class="field-label" for="rules-ask-agreement">Agreement</label>
             <div>
+              <input type="hidden" name="ask_agreement_shown" value="1">
               <label class="toggle-wrap">
-                <input type="checkbox" id="rules-enabled" name="enabled" value="1"
-                       <?= ($rules !== null && $rules->enabled) ? 'checked' : '' ?>>
-                <span class="toggle-label">Show rules gate on this listing</span>
+                <input type="checkbox" id="rules-ask-agreement" name="ask_agreement" value="1"
+                       <?= $_rulesAsk ? 'checked' : '' ?>>
+                <span class="toggle-label">Fans must agree before joining</span>
               </label>
-              <p class="form-hint">When disabled, the gate is hidden and fans can join without agreeing. The rules template is preserved.</p>
+              <p class="form-hint">When this is off, nobody is asked to agree, the rules gate shows nothing, and the join form never waits for it.</p>
             </div>
           </div>
 
-          <div class="field-row" id="rules-gate-style-row" style="<?= ($rules !== null && $rules->enabled) ? '' : 'display:none' ?>">
+          <div class="field-row" id="rules-gate-style-row" style="<?= $_rulesAsk ? '' : 'display:none' ?>">
             <label class="field-label" for="rules-gate-type">Gate Style</label>
             <div>
               <div class="select-wrap select-auto">
@@ -110,16 +172,17 @@ $defaultGateLabel = $currentGateType === 'button'
             </div>
           </div>
 
-          <div class="field-row" id="rules-gate-label-row">
+          <div class="field-row" id="rules-gate-label-row" style="<?= $_rulesAsk ? '' : 'display:none' ?>">
             <label class="field-label" for="rules-gate-label">Gate Label</label>
             <div>
               <input class="form" type="text" id="rules-gate-label" name="gate_label"
                      maxlength="255"
                      value="<?= View::e($rules?->gateLabel ?? '') ?>"
                      placeholder="<?= View::e($defaultGateLabel) ?>">
-              <p class="form-hint">Text shown on the <code>{gate_button}</code> button, used for both gate styles. <code>{gate_checkbox}</code> renders an unlabeled checkbox &mdash; add your own label text in the template body next to it. Leave blank to use the default for the selected gate type. Only takes effect while the gate is enabled above.</p>
+              <p class="form-hint">Text shown on the <code>{gate_button}</code> button, used for both gate styles. <code>{gate_checkbox}</code> renders an unlabeled checkbox &mdash; add your own label text in the template body next to it. Leave blank to use the default for the selected gate type.</p>
             </div>
           </div>
+          </div><!-- /#rules-custom-part -->
 
         </div><!-- /.card-body -->
 

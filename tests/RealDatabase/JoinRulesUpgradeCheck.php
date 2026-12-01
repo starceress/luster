@@ -20,8 +20,10 @@ use Luster\Repositories\SiteSettingsRepo;
  * - each listing's fans get the same rules as before, through ActiveRules and through
  *   the real rules gate embed;
  * - with Gate Enabled unticked, the migration writes per_listing instead;
- * - until J3, the Gate Enabled checkbox on the real Global Rules Template page still
- *   switches the global gate on every listing on and off;
+ * - the switch on the real Join Rules page (J3) turns the global gate on every listing
+ *   on and off, refuses "Every listing has rules" while the global rules have no text and
+ *   a post without the security token, and "No listing has rules" stops every gate; the
+ *   Global Rules Template's "Fans must agree" turns the global gate off and on;
  * - pressing Enable on the Add-ons page puts the two columns back on a table that lost
  *   them (RulesAddon::install()).
  *
@@ -119,21 +121,44 @@ final class JoinRulesUpgradeCheck
         self::checkFansGet($report, $site, $perListing, 'Gate Enabled unticked');
         self::checkGate($report, $site, self::NO_ROW, '', 'then a listing with no rules of its own gets no gate');
 
-        // 6. The Gate Enabled checkbox on the real page, until J3 replaces it.
-        $form = $site->browser->get('/public/admin/rules/global');
-        $report->check('the Global Rules Template page opens', $form->status === 200, $form->excerpt());
-        $ticked = static fn(string $html): bool => (bool) preg_match('/id="global-rules-enabled"[^>]*\bchecked\b/', $html);
-        $report->check('and shows Gate Enabled unticked', !$ticked($form->body), $form->excerpt());
+        // 6. The switch on the real Join Rules page (J3), and "Fans must agree" on the
+        //    real Global Rules Template.
+        $page = $site->browser->get('/public/admin/rules');
+        $checked = static fn(string $html, string $value): bool => (bool) preg_match('/name="rules_mode" value="' . $value . '"[^>]*\bchecked\b/', $html);
+        $report->check('the Join Rules page opens with its switch on "Choose per listing"', $page->status === 200 && $checked($page->body, 'per_listing'), $page->excerpt());
 
-        $site->browser->post('/public/admin/rules/global', ['body' => 'Be kind to the sun.', 'gate_type' => 'checkbox', 'gate_label' => '', 'gate_enabled' => '1']);
-        $report->check('ticking Gate Enabled saves "Every listing has rules"', self::setting($site, 'rules_mode') === 'every_listing', (string) self::setting($site, 'rules_mode'));
-        self::checkGate($report, $site, self::NO_ROW, 'Be kind to the sun.', 'and brings the global gate back');
-        $report->check('the page shows it ticked', $ticked($site->browser->get('/public/admin/rules/global')->body));
+        $site->browser->post('/public/admin/rules/mode', ['rules_mode' => 'every_listing']);
+        $report->check('the switch saves "Every listing has rules"', self::setting($site, 'rules_mode') === 'every_listing', (string) self::setting($site, 'rules_mode'));
+        self::checkGate($report, $site, self::NO_ROW, 'Be kind to the sun.', 'and the global gate is back');
+        $report->check('the page shows it', $checked($site->browser->get('/public/admin/rules')->body, 'every_listing'));
 
-        $site->browser->post('/public/admin/rules/global', ['body' => 'Be kind to the sun.', 'gate_type' => 'checkbox', 'gate_label' => '']);
-        $report->check('unticking it saves "Choose per listing"', self::setting($site, 'rules_mode') === 'per_listing', (string) self::setting($site, 'rules_mode'));
-        self::checkGate($report, $site, self::NO_ROW, '', 'and stops the global gate');
+        $site->browser->post('/public/admin/rules/mode', ['rules_mode' => 'per_listing', '_csrf' => 'not-the-token']);
+        $report->check('a switch sent without the right security token changes nothing', self::setting($site, 'rules_mode') === 'every_listing', (string) self::setting($site, 'rules_mode'));
+
+        $pdo->prepare("UPDATE lstr_site_settings SET setting_value = '' WHERE setting_key = 'rules_global_body'")->execute();
+        $site->browser->get('/public/admin/rules');
+        $site->browser->post('/public/admin/rules/mode', ['rules_mode' => 'per_listing']);
+        $site->browser->post('/public/admin/rules/mode', ['rules_mode' => 'every_listing']);
+        $report->check('"Every listing has rules" is refused while the global rules have no text', self::setting($site, 'rules_mode') === 'per_listing', (string) self::setting($site, 'rules_mode'));
+        $pdo->prepare("UPDATE lstr_site_settings SET setting_value = 'Be kind to the sun.' WHERE setting_key = 'rules_global_body'")->execute();
+
+        self::checkGate($report, $site, self::NO_ROW, '', '"Choose per listing" stops the global gate');
         self::checkGate($report, $site, self::OWN, 'Be kind to the moon.', 'while a listing\'s own rules stay');
+
+        $site->browser->get('/public/admin/rules');
+        $site->browser->post('/public/admin/rules/mode', ['rules_mode' => 'off']);
+        self::checkGate($report, $site, self::OWN, '', '"No listing has rules" stops every gate');
+        $site->browser->post('/public/admin/rules/mode', ['rules_mode' => 'every_listing']);
+
+        $form = $site->browser->get('/public/admin/rules/global');
+        $asks = static fn(string $html): bool => (bool) preg_match('/id="global-rules-ask-agreement"[^>]*\bchecked\b/', $html);
+        $report->check('the Global Rules Template shows "Fans must agree" ticked', $form->status === 200 && $asks($form->body), $form->excerpt());
+        $site->browser->post('/public/admin/rules/global', ['body' => 'Be kind to the sun.', 'gate_type' => 'checkbox', 'gate_label' => '']);
+        $report->check('unticking it saves that the global rules ask nothing', self::setting($site, 'rules_global_ask_agreement') === '0', (string) self::setting($site, 'rules_global_ask_agreement'));
+        self::checkGate($report, $site, self::NO_ROW, '', 'so the global rules draw no gate');
+        $site->browser->post('/public/admin/rules/global', ['body' => 'Be kind to the sun.', 'gate_type' => 'checkbox', 'gate_label' => '', 'ask_agreement' => '1']);
+        self::checkGate($report, $site, self::NO_ROW, 'Be kind to the sun.', 'and ticking it brings the gate back');
+        $site->browser->post('/public/admin/rules/mode', ['rules_mode' => 'per_listing']);
 
         // 7. Enable on the Add-ons page puts the columns on a table that lacks them.
         $pdo->exec('ALTER TABLE `lstr_rules` DROP COLUMN `ask_agreement`, DROP COLUMN `use_global`');

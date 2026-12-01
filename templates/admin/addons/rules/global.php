@@ -3,9 +3,11 @@
  Luster — https://luster.nu | https://github.com/starceress/luster
  Copyright (c) 2026 Star (https://dreamesque.net)
 
- Join Rules admin global fallback editor. Configures the collective-wide default
- rules page body, gate type, and gate label that apply to any listing without its
- own per-listing rules. Also controls whether the global gate is enabled by default.
+ Join Rules admin global rules editor. Configures the collective-wide rules text,
+ whether fans must agree before joining, and (while they must) the gate type and gate
+ label, for every listing that uses the global rules. Which listings those are is the
+ Join Rules page's switch and each listing's own choice; a line at the top says it in
+ words.
 */
 
 declare(strict_types=1);
@@ -15,9 +17,12 @@ use Luster\Support\RulesBodyRenderer;
 
 /**
  * @var string $global_body
- * @var string $global_gate_enabled
+ * @var bool   $global_ask_agreement
  * @var string $global_gate_type
  * @var string $global_gate_label
+ * @var string $rules_mode    the switch for every listing
+ * @var int    $global_users  listings that use these rules
+ * @var int    $listing_count every listing
  * @var string $success
  * @var string $error
  * @var string $base_url
@@ -30,10 +35,14 @@ $defaultBody = RulesBodyRenderer::defaultBody();
 $bodyVal     = $global_body !== '' ? $global_body : $defaultBody;
 
 $currentGateType  = $global_gate_type  !== '' ? $global_gate_type  : 'checkbox';
-$gateIsEnabled    = $global_gate_enabled === '1';
+$asksAgreement    = (bool) ($global_ask_agreement ?? true);
 $defaultGateLabel = $currentGateType === 'button'
     ? 'Proceed'
     : 'Proceed';
+
+$_users    = (int) ($global_users ?? 0);
+$_listings = (int) ($listing_count ?? 0);
+$_mode     = (string) ($rules_mode ?? 'per_listing');
 ?>
 
 <div class="toolbar">
@@ -64,6 +73,23 @@ $defaultGateLabel = $currentGateType === 'button'
           </div></div>
         <div class="card-body">
 
+          <div class="callout callout-info">
+            <?= View::icon('notes') ?>
+            <span>
+              <?php if ($_mode === 'off'): ?>
+                Join Rules are off for every listing right now, so no listing shows these.
+              <?php elseif ($_users === 0): ?>
+                No listing uses these rules right now.
+              <?php elseif ($_mode === 'every_listing'): ?>
+                &ldquo;Every listing has rules&rdquo; is on: every listing without custom rules of its own uses these
+                (<?= $_users ?> of <?= $_listings ?> listing<?= $_listings === 1 ? '' : 's' ?>).
+              <?php else: ?>
+                <?= $_users ?> listing<?= $_users === 1 ? ' is' : 's are' ?> set to use these rules.
+              <?php endif; ?>
+              Which listings use them is set on the <a href="<?= $b ?>/admin/rules" class="link">Join Rules page</a>.
+            </span>
+          </div>
+
           <div class="field-row">
             <label class="field-label" for="global-rules-body">
               Rules Template
@@ -82,18 +108,18 @@ $defaultGateLabel = $currentGateType === 'button'
           </div>
 
           <div class="field-row">
-            <label class="field-label" for="global-rules-enabled">Gate Enabled</label>
+            <label class="field-label" for="global-rules-ask-agreement">Agreement</label>
             <div>
               <label class="toggle-wrap">
-                <input type="checkbox" id="global-rules-enabled" name="gate_enabled" value="1"
-                       <?= $gateIsEnabled ? 'checked' : '' ?>>
-                <span class="toggle-label">Show rules gate on listings using this template</span>
+                <input type="checkbox" id="global-rules-ask-agreement" name="ask_agreement" value="1"
+                       <?= $asksAgreement ? 'checked' : '' ?>>
+                <span class="toggle-label">Fans must agree before joining</span>
               </label>
-              <p class="form-hint">When turned off, fans can join without seeing or agreeing to rules. Your rules text is kept safe &mdash; just not shown.</p>
+              <p class="form-hint">When this is off, nobody on a listing using these rules is asked to agree, the rules gate shows nothing, and the join form never waits for it.</p>
             </div>
           </div>
 
-          <div class="field-row" id="global-rules-gate-style-row" style="<?= $gateIsEnabled ? '' : 'display:none' ?>">
+          <div class="field-row" id="global-rules-gate-style-row" style="<?= $asksAgreement ? '' : 'display:none' ?>">
             <label class="field-label" for="global-rules-gate-type">Gate Style</label>
             <div>
               <div class="select-wrap select-auto">
@@ -106,14 +132,14 @@ $defaultGateLabel = $currentGateType === 'button'
             </div>
           </div>
 
-          <div class="field-row" id="global-rules-gate-label-row">
+          <div class="field-row" id="global-rules-gate-label-row" style="<?= $asksAgreement ? '' : 'display:none' ?>">
             <label class="field-label" for="global-rules-gate-label">Gate Label</label>
             <div>
               <input class="form" type="text" id="global-rules-gate-label" name="gate_label"
                      maxlength="255"
                      value="<?= View::e($global_gate_label) ?>"
                      placeholder="<?= View::e($defaultGateLabel) ?>">
-              <p class="form-hint">The text on the agree button (e.g. &ldquo;I agree&rdquo; or &ldquo;Proceed&rdquo;). Leave blank to use the default. Only matters when the gate is turned on above.</p>
+              <p class="form-hint">The text on the agree button (e.g. &ldquo;I agree&rdquo; or &ldquo;Proceed&rdquo;). Leave blank to use the default.</p>
             </div>
           </div>
 

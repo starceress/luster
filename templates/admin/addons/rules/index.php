@@ -3,10 +3,12 @@
  Luster — https://luster.nu | https://github.com/starceress/luster
  Copyright (c) 2026 Star (https://dreamesque.net)
 
- Join Rules admin overview. Lists all listings with their rules status (enabled,
- disabled, or not configured) in a sortable, paginated table with search and type
- filtering. Each row links to the per-listing rules editor. Also provides access
- to the global fallback rules and settings.
+ Join Rules admin overview. The switch for every listing (Choose per listing /
+ Every listing has rules / No listing has rules) at the top, then every listing in a
+ sortable, paginated table with search and type filtering, its Status saying what
+ its fans get (Custom rules, Global rules, Off, or Paused while no listing has rules).
+ Each row links to the per-listing rules editor. Also provides access to the global
+ rules and settings.
 */
 
 declare(strict_types=1);
@@ -14,7 +16,10 @@ declare(strict_types=1);
 use Luster\Core\View;
 
 /**
- * @var array<int,array{listing_id:int,listing_title:string,listing_subject:string,listing_type:string,rules_id:int|null,rules_enabled:bool|null,rules_version:int|null,rules_updated_at:string|null}> $rows
+ * @var array<int,array{listing_id:int,listing_title:string,listing_subject:string,listing_type:string,rules_id:int|null,rules_enabled:bool|null,rules_version:int|null,rules_updated_at:string|null,fans_get:string,asks_agreement:bool}> $rows
+ *      fans_get: 'custom', 'global', 'off' or 'paused' (RulesAdminController::index())
+ * @var string   $rules_mode      per_listing, every_listing or off
+ * @var bool     $global_has_text whether the Global Rules Template has rules text
  * @var int      $total
  * @var int      $page
  * @var int      $pages
@@ -75,6 +80,56 @@ $rangeLast  = min($page * $per_page, $total);
 <?php if ($error !== ''): ?>
   <div class="alert alert-error"><?= View::e($error) ?></div>
 <?php endif; ?>
+
+<!-- ──── RULES FOR EVERY LISTING (rules_mode) ─────────────────────────── -->
+<?php
+$_rulesMode    = (string) ($rules_mode ?? 'per_listing');
+$_globalHasText = (bool) ($global_has_text ?? false);
+$_modeChoices  = [
+    'per_listing'   => 'Choose per listing',
+    'every_listing' => 'Every listing has rules',
+    'off'           => 'No listing has rules',
+];
+?>
+<form method="POST" action="<?= $b ?>/admin/rules/mode" class="mb-xl">
+  <input type="hidden" name="_csrf" value="<?= View::e($csrf_token) ?>">
+  <div class="card card--gradient">
+    <div class="panel-header">
+      <div class="panel-header-icon"><?= View::icon('rules') ?></div>
+      <div class="panel-header-meta">
+        <div class="panel-header-title">Rules for Every Listing</div>
+        <div class="panel-header-sub">One switch for all your listings. It never changes a listing&rsquo;s own setting, so switching back puts everything as it was.</div>
+      </div>
+    </div>
+    <div class="card-body">
+      <div class="field-row">
+        <span class="field-label">Join Rules</span>
+        <div>
+          <div class="radio-group">
+            <?php foreach ($_modeChoices as $_modeValue => $_modeLabel):
+                // Every listing has rules needs the global text; a choice already saved stays pickable.
+                $_modeOff = $_modeValue === 'every_listing' && !$_globalHasText && $_rulesMode !== 'every_listing'; ?>
+            <label class="radio-label">
+              <input type="radio" name="rules_mode" value="<?= View::e($_modeValue) ?>"
+                     <?= $_rulesMode === $_modeValue ? 'checked' : '' ?><?= $_modeOff ? ' disabled' : '' ?>> <?= View::e($_modeLabel) ?>
+            </label>
+            <?php endforeach; ?>
+          </div>
+          <p class="form-hint"><strong>Choose per listing:</strong> each listing&rsquo;s own setting in the list below decides.
+            <strong>Every listing has rules:</strong> listings with custom rules keep them, and every other listing gets the
+            <a href="<?= $b ?>/admin/rules/global" class="link">global rules</a>.
+            <strong>No listing has rules:</strong> no rules show anywhere and nobody is asked to agree.</p>
+          <?php if (!$_globalHasText): ?>
+          <p class="form-hint">&ldquo;Every listing has rules&rdquo; needs rules text on the <a href="<?= $b ?>/admin/rules/global" class="link">Global Rules Template</a> first.</p>
+          <?php endif; ?>
+        </div>
+      </div>
+    </div>
+    <div class="composer-footer">
+      <button type="submit" class="btn btn-primary">Save</button>
+    </div>
+  </div>
+</form>
 
 <!-- ──── TOOLBAR ─────────────────────────────────────────────────────── -->
 <div class="toolbar">
@@ -151,6 +206,7 @@ $rangeLast  = min($page * $per_page, $total);
           <option value="" disabled selected>&mdash; Select &mdash;</option>
           <option value="enable">Enable</option>
           <option value="disable">Disable</option>
+          <option value="use_global">Use global rules</option>
           <option value="delete">Delete</option>
         </select>
       </div>
@@ -197,10 +253,9 @@ $rangeLast  = min($page * $per_page, $total);
           <?php foreach ($rows as $row): ?>
           <tr class="<?= ($lifecycle_map[(int) $row['listing_id']] ?? null) ? 'row-archived' : '' ?>">
             <td class="checkbox-col" data-label="">
-              <?php if ($row['rules_id'] !== null): ?>
-                <input type="checkbox" class="rules-row-cb" name="ids[]" value="<?= (int) $row['listing_id'] ?>"
-                       data-name="<?= View::e($row['listing_subject']) ?>">
-              <?php endif; ?>
+              <?php // Every row: "Use global rules" works on a listing with no rules yet too. ?>
+              <input type="checkbox" class="rules-row-cb" name="ids[]" value="<?= (int) $row['listing_id'] ?>"
+                     data-name="<?= View::e($row['listing_subject']) ?>">
             </td>
 
             <td data-label="#" class="text-muted"><?= (int) $row['listing_id'] ?></td>
@@ -220,12 +275,18 @@ $rangeLast  = min($page * $per_page, $total);
             </td>
 
             <td data-label="Status">
-              <?php if ($row['rules_id'] === null): ?>
-                <span class="badge badge-inactive">No rules</span>
-              <?php elseif ($row['rules_enabled']): ?>
-                <span class="badge badge-current">Enabled</span>
+              <?php // What this listing's fans get (ActiveRules::pick()). ?>
+              <?php if (($row['fans_get'] ?? '') === 'paused'): ?>
+                <span class="badge badge-pending" title="No listing has rules right now (the switch above)">Paused</span>
+              <?php elseif (($row['fans_get'] ?? '') === 'custom'): ?>
+                <span class="badge badge-current">Custom rules</span>
+              <?php elseif (($row['fans_get'] ?? '') === 'global'): ?>
+                <span class="badge badge-info">Global rules</span>
               <?php else: ?>
-                <span class="badge badge-pending">Disabled</span>
+                <span class="badge badge-inactive">Off</span>
+              <?php endif; ?>
+              <?php if ($row['asks_agreement'] ?? false): ?>
+                <span class="badge badge-inactive badge-inline-sm">Asks to agree</span>
               <?php endif; ?>
             </td>
 

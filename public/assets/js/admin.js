@@ -4864,7 +4864,9 @@ function adminWireFilterPanel(btnId, panelId, htmlClass) {
     if (type === 'rules' && taId) {
       var prefix    = taId.replace(/-body$/, '');
       var labelEl   = document.getElementById(prefix + '-gate-label');
-      var enabledEl = document.getElementById(prefix + '-enabled');
+      // "Fans must agree before joining": without it the preview draws no agreement
+      // controls, as the gate does. The server still reads it as gate_enabled.
+      var enabledEl = document.getElementById(prefix + '-ask-agreement');
       var typeEl    = document.getElementById(prefix + '-gate-type');
       extra = {
         gate_label:   labelEl   ? labelEl.value                    : '',
@@ -7353,38 +7355,57 @@ document.addEventListener('keydown', function (e) {
   }
 
   // ── Gate show/hide helper ─────────────────────────────────────────────────
-  // Gate Label stays visible regardless of the toggle — it's a single setting
-  // shared by both gate styles, so admins can pre-configure it before enabling.
-  function wireGate(toggleId, styleRowId) {
-    var tog  = document.getElementById(toggleId);
-    var sRow = document.getElementById(styleRowId);
-    if (!tog || !sRow) return;
+  // Gate Style and Gate Label only matter while fans must agree, so both rows
+  // hide while "Fans must agree before joining" is unticked. The server draws
+  // them the same way, so the page looks right before this runs.
+  function wireGate(toggleId, rowIds) {
+    var tog = document.getElementById(toggleId);
+    if (!tog) return;
+    var rows = rowIds.map(function (id) { return document.getElementById(id); })
+                     .filter(function (row) { return row; });
     function sync() {
-      sRow.style.display = tog.checked ? '' : 'none';
+      rows.forEach(function (row) { row.style.display = tog.checked ? '' : 'none'; });
     }
     tog.addEventListener('change', sync);
-    sync(); // Correct initial state regardless of server-rendered style attribute
+    sync();
   }
 
-  // Standalone edit page
-  wireGate('rules-enabled',        'rules-gate-style-row');
-  // Listing edit — Rules tab
-  wireGate('rules-tab-enabled',    'rules-tab-gate-style-row');
-  // Global rules template page
-  wireGate('global-rules-enabled', 'global-rules-gate-style-row');
+  // A listing's rules editor (its own page, and Edit Listing's Forms tab)
+  wireGate('rules-ask-agreement',        ['rules-gate-style-row', 'rules-gate-label-row']);
+  // Global Rules Template page
+  wireGate('global-rules-ask-agreement', ['global-rules-gate-style-row', 'global-rules-gate-label-row']);
 
-  // After a native form reset, re-sync wireGate visibility for whichever
-  // rules checkbox lives in the form that was reset.
+  // ── "Rules for this listing": Off / Use the global rules / Custom rules ─
+  // Shows the part of the editor that goes with the choice. The server draws
+  // the saved choice's part, so this only runs on a change.
+  var choiceParts = {
+    off:    document.getElementById('rules-off-part'),
+    global: document.getElementById('rules-global-part'),
+    custom: document.getElementById('rules-custom-part')
+  };
+  function syncRulesChoice() {
+    var picked = document.querySelector('input[name="rules_choice"]:checked');
+    Object.keys(choiceParts).forEach(function (key) {
+      if (choiceParts[key]) choiceParts[key].hidden = !picked || picked.value !== key;
+    });
+  }
+  document.querySelectorAll('input[name="rules_choice"]').forEach(function (radio) {
+    radio.addEventListener('change', syncRulesChoice);
+  });
+
+  // After a native form reset, put the shown parts back to match the reset
+  // checkboxes and choice in the form that was reset.
   document.addEventListener('reset', function (e) {
     var form = e.target;
     if (!form || form.tagName !== 'FORM') return;
     setTimeout(function () {
-      ['rules-enabled', 'rules-tab-enabled', 'global-rules-enabled'].forEach(function (id) {
+      ['rules-ask-agreement', 'global-rules-ask-agreement'].forEach(function (id) {
         var cb = document.getElementById(id);
         if (cb && form.contains(cb)) {
           cb.dispatchEvent(new Event('change', { bubbles: true }));
         }
       });
+      if (form.querySelector('input[name="rules_choice"]')) syncRulesChoice();
     }, 0);
   });
 

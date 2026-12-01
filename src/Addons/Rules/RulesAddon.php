@@ -168,6 +168,7 @@ final class RulesAddon implements AddonInterface
         $router->post('/admin/rules/bulk',        RulesAdminController::class, 'bulk');
         $router->get('/admin/rules/settings',     RulesAdminController::class, 'settingsForm');
         $router->post('/admin/rules/settings',    RulesAdminController::class, 'settingsSave');
+        $router->post('/admin/rules/mode',        RulesAdminController::class, 'modeSave');
         $router->get('/admin/rules/global',       RulesAdminController::class, 'globalForm');
         $router->post('/admin/rules/global',      RulesAdminController::class, 'globalSave');
         $router->post('/admin/rules/global/preview', RulesAdminController::class, 'globalPreview');

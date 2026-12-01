@@ -252,6 +252,80 @@ final class RulesRepo
         return (int) $stmt->rowCount();
     }
 
+    /**
+     * The saved rows for these listings, by listing ID. A listing with no row isn't in it.
+     *
+     * @param int[] $listingIds
+     * @return array<int, RuleSet>
+     */
+    public function getForListings(array $listingIds): array
+    {
+        if ($listingIds === []) {
+            return [];
+        }
+        $placeholders = implode(',', array_fill(0, count($listingIds), '?'));
+        $stmt = $this->db->prepare(
+            "SELECT * FROM `lstr_rules` WHERE `fanlisting_id` IN ({$placeholders})"
+        );
+        $stmt->execute(array_values($listingIds));
+
+        $rows = [];
+        foreach ($stmt->fetchAll() as $row) {
+            $rows[(int) $row['fanlisting_id']] = $this->hydrate($row);
+        }
+
+        return $rows;
+    }
+
+    /**
+     * Sets these listings to "Use the global rules": a listing's row is switched on with
+     * use_global, its own text and gate settings kept for if it goes back to Custom; a
+     * listing with no row gets one (no text of its own, asking to agree, the default
+     * gate). Returns how many listings it set. Needs Migration 119's columns
+     * (supportsChoice()); without them it sets nothing.
+     *
+     * @param int[] $listingIds
+     */
+    public function bulkUseGlobal(array $listingIds): int
+    {
+        if ($listingIds === [] || !$this->hasChoiceColumns()) {
+            return 0;
+        }
+
+        $have = $this->getForListings($listingIds);
+        $set  = $this->db->prepare(
+            'UPDATE `lstr_rules` SET `enabled` = 1, `use_global` = 1 WHERE `fanlisting_id` = :fid'
+        );
+        $add  = $this->db->prepare(
+            "INSERT INTO `lstr_rules`
+                (`fanlisting_id`, `body`, `enabled`, `gate_type`, `gate_label`, `use_global`, `ask_agreement`, `version`, `updated_at`)
+             VALUES (:fid, '', 1, 'checkbox', '', 1, 1, 1, NOW())"
+        );
+
+        $count = 0;
+        foreach (array_unique(array_map('intval', $listingIds)) as $listingId) {
+            if (isset($have[$listingId])) {
+                $set->execute(['fid' => $listingId]);
+            } else {
+                try {
+                    $add->execute(['fid' => $listingId]);
+                } catch (\PDOException) {
+                    // A row arrived since the read above (another save): set that one.
+                    $set->execute(['fid' => $listingId]);
+                }
+            }
+            $count++;
+        }
+
+        return $count;
+    }
+
+    /** Whether the table has Migration 119's columns yet. The Global choice needs them. */
+    public function supportsChoice(): bool
+    {
+        return $this->hasChoiceColumns();
+    }
+
     /** Enables or disables the rule set for a single listing. */
     public function setEnabled(int $listingId, bool $enabled): void
     {

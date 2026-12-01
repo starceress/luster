@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Luster\Addons\Rules\Controllers;
 
 use Luster\Addons\Rules\ActiveRules;
+use Luster\Addons\Rules\RuleSet;
 use Luster\Addons\Rules\RulesRepo;
 use Luster\Controllers\Admin\AdminController;
 use Luster\Core\Request;
@@ -30,7 +31,10 @@ use Luster\Support\SampleTemplateData;
  *
  * Routes (registered by RulesAddon::registerRoutes()):
  *   GET  /admin/rules                 index()        — list all listings + rules status
- *   POST /admin/rules/bulk            bulk()         — bulk delete / enable / disable
+ *   POST /admin/rules/bulk            bulk()         — bulk delete / enable / disable / use global rules
+ *   POST /admin/rules/mode            modeSave()     — the switch for every listing (rules_mode)
+ *   GET  /admin/rules/global          globalForm()   — the Global Rules Template
+ *   POST /admin/rules/global          globalSave()
  *   GET  /admin/rules/settings        settingsForm() — per-page settings
  *   POST /admin/rules/settings        settingsSave() — save settings
  *   GET  /admin/rules/{id}/edit       editForm()     — edit rules for a listing
@@ -40,6 +44,16 @@ use Luster\Support\SampleTemplateData;
  */
 final class RulesAdminController extends AdminController
 {
+    /** The switch for every listing's three settings, as the Join Rules page names them. */
+    public const MODE_LABELS = [
+        ActiveRules::MODE_PER_LISTING   => 'Choose per listing',
+        ActiveRules::MODE_EVERY_LISTING => 'Every listing has rules',
+        ActiveRules::MODE_OFF           => 'No listing has rules',
+    ];
+
+    /** Said when a choice needs Migration 119's columns and they aren't there yet. */
+    private const MIGRATION_FIRST = 'This needs the latest update\'s migration step. Run it from Settings, System & Updates, then try again.';
+
     // -----------------------------------------------------------------------
     // GET /admin/rules
     // -----------------------------------------------------------------------
@@ -95,7 +109,27 @@ final class RulesAdminController extends AdminController
             static fn(string $t): bool => $t !== ''
         )));
 
+        // The Status column says what each listing's fans get, decided the way the gate
+        // decides it (ActiveRules::pick()): Custom, Global or Off, or Paused while the
+        // switch says no listing has rules.
+        $mode   = ActiveRules::modeFrom($siteRepo);
+        $active = ActiveRules::for($this->app);
+        $saved  = $repo->getForListings(array_column($rows, 'listing_id'));
+        foreach ($rows as $i => $row) {
+            $listingId = (int) $row['listing_id'];
+            $gets      = ActiveRules::pick($saved[$listingId] ?? null, $mode, $active->globalRules($listingId));
+            $rows[$i]['fans_get'] = match (true) {
+                $mode === ActiveRules::MODE_OFF => 'paused',
+                $gets === null                  => 'off',
+                $gets->id === 0                 => 'global',
+                default                         => 'custom',
+            };
+            $rows[$i]['asks_agreement'] = $gets !== null && $gets->askAgreement;
+        }
+
         return $this->adminLayout('admin/addons/rules/index.php', 'Join Rules', 'rules', [
+            'rules_mode'      => $mode,
+            'global_has_text' => trim((string) ($siteRepo->get('rules_global_body') ?? '')) !== '',
             'rows'         => $rows,
             'lifecycle_map' => $lifecycleMap,
             'total'      => $total,
@@ -117,7 +151,16 @@ final class RulesAdminController extends AdminController
     // POST /admin/rules/bulk
     // -----------------------------------------------------------------------
 
-    /** Applies a bulk action (delete, enable, or disable) to the selected rule sets. */
+    /**
+     * Applies a bulk action to the selected listings: delete, enable, disable, or use the
+     * global rules.
+     *
+     * Enable only switches on rows that would show something once on: Custom rules with
+     * their own text, or Use the global rules while the Global Rules Template has text
+     * (the same test as a row's own Enable button, toggle()). The others are skipped and
+     * the message says how many. "Use global rules" also works on a listing with no rules
+     * yet (RulesRepo::bulkUseGlobal()), and needs the global text.
+     */
     public function bulk(Request $request, array $params): Response
     {
         $session = $this->app->getSession();
@@ -129,19 +172,43 @@ final class RulesAdminController extends AdminController
             static fn(int $i): bool => $i > 0,
         ));
 
-        if ($ids === [] || !in_array($action, ['delete', 'enable', 'disable'], true)) {
+        if ($ids === [] || !in_array($action, ['delete', 'enable', 'disable', 'use_global'], true)) {
             $session->set('lstr_flash_error', 'No items selected or invalid action.');
             return Response::redirect($baseUrl . '/admin/rules');
         }
 
-        $repo   = new RulesRepo($this->app->getDatabase());
-        $labels = ['delete' => 'deleted', 'enable' => 'enabled', 'disable' => 'disabled'];
-        $count  = 0;
+        $repo       = new RulesRepo($this->app->getDatabase());
+        $globalText = $this->globalHasText();
+        $labels     = ['delete' => 'deleted', 'enable' => 'enabled', 'disable' => 'disabled', 'use_global' => 'set to use the global rules'];
+        $count      = 0;
+        $skipped    = 0;
 
-        if ($action === 'delete') {
+        if ($action === 'use_global') {
+            if (!$repo->supportsChoice()) {
+                $session->set('lstr_flash_error', self::MIGRATION_FIRST);
+                return Response::redirect($baseUrl . '/admin/rules');
+            }
+            if (!$globalText) {
+                $session->set('lstr_flash_error', 'The Global Rules Template has no rules text yet. Add some there first, then use it for these listings.');
+                return Response::redirect($baseUrl . '/admin/rules');
+            }
+            $count = $repo->bulkUseGlobal($ids);
+        } elseif ($action === 'delete') {
             $count = $repo->bulkDelete($ids);
         } elseif ($action === 'enable') {
-            $count = $repo->bulkSetEnabled($ids, true);
+            // Every selected listing counts: one with no rules row has nothing to show
+            // either, and every row has a checkbox now.
+            $canEnable = [];
+            $saved     = $repo->getForListings($ids);
+            foreach (array_unique($ids) as $listingId) {
+                if (isset($saved[$listingId]) && $this->hasSomethingToShow($saved[$listingId], $globalText)) {
+                    $canEnable[] = $listingId;
+                } else {
+                    $skipped++;
+                }
+            }
+            $repo->bulkSetEnabled($canEnable, true);
+            $count = count($canEnable);
         } else {
             $count = $repo->bulkSetEnabled($ids, false);
         }
@@ -149,16 +216,58 @@ final class RulesAdminController extends AdminController
         (new ActivityRepo($this->app->getDatabase()))->log(
             (int) $session->get('lstr_admin_id', 0),
             'rules.bulk_' . $action,
-            ucfirst($labels[$action]) . ' rules for ' . $count . ' listing' . ($count === 1 ? '' : 's'),
+            ucfirst($labels[$action]) . ' rules for ' . $count . ' listing' . ($count === 1 ? '' : 's')
+                . ($skipped > 0 ? ' (' . $skipped . ' skipped, no rules text)' : ''),
             $request->ip(),
         );
 
-        $session->set(
-            'lstr_flash_success',
-            $count . ' rule set' . ($count === 1 ? '' : 's') . ' ' . $labels[$action] . '.',
-        );
+        $message = $action === 'use_global'
+            ? $count . ' listing' . ($count === 1 ? '' : 's') . ' now use' . ($count === 1 ? 's' : '') . ' the global rules.'
+            : $count . ' rule set' . ($count === 1 ? '' : 's') . ' ' . $labels[$action] . '.';
+        if ($skipped > 0) {
+            $message .= ' ' . $skipped . ' skipped: ' . ($skipped === 1 ? 'it has' : 'they have') . ' no rules text to show'
+                . ' (no rules yet, custom rules with no text, or the global rules while the Global Rules Template has none).';
+        }
+        $session->set('lstr_flash_success', $message);
 
         return Response::redirect($baseUrl . '/admin/rules');
+    }
+
+    // -----------------------------------------------------------------------
+    // POST /admin/rules/mode
+    // -----------------------------------------------------------------------
+
+    /**
+     * Saves the switch for every listing (rules_mode): Choose per listing, Every listing
+     * has rules, or No listing has rules. Only this setting changes: no listing's own
+     * choice is touched, so switching back restores everything. "Every listing has rules"
+     * is refused while the Global Rules Template has no text, since it would show nothing.
+     */
+    public function modeSave(Request $request, array $params): Response
+    {
+        $session = $this->app->getSession();
+        $mode    = trim((string) $request->post('rules_mode', ''));
+
+        if (!isset(self::MODE_LABELS[$mode])) {
+            $session->set('lstr_flash_error', 'Choose one of the three settings for every listing.');
+            return Response::redirect($this->adminUrl('/admin/rules'));
+        }
+        if ($mode === ActiveRules::MODE_EVERY_LISTING && !$this->globalHasText()) {
+            $session->set('lstr_flash_error', '"Every listing has rules" uses the Global Rules Template, and it has no rules text yet. Add some there first.');
+            return Response::redirect($this->adminUrl('/admin/rules'));
+        }
+
+        (new SiteSettingsRepo($this->app->getDatabase()))->set('rules_mode', $mode);
+
+        (new ActivityRepo($this->app->getDatabase()))->log(
+            (int) $session->get('lstr_admin_id', 0),
+            'rules.mode_saved',
+            'Join Rules for every listing: ' . self::MODE_LABELS[$mode],
+            $request->ip(),
+        );
+        $session->set('lstr_flash_success', 'Saved: ' . self::MODE_LABELS[$mode] . '.');
+
+        return Response::redirect($this->adminUrl('/admin/rules'));
     }
 
     // -----------------------------------------------------------------------
@@ -187,6 +296,10 @@ final class RulesAdminController extends AdminController
             'listing'    => $listing,
             'listing_id' => $listingId,
             'rules'      => $ruleSet,
+            // For the note at the top when the switch for every listing overrides this
+            // listing's own choice.
+            'rules_mode'      => ActiveRules::modeFrom(new SiteSettingsRepo($this->app->getDatabase())),
+            'global_has_text' => $this->globalHasText(),
             'success'    => $success,
             'error'      => $error,
         ], '', [
@@ -196,10 +309,22 @@ final class RulesAdminController extends AdminController
     }
 
     /**
-     * Saves the rule body, enabled flag, gate type, and gate label for a listing.
-     * If the body changes the version is bumped, invalidating all existing fan agreements.
-     * When a "_redirect_to_listing" ID is posted the success redirect returns to the
-     * listing edit page instead of the rule editor.
+     * Saves a listing's rules: its choice ("Rules for this listing": Off, Use the global
+     * rules or Custom rules, posted as rules_choice) and, for Custom, the rules text,
+     * "Fans must agree before joining", gate style and gate label. If the text changes the
+     * version is bumped, invalidating the listing's own fan agreements.
+     *
+     * Off keeps the row (switched off) with everything in it, use_global included, so the
+     * row's Enable button later puts back what it had. Off and Use the global rules keep
+     * the saved custom text and gate settings as they are, whatever the hidden Custom part
+     * of the form holds. A form that sends no rules_choice (Edit Listing's Forms tab, from
+     * J4 on) keeps the choice as saved and saves the Custom part, so it can never switch
+     * a listing's rules off by leaving a field out.
+     *
+     * Refused, with nothing saved: Custom (or a kept Custom choice that's on) with no text;
+     * Use the global rules while the Global Rules Template has no text, or before
+     * Migration 119 has run. When a "_redirect_to_listing" ID is posted the redirect
+     * returns to the listing edit page instead of the rule editor.
      */
     public function editSave(Request $request, array $params): Response
     {
@@ -209,43 +334,68 @@ final class RulesAdminController extends AdminController
             return $listing;
         }
 
-        $body    = trim((string) $request->post('body',    ''));
-        $enabled = $request->post('enabled', '') !== '';
-
         $redirectListingId = (int) $request->post('_redirect_to_listing', 0);
-
-        if ($body === '' && $enabled) {
-            $session = $this->app->getSession();
-            $session->set('lstr_flash_error', 'Rules cannot be enabled without any rules text. Add text or uncheck "Enabled".');
-            $backUrl = ($redirectListingId > 0 && $redirectListingId === $listingId)
-                ? '/admin/listings/' . $listingId . '/edit?tab=rules'
-                : '/admin/rules/' . $listingId . '/edit';
+        $backUrl           = ($redirectListingId > 0 && $redirectListingId === $listingId)
+            ? '/admin/listings/' . $listingId . '/edit?tab=rules'
+            : '/admin/rules/' . $listingId . '/edit';
+        $refuse = function (string $message) use ($backUrl): Response {
+            $this->app->getSession()->set('lstr_flash_error', $message);
             return Response::redirect($this->adminUrl($backUrl));
-        }
+        };
 
-        $gateType = (string) $request->post('gate_type', 'checkbox');
-        $gateType = in_array($gateType, ['checkbox', 'button'], true) ? $gateType : 'checkbox';
-
-        $gateLabel = trim((string) $request->post('gate_label', ''));
-        if (mb_strlen($gateLabel) > 255) {
-            $gateLabel = mb_substr($gateLabel, 0, 255);
-        }
-
-        $repo = new RulesRepo($this->app->getDatabase());
-        $existing = $repo->getForListing($listingId);
+        $repo       = new RulesRepo($this->app->getDatabase());
+        $existing   = $repo->getForListing($listingId);
         $oldVersion = $existing?->version ?? 0;
 
-        // This page doesn't choose Global or Custom, or whether fans must agree, yet: the
-        // saved choice is kept (a new row is Custom, asking to agree, as every row was).
-        $repo->upsert(
-            $listingId,
-            $body,
-            $enabled,
-            $gateType,
-            $gateLabel,
-            $existing?->useGlobal ?? false,
-            $existing?->askAgreement ?? true,
-        );
+        $choice = trim((string) $request->post('rules_choice', ''));
+        if (!in_array($choice, ['', 'off', 'global', 'custom'], true)) {
+            $choice = '';
+        }
+
+        // Off and Global keep the listing's saved state: on or off, and the choice of
+        // global rules (Off keeps it, so Enable brings Global back).
+        $enabled   = match ($choice) {
+            'off'              => false,
+            'global', 'custom' => true,
+            default            => $existing?->enabled ?? false,
+        };
+        $useGlobal = match ($choice) {
+            'global' => true,
+            'custom' => false,
+            default  => $existing?->useGlobal ?? false,
+        };
+
+        // The Custom part of the form: saved for Custom, and when no choice was sent.
+        if ($choice === 'custom' || $choice === '') {
+            $body     = trim((string) $request->post('body', ''));
+            $gateType = (string) $request->post('gate_type', 'checkbox');
+            $gateType = in_array($gateType, ['checkbox', 'button'], true) ? $gateType : 'checkbox';
+            $gateLabel = trim((string) $request->post('gate_label', ''));
+            if (mb_strlen($gateLabel) > 255) {
+                $gateLabel = mb_substr($gateLabel, 0, 255);
+            }
+            // The checkbox posts nothing when unticked, so a marker says it was on the form.
+            $askAgreement = $request->post('ask_agreement_shown', '') !== ''
+                ? $request->post('ask_agreement', '') !== ''
+                : ($existing?->askAgreement ?? true);
+        } else {
+            $body         = $existing?->body ?? '';
+            $gateType     = $existing?->gateType ?? 'checkbox';
+            $gateLabel    = $existing?->gateLabel ?? '';
+            $askAgreement = $existing?->askAgreement ?? true;
+        }
+
+        if ($enabled && !$useGlobal && $body === '') {
+            return $refuse('Custom rules need some rules text. Add text, or choose Off or Use the global rules.');
+        }
+        if ($choice === 'global' && !$repo->supportsChoice()) {
+            return $refuse(self::MIGRATION_FIRST);
+        }
+        if ($choice === 'global' && !$this->globalHasText()) {
+            return $refuse('The Global Rules Template has no rules text yet. Add some there first, or choose Custom rules.');
+        }
+
+        $repo->upsert($listingId, $body, $enabled, $gateType, $gateLabel, $useGlobal, $askAgreement);
 
         $newVersion = $repo->getForListing($listingId)?->version ?? 0;
         $bumped     = $newVersion > $oldVersion;
@@ -274,8 +424,12 @@ final class RulesAdminController extends AdminController
     // -----------------------------------------------------------------------
 
     /**
-     * Flips the enabled state of an existing rule set without entering the editor.
-     * Refuses to enable a rule set whose body is empty, requiring the admin to add text first.
+     * Flips the enabled state of an existing rule set without entering the editor. Only
+     * `enabled` changes: Use the global rules, the custom text and the gate settings stay,
+     * so Disable then Enable puts back what the listing had.
+     *
+     * Enabling is refused when it would show nothing: Custom rules with no text, or Use
+     * the global rules while the Global Rules Template has none.
      */
     public function toggle(Request $request, array $params): Response
     {
@@ -295,8 +449,10 @@ final class RulesAdminController extends AdminController
 
         $newState = !$ruleSet->enabled;
 
-        if ($newState && trim($ruleSet->body) === '') {
-            $this->app->getSession()->set('lstr_flash_error', 'Rules cannot be enabled without any rules text. Use the edit page to add text first.');
+        if ($newState && !$this->hasSomethingToShow($ruleSet, $this->globalHasText())) {
+            $this->app->getSession()->set('lstr_flash_error', $ruleSet->useGlobal
+                ? 'This listing uses the global rules, and the Global Rules Template has no rules text yet. Add some there first.'
+                : 'Rules cannot be enabled without any rules text. Use the edit page to add text first.');
             return Response::redirect($this->adminUrl('/admin/rules'));
         }
 
@@ -359,17 +515,18 @@ final class RulesAdminController extends AdminController
         $session->remove('lstr_flash_error');
 
         $siteRepo = new SiteSettingsRepo($this->app->getDatabase());
-
-        // Gate Enabled now stands for the every-listing switch (rules_mode): ticked is
-        // "Every listing has rules", which is what it did before. The Join Rules page
-        // gets the real three-way switch later in the plan (J3).
-        $everyListing = ActiveRules::modeFrom($siteRepo) === ActiveRules::MODE_EVERY_LISTING;
+        $mode     = ActiveRules::modeFrom($siteRepo);
+        [$users, $listings] = $this->globalRulesUsers($mode);
 
         return $this->adminLayout('admin/addons/rules/global.php', 'Global Rules Template', 'rules', [
-            'global_body'         => (string) ($siteRepo->get('rules_global_body')         ?? ''),
-            'global_gate_enabled' => $everyListing ? '1' : '0',
-            'global_gate_type'    => (string) ($siteRepo->get('rules_global_gate_type')    ?? 'checkbox'),
-            'global_gate_label'   => (string) ($siteRepo->get('rules_global_gate_label')   ?? ''),
+            'global_body'          => (string) ($siteRepo->get('rules_global_body')         ?? ''),
+            'global_ask_agreement' => $siteRepo->get('rules_global_ask_agreement') !== '0',
+            'global_gate_type'     => (string) ($siteRepo->get('rules_global_gate_type')    ?? 'checkbox'),
+            'global_gate_label'    => (string) ($siteRepo->get('rules_global_gate_label')   ?? ''),
+            // Which listings use these rules, said in words at the top of the page.
+            'rules_mode'           => $mode,
+            'global_users'         => $users,
+            'listing_count'        => $listings,
             'success'           => $success,
             'error'             => $error,
         ], '', [
@@ -379,8 +536,11 @@ final class RulesAdminController extends AdminController
     }
 
     /**
-     * Saves the global rules template. If the body text changes the version is bumped,
-     * which resets any fan session agreements that relied on the global template.
+     * Saves the global rules template: its text, "Fans must agree before joining"
+     * (rules_global_ask_agreement, '1' or '0'), gate style and gate label. If the body
+     * text changes the version is bumped, which resets any fan session agreements that
+     * relied on the global template. Which listings use these rules is the Join Rules
+     * page's switch and each listing's own choice, not this page's.
      */
     public function globalSave(Request $request, array $params): Response
     {
@@ -399,17 +559,13 @@ final class RulesAdminController extends AdminController
         $bumpVersion = $body !== '' && $body !== $existingBody;
         $newVersion  = $bumpVersion ? $existingVer + 1 : $existingVer;
 
-        // Gate Enabled writes the every-listing switch (see globalForm()): ticked is
-        // "Every listing has rules", unticked "Choose per listing".
-        $mode = $request->post('gate_enabled', '') !== ''
-            ? ActiveRules::MODE_EVERY_LISTING
-            : ActiveRules::MODE_PER_LISTING;
+        $askAgreement = $request->post('ask_agreement', '') !== '' ? '1' : '0';
 
-        $siteRepo->set('rules_global_body',         $body);
-        $siteRepo->set('rules_mode',                $mode);
-        $siteRepo->set('rules_global_gate_type',    $gateType);
-        $siteRepo->set('rules_global_gate_label',   $gateLabel);
-        $siteRepo->set('rules_global_version',      (string) $newVersion);
+        $siteRepo->set('rules_global_body',          $body);
+        $siteRepo->set('rules_global_ask_agreement', $askAgreement);
+        $siteRepo->set('rules_global_gate_type',     $gateType);
+        $siteRepo->set('rules_global_gate_label',    $gateLabel);
+        $siteRepo->set('rules_global_version',       (string) $newVersion);
 
         (new ActivityRepo($this->app->getDatabase()))->log(
             (int) $this->app->getSession()->get('lstr_admin_id', 0),
@@ -418,9 +574,15 @@ final class RulesAdminController extends AdminController
             $request->ip(),
         );
 
+        // Emptied while listings still use it: say so, since they now show no rules.
+        [$users] = $this->globalRulesUsers(ActiveRules::modeFrom($siteRepo));
         $this->app->getSession()->set(
             'lstr_flash_success',
-            'Global rules template saved.' . ($bumpVersion ? ' All existing agreements on listings using the global template have been reset.' : ''),
+            'Global rules template saved.'
+                . ($bumpVersion ? ' All existing agreements on listings using the global template have been reset.' : '')
+                . ($body === '' && $users > 0
+                    ? ' It has no rules text now, so the ' . $users . ' listing' . ($users === 1 ? '' : 's') . ' set to use it show' . ($users === 1 ? 's' : '') . ' no rules until it does.'
+                    : ''),
         );
 
         return Response::redirect($this->adminUrl('/admin/rules/global'));
@@ -538,6 +700,45 @@ final class RulesAdminController extends AdminController
     // -----------------------------------------------------------------------
     // Helpers
     // -----------------------------------------------------------------------
+
+    /** Whether the Global Rules Template has any rules text. */
+    private function globalHasText(): bool
+    {
+        return trim((string) ((new SiteSettingsRepo($this->app->getDatabase()))->get('rules_global_body') ?? '')) !== '';
+    }
+
+    /**
+     * Whether a listing's row would show something if it were on: its own text for Custom
+     * rules, the global text for Use the global rules. Enable (the row's and bulk) needs it.
+     */
+    private function hasSomethingToShow(RuleSet $ruleSet, bool $globalHasText): bool
+    {
+        return $ruleSet->useGlobal ? $globalHasText : trim($ruleSet->body) !== '';
+    }
+
+    /**
+     * How many listings use the global rules under $mode (whether or not they have text
+     * right now), and how many listings there are: ActiveRules::pick() over every listing,
+     * with a stand-in for the global rules.
+     *
+     * @return array{0: int, 1: int}
+     */
+    private function globalRulesUsers(string $mode): array
+    {
+        $repo     = new RulesRepo($this->app->getDatabase());
+        $ids      = array_column($repo->getAllWithListings(), 'listing_id');
+        $saved    = $repo->getForListings($ids);
+        $standIn  = new RuleSet(id: 0, fanlistingId: 0, body: 'global', enabled: true, version: 1, updatedAt: '', useGlobal: true);
+
+        $users = 0;
+        foreach ($ids as $listingId) {
+            if (ActiveRules::pick($saved[(int) $listingId] ?? null, $mode, $standIn)?->id === 0) {
+                $users++;
+            }
+        }
+
+        return [$users, count($ids)];
+    }
 
     /**
      * Returns the listing model, or a redirect Response if not found.

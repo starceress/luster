@@ -1688,7 +1688,8 @@ $_tplCsrf = View::e($csrf_token ?? '');
 $listing_id      = (int) $listing->id;
 $_rules_embedded = true;
 include LUSTER_BASE . '/templates/admin/addons/rules/edit.php';
-unset($listing_id, $_rules_embedded, $defaultBody, $bodyVal, $currentGateType, $defaultGateLabel);
+unset($listing_id, $_rules_embedded, $defaultBody, $bodyVal, $currentGateType, $defaultGateLabel,
+    $_rulesChoice, $_rulesAsk, $_rulesMode, $_globalHasText);
 ?>
 </section>
 <?php endif; ?>
