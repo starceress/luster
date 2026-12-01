@@ -62,6 +62,7 @@ final class ImportCheck
         self::listingAdmin($report, $server, $site);
         self::sqlDumps($report, $site);
         self::importMembers($report, $site);
+        self::importMembersChoices($report, $site);
         self::fanatically($report, $server, $site);
         self::fanaticallyChecks($report, $server, $site);
         self::previewMatchesRun($report, $server, $site);
@@ -535,8 +536,8 @@ final class ImportCheck
                 $page->excerpt(),
             );
 
-            $page = $site->browser->post('/public/admin/import-members/run');
-            $report->check('Import Members: it runs', $page->status === 200 && !$page->contains('Session expired'), $page->excerpt());
+            $page = self::importMembersRun($site, $page);
+            $report->check('Import Members: it runs', $page->status === 200 && $page->contains('Import Members — Done'), $page->excerpt());
 
             $added = [];
             foreach ($site->rows("SELECT email, added FROM `{$table}` WHERE email LIKE 'im-%' ORDER BY email") as $row) {
@@ -550,6 +551,141 @@ final class ImportCheck
         } finally {
             unlink($file);
         }
+    }
+
+    /**
+     * Import Members' choices, through the real pages:
+     *
+     * - a file with a KIM table before its members table: the members table is the first
+     *   guess, the preview offers both, picking the KIM table and back works, and only the
+     *   members come in;
+     * - Listing Admin's central members table with two listings' members (fNiq 1 and 2):
+     *   the preview asks which, there's no Import button and a run sent anyway is turned
+     *   away until a listing is picked, then only that listing's members come in.
+     *
+     * The members they add are taken out again afterwards.
+     */
+    private static function importMembersChoices(Report $report, LusterSite $site): void
+    {
+        $listing = $site->rows("SELECT listingid, dbtable FROM owned WHERE subject = 'Imported Moons'")[0] ?? null;
+        if (!$report->check('Import Members choices: the Enthusiast listing is there to import into', $listing !== null)) {
+            return;
+        }
+        $table  = (string) $listing['dbtable'];
+        $upload = static function (string $sql) use ($site, $listing): Page {
+            $file = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'luster-members-' . uniqid('', true) . '.sql';
+            file_put_contents($file, $sql);
+            try {
+                $site->browser->get('/public/admin/import-members');
+                return $site->browser->upload('/public/admin/import-members/upload', 'sql_file', $file, ['listing_id' => (string) $listing['listingid']]);
+            } finally {
+                unlink($file);
+            }
+        };
+        $emails = static fn(string $like): array => array_column($site->rows("SELECT email FROM `{$table}` WHERE email LIKE ? ORDER BY email", [$like]), 'email');
+        $fromFile = static fn(Page $page, string $name): bool => str_contains($page->body, 'From your file</span>') && str_contains($page->body, '<code>' . $name . '</code>');
+
+        try {
+            // A KIM table first.
+            $page = $upload(
+                "CREATE TABLE `kim` (\n  `email` varchar(64) NOT NULL default '',\n  `name` varchar(128) NOT NULL default '',\n  `subject` varchar(64) NOT NULL default ''\n) ENGINE=MyISAM;\n"
+                . "INSERT INTO `kim` VALUES ('tbl-kim@example.com','Kim Fan','Moons');\n"
+                . "CREATE TABLE `fl_tables` (\n  `email` varchar(64) NOT NULL default '',\n  `name` varchar(128) NOT NULL default '',\n"
+                . "  `country` varchar(128) NOT NULL default '',\n  `pending` tinyint(1) NOT NULL default 0,\n  PRIMARY KEY (`email`)\n) ENGINE=MyISAM;\n"
+                . "INSERT INTO `fl_tables` VALUES ('tbl-one@example.com','Table One','Norway',0),('tbl-two@example.com','Table Two','Norway',0);\n"
+            );
+            $report->check(
+                'Import Members: with a KIM table first, the members table is the first guess and both are offered',
+                $page->status === 200 && $fromFile($page, 'fl_tables') && $page->contains('id="im-table"') && $page->contains('<option value="kim">'),
+                $page->excerpt(),
+            );
+            $page = $site->browser->post('/public/admin/import-members/choose', ['table' => 'kim']);
+            $report->check('Import Members: picking the KIM table shows it', $fromFile($page, 'kim') && $page->contains('Import 1 Members'), $page->excerpt());
+            $page = $site->browser->post('/public/admin/import-members/choose', ['table' => 'fl_tables']);
+            $report->check('Import Members: and picking the members table again shows that', $fromFile($page, 'fl_tables') && $page->contains('Import 2 Members'), $page->excerpt());
+            self::importMembersRun($site, $page);
+            $report->check(
+                'Import Members: only the members table\'s members come in',
+                $emails('tbl-%') === ['tbl-one@example.com', 'tbl-two@example.com'],
+                implode(', ', $emails('tbl-%')),
+            );
+
+            // A table named only with digits: PHP makes such a name a number when it's an
+            // array key, which used to stop the upload with an error.
+            $page = $upload(
+                "CREATE TABLE `123` (\n  `email` varchar(64) NOT NULL default '',\n  `name` varchar(128) NOT NULL default ''\n) ENGINE=MyISAM;\n"
+                . "INSERT INTO `123` VALUES ('tbl-digits@example.com','Digits Fan');\n"
+            );
+            $report->check(
+                'Import Members: a table named only with digits gets its preview',
+                $page->status === 200 && $fromFile($page, '123') && $page->contains('Import 1 Members'),
+                $page->excerpt(),
+            );
+            self::importMembersRun($site, $page);
+            $report->check(
+                'Import Members: and its member comes in',
+                in_array('tbl-digits@example.com', $emails('tbl-%'), true),
+                implode(', ', $emails('tbl-%')),
+            );
+
+            // Listing Admin's central members table.
+            $page = $upload(
+                "CREATE TABLE `members` (\n  `mID` int(10) NOT NULL auto_increment,\n  `fNiq` int(10) NOT NULL default 0,\n"
+                . "  `mEmail` varchar(64) NOT NULL default '',\n  `mName` varchar(128) NOT NULL default '',\n  `mCountry` varchar(64) NOT NULL default '',\n"
+                . "  `mPending` tinyint(1) NOT NULL default 0,\n  PRIMARY KEY (`mID`)\n) ENGINE=MyISAM;\n"
+                . "INSERT INTO `members` VALUES (1,1,'la-one@example.com','LA One','Peru',0),(2,2,'la-two@example.com','LA Two','Peru',0),"
+                . "(3,2,'la-three@example.com','LA Three','Peru',1);\n"
+            );
+            $report->check(
+                'Import Members: a Listing Admin table with two listings\' members asks which, and has no Import button yet',
+                $page->status === 200 && $page->contains('Listing #1 (1 member)') && $page->contains('Listing #2 (2 members)')
+                    && !$page->contains('/admin/import-members/run'),
+                $page->excerpt(),
+            );
+            // The page has no Import form, so a run sent anyway carries nothing it showed.
+            $page = self::importMembersRun($site, $page);
+            $report->check(
+                'Import Members: a run sent before picking is turned away, with nothing imported',
+                ($page->contains('Pick which listing') || $page->contains('out of date')) && $emails('la-%') === [],
+                $page->excerpt() . ' | ' . implode(', ', $emails('la-%')),
+            );
+            $two = $site->browser->post('/public/admin/import-members/choose', ['la_listing' => '2']);
+            $report->check(
+                'Import Members: picking listing 2 counts only its members',
+                $two->contains('Import 2 Members') && $two->contains('listing #2') && $two->contains('/admin/import-members/run'),
+                $two->excerpt(),
+            );
+            $report->check('Import Members: fNiq picks the rows, so it isn\'t listed as not brought over', !$two->contains('<code>fNiq</code>'), $two->excerpt());
+
+            // Two tabs: listing 2's preview stays open while listing 1 is picked in another.
+            $one = $site->browser->post('/public/admin/import-members/choose', ['la_listing' => '1']);
+            $page = self::importMembersRun($site, $two);
+            $report->check(
+                'Import Members: an Import pressed on a preview another tab changed is turned away, with nothing imported',
+                $one->contains('Import 1 Members') && $page->contains('out of date') && $emails('la-%') === [],
+                $page->excerpt() . ' | ' . implode(', ', $emails('la-%')),
+            );
+
+            $two = $site->browser->post('/public/admin/import-members/choose', ['la_listing' => '2']);
+            self::importMembersRun($site, $two);
+            $report->check(
+                'Import Members: only listing 2\'s members come in',
+                $emails('la-%') === ['la-three@example.com', 'la-two@example.com'],
+                implode(', ', $emails('la-%')),
+            );
+        } finally {
+            $site->pdo()->exec("DELETE FROM `{$table}` WHERE email LIKE 'tbl-%' OR email LIKE 'la-%'");
+        }
+    }
+
+    /** Presses Import on an Import Members preview: its form's fields, as a browser sends them. */
+    private static function importMembersRun(LusterSite $site, Page $preview): Page
+    {
+        return $site->browser->post('/public/admin/import-members/run', [
+            'upload'     => $preview->hiddenValue('upload'),
+            'table'      => $preview->hiddenValue('table'),
+            'la_listing' => $preview->hiddenValue('la_listing'),
+        ]);
     }
 
     private static function listingAdmin(Report $report, DatabaseServer $server, LusterSite $site): void

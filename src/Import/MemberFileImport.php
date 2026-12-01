@@ -107,9 +107,12 @@ final class MemberFileImport
      * so it's letters only and safe to put in a query in backticks.
      *
      * @param list<string> $columns The table's column names.
-     * @return array{format: string, columns: array<string, string>, status: ?array{column: string, means: string}}|null
-     *         columns: Luster column => file column, only the ones found.
-     *         status:  the file's status column, and whether it says 'pending' or 'approved'.
+     * @return array{format: string, columns: array<string, string>, status: ?array{column: string, means: string}, listing_column: ?string}|null
+     *         columns:        Luster column => file column, only the ones found.
+     *         status:         the file's status column, and whether it says 'pending' or 'approved'.
+     *         listing_column: Listing Admin's fNiq, the listing each member belongs to: its
+     *                         central members table holds every listing's members, so the
+     *                         owner picks which listing's to bring over. Null otherwise.
      */
     public static function detect(array $columns): ?array
     {
@@ -141,10 +144,31 @@ final class MemberFileImport
                 $status = ['column' => $byLower['approved'], 'means' => self::APPROVED];
             }
 
-            return ['format' => $format, 'columns' => $found, 'status' => $status];
+            $listingColumn = $format === 'listing_admin' ? ($byLower['fniq'] ?? null) : null;
+
+            return ['format' => $format, 'columns' => $found, 'status' => $status, 'listing_column' => $listingColumn];
         }
 
         return null;
+    }
+
+    /**
+     * Which of a file's member tables (detect() said yes to each) to use first: the first
+     * whose name doesn't have "kim" in it, since a KIM table has an email and a name too
+     * but holds sign-ups, not members; the first of them all when every name does. The
+     * preview lets the owner pick another.
+     *
+     * @param list<string|int> $tables Non-empty, in the file's order (an all-digit name may come as an int).
+     */
+    public static function likeliestMembersTable(array $tables): string
+    {
+        foreach ($tables as $table) {
+            if (!str_contains(strtolower((string) $table), 'kim')) {
+                return (string) $table;
+            }
+        }
+
+        return (string) $tables[0];
     }
 
     /**
@@ -193,6 +217,10 @@ final class MemberFileImport
         $used = array_map('strtolower', array_values($detected['columns']));
         if ($detected['status'] !== null) {
             $used[] = strtolower($detected['status']['column']);
+        }
+        // Which listing a member belongs to picks the rows, so it isn't "left out".
+        if (($detected['listing_column'] ?? null) !== null) {
+            $used[] = strtolower((string) $detected['listing_column']);
         }
 
         $byLower = [];

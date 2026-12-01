@@ -762,6 +762,8 @@ return [
             ImportMembersController::class, 'upload');
         $router->get('/admin/import-members/preview',
             ImportMembersController::class, 'preview');
+        $router->post('/admin/import-members/choose',
+            ImportMembersController::class, 'choose');
         $router->post('/admin/import-members/run',
             ImportMembersController::class, 'run');
         $router->get('/admin/import-members/result',

@@ -23,11 +23,26 @@ $columnLabels = ['email' => 'Email', 'name' => 'Name', 'country' => 'Country', '
                  'showemail' => 'Show email', 'showurl' => 'Show website', 'added' => 'Join date'];
 $fileColumns  = (array) ($mapping['columns'] ?? []);
 $statusColumn = is_array($mapping['status'] ?? null) ? (string) ($mapping['status']['column'] ?? '') : '';
+
+// The choices (ImportMembersController::choose()): which of the file's member tables,
+// and which Listing Admin listing's members when the table holds several listings'.
+$fileTables     = (array) ($file_tables ?? []);
+$laListings     = (array) ($la_listings ?? []);
+$chosenTable    = (string) ($mapping['table'] ?? '');
+$chosenListing  = $mapping['listing'] ?? null;
+$needsListing   = (bool) ($needs_listing ?? false);
+$listingsUnread = (bool) ($listings_unread ?? false);
+$tableChoice    = count($fileTables) > 1;
+$listingChoice  = count($laListings) > 1;
 ?>
 
 <div class="toolbar">
   <a href="<?= $b ?>/admin/import-members" class="link">&larr; Back</a>
 </div>
+
+<?php if (($error ?? '') !== ''): ?>
+<div class="alert alert-error"><?= View::e($error) ?></div>
+<?php endif; ?>
 
 <div class="card card--gradient mb-2xl">
   <div class="panel-header">
@@ -37,6 +52,57 @@ $statusColumn = is_array($mapping['status'] ?? null) ? (string) ($mapping['statu
       <div class="panel-header-sub">Check what Luster found before it adds members.</div>
     </div>
   </div>
+
+  <?php if ($tableChoice || $listingChoice): ?>
+  <form method="POST" action="<?= $b ?>/admin/import-members/choose" class="card-body">
+    <input type="hidden" name="_csrf" value="<?= View::e($csrf_token) ?>">
+    <div class="section-label">What to Import</div>
+
+    <?php if ($needsListing): ?>
+    <div class="callout callout-warn">
+      <?= View::icon('alert') ?>
+      <span>This table holds the members of <strong><?= count($laListings) ?> Listing Admin listings</strong>. Pick which listing&rsquo;s members to bring into <?= View::e($listing->title) ?>. Nothing is imported until you do.</span>
+    </div>
+    <?php endif; ?>
+
+    <?php if ($tableChoice): ?>
+    <div class="field-row">
+      <label class="field-label" for="im-table">Member table</label>
+      <div>
+        <div class="select-wrap select-auto">
+          <select id="im-table" name="table">
+            <?php foreach ($fileTables as $tableName => $info): ?>
+            <option value="<?= View::e((string) $tableName) ?>"<?= (string) $tableName === $chosenTable ? ' selected' : '' ?>><?= View::e((string) $tableName) ?> (<?= View::e($formatLabels[$info['format'] ?? ''] ?? 'Unknown') ?>, <?= number_format((int) ($info['total'] ?? 0)) ?> rows)</option>
+            <?php endforeach; ?>
+          </select>
+        </div>
+        <p class="form-hint">Your file has more than one table with names and email addresses in it. A KIM table has them too, so check this is the one with your members.</p>
+      </div>
+    </div>
+    <?php endif; ?>
+
+    <?php if ($listingChoice): ?>
+    <div class="field-row">
+      <label class="field-label" for="im-la-listing">Listing Admin listing</label>
+      <div>
+        <div class="select-wrap select-auto">
+          <select id="im-la-listing" name="la_listing">
+            <?php if ($chosenListing === null): ?><option value="" selected>&mdash; Select &mdash;</option><?php endif; ?>
+            <?php foreach ($laListings as $laNumber => $laCount): ?>
+            <option value="<?= (int) $laNumber ?>"<?= $chosenListing !== null && (int) $chosenListing === (int) $laNumber ? ' selected' : '' ?>>Listing #<?= (int) $laNumber ?> (<?= number_format((int) $laCount) ?> member<?= (int) $laCount === 1 ? '' : 's' ?>)</option>
+            <?php endforeach; ?>
+          </select>
+        </div>
+        <p class="form-hint">Listing Admin keeps every listing&rsquo;s members in one table, each marked with its listing&rsquo;s number. Once you pick one, the counts and sample rows below are that listing&rsquo;s.<?= $tableChoice ? ' Picking another table starts this choice again.' : '' ?></p>
+      </div>
+    </div>
+    <?php endif; ?>
+
+    <div class="composer-footer">
+      <button type="submit" class="btn btn-secondary">Use This</button>
+    </div>
+  </form>
+  <?php endif; ?>
 
   <?php if ($refused > 0): ?>
   <div class="card-body"><div class="callout callout-warn">
@@ -83,6 +149,10 @@ $statusColumn = is_array($mapping['status'] ?? null) ? (string) ($mapping['statu
     <div class="field-row">
       <span class="field-label">Destination</span>
       <div><?= View::e($listing->title) ?> <span class="text-dim">(member table: <code><?= View::e($member_table) ?></code>)</span></div>
+    </div>
+    <div class="field-row">
+      <span class="field-label">From your file</span>
+      <div><code><?= View::e($chosenTable) ?></code><?php if ($chosenListing !== null): ?> <span class="text-dim">(Listing Admin listing #<?= (int) $chosenListing ?>&rsquo;s members only)</span><?php endif; ?></div>
     </div>
     <div class="field-row">
       <span class="field-label">Detected format</span>
@@ -164,11 +234,31 @@ $statusColumn = is_array($mapping['status'] ?? null) ? (string) ($mapping['statu
   </div>
   <?php endif; ?>
 
+  <?php if ($listingsUnread): ?>
+  <div class="card-body">
+    <div class="callout callout-warn">
+      <?= View::icon('alert') ?>
+      <span>Luster couldn&rsquo;t read which Listing Admin listings the members in this table belong to, so it can&rsquo;t import them safely. Please <a href="<?= $b ?>/admin/import-members" class="link">start the import again</a>.</span>
+    </div>
+  </div>
+  <?php elseif ($needsListing): ?>
+  <div class="card-body">
+    <p class="form-hint">Pick a Listing Admin listing under What to Import first, then the Import button appears here.</p>
+    <div class="composer-footer">
+      <a href="<?= $b ?>/admin/import-members" class="btn btn-ghost">Cancel</a>
+    </div>
+  </div>
+  <?php else: ?>
   <form method="POST" action="<?= $b ?>/admin/import-members/run" class="card-body">
     <input type="hidden" name="_csrf" value="<?= View::e($csrf_token) ?>">
+    <?php // What this page shows, so an Import pressed after another tab changed it is turned away. ?>
+    <input type="hidden" name="upload" value="<?= View::e((string) ($upload ?? '')) ?>">
+    <input type="hidden" name="table" value="<?= View::e($chosenTable) ?>">
+    <input type="hidden" name="la_listing" value="<?= $chosenListing !== null ? (int) $chosenListing : '' ?>">
     <div class="composer-footer">
       <button type="submit" class="btn btn-primary">Import <?= number_format($total) ?> Members &rarr;</button>
       <a href="<?= $b ?>/admin/import-members" class="btn btn-ghost">Cancel</a>
     </div>
   </form>
+  <?php endif; ?>
 </div>

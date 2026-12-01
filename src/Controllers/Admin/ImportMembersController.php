@@ -49,6 +49,11 @@ final class ImportMembersController
     private const SESS_COUNTS      = 'lstr_imembers_counts';
     private const SESS_SAMPLES     = 'lstr_imembers_samples';
     private const SESS_RESULT      = 'lstr_imembers_result';
+    /** The file's member tables: name => format and row count. */
+    private const SESS_TABLES      = 'lstr_imembers_tables';
+    /** Listing Admin listing number => its members, for the chosen table. */
+    private const SESS_LISTINGS    = 'lstr_imembers_listings';
+    private const SESS_REFUSED     = 'lstr_imembers_refused';
 
     public function __construct(private readonly Application $app) {}
 
@@ -154,33 +159,86 @@ final class ImportMembersController
             return Response::redirect($baseUrl . '/admin/import-members');
         }
 
-        [$memberTable, $detected] = $this->detectMembersTable($db, $tempPrefix, $createdTables);
+        $candidates = $this->detectMembersTables($db, $tempPrefix, $createdTables);
 
-        if ($memberTable === null || $detected === null) {
+        if ($candidates === []) {
             $loader->cleanup($createdTables, $tempPrefix, $pdo);
             $session->set('lstr_flash_error', 'Could not find a recognisable member table. Expected columns: email + name (Enthusiast) or mEmail + mName (Listing Admin).');
             return Response::redirect($baseUrl . '/admin/import-members');
         }
 
-        $fullTable = $db->validatePrefix($tempPrefix . $memberTable);
-        $counts    = $this->countRows($pdo, $fullTable, $detected['status']);
-
-        $samples = [];
-        try {
-            $stmt    = $pdo->query("SELECT * FROM `{$fullTable}` LIMIT 5");
-            $samples = $stmt->fetchAll(\PDO::FETCH_ASSOC);
-        } catch (\PDOException) {
+        // A file can hold more than one table that looks like members (a KIM table has an
+        // email and a name too). The likeliest is used first and the preview lets the
+        // owner pick another; with one, there's nothing to pick.
+        // PHP turns an all-digit table name (`123`) into a number when it's an array key,
+        // so the names go back to strings here.
+        $memberTable = MemberFileImport::likeliestMembersTable(array_map('strval', array_keys($candidates)));
+        $choices     = [];
+        foreach ($candidates as $table => $detected) {
+            $choices[$table] = [
+                'format' => $detected['format'],
+                'total'  => $this->countRows($pdo, $db->validatePrefix($tempPrefix . $table), $detected['status'])['total'],
+            ];
         }
 
         $session->set(self::SESS_LISTING_ID,  $listingId);
         $session->set(self::SESS_TEMP_TABLES, $createdTables);
         $session->set(self::SESS_TEMP_PREFIX, $tempPrefix);
-        $session->set(self::SESS_FORMAT,      $detected['format']);
-        $session->set(self::SESS_MAPPING,     ['table' => $memberTable, 'columns' => $detected['columns'], 'status' => $detected['status']]);
-        // 'refused': rows anywhere in the file the loader couldn't put in, which the
-        // preview mentions so they aren't lost without a word.
-        $session->set(self::SESS_COUNTS,      $counts + ['refused' => $loader->refusedRows()]);
-        $session->set(self::SESS_SAMPLES,     $samples);
+        $session->set(self::SESS_TABLES,      $choices);
+        // Rows anywhere in the file the loader couldn't put in, which the preview mentions
+        // so they aren't lost without a word.
+        $session->set(self::SESS_REFUSED,     $loader->refusedRows());
+        $this->useTable($memberTable, $candidates[$memberTable], null);
+
+        return Response::redirect($baseUrl . '/admin/import-members/preview');
+    }
+
+    // -----------------------------------------------------------------------
+    // POST /admin/import-members/choose
+    // -----------------------------------------------------------------------
+
+    /**
+     * The preview's choices: which of the file's member tables to bring in, and, for
+     * Listing Admin's central members table, which of its listings' members. Each is
+     * checked against what the upload found (a table from this file, a listing number
+     * that's in that table), then the preview's counts and sample rows are worked out
+     * again for it. Nothing is imported here.
+     */
+    public function choose(Request $request, array $params): Response
+    {
+        $session = $this->app->getSession();
+        $baseUrl = $this->app->getBaseUrl();
+        $mapping = (array) $session->get(self::SESS_MAPPING, []);
+        $choices = (array) $session->get(self::SESS_TABLES, []);
+        $prefix  = (string) $session->get(self::SESS_TEMP_PREFIX, '');
+
+        if ((int) $session->get(self::SESS_LISTING_ID, 0) === 0 || $prefix === '' || !isset($mapping['table'])) {
+            $session->set('lstr_flash_error', 'Session expired. Please restart the import.');
+            return Response::redirect($baseUrl . '/admin/import-members');
+        }
+
+        $table = (string) $request->post('table', (string) $mapping['table']);
+        if (!isset($choices[$table])) {
+            $table = (string) $mapping['table'];
+        }
+
+        $db = $this->app->getDatabase();
+        try {
+            $detected = MemberFileImport::detect(array_column($db->tableColumns($prefix . $table), 'name'));
+        } catch (\RuntimeException | \InvalidArgumentException) {
+            $detected = null;
+        }
+        if ($detected === null) {
+            $session->set('lstr_flash_error', "Couldn't read that table from your file. Please restart the import.");
+            return Response::redirect($baseUrl . '/admin/import-members');
+        }
+
+        // A listing number only counts for the table it came from: changing the table
+        // starts that choice again.
+        $posted  = trim((string) $request->post('la_listing', ''));
+        $listing = $table === (string) $mapping['table'] && preg_match('/^-?\d+$/', $posted) ? (int) $posted : null;
+
+        $this->useTable($table, $detected, $listing);
 
         return Response::redirect($baseUrl . '/admin/import-members/preview');
     }
@@ -215,6 +273,8 @@ final class ImportMembersController
 
         $mapping   = (array) $session->get(self::SESS_MAPPING, []);
         $memberRepo = new MemberRepo($db, $config);
+        $error      = (string) $session->get('lstr_flash_error', '');
+        $session->remove('lstr_flash_error');
 
         // The preview's list of extra fields is worked out the way run() will, so what
         // it shows is what happens. A read that fails just leaves the list out.
@@ -227,6 +287,8 @@ final class ImportMembersController
             }
         }
 
+        $laListings = (array) $session->get(self::SESS_LISTINGS, []);
+
         return $this->layout('admin/import/import-members/preview.php', 'Import Members — Preview', [
             'listing'      => $listing,
             'member_table' => $memberRepo->tableNameFor($listing->dbprefix),
@@ -236,6 +298,15 @@ final class ImportMembersController
             'field_plan'   => $fieldPlan,
             'counts'       => (array)  $session->get(self::SESS_COUNTS,  []),
             'samples'      => (array)  $session->get(self::SESS_SAMPLES, []),
+            // The choices (choose()): a table, when the file has more than one, and a
+            // Listing Admin listing, when the table holds more than one listing's members.
+            'file_tables'  => (array)  $session->get(self::SESS_TABLES,  []),
+            'la_listings'  => $laListings,
+            'needs_listing' => count($laListings) > 1 && ($mapping['listing'] ?? null) === null,
+            'listings_unread' => !empty($mapping['listings_unread']),
+            // The Import form says which upload it was drawn for (run(): formMatches()).
+            'upload'       => (string) $session->get(self::SESS_TEMP_PREFIX, ''),
+            'error'        => $error,
         ]);
     }
 
@@ -286,12 +357,39 @@ final class ImportMembersController
             return Response::redirect($baseUrl . '/admin/import-members');
         }
 
+        // The form says which upload, table and listing its preview showed. If any of them
+        // has changed since (another tab picked something else, or uploaded another file),
+        // nothing is imported: the preview is drawn again for what would be imported now.
+        // A session from before these choices has no table list and no form fields to match.
+        if ($session->get(self::SESS_TABLES) !== null && !$this->formMatches($request, $tempPrefix, $mapping)) {
+            $session->set('lstr_flash_error', 'That page was out of date: what you see now is what would be imported. Check it, then press Import again.');
+            return Response::redirect($baseUrl . '/admin/import-members/preview');
+        }
+
+        // A Listing Admin central table holds every listing's members: without a choice,
+        // they'd all go into this one listing. Nor can anything come in while it's unknown
+        // how many listings the table holds.
+        if (!empty($mapping['listings_unread'])) {
+            $session->set('lstr_flash_error', 'Luster couldn\'t read which Listing Admin listings your file\'s members belong to, so nothing was imported. Please start the import again.');
+            return Response::redirect($baseUrl . '/admin/import-members/preview');
+        }
+        if (count((array) $session->get(self::SESS_LISTINGS, [])) > 1 && ($mapping['listing'] ?? null) === null) {
+            $session->set('lstr_flash_error', 'Your file has members for more than one Listing Admin listing. Pick which listing\'s members to bring over first.');
+            return Response::redirect($baseUrl . '/admin/import-members/preview');
+        }
+
         $memberTable = (string) $mapping['table'];
         $sourceTable = $db->validatePrefix($tempPrefix . $memberTable);
+        $where       = $this->listingWhere(
+            isset($mapping['listing_column']) ? (string) $mapping['listing_column'] : null,
+            isset($mapping['listing']) ? (int) $mapping['listing'] : null,
+        );
 
         try {
             $fieldPlan = $this->fieldPlan($listing, $mapping, $tempPrefix);
-            $rows      = $pdo->query("SELECT * FROM `{$sourceTable}`")->fetchAll(\PDO::FETCH_ASSOC);
+            $stmt      = $pdo->prepare("SELECT * FROM `{$sourceTable}`{$where[0]}");
+            $stmt->execute($where[1]);
+            $rows      = $stmt->fetchAll(\PDO::FETCH_ASSOC);
         } catch (\RuntimeException | \InvalidArgumentException $e) {
             (new SqlDumpLoader())->cleanup($tempTables, $tempPrefix, $pdo);
             $this->clearImportSession($session);
@@ -373,13 +471,16 @@ final class ImportMembersController
     // -----------------------------------------------------------------------
 
     /**
-     * Finds the first loaded table that's a member table (MemberFileImport::detect()).
+     * Every loaded table that's a member table (MemberFileImport::detect()), in the
+     * file's order.
      *
      * @param  string[] $tables Original table names (without prefix)
-     * @return array{0: ?string, 1: ?array} The table's original name and what detect() found, or nulls.
+     * @return array<string, array{format: string, columns: array<string, string>, status: ?array, listing_column: ?string}>
+     *         The table's original name => what detect() found.
      */
-    private function detectMembersTable(Database $db, string $tempPrefix, array $tables): array
+    private function detectMembersTables(Database $db, string $tempPrefix, array $tables): array
     {
+        $found = [];
         foreach ($tables as $tbl) {
             try {
                 $columns = array_column($db->tableColumns($tempPrefix . $tbl), 'name');
@@ -389,25 +490,141 @@ final class ImportMembersController
 
             $detected = MemberFileImport::detect($columns);
             if ($detected !== null) {
-                return [(string) $tbl, $detected];
+                $found[(string) $tbl] = $detected;
             }
         }
 
-        return [null, null];
+        return $found;
     }
 
     /**
-     * The preview's counts: every row, and how many are approved, pending and rejected.
-     * A failed status count leaves the total standing (it used to zero both).
+     * Puts one of the file's member tables in the session for the preview and the run:
+     * what it holds, which Listing Admin listings it has members for, the chosen one
+     * ($listingChoice, kept only when it's one of them), and the counts and sample rows
+     * for exactly the rows that would be imported.
+     *
+     * A table with members for only one listing (or no fNiq column) needs no choice: all
+     * its rows come over. One with members for two or more has no choice made until the
+     * owner picks, and run() refuses until then.
+     *
+     * @param array{format: string, columns: array<string, string>, status: ?array, listing_column: ?string} $detected
+     */
+    private function useTable(string $table, array $detected, ?int $listingChoice): void
+    {
+        $session   = $this->app->getSession();
+        $db        = $this->app->getDatabase();
+        $pdo       = $db->pdo();
+        $fullTable = $db->validatePrefix((string) $session->get(self::SESS_TEMP_PREFIX, '') . $table);
+        $column    = $detected['listing_column'] ?? null;
+
+        // A count that fails can't say how many listings the table holds, so nothing may
+        // be imported from it: every listing's members could go into this one.
+        $listings = $this->listingCounts($pdo, $fullTable, $column);
+        $unread   = $listings === null;
+        $listings ??= [];
+        $chosen   = count($listings) > 1 && $listingChoice !== null && isset($listings[$listingChoice]) ? $listingChoice : null;
+        $where    = $this->listingWhere($column, $chosen);
+
+        $samples = [];
+        try {
+            $stmt = $pdo->prepare("SELECT * FROM `{$fullTable}`{$where[0]} LIMIT 5");
+            $stmt->execute($where[1]);
+            $samples = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+        } catch (\PDOException) {
+        }
+
+        $session->set(self::SESS_FORMAT,   $detected['format']);
+        $session->set(self::SESS_MAPPING,  [
+            'table'          => $table,
+            'columns'        => $detected['columns'],
+            'status'         => $detected['status'],
+            'listing_column' => $column,
+            'listing'        => $chosen,
+            'listings_unread' => $unread,
+        ]);
+        $session->set(self::SESS_LISTINGS, $listings);
+        $session->set(self::SESS_COUNTS,   $this->countRows($pdo, $fullTable, $detected['status'], $where)
+            + ['refused' => (int) $session->get(self::SESS_REFUSED, 0)]);
+        $session->set(self::SESS_SAMPLES,  $samples);
+    }
+
+    /**
+     * How many members the table has for each Listing Admin listing (its fNiq column), in
+     * listing number order. Empty without that column. Null when it can't be read (or the
+     * column name isn't letters only): then nothing can be imported from the table.
+     *
+     * @return array<int, int>|null listing number => members
+     */
+    private function listingCounts(\PDO $pdo, string $fullTable, ?string $column): ?array
+    {
+        if ($column === null) {
+            return [];
+        }
+        // detect() only returns its own column names, in the file's capitals: letters only.
+        if (!preg_match('/^[a-zA-Z]+$/', $column)) {
+            return null;
+        }
+
+        $counts = [];
+        try {
+            $stmt = $pdo->query("SELECT `{$column}` AS l, COUNT(*) AS n FROM `{$fullTable}` GROUP BY `{$column}` ORDER BY `{$column}`");
+            foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+                $counts[(int) $row['l']] = ($counts[(int) $row['l']] ?? 0) + (int) $row['n'];
+            }
+        } catch (\PDOException) {
+            return null;
+        }
+
+        return $counts;
+    }
+
+    /**
+     * Whether the Import form was drawn for what the session holds now: the same upload
+     * (its temporary tables' prefix, new for every upload), the same table and the same
+     * Listing Admin listing (none as ''). The preview puts all three in the form.
+     *
+     * @param array<string, mixed> $mapping
+     */
+    private function formMatches(Request $request, string $tempPrefix, array $mapping): bool
+    {
+        $listing = isset($mapping['listing']) ? (string) (int) $mapping['listing'] : '';
+
+        return hash_equals($tempPrefix, (string) $request->post('upload', ''))
+            && (string) $request->post('table', "\0") === (string) ($mapping['table'] ?? '')
+            && (string) $request->post('la_listing', "\0") === $listing;
+    }
+
+    /**
+     * The WHERE that keeps only the chosen listing's members, as [SQL, bound values]:
+     * nothing when there's no choice to apply.
+     *
+     * @return array{0: string, 1: array<string, int>}
+     */
+    private function listingWhere(?string $column, ?int $chosen): array
+    {
+        if ($column === null || $chosen === null || !preg_match('/^[a-zA-Z]+$/', $column)) {
+            return ['', []];
+        }
+
+        return [" WHERE `{$column}` = :la_listing", ['la_listing' => $chosen]];
+    }
+
+    /**
+     * The preview's counts: every row, and how many are approved, pending and rejected,
+     * of the rows $where keeps (listingWhere()). A failed status count leaves the total
+     * standing (it used to zero both).
      *
      * @param array{column: string, means: string}|null $status
+     * @param array{0: string, 1: array<string, int>}    $where
      * @return array{total: int, approved: int, pending: int, rejected: int}
      */
-    private function countRows(\PDO $pdo, string $fullTable, ?array $status): array
+    private function countRows(\PDO $pdo, string $fullTable, ?array $status, array $where = ['', []]): array
     {
         $counts = ['total' => 0, 'approved' => 0, 'pending' => 0, 'rejected' => 0];
         try {
-            $counts['total'] = (int) $pdo->query("SELECT COUNT(*) FROM `{$fullTable}`")->fetchColumn();
+            $stmt = $pdo->prepare("SELECT COUNT(*) FROM `{$fullTable}`{$where[0]}");
+            $stmt->execute($where[1]);
+            $counts['total'] = (int) $stmt->fetchColumn();
         } catch (\PDOException) {
             return $counts;
         }
@@ -419,7 +636,8 @@ final class ImportMembersController
         }
 
         try {
-            $stmt = $pdo->query("SELECT `{$status['column']}` AS s, COUNT(*) AS n FROM `{$fullTable}` GROUP BY `{$status['column']}`");
+            $stmt = $pdo->prepare("SELECT `{$status['column']}` AS s, COUNT(*) AS n FROM `{$fullTable}`{$where[0]} GROUP BY `{$status['column']}`");
+            $stmt->execute($where[1]);
             foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $group) {
                 $counts[MemberFileImport::statusFrom($group['s'], $status)] += (int) $group['n'];
             }
@@ -451,7 +669,12 @@ final class ImportMembersController
         return MemberFileImport::planFields(
             $fields,
             $fieldRepo->fieldColumns($listing->dbprefix, $fields),
-            ['columns' => (array) $mapping['columns'], 'status' => $mapping['status'] ?? null],
+            [
+                'columns'        => (array) $mapping['columns'],
+                'status'         => $mapping['status'] ?? null,
+                // Picks the rows, so it isn't listed as "not brought over".
+                'listing_column' => isset($mapping['listing_column']) ? (string) $mapping['listing_column'] : null,
+            ],
             array_column($db->tableColumns($tempPrefix . (string) $mapping['table']), 'name'),
         );
     }
@@ -462,7 +685,8 @@ final class ImportMembersController
     private function clearImportSession(\Luster\Core\Session $session): void
     {
         foreach ([self::SESS_LISTING_ID, self::SESS_TEMP_TABLES, self::SESS_TEMP_PREFIX,
-                  self::SESS_FORMAT, self::SESS_MAPPING, self::SESS_COUNTS, self::SESS_SAMPLES] as $key) {
+                  self::SESS_FORMAT, self::SESS_MAPPING, self::SESS_COUNTS, self::SESS_SAMPLES,
+                  self::SESS_TABLES, self::SESS_LISTINGS, self::SESS_REFUSED] as $key) {
             $session->remove($key);
         }
     }

@@ -94,6 +94,36 @@ final class MemberFileImportTest extends TestCase
         self::assertSame(MemberFileImport::APPROVED, MemberFileImport::statusFrom(null, null));
     }
 
+    /**
+     * Listing Admin's central members table marks each member with its listing (fNiq):
+     * the preview asks which listing's members to bring over, so detect() names that
+     * column, and it isn't listed as "not brought over". Enthusiast has none.
+     */
+    public function testListingAdminsListingColumnIsFound(): void
+    {
+        $file = ['mID', 'FNIQ', 'mEmail', 'mName', 'mPending', 'mExtra'];
+        $found = MemberFileImport::detect($file);
+
+        self::assertSame('FNIQ', $found['listing_column'] ?? null, 'In the file\'s own capitals');
+        $enthusiast = MemberFileImport::detect(['email', 'name', 'fniq']);
+        self::assertArrayHasKey('listing_column', $enthusiast);
+        self::assertNull($enthusiast['listing_column'], 'An Enthusiast table has no listing column');
+
+        $plan = MemberFileImport::planFields([], [], $found, $file);
+        self::assertSame(['mExtra'], $plan['left_out'], 'fNiq picks the rows, so it isn\'t left out');
+    }
+
+    /** A KIM table has an email and a name too: the members table is the first guess. */
+    public function testTheLikeliestMembersTableIsNotAKimTable(): void
+    {
+        self::assertSame('fl_moon', MemberFileImport::likeliestMembersTable(['KIM_members', 'fl_moon', 'fl_sun']));
+        self::assertSame('members', MemberFileImport::likeliestMembersTable(['members', 'kim']));
+        self::assertSame('lakim', MemberFileImport::likeliestMembersTable(['lakim', 'enth_kim']), 'Only KIM-looking tables: the first');
+        // An all-digit name is a number once it's been an array key: it still comes back a name.
+        self::assertSame('123', MemberFileImport::likeliestMembersTable(array_keys(['kim' => 1, '123' => 1])));
+        self::assertSame('456', MemberFileImport::likeliestMembersTable([456]));
+    }
+
     public function testStatusFromEachKindOfColumn(): void
     {
         $pending  = ['column' => 'pending', 'means' => MemberFileImport::PENDING];
