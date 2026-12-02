@@ -560,59 +560,17 @@ final class ScheduledChecks
 
     /**
      * Moves timer $key from the value this request read ($seen) to $value, and says
-     * whether this request did it. Only one request can: the others find the timer
-     * already moved and leave the job alone.
-     *
-     * - A value: UPDATE ... WHERE the value is still the one read. One row changed
-     *   means it's ours. For a timer, $value is always new (a later time, or a later
-     *   version and time), so a change is never mistaken for none. saveNextDue() uses
-     *   this too: its time can move back, but its count always moves on.
-     * - A row holding NULL: the same, with IS NULL.
-     * - No row: an INSERT. Only a duplicate key means someone else got there first;
-     *   any other error is thrown, to be logged as the job's failure.
+     * whether this request did it (SettingClaim::take(), which says how). For a timer,
+     * $value is always new (a later time, or a later version and time), so a change is
+     * never mistaken for none. saveNextDue() uses this too: its time can move back,
+     * but its count always moves on. A failure other than someone else getting there
+     * first is thrown, to be logged as the job's failure.
      *
      * @param array{exists: bool, value: ?string} $seen
      */
     private function claim(string $key, array $seen, string $value): bool
     {
-        if ($seen['value'] === $value) {
-            return false;
-        }
-
-        if (!$seen['exists']) {
-            try {
-                $this->db->prepare('INSERT INTO lstr_site_settings (setting_key, setting_value) VALUES (:key, :value)')
-                    ->execute(['key' => $key, 'value' => $value]);
-            } catch (\PDOException $e) {
-                if (self::isDuplicateKey($e)) {
-                    return false;
-                }
-                throw $e;
-            }
-            return true;
-        }
-
-        if ($seen['value'] === null) {
-            $stmt = $this->db->prepare('UPDATE lstr_site_settings SET setting_value = :value WHERE setting_key = :key AND setting_value IS NULL');
-            $stmt->execute(['value' => $value, 'key' => $key]);
-        } else {
-            $stmt = $this->db->prepare('UPDATE lstr_site_settings SET setting_value = :value WHERE setting_key = :key AND setting_value = :seen');
-            $stmt->execute(['value' => $value, 'key' => $key, 'seen' => $seen['value']]);
-        }
-
-        return $stmt->rowCount() === 1;
-    }
-
-    /** MySQL's duplicate key (1062), or SQLite's unique constraint for the tests. */
-    private static function isDuplicateKey(\PDOException $e): bool
-    {
-        $info = $e->errorInfo;
-        if (!is_array($info) || ($info[0] ?? null) !== '23000') {
-            return false;
-        }
-        $code = (int) ($info[1] ?? 0);
-
-        return $code === 1062 || ($code === 19 && str_contains((string) ($info[2] ?? ''), 'UNIQUE constraint failed'));
+        return SettingClaim::take($this->db, $key, $seen, $value);
     }
 
     // -----------------------------------------------------------------------

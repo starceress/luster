@@ -1192,6 +1192,48 @@ function installTables(PDO $pdo): void
             INDEX `idx_mlc_listing` (`listing_id`)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
 
+        // What Luster read in TFL's and TAFL's update feeds (Migration 120; the Wishlist
+        // Watcher). The add-on's own two watcher tables come with WishlistAddon::install().
+        "CREATE TABLE IF NOT EXISTS `lstr_network_update_posts` (
+            `id`            INT UNSIGNED  NOT NULL AUTO_INCREMENT,
+            `network`       VARCHAR(8)    NOT NULL,
+            `post_id`       INT UNSIGNED  NOT NULL,
+            `title`         VARCHAR(500)  NOT NULL DEFAULT '',
+            `url`           VARCHAR(500)  NOT NULL DEFAULT '',
+            `categories`    TEXT          NULL,
+            `published_at`  INT UNSIGNED  NOT NULL,
+            `first_read_at` INT UNSIGNED  NOT NULL,
+            `last_read_at`  INT UNSIGNED  NOT NULL,
+            `read_hash`     CHAR(64)      NOT NULL,
+            PRIMARY KEY (`id`),
+            UNIQUE KEY `uniq_lstr_nup_post` (`network`, `post_id`),
+            INDEX `idx_lstr_nup_published` (`published_at`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+
+        "CREATE TABLE IF NOT EXISTS `lstr_network_update_mentions` (
+            `id`           INT UNSIGNED   NOT NULL AUTO_INCREMENT,
+            `post_ref`     INT UNSIGNED   NOT NULL,
+            `status`       VARCHAR(16)    NOT NULL,
+            `subject`      VARCHAR(500)   NOT NULL DEFAULT '',
+            `subject_norm` VARCHAR(500)   NOT NULL DEFAULT '',
+            `subject_hash` CHAR(64)       NOT NULL,
+            `link_url`     VARCHAR(1000)  NOT NULL DEFAULT '',
+            `link_norm`    VARCHAR(1000)  NOT NULL DEFAULT '',
+            `link_hash`    VARCHAR(64)    NOT NULL DEFAULT '',
+            `group_label`  VARCHAR(255)   NOT NULL DEFAULT '',
+            `group_norm`   VARCHAR(255)   NOT NULL DEFAULT '',
+            `section`      VARCHAR(500)   NOT NULL DEFAULT '',
+            `deadline`     DATE           NULL,
+            `mention_key`  CHAR(64)       NOT NULL,
+            `identity_key` CHAR(64)       NOT NULL,
+            `withdrawn_at` INT UNSIGNED   NULL,
+            PRIMARY KEY (`id`),
+            UNIQUE KEY `uniq_lstr_num_mention` (`post_ref`, `mention_key`),
+            INDEX `idx_lstr_num_subject` (`subject_hash`),
+            INDEX `idx_lstr_num_link` (`link_hash`),
+            INDEX `idx_lstr_num_identity` (`identity_key`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+
     ];
 
     foreach ($statements as $statement) {
@@ -1258,7 +1300,7 @@ function installTables(PDO $pdo): void
          (58),(59),(60),(61),(62),(63),(64),(65),(66),(67),(68),
          (69),(70),(71),(72),(73),(74),(75),(76),(77),(78),
          (79),(80),(81),(82),(83),(84),(85),(86),(87),(88),(89),(90),(91),(92),(93),
-         (94),(95),(96),(97),(98),(99),(100),(101),(102),(103),(104),(105),(106),(107),(108),(109),(110),(111),(112),(113),(114),(115),(116),(117),(118),(119)'
+         (94),(95),(96),(97),(98),(99),(100),(101),(102),(103),(104),(105),(106),(107),(108),(109),(110),(111),(112),(113),(114),(115),(116),(117),(118),(119),(120)'
     );
 }
 

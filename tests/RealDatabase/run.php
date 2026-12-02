@@ -44,6 +44,7 @@ use Luster\Tests\RealDatabase\Report;
 use Luster\Tests\RealDatabase\ScheduledChecksCheck;
 use Luster\Tests\RealDatabase\TemplateContractsCheck;
 use Luster\Tests\RealDatabase\UpgradeCheck;
+use Luster\Tests\RealDatabase\WishlistWatcherCheck;
 
 require dirname(__DIR__, 2) . '/vendor/autoload.php';
 
@@ -82,6 +83,7 @@ try {
     ImportCheck::run($report, $server, $newSite('imports'));
     BackupCheck::run($report, $server, $newSite('backups'));
     JoinRulesUpgradeCheck::run($report, $newSite('rulesupgrade'));
+    WishlistWatcherCheck::run($report, $server, $main, $newSite('watcher'));
 
     foreach (UpgradeCheck::STARTING_POINTS as $label => $gitRef) {
         UpgradeCheck::run($report, $newSite('from' . $label), $gitRef, $label);

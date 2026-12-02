@@ -486,6 +486,40 @@ final class ImportRecordRepoTest extends TestCase
         );
     }
 
+    public function testUninstallingTheWishlistDropsTheWatcherTablesButNotTheNetworkOnes(): void
+    {
+        $pdo = $this->pdo();
+        foreach (['lstr_wishlist', 'lstr_wishlist_watch_matches', 'lstr_wishlist_watch_names', 'lstr_network_update_posts', 'lstr_network_update_mentions'] as $table) {
+            $pdo->exec("CREATE TABLE {$table} (id INTEGER PRIMARY KEY AUTOINCREMENT)");
+        }
+
+        (new WishlistAddon())->uninstall($pdo);
+
+        $left = $pdo->query("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'lstr_%' ORDER BY name")->fetchAll(\PDO::FETCH_COLUMN);
+        self::assertNotContains('lstr_wishlist', $left);
+        self::assertNotContains('lstr_wishlist_watch_matches', $left);
+        self::assertNotContains('lstr_wishlist_watch_names', $left);
+        self::assertContains('lstr_network_update_posts', $left, "Luster's own, not the add-on's");
+        self::assertContains('lstr_network_update_mentions', $left);
+    }
+
+    public function testTheWatcherTablesStayWhenTheWishlistsRecordsCantBeForgotten(): void
+    {
+        $pdo = $this->pdo();
+        foreach (['lstr_wishlist', 'lstr_wishlist_watch_matches', 'lstr_wishlist_watch_names'] as $table) {
+            $pdo->exec("CREATE TABLE {$table} (id INTEGER PRIMARY KEY AUTOINCREMENT)");
+        }
+        $pdo->failOn = '/DELETE FROM `lstr_import_records`/';
+
+        try {
+            (new WishlistAddon())->uninstall($pdo);
+            self::fail('The uninstall went ahead');
+        } catch (\PDOException) {
+            $left = $pdo->query("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'lstr_wishlist%'")->fetchAll(\PDO::FETCH_COLUMN);
+            self::assertCount(3, $left, 'nothing is dropped before the records are gone');
+        }
+    }
+
     /**
      * @dataProvider addonProvider
      * @param class-string<WishlistAddon|AdoptionAddon> $addonClass

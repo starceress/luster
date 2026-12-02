@@ -3868,6 +3868,104 @@ try {
     $errors[] = 'Migration 119 &mdash; ' . htmlspecialchars($e->getMessage(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
 
+// --- Migration 120: the Wishlist Watcher's tables.
+// lstr_network_update_posts and lstr_network_update_mentions keep what Luster read in
+// TFL's and TAFL's update feeds. They're Luster's own (not the add-on's), because
+// telling the owner about their own listings at risk will read them too. When the
+// Wishlist add-on's table is there, its two watcher tables are made as well
+// (lstr_wishlist_watch_matches, lstr_wishlist_watch_names): an enabled add-on doesn't
+// run install() again, and WishlistAddon::install() makes them for one enabled later.
+// Every time is a Unix time in an INT; long text is never in an index, a sha256 is.
+// Safe to run again: CREATE TABLE IF NOT EXISTS only.
+try {
+    $pdo->exec(
+        "CREATE TABLE IF NOT EXISTS `lstr_network_update_posts` (
+            `id`            INT UNSIGNED  NOT NULL AUTO_INCREMENT,
+            `network`       VARCHAR(8)    NOT NULL,
+            `post_id`       INT UNSIGNED  NOT NULL,
+            `title`         VARCHAR(500)  NOT NULL DEFAULT '',
+            `url`           VARCHAR(500)  NOT NULL DEFAULT '',
+            `categories`    TEXT          NULL,
+            `published_at`  INT UNSIGNED  NOT NULL,
+            `first_read_at` INT UNSIGNED  NOT NULL,
+            `last_read_at`  INT UNSIGNED  NOT NULL,
+            `read_hash`     CHAR(64)      NOT NULL,
+            PRIMARY KEY (`id`),
+            UNIQUE KEY `uniq_lstr_nup_post` (`network`, `post_id`),
+            INDEX `idx_lstr_nup_published` (`published_at`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+    );
+    $pdo->exec(
+        "CREATE TABLE IF NOT EXISTS `lstr_network_update_mentions` (
+            `id`           INT UNSIGNED   NOT NULL AUTO_INCREMENT,
+            `post_ref`     INT UNSIGNED   NOT NULL,
+            `status`       VARCHAR(16)    NOT NULL,
+            `subject`      VARCHAR(500)   NOT NULL DEFAULT '',
+            `subject_norm` VARCHAR(500)   NOT NULL DEFAULT '',
+            `subject_hash` CHAR(64)       NOT NULL,
+            `link_url`     VARCHAR(1000)  NOT NULL DEFAULT '',
+            `link_norm`    VARCHAR(1000)  NOT NULL DEFAULT '',
+            `link_hash`    VARCHAR(64)    NOT NULL DEFAULT '',
+            `group_label`  VARCHAR(255)   NOT NULL DEFAULT '',
+            `group_norm`   VARCHAR(255)   NOT NULL DEFAULT '',
+            `section`      VARCHAR(500)   NOT NULL DEFAULT '',
+            `deadline`     DATE           NULL,
+            `mention_key`  CHAR(64)       NOT NULL,
+            `identity_key` CHAR(64)       NOT NULL,
+            `withdrawn_at` INT UNSIGNED   NULL,
+            PRIMARY KEY (`id`),
+            UNIQUE KEY `uniq_lstr_num_mention` (`post_ref`, `mention_key`),
+            INDEX `idx_lstr_num_subject` (`subject_hash`),
+            INDEX `idx_lstr_num_link` (`link_hash`),
+            INDEX `idx_lstr_num_identity` (`identity_key`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+    );
+
+    $hasWishlistTable = (int) $pdo->query(
+        "SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'lstr_wishlist'"
+    )->fetchColumn() > 0;
+    if ($hasWishlistTable) {
+        $pdo->exec(
+            "CREATE TABLE IF NOT EXISTS `lstr_wishlist_watch_matches` (
+                `id`            INT UNSIGNED  NOT NULL AUTO_INCREMENT,
+                `wishlist_id`   INT UNSIGNED  NOT NULL,
+                `mention_id`    INT UNSIGNED  NOT NULL,
+                `kind`          VARCHAR(16)   NOT NULL,
+                `found_at`      INT UNSIGNED  NOT NULL,
+                `found_by`      VARCHAR(16)   NOT NULL,
+                `seen_at`       INT UNSIGNED  NULL,
+                `dismissed_at`  INT UNSIGNED  NULL,
+                `email_state`   VARCHAR(16)   NOT NULL DEFAULT 'not_needed',
+                `cancel_reason` VARCHAR(16)   NOT NULL DEFAULT '',
+                `emailed_at`    INT UNSIGNED  NULL,
+                PRIMARY KEY (`id`),
+                UNIQUE KEY `uniq_lstr_wwm_match` (`wishlist_id`, `mention_id`),
+                INDEX `idx_lstr_wwm_mention` (`mention_id`),
+                INDEX `idx_lstr_wwm_email` (`email_state`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+        );
+        $pdo->exec(
+            "CREATE TABLE IF NOT EXISTS `lstr_wishlist_watch_names` (
+                `id`          INT UNSIGNED  NOT NULL AUTO_INCREMENT,
+                `wishlist_id` INT UNSIGNED  NOT NULL,
+                `name`        VARCHAR(255)  NOT NULL,
+                `name_hash`   CHAR(64)      NOT NULL,
+                `kind`        VARCHAR(16)   NOT NULL,
+                `created_at`  INT UNSIGNED  NOT NULL,
+                PRIMARY KEY (`id`),
+                UNIQUE KEY `uniq_lstr_wwn_name` (`wishlist_id`, `kind`, `name_hash`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+        );
+    }
+
+    if (!(int) $pdo->query('SELECT COUNT(*) FROM `lstr_migrations` WHERE migration_number = 120')->fetchColumn()) {
+        $pdo->exec('INSERT IGNORE INTO `lstr_migrations` (migration_number) VALUES (120)');
+        $done[] = 'Migration 120: tables for the Wishlist Watcher (what the networks\' update feeds say).';
+    }
+} catch (PDOException $e) {
+    $errors[] = 'Migration 120 &mdash; ' . htmlspecialchars($e->getMessage(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+}
+
 // Build results HTML
 
 echo mig_page('Migration Results', 'Migration Results', 'All migrations have been processed.', mig_render_results($done, $errors), false, $migSelectedSkin);

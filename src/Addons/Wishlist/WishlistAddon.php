@@ -47,7 +47,10 @@ final class WishlistAddon implements AddonInterface
         return 'Enables a wishlist for listings you would like to own some day. Adds a collective-side wishlist and an admin panel for managing entries. Entries can be public or private.';
     }
 
-    /** Creates lstr_wishlist. */
+    /**
+     * Creates lstr_wishlist and the Watcher's two tables (Migration 120 makes the
+     * same two for an add-on that was already enabled).
+     */
     public function install(PDO $pdo): void
     {
         $pdo->exec(
@@ -67,18 +70,60 @@ final class WishlistAddon implements AddonInterface
                 INDEX `idx_lstr_wishlist_sort` (`sort_order`, `id`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
         );
+
+        // The Wishlist Watcher: which wishes match which network update mentions, and
+        // the names an owner told it a wish also goes by (or never does).
+        $pdo->exec(
+            "CREATE TABLE IF NOT EXISTS `lstr_wishlist_watch_matches` (
+                `id`            INT UNSIGNED  NOT NULL AUTO_INCREMENT,
+                `wishlist_id`   INT UNSIGNED  NOT NULL,
+                `mention_id`    INT UNSIGNED  NOT NULL,
+                `kind`          VARCHAR(16)   NOT NULL,
+                `found_at`      INT UNSIGNED  NOT NULL,
+                `found_by`      VARCHAR(16)   NOT NULL,
+                `seen_at`       INT UNSIGNED  NULL,
+                `dismissed_at`  INT UNSIGNED  NULL,
+                `email_state`   VARCHAR(16)   NOT NULL DEFAULT 'not_needed',
+                `cancel_reason` VARCHAR(16)   NOT NULL DEFAULT '',
+                `emailed_at`    INT UNSIGNED  NULL,
+                PRIMARY KEY (`id`),
+                UNIQUE KEY `uniq_lstr_wwm_match` (`wishlist_id`, `mention_id`),
+                INDEX `idx_lstr_wwm_mention` (`mention_id`),
+                INDEX `idx_lstr_wwm_email` (`email_state`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+        );
+        $pdo->exec(
+            "CREATE TABLE IF NOT EXISTS `lstr_wishlist_watch_names` (
+                `id`          INT UNSIGNED  NOT NULL AUTO_INCREMENT,
+                `wishlist_id` INT UNSIGNED  NOT NULL,
+                `name`        VARCHAR(255)  NOT NULL,
+                `name_hash`   CHAR(64)      NOT NULL,
+                `kind`        VARCHAR(16)   NOT NULL,
+                `created_at`  INT UNSIGNED  NOT NULL,
+                PRIMARY KEY (`id`),
+                UNIQUE KEY `uniq_lstr_wwn_name` (`wishlist_id`, `kind`, `name_hash`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+        );
     }
 
     /**
-     * Drops lstr_wishlist. Wishes' import records go with it: a reinstalled table
-     * starts its IDs again, and its new wish #1 must never look like an old
-     * import's #1. If they can't be removed, nothing is dropped; if the table can't
-     * be dropped, they're put back.
+     * Drops the Watcher's two tables, then lstr_wishlist. Wishes' import records go
+     * first: a reinstalled table starts its IDs again, and its new wish #1 must never
+     * look like an old import's #1. If they can't be removed, nothing is dropped; if a
+     * table can't be dropped, they're put back. The network update tables are
+     * Luster's own and stay.
      */
     public function uninstall(PDO $pdo): void
     {
-        (new ImportRecordRepo($pdo))->dropWithRecords(ImportRecordRepo::WISHLIST,
-            static fn(): int|false => $pdo->exec('DROP TABLE IF EXISTS `lstr_wishlist`'));
+        (new ImportRecordRepo($pdo))->dropWithRecords(ImportRecordRepo::WISHLIST, static function () use ($pdo): int|false {
+            foreach (['lstr_wishlist_watch_matches', 'lstr_wishlist_watch_names', 'lstr_wishlist'] as $table) {
+                if ($pdo->exec("DROP TABLE IF EXISTS `{$table}`") === false) {
+                    return false;
+                }
+            }
+
+            return 0;
+        });
     }
 
     /** Registers admin (/admin/wishlist/*) routes. No public routes — output is embed-only. */
