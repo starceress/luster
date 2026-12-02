@@ -9,8 +9,9 @@
 
  Expects $listing, $member_table (name, exists: true/false/null for "couldn't
  check"), $enth_layout, $errors (single messages, shown as alerts), $rename_outcome
- (null, or outcome + lines: shown in a callout that stays, since admin.js turns
- every .alert into a toast that fades) and the typed $new_prefix/$confirm.
+ (null, or outcome + lines) and the typed $new_prefix/$confirm. The outcome and the
+ warning about the member table are callouts that stay, since admin.js turns every
+ .alert into a toast that fades.
 */
 use Luster\Core\View;
 use Luster\Support\MemberTableRename;
@@ -46,20 +47,19 @@ $outcome = $rename_outcome ?? null;
 <?php endif; ?>
 
 <?php if ($table === ''): ?>
-  <div class="alert alert-error mb-xl">
-    <strong>Warning:</strong> this listing has no member storage name, so there's no member table to rename.
+  <div class="callout callout-err" role="status">
+    <?= View::icon('alert') ?>
+    <div><strong>Warning:</strong> this listing has no member storage name, so there's no member table to rename.</div>
   </div>
 <?php elseif ($exists === false): ?>
-  <div class="alert alert-error mb-xl">
-    <strong>Warning:</strong> the member table
-    <code><?= View::e($table) ?></code>
-    could not be found, so there's nothing to rename.
+  <div class="callout callout-err" role="status">
+    <?= View::icon('alert') ?>
+    <div><strong>Warning:</strong> the member table <code><?= View::e($table) ?></code> could not be found, so there's nothing to rename.</div>
   </div>
 <?php elseif ($exists === null): ?>
-  <div class="alert alert-warning mb-xl">
-    <strong>Warning:</strong> Luster couldn't check whether the member table
-    <code><?= View::e($table) ?></code>
-    is there.
+  <div class="callout callout-warn" role="status">
+    <?= View::icon('alert') ?>
+    <div><strong>Warning:</strong> Luster couldn't check whether the member table <code><?= View::e($table) ?></code> is there.</div>
   </div>
 <?php endif; ?>
 

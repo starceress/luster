@@ -833,6 +833,7 @@ final class ChangeTablePrefixTest extends TestCase
         self::assertStringContainsString('the member table', $body);
         self::assertStringContainsString('<code>moon</code>', $body);
         self::assertStringContainsString('could not be found', $body);
+        self::assertWarningStays($body, 'callout-err', 'the member table <code>moon</code> could not be found, so there\'s nothing to rename.');
 
         self::memberTable($pdo, 'moon');
         self::assertStringNotContainsString('could not be found', $this->show($app)->getBody());
@@ -871,5 +872,36 @@ final class ChangeTablePrefixTest extends TestCase
         self::assertStringContainsString("this listing has no member storage name, so there's no member table to rename.", $body);
         self::assertStringNotContainsString('could not be found', $body, 'the table called members is not this listing\'s');
         self::assertStringNotContainsString('Its member table is', $body);
+        self::assertWarningStays($body, 'callout-err', "this listing has no member storage name, so there's no member table to rename.");
+    }
+
+    /** @runInSeparateProcess The admin layout needs LUSTER_BASE. */
+    public function testThePageSaysWhenItCouldntCheckForTheTable(): void
+    {
+        self::defineBase();
+        [$app, $pdo] = $this->fixture();
+        $this->listing($app, $pdo, 'moon');
+        self::memberTable($pdo, 'moon');
+        // The page's own check fails; the admin layout's, after it, works.
+        $pdo->failOn    = '/^SELECT 1 FROM `moon`/';
+        $pdo->failTimes = 1;
+
+        $body = html_entity_decode($this->show($app)->getBody(), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+
+        self::assertWarningStays($body, 'callout-warn', "Luster couldn't check whether the member table <code>moon</code> is there.");
+        self::assertStringNotContainsString('could not be found', $body, 'not a guess that it\'s missing');
+    }
+
+    /**
+     * The warning about the member table is a callout that stays on the page, never an
+     * .alert (admin.js turns those into a toast that fades away).
+     */
+    private static function assertWarningStays(string $body, string $kind, string $words): void
+    {
+        self::assertMatchesRegularExpression(
+            '#<div class="callout ' . $kind . '" role="status">\s*<svg\b.*?</svg>\s*<div><strong>Warning:</strong> ' . preg_quote($words, '#') . '</div>#s',
+            $body,
+        );
+        self::assertStringNotContainsString('class="alert', $body);
     }
 }
