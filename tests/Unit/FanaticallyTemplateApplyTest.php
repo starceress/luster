@@ -2149,6 +2149,36 @@ final class FanaticallyTemplateApplyTest extends TestCase
         self::assertSame([['fanlisting_id' => TemplateRevisionRepo::GLOBAL_DEFAULTS_ID, 'template_key' => 'listing_default_stats_template', 'value' => null]], $history, 'Global Templates History can bring it back');
     }
 
+    /**
+     * Fanatically's Stats total (approved + pending) and affiliate count come over as
+     * Luster's {stat_total} and {stat_affiliates}: the preview has nothing left out, the
+     * download is the translation, and importing saves it.
+     *
+     * @runInSeparateProcess
+     */
+    public function testAStatsWithTheTotalAndTheAffiliateCountComesOver(): void
+    {
+        $controller = $this->makeController();
+        $this->addListing('Moon', 'https://site.net/moon/');
+        $this->upload($controller, [
+            'templates/display/stats.php' => '<p>{total_count} fans</p>{if_affiliates}<p>{affiliate_count} affiliates</p>{/if_affiliates}',
+        ]);
+
+        $page = html_entity_decode($this->previewPage($controller), ENT_QUOTES);
+        self::assertStringContainsString('Global Templates: Stats', $page);
+        self::assertStringNotContainsString('Leaves out', $page);
+
+        $translated = '<p>{stat_total} fans</p>{if_stat_affiliates}<p>{stat_affiliates} affiliates</p>{/if_stat_affiliates}';
+        ob_start();
+        $controller->templateDownload($this->downloadRequest(['id' => (string) $this->rowOf('templates/display/stats.php')]), []);
+        self::assertSame($translated, (string) ob_get_clean());
+
+        $this->submit($controller, [0]);
+
+        self::assertSame('Imported 1 template: Global Templates: Stats.', $_SESSION['lstr_flash_success'] ?? null);
+        self::assertSame($translated, $this->setting('listing_default_stats_template'));
+    }
+
     // -------------------------------------------------------------------------
     // A Global Template, and the listings it shouldn't reach (pins)
     // -------------------------------------------------------------------------

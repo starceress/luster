@@ -237,8 +237,13 @@ final class FanaticallyTemplateTranslator
             '{/if_collective}'      => '{/if_site_name}',
             '{if_previous_owners}'  => '{if_previous_owners}',
             '{/if_previous_owners}' => '{/if_previous_owners}',
-            // Left out (LEFT_OUT): the FFF badge. No exact Luster match: {total_count},
-            // {affiliate_count} and {if_affiliates} (the stats page doesn't count them).
+            // Fanatically's total is approved + pending, and its affiliate count is the
+            // listing's own approved affiliates: the same as Luster's.
+            '{total_count}'         => '{stat_total}',
+            '{affiliate_count}'     => '{stat_affiliates}',
+            '{if_affiliates}'       => '{if_stat_affiliates}',
+            '{/if_affiliates}'      => '{/if_stat_affiliates}',
+            // Left out (LEFT_OUT): the FFF badge.
         ],
 
         'collective_stats' => [

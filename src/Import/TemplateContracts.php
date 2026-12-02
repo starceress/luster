@@ -52,10 +52,10 @@ final class TemplateContracts
         'stats_template' => [
             'values'       => ['listing_title', 'listing_subject', 'listing_subject_or_title', 'listing_url',
                                'listing_description', 'stat_opened', 'stat_updated', 'stat_approved', 'stat_pending',
-                               'stat_countries', 'stat_newmembers', 'approved_by_link', 'site_name', 'site_url',
-                               'owner_name', 'previous_owners'],
+                               'stat_total', 'stat_countries', 'stat_affiliates', 'stat_newmembers', 'approved_by_link',
+                               'site_name', 'site_url', 'owner_name', 'previous_owners'],
             'conditions'   => ['approved_by', 'listing_description', 'stat_updated', 'stat_opened', 'stat_newmembers',
-                               'site_name', 'previous_owners'],
+                               'stat_affiliates', 'site_name', 'previous_owners'],
             'needs'        => [],
             'needs_one_of' => [],
             'why'          => '',

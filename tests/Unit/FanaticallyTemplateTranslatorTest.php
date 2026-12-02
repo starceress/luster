@@ -109,10 +109,35 @@ final class FanaticallyTemplateTranslatorTest extends TestCase
 
     public function testStatsNotImportableWithUnmappedToken(): void
     {
-        // The stats page doesn't count approved and pending together.
-        $r = $this->translate('templates/display/stats.php', 'display', '<p>{total_count}</p>');
+        // A token Fanatically's stats page doesn't have either.
+        $r = $this->translate('templates/display/stats.php', 'display', '<p>{member_total_ever}</p>');
         self::assertFalse($r->importable);
-        self::assertContains('{total_count}', $r->unmappedTokens);
+        self::assertContains('{member_total_ever}', $r->unmappedTokens);
+    }
+
+    public function testStatsTotalAndAffiliateCountCarryOver(): void
+    {
+        // Fanatically's total is approved + pending, and its affiliate count is the
+        // listing's own approved affiliates: Luster's {stat_total} and {stat_affiliates}.
+        $r = $this->translate(
+            'templates/display/stats.php',
+            'display',
+            '<p>{total_count} fans</p>{if_affiliates}<p>{affiliate_count} affiliates</p>{/if_affiliates}',
+        );
+
+        self::assertTrue($r->importable);
+        self::assertEmpty($r->unmappedTokens);
+        self::assertSame(
+            '<p>{stat_total} fans</p>{if_stat_affiliates}<p>{stat_affiliates} affiliates</p>{/if_stat_affiliates}',
+            $r->translatedContent,
+        );
+    }
+
+    public function testTheCollectiveAffiliateCountStillMeansTheSiteWideOnes(): void
+    {
+        // Only the listing stats page's {affiliate_count} changed.
+        $r = $this->translate('templates/display/collective-stats.php', 'display', '{affiliate_count}{if_affiliates}x{/if_affiliates}');
+        self::assertSame('{affiliates_sitewide}{if_affiliates_sitewide}x{/if_affiliates_sitewide}', $r->translatedContent);
     }
 
     // -----------------------------------------------------------------------
