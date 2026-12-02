@@ -1698,6 +1698,21 @@ final class ListingSettingsRepo
     }
 
     /**
+     * getDescription() for a caller that has to tell "no description" from "couldn't
+     * read it" (public/embed/page-data.php): a failed read throws.
+     */
+    public function getDescriptionStrict(int $listingId): string
+    {
+        $stmt = $this->db->prepare(
+            'SELECT description FROM lstr_fanlisting_settings WHERE fanlisting_id = :id'
+        );
+        $stmt->execute(['id' => $listingId]);
+        $row = $stmt->fetch();
+
+        return $row === false || $row['description'] === null ? '' : (string) $row['description'];
+    }
+
+    /**
      * Saves (upserts) the free-text description for a listing.
      *
      * Requires Migration 74.

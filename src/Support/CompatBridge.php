@@ -375,6 +375,8 @@ final class CompatBridge
             'luster_listing_description'      => '',
             'luster_meta_description'         => '',
             'luster_stat_opened'              => '',
+            'luster_listing_image_url'        => '',
+            'luster_listing_status'           => '',
             'luster_site_name'                => '',
             'luster_site_url'                 => '',
             'luster_owner_name'               => '',
@@ -393,6 +395,10 @@ final class CompatBridge
             'luster_approval_url'             => '',
             'luster_tfl_url'                  => '',
             'luster_tafl_url'                 => '',
+            // Which listing the stats numbers are for (0: none), so page-data.php on
+            // the page can tell when they belong to another listing and blank them.
+            // Not a $luster_ name: it's Luster's own.
+            '_lusterStatsListingId'           => 0,
         ],
         // collective-stats.php, section 4: every count, plus Enthusiast's own names.
         'collective-stats' => [

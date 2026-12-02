@@ -24,6 +24,7 @@ use Luster\Support\ApprovedByLink;
 use Luster\Support\DateFormatter;
 use Luster\Support\ListingTemplateResolver;
 use Luster\Support\MemberStorageUnavailable;
+use Luster\Support\PageData;
 use Luster\Support\PreviousOwnersRenderer;
 
 // ---------------------------------------------------------------------------
@@ -48,9 +49,14 @@ $luster_listing_description      ??= '';
 $luster_description              ??= '';
 $luster_meta_description         ??= '';
 $luster_stat_opened              ??= '';
+$luster_listing_image_url        ??= '';
+$luster_listing_status           ??= '';
 
 // The stats ones are blank at the start of every run, so a box that shows
-// nothing never leaves an earlier box's numbers behind.
+// nothing never leaves an earlier box's numbers behind. $_lusterStatsListingId
+// says which listing they're for (0: none), so page-data.php can tell when the
+// page has moved on to another listing and blank them.
+$_lusterStatsListingId   = 0;
 $luster_stat_approved    = '';
 $luster_stat_pending     = '';
 $luster_stat_total       = '';
@@ -117,7 +123,8 @@ $_lusterListing     = $_lusterListingRepo->getById($_lusterListingId);
 // Closed/Adopted Out listing — for every archived listing. Only bail on
 // "trouble" when the listing isn't lifecycle-archived; "upcoming" still
 // means what it always did (not open yet, no stats to show).
-$_lusterIsArchived = (new ListingLifecycleRepo($_lusterApp->getDatabase()))->getByListingId($_lusterListingId) !== null;
+$_lusterLifecycle  = (new ListingLifecycleRepo($_lusterApp->getDatabase()))->getByListingId($_lusterListingId);
+$_lusterIsArchived = $_lusterLifecycle !== null;
 
 if ($_lusterListing === null || $_lusterListing->upcoming || ($_lusterListing->trouble && !$_lusterIsArchived)) {
     $_lusterHtml = '<!-- Luster: stats not available for listing #' . $_lusterListingId . ' -->';
@@ -147,37 +154,41 @@ $_lusterNewestLimit = (static function (?int $pl, ?string $gl): int {
 // The listing and site variables for the host page (section 0), all escaped. Set
 // before the member counts, from the listing alone, so they're there (and this
 // listing's, not an earlier embed's) even when there are no members to count.
-$luster_description     = htmlspecialchars(
-    (string) ($_lusterSettingsRepo->getDescription($_lusterListingId) ?? ''),
-    ENT_QUOTES | ENT_SUBSTITUTE,
-    'UTF-8',
+// PageData builds them, the same way page-data.php does; the reads here stay
+// forgiving: a description or picture that can't be read is just left out.
+try {
+    $_lusterImage = (string) $_lusterSettingsRepo->getImage($_lusterListingId);
+} catch (\PDOException) {
+    $_lusterImage = '';
+}
+$_lusterDateFmt       = (string) ($luster_date_format ?? '');
+$_lusterListingValues = PageData::listingValues(
+    $_lusterListing,
+    $_lusterSettingsRepo->getDescription($_lusterListingId),
+    $_lusterImage,
+    $_lusterLifecycle['lifecycle_status'] ?? null,
+    $_lusterDateFmt,
 );
-$luster_listing_description      = $luster_description;
-$luster_page_title               = htmlspecialchars($_lusterListing->title,            ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-$luster_listing_title            = $luster_page_title;
-$luster_listing_subject          = htmlspecialchars($_lusterListing->subject,          ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-$luster_listing_subject_or_title = htmlspecialchars($_lusterListing->subjectOrTitle(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-$luster_listing_url              = htmlspecialchars($_lusterListing->url,              ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-// $luster_meta_description: description if set, else constructed from subject
-$luster_meta_description = $luster_description !== ''
-    ? $luster_description
-    : htmlspecialchars('A fanlisting for ' . $_lusterListing->subject, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-
-// The opening date, or "Unknown" without one. Escaped because DateFormatter hands
-// back a date it can't read as it was.
-$_lusterDateFmt = (string) ($luster_date_format ?? '');
-$_lusterOpened  = $_lusterListing->joined !== null
-    ? ($_lusterDateFmt !== '' ? DateFormatter::formatWith($_lusterListing->joined, $_lusterDateFmt) : DateFormatter::format($_lusterListing->joined))
-    : 'Unknown';
-$luster_stat_opened = htmlspecialchars($_lusterOpened, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+$luster_listing_title            = $_lusterListingValues['luster_listing_title'];
+$luster_page_title               = $_lusterListingValues['luster_page_title'];
+$luster_listing_subject          = $_lusterListingValues['luster_listing_subject'];
+$luster_listing_subject_or_title = $_lusterListingValues['luster_listing_subject_or_title'];
+$luster_listing_url              = $_lusterListingValues['luster_listing_url'];
+$luster_listing_description      = $_lusterListingValues['luster_listing_description'];
+$luster_description              = $_lusterListingValues['luster_description'];
+$luster_meta_description         = $_lusterListingValues['luster_meta_description'];
+$luster_stat_opened              = $_lusterListingValues['luster_stat_opened'];
+$luster_listing_image_url        = $_lusterListingValues['luster_listing_image_url'];
+$luster_listing_status           = $_lusterListingValues['luster_listing_status'];
 
 // {site_name} / {site_url} / {owner_name}: Settings > General (Website Name,
 // Website Public URL, Display Name), the same values the emails use.
 $_lusterConfig     = $_lusterApp->getConfig();
 $_lusterSiteName   = (string) $_lusterConfig->get('site_name', '');
-$luster_site_name  = htmlspecialchars($_lusterSiteName, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-$luster_site_url   = htmlspecialchars((string) $_lusterConfig->get('site_url', ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-$luster_owner_name = htmlspecialchars((string) $_lusterConfig->get('owner_name', ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+$_lusterSiteValues = PageData::siteValues($_lusterConfig);
+$luster_site_name  = $_lusterSiteValues['luster_site_name'];
+$luster_site_url   = $_lusterSiteValues['luster_site_url'];
+$luster_owner_name = $_lusterSiteValues['luster_owner_name'];
 
 $_lusterMemberRepo = new MemberRepo($_lusterApp->getDatabase(), $_lusterApp->getConfig());
 $_lusterPrefix     = $_lusterListing->dbprefix;
@@ -326,6 +337,7 @@ $_lusterTaflUrl = ($_lusterApprovedBy === 'tafl' && $_lusterApprovalUrl !== '') 
 
 // The stats variables for the host page (section 0). Each one is exactly what its
 // token prints, so the token map below is built from them. Counts are whole numbers.
+$_lusterStatsListingId   = $_lusterListingId;
 $luster_stat_approved    = $_lusterApproved;
 $luster_stat_pending     = $_lusterPending;
 $luster_stat_total       = $_lusterApproved + $_lusterPending;

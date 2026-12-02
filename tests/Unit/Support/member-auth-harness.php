@@ -423,16 +423,28 @@ function drawEmbedFrom(string $tree, string $embed, int $listing, array $vars, ?
     $drawn = (static function (string $lusterHarnessFile, int $luster_fanlisting_id, array $lusterHarnessVars, bool $lusterHarnessEcho): array {
         extract($lusterHarnessVars);
         $luster_return = !$lusterHarnessEcho;
+        // The page's own error handler (one that hands every error on to PHP's) and
+        // buffer level, to tell whether the embed left them as it found them.
+        $lusterHarnessHandler = static fn(): bool => false;
+        set_error_handler($lusterHarnessHandler);
         ob_start();
-        $html    = (string) require $lusterHarnessFile;
-        $printed = (string) ob_get_clean();
-        $out     = [];
+        $lusterHarnessLevel = ob_get_level();
+        $html               = (string) require $lusterHarnessFile;
+        $lusterHarnessKept  = ['buffer_level_kept' => ob_get_level() === $lusterHarnessLevel];
+        $printed            = (string) ob_get_clean();
+        $lusterHarnessNow   = set_error_handler(static fn(): bool => false);
+        restore_error_handler();
+        restore_error_handler();
+        $lusterHarnessKept['handler_kept'] = $lusterHarnessNow === $lusterHarnessHandler;
+        $out = [];
         foreach (get_defined_vars() as $name => $value) {
-            if (str_starts_with($name, 'luster_') && is_scalar($value)) {
+            // _lusterStatsListingId: which listing stats.php's numbers are for, which
+            // page-data.php reads.
+            if ((str_starts_with($name, 'luster_') || $name === '_lusterStatsListingId') && is_scalar($value)) {
                 $out[$name] = $value;
             }
         }
-        return ['html' => $html, 'printed' => $printed, 'vars' => $out];
+        return ['html' => $html, 'printed' => $printed, 'vars' => $out] + $lusterHarnessKept;
     })($tree . '/public/embed/' . $embed . '.php', $listing, $vars, $echo);
 
     $_SERVER['REQUEST_METHOD'] = 'GET';
@@ -710,6 +722,25 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
                 case 'read_collective_stats_cache':
                     $cacheFile = embedTree($root) . '/storage/cache/collective_stats.json';
                     $reads[]   = is_file($cacheFile) ? json_decode((string) file_get_contents($cacheFile), true) : null;
+                    break;
+                case 'bridge':
+                    // An old-script bridge's include, as its wrapper file runs it: CompatBridge::run()
+                    // on this fixture's embeds (LUSTER_PATH is the embed tree), its exports handed
+                    // to the page over what it had. "page" is the page's variables; "carry" starts
+                    // from the last embed's values.
+                    defined('LUSTER_PATH') || define('LUSTER_PATH', embedTree($root));
+                    $GLOBALS['lusterHarnessApp'] = $app;
+                    $bridgePage = $step['page'] ?? [];
+                    if (!empty($step['carry']) && $embeds !== []) {
+                        $bridgePage = array_merge(end($embeds)['vars'], $bridgePage);
+                    }
+                    $bridged  = \Luster\Support\CompatBridge::run((string) $step['set'], (string) $step['file'], $bridgePage);
+                    $embeds[] = ['html' => $bridged['html'], 'printed' => '', 'vars' => array_merge($bridgePage, array_filter($bridged['exports'], 'is_scalar'))];
+                    break;
+                case 'tree_bootstrap':
+                    // The embed tree's bootstrap.php swapped: "php" is its new code (a config that
+                    // warns, or one that throws). Without "php", the harness's own goes back.
+                    file_put_contents(embedTree($root) . '/bootstrap.php', $step['php'] ?? "<?php\nreturn \$GLOBALS['lusterHarnessApp'];\n");
                     break;
                 case 'collective_stats_preview':
                     // Collective -> Templates' Preview of a collective stats template, on this fixture.
@@ -1035,7 +1066,24 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
                     } elseif (!empty($step['url'])) {
                         $url = (string) $step['url'];
                     }
-                    $embeds[] = drawEmbed($app, $root, (string) $step['embed'], $listing, $step['vars'] ?? [], $url, !empty($step['echo']), !empty($step['posted']) ? [] : null);
+                    // "carry" starts from the last embed's values, as the next include on the
+                    // same page would. "display_errors" shows PHP's warnings in the page while
+                    // it draws, as a host with display_errors on does.
+                    $vars = $step['vars'] ?? [];
+                    if (!empty($step['carry']) && $embeds !== []) {
+                        $carried = end($embeds)['vars'];
+                        unset($carried['luster_fanlisting_id'], $carried['luster_return']);
+                        $vars = array_merge($carried, $vars);
+                    }
+                    $displayErrors = (string) ini_get('display_errors');
+                    if (!empty($step['display_errors'])) {
+                        ini_set('display_errors', '1');
+                    }
+                    try {
+                        $embeds[] = drawEmbed($app, $root, (string) $step['embed'], $listing, $vars, $url, !empty($step['echo']), !empty($step['posted']) ? [] : null);
+                    } finally {
+                        ini_set('display_errors', $displayErrors);
+                    }
                     break;
                 case 'embed_post':
                     // A fan sending the form the last "embed" step drew, a minute later and

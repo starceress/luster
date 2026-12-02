@@ -361,13 +361,21 @@ final class PagesCheck
         return $urls;
     }
 
-    /** @return list<string> */
+    /**
+     * Every embed that draws something. page-data.php draws nothing on purpose (it
+     * only sets the page's variables): PageDataCheck opens it.
+     *
+     * @return list<string>
+     */
     private static function embeds(): array
     {
-        return array_map(
-            static fn(string $file): string => basename($file, '.php'),
-            glob(LusterSite::repoRoot() . '/public/embed/*.php') ?: [],
-        );
+        return array_values(array_filter(
+            array_map(
+                static fn(string $file): string => basename($file, '.php'),
+                glob(LusterSite::repoRoot() . '/public/embed/*.php') ?: [],
+            ),
+            static fn(string $embed): bool => $embed !== 'page-data',
+        ));
     }
 
     /**

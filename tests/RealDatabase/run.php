@@ -39,6 +39,7 @@ use Luster\Tests\RealDatabase\ImportCheck;
 use Luster\Tests\RealDatabase\JoinFormGateCheck;
 use Luster\Tests\RealDatabase\JoinRulesUpgradeCheck;
 use Luster\Tests\RealDatabase\LusterSite;
+use Luster\Tests\RealDatabase\PageDataCheck;
 use Luster\Tests\RealDatabase\PagesCheck;
 use Luster\Tests\RealDatabase\Report;
 use Luster\Tests\RealDatabase\ScheduledChecksCheck;
@@ -74,6 +75,7 @@ try {
     DatesCheck::run($report, $main, $ids);
     $ids = CapitalsCheck::run($report, $server, $main, $ids);
     PagesCheck::run($report, $main, $ids);
+    PageDataCheck::run($report, $main, $ids);
     ScheduledChecksCheck::run($report, $server, $main, $ids);
     AutoLinkCheckCheck::run($report, $server, $main);
     AddonsSwitchedOffCheck::run($report, $main, $ids);

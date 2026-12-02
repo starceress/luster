@@ -74,13 +74,18 @@ final class VisitorTagOnEmbedsTest extends TestCase
         ];
     }
 
-    /** @return array<string, array{0: string}> Every embed the harness can draw. */
+    /**
+     * Every embed the harness can draw. page-data.php isn't one: it draws nothing and
+     * never carries the tag, so a later embed on the page does (PageDataEmbedTest).
+     *
+     * @return array<string, array{0: string}>
+     */
     public static function embeds(): array
     {
         $drawn = [];
         foreach (glob(dirname(__DIR__, 2) . '/public/embed/*.php') ?: [] as $file) {
             $embed = basename($file, '.php');
-            if (!in_array($embed, ['joined', 'latest-joined-listing', 'random-joined-listing', 'collective-stats'], true)) {
+            if (!in_array($embed, ['joined', 'latest-joined-listing', 'random-joined-listing', 'collective-stats', 'page-data'], true)) {
                 $drawn[$embed] = [$embed];
             }
         }
@@ -90,6 +95,7 @@ final class VisitorTagOnEmbedsTest extends TestCase
 
     public function testTheHarnessDrawsAllButTheFourTheRealDatabaseCheckOpens(): void
     {
+        // page-data.php is left out too: it draws nothing.
         self::assertCount(26, self::embeds(), 'A new embed gets a line in the provider, or in the real-database check');
     }
 

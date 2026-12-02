@@ -57,6 +57,27 @@ final class ListingLifecycleRepo
     }
 
     /**
+     * getByListingId() for a caller that has to tell "not archived" from "couldn't read
+     * it" (public/embed/page-data.php): a failed read throws, so a closed listing is
+     * never shown as merely inactive.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function getByListingIdStrict(int $listingId): ?array
+    {
+        $stmt = $this->db->prepare(
+            'SELECT fanlisting_id, lifecycle_status, archived_at, legacy_upcoming, legacy_trouble,
+                    adopted_to_name, adopted_to_url, archive_note
+             FROM lstr_listing_lifecycle
+             WHERE fanlisting_id = :id'
+        );
+        $stmt->execute(['id' => $listingId]);
+        $row = $stmt->fetch();
+
+        return $row === false ? null : $this->hydrate($row);
+    }
+
+    /**
      * Batch lookup of lifecycle status for a set of listing IDs.
      *
      * @param int[] $listingIds
