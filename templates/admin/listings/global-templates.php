@@ -555,7 +555,7 @@ $_grp = static fn(string $g) => ($activeGroup !== 'all' && $activeGroup !== $g) 
             <?= $tok('listing_default_stats_template', '{stat_pending}',      '{stat_pending}',      'How many members are waiting for approval.') ?>
             <?= $tok('listing_default_stats_template', '{stat_total}',        '{stat_total}',        'Approved and pending members together.') ?>
             <?= $tok('listing_default_stats_template', '{stat_countries}',    '{stat_countries}',    'Number of distinct countries represented among approved members.') ?>
-            <?= $tok('listing_default_stats_template', '{stat_affiliates}',   '{stat_affiliates}',   'How many affiliates the listing&rsquo;s Affiliates page shows (its own active ones, not site-wide ones).') ?>
+            <?= $tok('listing_default_stats_template', '{stat_affiliates}',   '{stat_affiliates}',   'How many affiliates the listing\'s Affiliates page shows (its own active ones, not site-wide ones).') ?>
             <?= $tok('listing_default_stats_template', '{if_stat_affiliates}{/if_stat_affiliates}', '{if_stat_affiliates}...{/if_stat_affiliates}', 'Shows only when the listing has at least one affiliate.') ?>
             <?= $tok('listing_default_stats_template', '{stat_newmembers}',        '{stat_newmembers}',        'Newest approved members, linked to their websites when available. Count controlled by the &ldquo;Default newest members shown&rdquo; setting above (per-listing can override). In Truncate mode, shows &ldquo;&hellip;and more&rdquo; when there are more total.') ?>
             <?= $tok('listing_default_stats_template', '{if_stat_pending}{/if_stat_pending}', '{if_stat_pending}...{/if_stat_pending}', 'Shows only when at least one member is awaiting approval.') ?>

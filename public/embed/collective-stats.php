@@ -13,6 +13,7 @@
 
 declare(strict_types=1);
 
+use Luster\Addons\Wishlist\WishlistRepo;
 use Luster\Repositories\CollectiveStatsRepo;
 use Luster\Repositories\SiteSettingsRepo;
 use Luster\Support\DateFormatter;
@@ -73,13 +74,29 @@ if ($_lusterCacheTtl > 0 && is_file($_lusterCacheFile)) {
 // - 'affiliates_sitewide' and 'affiliates_total' replaced the single 'affiliates'
 //   key (which was produced by a buggy all-active query). Old caches missing
 //   these keys would supply the wrong number for {affiliates_sitewide}.
+// - 'wishlist_granted' came with {wishlist_granted}.
 if ($_lusterCached !== null && (
     !array_key_exists('countries_count', $_lusterCached) ||
     !array_key_exists('affiliates_sitewide', $_lusterCached) ||
-    !array_key_exists('affiliates_total', $_lusterCached)
+    !array_key_exists('affiliates_total', $_lusterCached) ||
+    !array_key_exists('wishlist_granted', $_lusterCached)
 )) {
     $_lusterCached = null;
 }
+
+// {wishlist_granted}: the wishes marked granted that aren't hidden. Whether the
+// Wishlist add-on is on is checked on every run, outside the cache: off means 0,
+// with no query, whatever the cache says. A count that wasn't taken (the add-on
+// was off, or its table couldn't be read) is cached as null, not 0, so it's
+// counted again on the next visit with the add-on on.
+$_lusterWishlistOn   = $_lusterApp->isAddonInstalled('Wishlist');
+$_lusterCountGranted = static function () use ($_lusterApp): ?int {
+    try {
+        return (new WishlistRepo($_lusterApp->getDatabase()))->countAll('granted', true);
+    } catch (\PDOException) {
+        return null; // The add-on is on but its table can't be read: no count, the rest still shows.
+    }
+};
 
 if ($_lusterCached !== null) {
     // Restore scalar data from cache
@@ -91,6 +108,7 @@ if ($_lusterCached !== null) {
     $_lusterGrowthRates         = $_lusterCached['growth_rates'];
     $_lusterCategories          = $_lusterCached['categories'];
     $_lusterCountriesCount      = (int) ($_lusterCached['countries_count'] ?? 0);
+    $_lusterWishlistGranted     = $_lusterCached['wishlist_granted'] === null ? null : (int) $_lusterCached['wishlist_granted'];
 } else {
     $_lusterOwnedCounts         = $_lusterStatsRepo->getOwnedCounts();
     $_lusterJoinedCounts        = $_lusterStatsRepo->getJoinedCounts();
@@ -104,6 +122,7 @@ if ($_lusterCached !== null) {
     );
     $_lusterCategories          = $_lusterStatsRepo->getOwnedCategoryBreakdown();
     $_lusterCountriesCount      = $_lusterStatsRepo->getDistinctCountryCount();
+    $_lusterWishlistGranted     = $_lusterWishlistOn ? $_lusterCountGranted() : null;
 
     // Write cache
     if ($_lusterCacheTtl > 0 && is_dir($_lusterCacheDir) && is_writable($_lusterCacheDir)) {
@@ -116,8 +135,18 @@ if ($_lusterCached !== null) {
             'growth_rates'       => $_lusterGrowthRates,
             'categories'         => $_lusterCategories,
             'countries_count'    => $_lusterCountriesCount,
+            'wishlist_granted'   => $_lusterWishlistGranted,
         ], JSON_THROW_ON_ERROR));
     }
+}
+
+if (!$_lusterWishlistOn) {
+    // Off, whatever the cache says.
+    $_lusterWishlistGranted = 0;
+} elseif ($_lusterWishlistGranted === null) {
+    // Cached while the add-on was off (or its table couldn't be read): count now.
+    // The rest of the cache stays as it is.
+    $_lusterWishlistGranted = $_lusterCountGranted() ?? 0;
 }
 
 // Network counts
@@ -183,6 +212,9 @@ $luster_joined_tafl_count   = $_lusterJoinedNetwork['tafl'];
 
 // Countries across all listings (distinct, case-insensitive)
 $luster_countries_count     = $_lusterCountriesCount;
+
+// Granted wishes on the wishlist that aren't hidden; 0 while the add-on is off
+$luster_wishlist_granted    = $_lusterWishlistGranted;
 
 // Last collective update — date the most recently added owned listing was opened
 $luster_collective_last_updated = $_lusterLastOwnedOpened !== null
@@ -259,6 +291,11 @@ if ($_lusterCStatsTemplate !== null) {
         $luster_affiliates_total > 0 ? '$1' : '',
         $_lusterCStatsTemplate,
     );
+    $_lusterCStatsTemplate = (string) preg_replace(
+        '/\{if_wishlist_granted\}(.*?)\{\/if_wishlist_granted\}/s',
+        $luster_wishlist_granted > 0 ? '$1' : '',
+        $_lusterCStatsTemplate,
+    );
 
     // Settings > General: Website Name, Website Public URL, Display Name. The
     // {if_site_name} block shows when a Website Name is saved.
@@ -289,6 +326,7 @@ if ($_lusterCStatsTemplate !== null) {
         '{members_approved}'        => (string) $luster_members_approved,
         '{members_pending}'         => (string) $luster_members_pending,
         '{countries_count}'         => (string) $_lusterCountriesCount,
+        '{wishlist_granted}'        => (string) $luster_wishlist_granted,
         '{owned_newest_title}'      => $_lusterE(!empty($_lusterOwnedNewest) ? $_lusterOwnedNewest[0]->title   : ''),
         '{owned_newest_subject}'    => $_lusterE(!empty($_lusterOwnedNewest) ? $_lusterOwnedNewest[0]->subject : ''),
         '{owned_newest_url}'        => $_lusterE(!empty($_lusterOwnedNewest) ? $_lusterOwnedNewest[0]->url     : ''),

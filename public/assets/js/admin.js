@@ -2011,7 +2011,7 @@ function lstrTodayIso() {
     luster_owned_active: '12', luster_owned_upcoming: '2', luster_owned_pending: '1', luster_owned: '15',
     luster_joined_active: '48', luster_joined_approved: '45', luster_joined_upcoming: '3', luster_joined_pending: '0', luster_joined: '48',
     luster_affiliates: '8', luster_affiliates_sitewide: '8', luster_affiliates_total: '22', luster_members_approved: '3,450', luster_members_pending: '12',
-    luster_countries_count: '27', luster_total_cats: '9', luster_joined_total_cats: '6',
+    luster_countries_count: '27', luster_wishlist_granted: '14', luster_total_cats: '9', luster_joined_total_cats: '6',
     luster_owned_growth_rate: '2.50', luster_joined_growth_rate: '4.80', luster_members_growth_rate: '1.25',
   };
 
@@ -2320,6 +2320,7 @@ function lstrTodayIso() {
             { name: 'luster_members_approved',    label: 'Approved members',         desc: '', checked: true },
             { name: 'luster_members_pending',     label: 'Pending members',          desc: '', checked: true },
             { name: 'luster_countries_count',     label: 'Countries represented',    desc: '' },
+            { name: 'luster_wishlist_granted',    label: 'Granted wishes',           desc: '' },
             { name: 'luster_total_cats',          label: 'Owned categories',         desc: '' },
             { name: 'luster_joined_total_cats',  label: 'Joined categories',        desc: '' },
             { name: 'luster_owned_growth_rate',   label: 'Owned listings per year',  desc: '' },
@@ -2895,7 +2896,7 @@ function lstrTodayIso() {
           luster_owned_active: '12', luster_owned_upcoming: '2', luster_owned_pending: '1', luster_owned: '15',
           luster_joined_active: '48', luster_joined_approved: '45', luster_joined_upcoming: '3', luster_joined_pending: '0', luster_joined: '48',
           luster_affiliates: '8', luster_affiliates_sitewide: '8', luster_affiliates_total: '22', luster_members_approved: '3,450', luster_members_pending: '12',
-          luster_countries_count: '27', luster_total_cats: '9', luster_joined_total_cats: '6',
+          luster_countries_count: '27', luster_wishlist_granted: '14', luster_total_cats: '9', luster_joined_total_cats: '6',
           luster_owned_growth_rate: '2.50', luster_joined_growth_rate: '4.80', luster_members_growth_rate: '1.25',
         };
         var statsHtml = '<h4>Selected Variables</h4><div class="site-stats">';

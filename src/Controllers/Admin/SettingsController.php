@@ -800,6 +800,16 @@ final class SettingsController extends AdminController
 
         $affiliatesSitewide = $repo->getSitewideAffiliateCount();
         $affiliatesTotal    = $repo->getTotalAffiliateCount();
+        // As the live page counts them: granted and not hidden, 0 with the add-on off
+        // or its table unreadable.
+        $wishlistGranted = 0;
+        if ($this->app->isAddonInstalled('Wishlist')) {
+            try {
+                $wishlistGranted = (new WishlistRepo($db))->countAll('granted', true);
+            } catch (\PDOException) {
+                $wishlistGranted = 0;
+            }
+        }
 
         $tpl = (string) preg_replace(
             '/\{if_countries\}(.*?)\{\/if_countries\}/s',
@@ -832,6 +842,11 @@ final class SettingsController extends AdminController
             $tpl,
         );
         $tpl = (string) preg_replace(
+            '/\{if_wishlist_granted\}(.*?)\{\/if_wishlist_granted\}/s',
+            $wishlistGranted > 0 ? '$1' : '',
+            $tpl,
+        );
+        $tpl = (string) preg_replace(
             '/\{if_site_name\}(.*?)\{\/if_site_name\}/s',
             (string) $config->get('site_name', '') !== '' ? '$1' : '',
             $tpl,
@@ -849,6 +864,7 @@ final class SettingsController extends AdminController
                 '{members_total}', '{members_approved}', '{members_pending}',
                 '{affiliates}', '{affiliates_sitewide}', '{affiliates_total}',
                 '{countries_count}',
+                '{wishlist_granted}',
                 '{collective_last_updated}',
                 '{joined_total_cats}',
                 '{owned_newest_title}', '{owned_newest_subject}', '{owned_newest_url}',
@@ -877,6 +893,7 @@ final class SettingsController extends AdminController
                 (string) $affiliatesSitewide,
                 (string) $affiliatesTotal,
                 (string) $countries,
+                (string) $wishlistGranted,
                 $e($collectiveLastUpdated),
                 (string) count($joinedCats),
                 $e(!empty($newest) ? $newest[0]->title   : ''),

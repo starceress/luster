@@ -120,6 +120,8 @@ function authFixture(string $root, array $s): array
     $pdo = TracingPdo::memory();
     $pdo->sqliteCreateFunction('NOW', static fn(): string => $s['db_now'] ?? date('Y-m-d H:i:s'));
     $pdo->sqliteCreateFunction('CURDATE', static fn(): string => date('Y-m-d'));
+    // MySQL's RAND(), for the collective stats' random listing.
+    $pdo->sqliteCreateFunction('RAND', static fn(): float => mt_rand() / mt_getrandmax(), 0);
     $prop = new ReflectionProperty(Database::class, 'pdo');
     $prop->setAccessible(true);
     $prop->setValue($app->getDatabase(), $pdo);
@@ -354,10 +356,29 @@ function insertMember(TracingPdo $pdo, string $layout, array $m): void
  */
 function drawEmbed(Application $app, string $root, string $embed, int $listing, array $vars, ?string $url = null, bool $echo = false, ?array $post = null): array
 {
+    $tree = embedTree($root);
+
+    $GLOBALS['lusterHarnessApp'] = $app;
+    $_SERVER['REQUEST_METHOD']   = $post === null ? 'GET' : 'POST';
+    $_SERVER['REQUEST_URI']      = '/' . $embed;
+    $_SERVER['REMOTE_ADDR']      = '127.0.0.1';
+    $_GET                        = [];
+    $_POST                       = $post ?? [];
+
+    return drawEmbedFrom($tree, $embed, $listing, $vars, $url, $echo);
+}
+
+/**
+ * The temp folder drawEmbed() runs the embeds from, made the first time it's asked for.
+ * Its storage/cache folder is where collective-stats.php keeps its file cache.
+ */
+function embedTree(string $root): string
+{
     static $tree = null;
     if ($tree === null) {
         $tree = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'lstr_auth_embed_' . uniqid('', true);
         mkdir($tree . '/public/embed', 0777, true);
+        mkdir($tree . '/storage/cache', 0777, true);
         mkdir($tree . '/vendor');
         mkdir($tree . '/config');
         file_put_contents($tree . '/vendor/autoload.php', "<?php\n");
@@ -385,12 +406,12 @@ function drawEmbed(Application $app, string $root, string $embed, int $listing, 
         });
     }
 
-    $GLOBALS['lusterHarnessApp'] = $app;
-    $_SERVER['REQUEST_METHOD']   = $post === null ? 'GET' : 'POST';
-    $_SERVER['REQUEST_URI']      = '/' . $embed;
-    $_SERVER['REMOTE_ADDR']      = '127.0.0.1';
-    $_GET                        = [];
-    $_POST                       = $post ?? [];
+    return $tree;
+}
+
+/** drawEmbed()'s second half: the embed drawn from $tree, with the request already set up. */
+function drawEmbedFrom(string $tree, string $embed, int $listing, array $vars, ?string $url, bool $echo): array
+{
     if ($url !== null) {
         $query = (string) parse_url($url, PHP_URL_QUERY);
         parse_str($query, $_GET);
@@ -680,6 +701,20 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
                     break;
                 case 'read':
                     $reads[] = $pdo->query((string) $step['sql'])->fetchAll(PDO::FETCH_ASSOC);
+                    break;
+                case 'collective_stats_cache':
+                    // collective-stats.php's file cache as an earlier visit left it: "cache" is its
+                    // JSON, written now, so a run with $luster_cache_ttl reads it back.
+                    file_put_contents(embedTree($root) . '/storage/cache/collective_stats.json', json_encode($step['cache'], JSON_THROW_ON_ERROR));
+                    break;
+                case 'read_collective_stats_cache':
+                    $cacheFile = embedTree($root) . '/storage/cache/collective_stats.json';
+                    $reads[]   = is_file($cacheFile) ? json_decode((string) file_get_contents($cacheFile), true) : null;
+                    break;
+                case 'collective_stats_preview':
+                    // Collective -> Templates' Preview of a collective stats template, on this fixture.
+                    $previewStats = new ReflectionMethod(\Luster\Controllers\Admin\SettingsController::class, 'coltplPreviewStats');
+                    $reads[]      = (string) $previewStats->invoke(new \Luster\Controllers\Admin\SettingsController($app), (string) $step['template'], $app->getDatabase(), $app->getConfig());
                     break;
                 case 'finish_setup':
                     (new ListingController($app))->finishSetup($post([]), ['id' => (string) $listing]);

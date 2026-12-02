@@ -411,6 +411,7 @@ final class CompatBridge
             'luster_members_approved'        => 0,
             'luster_members_pending'         => 0,
             'luster_members_total'           => 0,
+            'luster_wishlist_granted'        => 0,
             'luster_owned_growth_rate'       => 0,
             'luster_joined_growth_rate'      => 0,
             'luster_members_growth_rate'     => 0,
