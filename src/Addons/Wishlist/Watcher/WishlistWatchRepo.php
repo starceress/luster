@@ -66,32 +66,52 @@ final class WishlistWatchRepo
         return $found;
     }
 
-    public function insertMatch(int $wishId, int $mentionId, string $kind, int $now, string $foundBy, bool $seen): int
+    /**
+     * A new match row, or null when the pair is already there: another matching pass
+     * (a check, or a wish being saved) got there first, and its row stands.
+     */
+    public function insertMatch(int $wishId, int $mentionId, string $kind, int $now, string $foundBy, bool $seen): ?int
     {
-        $this->db->prepare(
-            'INSERT INTO ' . self::MATCHES . ' (wishlist_id, mention_id, kind, found_at, found_by, seen_at, email_state, cancel_reason)
-             VALUES (:wish, :mention, :kind, :now, :by, :seen, \'not_needed\', \'\')'
-        )->execute([
-            'wish'    => $wishId,
-            'mention' => $mentionId,
-            'kind'    => $kind,
-            'now'     => $now,
-            'by'      => $foundBy,
-            'seen'    => $seen ? $now : null,
-        ]);
+        try {
+            $this->db->prepare(
+                'INSERT INTO ' . self::MATCHES . ' (wishlist_id, mention_id, kind, found_at, found_by, seen_at, email_state, cancel_reason)
+                 VALUES (:wish, :mention, :kind, :now, :by, :seen, \'not_needed\', \'\')'
+            )->execute([
+                'wish'    => $wishId,
+                'mention' => $mentionId,
+                'kind'    => $kind,
+                'now'     => $now,
+                'by'      => $foundBy,
+                'seen'    => $seen ? $now : null,
+            ]);
+        } catch (\PDOException $e) {
+            if (SettingClaim::isDuplicateKey($e)) {
+                return null;
+            }
+            throw $e;
+        }
 
         return (int) $this->db->pdo()->lastInsertId();
+    }
+
+    /**
+     * Deletes a match that no longer matches, only while it's still neither seen nor
+     * emailed (it may have become one since it was read). Whether it was deleted.
+     */
+    public function deleteUnlessKept(int $matchId): bool
+    {
+        $stmt = $this->db->prepare(
+            'DELETE FROM ' . self::MATCHES . ' WHERE id = :id AND seen_at IS NULL AND emailed_at IS NULL'
+        );
+        $stmt->execute(['id' => $matchId]);
+
+        return $stmt->rowCount() === 1;
     }
 
     public function updateKind(int $matchId, string $kind): void
     {
         $this->db->prepare('UPDATE ' . self::MATCHES . ' SET kind = :kind WHERE id = :id')
             ->execute(['kind' => $kind, 'id' => $matchId]);
-    }
-
-    public function deleteMatch(int $matchId): void
-    {
-        $this->db->prepare('DELETE FROM ' . self::MATCHES . ' WHERE id = :id')->execute(['id' => $matchId]);
     }
 
     /** A waiting email for this match won't be sent, for $reason. Anything not waiting is left as it is. */

@@ -45,8 +45,16 @@ final class WishlistWatchMatcher
         private readonly WishlistWatchRepo $repo,
     ) {}
 
-    /** @param list<int>|null $wishIds Only these wishes; null for the whole Wishlist. */
-    public function match(int $now, int $lookbackDays, string $foundBy, ?array $wishIds = null): MatchOutcome
+    /**
+     * Safe to run while another pass runs (a check, and a wish being saved): a pair the
+     * other pass inserted first is left as it inserted it, and a row that became seen or
+     * emailed after it was read is kept as history rather than deleted.
+     *
+     * @param list<int>|null $wishIds      Only these wishes; null for the whole Wishlist.
+     * @param list<int>      $alsoMentions Mentions judged too, however old (the one the owner just
+     *                                     answered "This is it" or "Not this" about).
+     */
+    public function match(int $now, int $lookbackDays, string $foundBy, ?array $wishIds = null, array $alsoMentions = []): MatchOutcome
     {
         if (!in_array($foundBy, self::FOUND_BY, true)) {
             throw new \InvalidArgumentException('Unknown way of finding: ' . $foundBy);
@@ -57,7 +65,7 @@ final class WishlistWatchMatcher
             return new MatchOutcome();
         }
 
-        $mentions = $this->mentions($now - $lookbackDays * 86400);
+        $mentions = $this->mentions($now - $lookbackDays * 86400, $alsoMentions);
         $index    = self::index($mentions);
         $names    = $this->repo->namesFor(array_keys($wishes));
         $existing = $this->repo->matchesFor(array_keys($wishes));
@@ -95,9 +103,12 @@ final class WishlistWatchMatcher
                 $row = $rows[$mentionId] ?? null;
 
                 if ($kind !== null && $row === null) {
-                    $inserted[] = $this->repo->insertMatch($wishId, $mentionId, $kind, $now, $foundBy, $foundBy === 'wish_saved');
-                    if (in_array($kind, WatchMatchRules::SURE, true)) {
-                        $sureNew++;
+                    $id = $this->repo->insertMatch($wishId, $mentionId, $kind, $now, $foundBy, $foundBy === 'wish_saved');
+                    if ($id !== null) {
+                        $inserted[] = $id;
+                        if (in_array($kind, WatchMatchRules::SURE, true)) {
+                            $sureNew++;
+                        }
                     }
                     continue;
                 }
@@ -109,13 +120,12 @@ final class WishlistWatchMatcher
                     if ($row['kind'] === WatchMatchRules::NO_LONGER) {
                         continue;
                     }
-                    if ($row['seen_at'] !== null || $row['emailed_at'] !== null) {
+                    if ($row['seen_at'] === null && $row['emailed_at'] === null && $this->repo->deleteUnlessKept($row['id'])) {
+                        $removed[] = $row['id'];
+                    } else {
                         $this->repo->updateKind($row['id'], WatchMatchRules::NO_LONGER);
                         $this->repo->cancelWaiting($row['id'], 'wish_changed');
                         $kept[] = $row['id'];
-                    } else {
-                        $this->repo->deleteMatch($row['id']);
-                        $removed[] = $row['id'];
                     }
                     continue;
                 }
@@ -279,16 +289,18 @@ final class WishlistWatchMatcher
     /**
      * @return array<int, array{status: string, profile: array{norm: string, swapped: ?string, unbracketed: string, sorted: string, words: int, letters: int}, link_hash: string, people: bool}>
      */
-    private function mentions(int $since): array
+    private function mentions(int $since, array $also = []): array
     {
-        $stmt = $this->db->prepare(
+        $also   = array_values(array_unique(array_map('intval', $also)));
+        $extra  = $also === [] ? '' : ' OR m.id IN (' . implode(', ', array_fill(0, count($also), '?')) . ')';
+        $stmt   = $this->db->prepare(
             'SELECT m.id, m.status, m.subject, m.link_hash, p.categories
                FROM lstr_network_update_mentions m
                JOIN lstr_network_update_posts p ON p.id = m.post_ref
-              WHERE m.withdrawn_at IS NULL AND p.published_at >= :since
+              WHERE m.withdrawn_at IS NULL AND (p.published_at >= ?' . $extra . ')
               ORDER BY m.id'
         );
-        $stmt->execute(['since' => $since]);
+        $stmt->execute([$since, ...$also]);
 
         $mentions = [];
         foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $row) {
