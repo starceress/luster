@@ -364,14 +364,35 @@ final class CompatBridge
      * @var array<string, array<string, mixed>>
      */
     public const EXPORTS = [
-        // stats.php:105-121, for the page's <head> or body.
+        // stats.php, section 0: a twin for every stats token, for the page's <head> or body.
         'stats' => [
-            'luster_description'      => '',
-            'luster_page_title'       => '',
-            'luster_listing_title'    => '',
-            'luster_listing_subject'  => '',
-            'luster_listing_url'      => '',
-            'luster_meta_description' => '',
+            'luster_description'              => '',
+            'luster_page_title'               => '',
+            'luster_listing_title'            => '',
+            'luster_listing_subject'          => '',
+            'luster_listing_subject_or_title' => '',
+            'luster_listing_url'              => '',
+            'luster_listing_description'      => '',
+            'luster_meta_description'         => '',
+            'luster_stat_opened'              => '',
+            'luster_site_name'                => '',
+            'luster_site_url'                 => '',
+            'luster_owner_name'               => '',
+            'luster_stat_approved'            => '',
+            'luster_stat_pending'             => '',
+            'luster_stat_total'               => '',
+            'luster_stat_countries'           => '',
+            'luster_stat_affiliates'          => '',
+            'luster_stat_updated'             => '',
+            'luster_stat_newmembers'          => '',
+            'luster_stat_growth'              => '',
+            'luster_stat_growth_rate'         => '',
+            'luster_approved_by'              => '',
+            'luster_approved_by_link'         => '',
+            'luster_network_name'             => '',
+            'luster_approval_url'             => '',
+            'luster_tfl_url'                  => '',
+            'luster_tafl_url'                 => '',
         ],
         // collective-stats.php, section 4: every count, plus Enthusiast's own names.
         'collective-stats' => [

@@ -167,12 +167,7 @@ final class AffiliateRepo
     public function getActiveByListing(int $listingId, int $perPage = 50, int $page = 1): array
     {
         $offset = ($page - 1) * $perPage;
-
-        $countStmt = $this->db->prepare(
-            'SELECT COUNT(*) FROM lstr_affiliates WHERE fanlisting_id = :fid AND active = 1 AND pending = 0'
-        );
-        $countStmt->execute(['fid' => $listingId]);
-        $total = (int) $countStmt->fetchColumn();
+        $total  = $this->countActiveByListing($listingId);
 
         $stmt = $this->db->prepare(
             'SELECT * FROM lstr_affiliates
@@ -190,6 +185,21 @@ final class AffiliateRepo
             'total' => $total,
             'pages' => $total > 0 ? (int) ceil($total / $perPage) : 1,
         ];
+    }
+
+    /**
+     * How many affiliates a listing's own Affiliates page shows: that listing's
+     * active ones that aren't waiting for approval. Site-wide affiliates aren't
+     * counted. The stats embed's {stat_affiliates} is this number.
+     */
+    public function countActiveByListing(int $listingId): int
+    {
+        $stmt = $this->db->prepare(
+            'SELECT COUNT(*) FROM lstr_affiliates WHERE fanlisting_id = :fid AND active = 1 AND pending = 0'
+        );
+        $stmt->execute(['fid' => $listingId]);
+
+        return (int) $stmt->fetchColumn();
     }
 
     /**

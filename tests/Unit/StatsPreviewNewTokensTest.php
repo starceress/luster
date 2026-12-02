@@ -69,4 +69,14 @@ final class StatsPreviewNewTokensTest extends TestCase
         self::assertSame(2, substr_count($html, '[S:' . SampleTemplateData::LISTING_SUBJECT . ']'), 'Both the sample and the new listing');
         self::assertStringNotContainsString('{listing_subject_or_title}', $html);
     }
+
+    public function testTheTotalAndTheAffiliateCountShowInBothPreviews(): void
+    {
+        $html = $this->preview('[T:{stat_total}][A:{stat_affiliates}{if_stat_affiliates} shown{/if_stat_affiliates}]');
+
+        // The sample listing: 42 approved + 3 pending, and 8 affiliates.
+        self::assertStringContainsString('[T:45][A:8 shown]', $html, 'Sample data');
+        self::assertStringContainsString('[T:0][A:0]', $html, 'A new listing: no members, no affiliates, so the block is hidden');
+        self::assertDoesNotMatchRegularExpression('/\{\/?(if_)?stat_(total|affiliates)\}/', $html);
+    }
 }

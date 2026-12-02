@@ -2438,13 +2438,16 @@ final class ListingController extends AdminController
 
         $description = $settingsRepo->getDescription((int) $listing->id);
         $siteName    = (string) $config->get('site_name', '');
+        $affiliates  = (new AffiliateRepo($db))->countActiveByListing((int) $listing->id);
 
         $values = [
             'stat_opened'         => $listing->opened ?? '',
             'stat_updated'        => $updatedStr,
             'stat_approved'       => (string) $approved,
             'stat_pending'        => (string) $pending,
+            'stat_total'          => (string) ($approved + $pending),
             'stat_countries'      => (string) $countries,
+            'stat_affiliates'     => (string) $affiliates,
             'stat_newmembers'     => $newestFormatted,
             'stat_growth'         => '0.00 members/day',
             'listing_title'       => $listing->title,
@@ -2462,6 +2465,7 @@ final class ListingController extends AdminController
             'tfl'                 => $hasTflCategory,
             'tafl'                => $hasTaflCategory,
             'stat_pending'        => $pending > 0,
+            'stat_affiliates'     => $affiliates > 0,
             'listing_description' => $description !== '',
             'stat_updated'        => $updatedDate !== null,
             'stat_opened'         => ($listing->opened ?? '') !== '',
@@ -4027,7 +4031,9 @@ final class ListingController extends AdminController
             'stat_updated'        => '2026-06-10',
             'stat_approved'       => (string) $sampleApprovedCount,
             'stat_pending'        => '3',
+            'stat_total'          => (string) ($sampleApprovedCount + 3),
             'stat_countries'      => '12',
+            'stat_affiliates'     => '8',
             'stat_newmembers'     => $sampleNewest,
             'stat_growth'         => '0.71 members/day',
             'listing_title'       => SampleTemplateData::LISTING_TITLE,
@@ -4041,6 +4047,7 @@ final class ListingController extends AdminController
             'tfl'                 => true,
             'tafl'                => false,
             'stat_pending'        => true,
+            'stat_affiliates'     => true,
             'listing_description' => true,
             'stat_updated'        => true,
             'stat_opened'         => true,
@@ -4052,7 +4059,9 @@ final class ListingController extends AdminController
             'stat_updated'        => 'N/A',
             'stat_approved'       => '0',
             'stat_pending'        => '0',
+            'stat_total'          => '0',
             'stat_countries'      => '0',
+            'stat_affiliates'     => '0',
             'stat_newmembers'     => '',
             'stat_growth'         => '0.00 members/day',
             'listing_title'       => SampleTemplateData::LISTING_TITLE,
@@ -4066,6 +4075,7 @@ final class ListingController extends AdminController
             'tfl'                 => false,
             'tafl'                => false,
             'stat_pending'        => false,
+            'stat_affiliates'     => false,
             'listing_description' => false,
             'stat_updated'        => false,
             'stat_opened'         => false,

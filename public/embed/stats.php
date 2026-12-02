@@ -12,6 +12,7 @@
 
 declare(strict_types=1);
 
+use Luster\Repositories\AffiliateRepo;
 use Luster\Repositories\CategoryRepo;
 use Luster\Repositories\ListingLifecycleRepo;
 use Luster\Repositories\ListingRepo;
@@ -24,6 +25,47 @@ use Luster\Support\DateFormatter;
 use Luster\Support\ListingTemplateResolver;
 use Luster\Support\MemberStorageUnavailable;
 use Luster\Support\PreviousOwnersRenderer;
+
+// ---------------------------------------------------------------------------
+// 0. Variables for the host page
+// ---------------------------------------------------------------------------
+// Every token has a PHP twin: $luster_ + the token's name, already escaped, so
+// the page can print it as it is. They're set here first, so a page never gets
+// an "Undefined variable" warning, even when this embed stops early.
+//
+// The site and listing ones only become '' when the page doesn't have them yet.
+// A stats box that shows nothing leaves the page's own (from page-data.php, say)
+// alone; one that finds an open listing fills them with that listing.
+$luster_site_name                ??= '';
+$luster_site_url                 ??= '';
+$luster_owner_name               ??= '';
+$luster_listing_title            ??= '';
+$luster_page_title               ??= '';
+$luster_listing_subject          ??= '';
+$luster_listing_subject_or_title ??= '';
+$luster_listing_url              ??= '';
+$luster_listing_description      ??= '';
+$luster_description              ??= '';
+$luster_meta_description         ??= '';
+$luster_stat_opened              ??= '';
+
+// The stats ones are blank at the start of every run, so a box that shows
+// nothing never leaves an earlier box's numbers behind.
+$luster_stat_approved    = '';
+$luster_stat_pending     = '';
+$luster_stat_total       = '';
+$luster_stat_countries   = '';
+$luster_stat_affiliates  = '';
+$luster_stat_updated     = '';
+$luster_stat_newmembers  = '';
+$luster_stat_growth      = '';
+$luster_stat_growth_rate = '';
+$luster_approved_by      = '';
+$luster_approved_by_link = '';
+$luster_network_name     = '';
+$luster_approval_url     = '';
+$luster_tfl_url          = '';
+$luster_tafl_url         = '';
 
 // ---------------------------------------------------------------------------
 // 1. Validate the required variable
@@ -102,23 +144,40 @@ $_lusterNewestLimit = (static function (?int $pl, ?string $gl): int {
     $_lusterSiteSettingsRepo->get('stat_newmembers_limit'),
 );
 
-// Expose output variables for host pages — all pre-escaped with htmlspecialchars.
-// These are available after the embed runs, for use in the host page's <head> or body.
-// Set before the member counts, from the listing alone, so they're there (and this
+// The listing and site variables for the host page (section 0), all escaped. Set
+// before the member counts, from the listing alone, so they're there (and this
 // listing's, not an earlier embed's) even when there are no members to count.
 $luster_description     = htmlspecialchars(
     (string) ($_lusterSettingsRepo->getDescription($_lusterListingId) ?? ''),
     ENT_QUOTES | ENT_SUBSTITUTE,
     'UTF-8',
 );
-$luster_page_title      = htmlspecialchars($_lusterListing->title,   ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-$luster_listing_title   = $luster_page_title;
-$luster_listing_subject = htmlspecialchars($_lusterListing->subject, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-$luster_listing_url     = htmlspecialchars($_lusterListing->url,     ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+$luster_listing_description      = $luster_description;
+$luster_page_title               = htmlspecialchars($_lusterListing->title,            ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+$luster_listing_title            = $luster_page_title;
+$luster_listing_subject          = htmlspecialchars($_lusterListing->subject,          ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+$luster_listing_subject_or_title = htmlspecialchars($_lusterListing->subjectOrTitle(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+$luster_listing_url              = htmlspecialchars($_lusterListing->url,              ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 // $luster_meta_description: description if set, else constructed from subject
 $luster_meta_description = $luster_description !== ''
     ? $luster_description
     : htmlspecialchars('A fanlisting for ' . $_lusterListing->subject, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+
+// The opening date, or "Unknown" without one. Escaped because DateFormatter hands
+// back a date it can't read as it was.
+$_lusterDateFmt = (string) ($luster_date_format ?? '');
+$_lusterOpened  = $_lusterListing->joined !== null
+    ? ($_lusterDateFmt !== '' ? DateFormatter::formatWith($_lusterListing->joined, $_lusterDateFmt) : DateFormatter::format($_lusterListing->joined))
+    : 'Unknown';
+$luster_stat_opened = htmlspecialchars($_lusterOpened, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+
+// {site_name} / {site_url} / {owner_name}: Settings > General (Website Name,
+// Website Public URL, Display Name), the same values the emails use.
+$_lusterConfig     = $_lusterApp->getConfig();
+$_lusterSiteName   = (string) $_lusterConfig->get('site_name', '');
+$luster_site_name  = htmlspecialchars($_lusterSiteName, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+$luster_site_url   = htmlspecialchars((string) $_lusterConfig->get('site_url', ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+$luster_owner_name = htmlspecialchars((string) $_lusterConfig->get('owner_name', ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 
 $_lusterMemberRepo = new MemberRepo($_lusterApp->getDatabase(), $_lusterApp->getConfig());
 $_lusterPrefix     = $_lusterListing->dbprefix;
@@ -139,6 +198,9 @@ $_lusterPending    = $_lusterMemberRepo->countPending($_lusterPrefix);
 $_lusterCountries  = $_lusterMemberRepo->countUniqueCountries($_lusterPrefix);
 $_lusterNewest     = $_lusterMemberRepo->getNewestMembers($_lusterPrefix, $_lusterNewestLimit);
 $_lusterMemberDate = $_lusterMemberRepo->getMostRecentApprovedDate($_lusterPrefix);
+
+// This listing's own affiliates that its Affiliates page shows (not site-wide ones).
+$_lusterAffiliates = (new AffiliateRepo($_lusterApp->getDatabase()))->countActiveByListing($_lusterListingId);
 
 // ---------------------------------------------------------------------------
 // 5. Load template from DB (falls back to default)
@@ -175,11 +237,7 @@ $_lusterTemplate       = PreviousOwnersRenderer::shield($_lusterTemplate);
 // 6. Format dates
 // ---------------------------------------------------------------------------
 
-$_lusterDateFmt     = (string) ($luster_date_format ?? '');
-$_lusterOpened = $_lusterListing->joined !== null
-    ? ($_lusterDateFmt !== '' ? DateFormatter::formatWith($_lusterListing->joined, $_lusterDateFmt) : DateFormatter::format($_lusterListing->joined))
-    : 'Unknown';
-
+// The opening date is worked out with the listing variables, in section 4.
 $_lusterUpdatedDate = DateFormatter::mostRecent($_lusterMemberDate, $_lusterAdminDate);
 $_lusterUpdated     = $_lusterUpdatedDate !== null
     ? ($_lusterDateFmt !== '' ? DateFormatter::formatWith($_lusterUpdatedDate, $_lusterDateFmt) : DateFormatter::format($_lusterUpdatedDate))
@@ -266,12 +324,23 @@ $_lusterNetworkName = implode(' & ', $_lusterNetworkNames);
 $_lusterTflUrl  = ($_lusterApprovedBy === 'tfl'  && $_lusterApprovalUrl !== '') ? $_lusterApprovalUrl : 'https://thefanlistings.org/';
 $_lusterTaflUrl = ($_lusterApprovedBy === 'tafl' && $_lusterApprovalUrl !== '') ? $_lusterApprovalUrl : 'https://www.animefanlistings.com/';
 
-// {site_name} / {site_url} / {owner_name}: Settings > General (Website Name,
-// Website Public URL, Display Name), the same values the emails use.
-$_lusterConfig   = $_lusterApp->getConfig();
-$_lusterSiteName = (string) $_lusterConfig->get('site_name', '');
-$_lusterSiteUrl  = (string) $_lusterConfig->get('site_url', '');
-$_lusterOwner    = (string) $_lusterConfig->get('owner_name', '');
+// The stats variables for the host page (section 0). Each one is exactly what its
+// token prints, so the token map below is built from them. Counts are whole numbers.
+$luster_stat_approved    = $_lusterApproved;
+$luster_stat_pending     = $_lusterPending;
+$luster_stat_total       = $_lusterApproved + $_lusterPending;
+$luster_stat_countries   = $_lusterCountries;
+$luster_stat_affiliates  = $_lusterAffiliates;
+$luster_stat_updated     = htmlspecialchars($_lusterUpdated, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+$luster_stat_newmembers  = $_lusterNewMembers; // HTML: names, linked to their sites
+$luster_stat_growth      = $_lusterGrowth . ' members/day';
+$luster_stat_growth_rate = $_lusterGrowth;
+$luster_approved_by      = htmlspecialchars($_lusterNetwork, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+$luster_approved_by_link = ApprovedByLink::html($_lusterApprovedBy, $_lusterApprovalUrl); // HTML: a link
+$luster_network_name     = htmlspecialchars($_lusterNetworkName, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+$luster_approval_url     = htmlspecialchars($_lusterApprovalUrl, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+$luster_tfl_url          = htmlspecialchars($_lusterTflUrl,      ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+$luster_tafl_url         = htmlspecialchars($_lusterTaflUrl,     ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 
 // Conditional blocks — must run before the tokens are filled in
 $_lusterConditions = [
@@ -279,6 +348,7 @@ $_lusterConditions = [
     'stat_updated'        => $_lusterUpdatedDate !== null,
     'stat_opened'         => $_lusterListing->joined !== null,
     'stat_newmembers'     => $_lusterNewMembers !== '',
+    'stat_affiliates'     => $_lusterAffiliates > 0,
     'site_name'           => $_lusterSiteName !== '',
 ];
 foreach ($_lusterConditions as $_lusterCondition => $_lusterShown) {
@@ -312,28 +382,30 @@ $_lusterTemplate = (string) preg_replace(
 // strtr() fills every token in one pass, so text a token brings in (a title, a
 // description, the owner's name) is never read again as another token.
 $_lusterHtml = strtr($_lusterTemplate, [
-    '{stat_opened}'         => $_lusterOpened,
-    '{stat_updated}'        => $_lusterUpdated,
-    '{stat_approved}'       => (string) $_lusterApproved,
-    '{stat_pending}'        => (string) $_lusterPending,
-    '{stat_countries}'      => (string) $_lusterCountries,
-    '{stat_newmembers}'     => $_lusterNewMembers,
-    '{stat_growth}'         => $_lusterGrowth . ' members/day',
-    '{stat_growth_rate}'    => $_lusterGrowth,
-    '{listing_title}'       => htmlspecialchars($_lusterListing->title,   ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
-    '{listing_subject}'     => htmlspecialchars($_lusterListing->subject, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
-    '{listing_subject_or_title}' => htmlspecialchars($_lusterListing->subjectOrTitle(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
-    '{listing_url}'         => htmlspecialchars($_lusterListing->url,     ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
-    '{listing_description}' => $luster_description,
-    '{approved_by}'         => $_lusterNetwork,
-    '{approved_by_link}'    => ApprovedByLink::html($_lusterApprovedBy, $_lusterApprovalUrl),
-    '{network_name}'        => $_lusterNetworkName,
-    '{tfl_url}'             => htmlspecialchars($_lusterTflUrl,      ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
-    '{tafl_url}'            => htmlspecialchars($_lusterTaflUrl,     ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
-    '{approval_url}'        => htmlspecialchars($_lusterApprovalUrl, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
-    '{site_name}'           => htmlspecialchars($_lusterSiteName,    ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
-    '{site_url}'            => htmlspecialchars($_lusterSiteUrl,     ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
-    '{owner_name}'          => htmlspecialchars($_lusterOwner,       ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
+    '{stat_opened}'              => $luster_stat_opened,
+    '{stat_updated}'             => $luster_stat_updated,
+    '{stat_approved}'            => (string) $luster_stat_approved,
+    '{stat_pending}'             => (string) $luster_stat_pending,
+    '{stat_total}'               => (string) $luster_stat_total,
+    '{stat_countries}'           => (string) $luster_stat_countries,
+    '{stat_affiliates}'          => (string) $luster_stat_affiliates,
+    '{stat_newmembers}'          => $luster_stat_newmembers,
+    '{stat_growth}'              => $luster_stat_growth,
+    '{stat_growth_rate}'         => $luster_stat_growth_rate,
+    '{listing_title}'            => $luster_listing_title,
+    '{listing_subject}'          => $luster_listing_subject,
+    '{listing_subject_or_title}' => $luster_listing_subject_or_title,
+    '{listing_url}'              => $luster_listing_url,
+    '{listing_description}'      => $luster_listing_description,
+    '{approved_by}'              => $luster_approved_by,
+    '{approved_by_link}'         => $luster_approved_by_link,
+    '{network_name}'             => $luster_network_name,
+    '{tfl_url}'                  => $luster_tfl_url,
+    '{tafl_url}'                 => $luster_tafl_url,
+    '{approval_url}'             => $luster_approval_url,
+    '{site_name}'                => $luster_site_name,
+    '{site_url}'                 => $luster_site_url,
+    '{owner_name}'               => $luster_owner_name,
 ]);
 
 // Previous Owners — the true final step, after every other stats token

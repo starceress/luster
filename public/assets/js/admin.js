@@ -2244,6 +2244,8 @@ function lstrTodayIso() {
             { token: '{stat_approved}',     label: 'Approved members',              line: '<b>Members:</b> {stat_approved} total' },
             { token: '{if_stat_pending}',   label: 'Pending only when present',     line: ' {if_stat_pending}(+{stat_pending} pending){/if_stat_pending}', join: true },
             { token: '{stat_countries}',    label: 'Countries represented',         line: ' across {stat_countries} countries', join: true },
+            { token: '{stat_total}',        label: 'All members, pending included', line: '<b>All Members:</b> {stat_total}' },
+            { token: '{stat_affiliates}',   label: 'Affiliates',                    line: '{if_stat_affiliates}<b>Affiliates:</b> {stat_affiliates}{/if_stat_affiliates}' },
             { token: '{stat_opened}',       label: 'Date opened',                   line: '<b>Opened On:</b> {stat_opened}' },
             { token: '{stat_updated}',      label: 'Most recent activity date',     line: '<b>Last Updated:</b> {stat_updated}' },
             { token: '{stat_newmembers}',   label: 'Newest members (linked)', line: '<b>Newest Members:</b> {stat_newmembers}' },

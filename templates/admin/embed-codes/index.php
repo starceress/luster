@@ -495,15 +495,24 @@ $epSafe = View::e($ep);
                             <tr><td class="actions-col"><code>$luster_stats_template</code></td><td>A custom stats layout for this one snippet. Leave this out to use the stats layout saved in Luster.</td></tr>
                           </tbody>
                         </table>
-                        <p class="text-muted mt-sm">Output variable available after the stats embed runs:</p>
+                        <p class="text-muted mt-sm">Variables you can print on your page after the stats embed runs. Every stats token has one: <code>$luster_</code> and the token&rsquo;s name, so <code>{stat_approved}</code> is <code>&lt;?= $luster_stat_approved ?&gt;</code>. They&rsquo;re already made safe for the page, so print them as they are, without <code>htmlspecialchars()</code>.</p>
                         <div class="table-wrap">
                         <table class="data-table">
                           <thead><tr><th class="actions-col">Variable</th><th>What it contains</th></tr></thead>
                           <tbody>
-                            <tr><td class="actions-col"><code>$luster_description</code></td><td>The listing description (pre-escaped, safe to echo directly with <code>&lt;?= $luster_description ?&gt;</code>). Set on the Edit Listing page.</td></tr>
+                            <tr><td class="actions-col"><code>$luster_listing_title</code>, <code>$luster_listing_subject</code>, <code>$luster_listing_subject_or_title</code>, <code>$luster_listing_url</code></td><td>The listing&rsquo;s title, subject, subject or title, and address.</td></tr>
+                            <tr><td class="actions-col"><code>$luster_listing_description</code></td><td>The listing description from the Edit Listing page. <code>$luster_description</code> is the same thing, under its older name.</td></tr>
+                            <tr><td class="actions-col"><code>$luster_meta_description</code></td><td>The description, or &ldquo;A fanlisting for&rdquo; and the subject when there isn&rsquo;t one. Made for a <code>&lt;meta name="description"&gt;</code> tag. <code>$luster_page_title</code> is the title under an older name.</td></tr>
+                            <tr><td class="actions-col"><code>$luster_stat_opened</code></td><td>The date the listing opened, or <em>Unknown</em>.</td></tr>
+                            <tr><td class="actions-col"><code>$luster_site_name</code>, <code>$luster_site_url</code>, <code>$luster_owner_name</code></td><td>Your website&rsquo;s name, public address and your display name.</td></tr>
+                            <tr><td class="actions-col"><code>$luster_stat_approved</code>, <code>$luster_stat_pending</code>, <code>$luster_stat_total</code>, <code>$luster_stat_countries</code>, <code>$luster_stat_affiliates</code></td><td>The counts, as whole numbers.</td></tr>
+                            <tr><td class="actions-col"><code>$luster_stat_updated</code>, <code>$luster_stat_growth</code>, <code>$luster_stat_growth_rate</code></td><td>The last-updated date (or <em>N/A</em>) and the growth rate, with and without &ldquo;members/day&rdquo;.</td></tr>
+                            <tr><td class="actions-col"><code>$luster_stat_newmembers</code>, <code>$luster_approved_by_link</code></td><td>Prints HTML: the newest members as links, and the approving network as a link.</td></tr>
+                            <tr><td class="actions-col"><code>$luster_approved_by</code>, <code>$luster_network_name</code>, <code>$luster_approval_url</code>, <code>$luster_tfl_url</code>, <code>$luster_tafl_url</code></td><td>The network values, the same as their tokens.</td></tr>
                           </tbody>
                         </table>
                         </div>
+                        <p class="text-muted mt-sm">A stats box for a different listing changes the listing variables for the rest of the page. A stats box that shows nothing (an upcoming listing, say) leaves the listing ones alone and blanks the stats ones.</p>
             </div>
                       <div class="section-label mt-2xl">Affiliate List</div>
                       <div class="table-wrap">
@@ -658,7 +667,9 @@ $epSafe = View::e($ep);
                           <tbody>
                             <tr><td class="actions-col"><code>{stat_approved}</code></td><td>Number of approved members. <span class="text-dim ec-ex">e.g. <em>33</em></span></td></tr>
                             <tr><td class="actions-col"><code>{stat_pending}</code></td><td>Number of members waiting for approval.</td></tr>
+                            <tr><td class="actions-col"><code>{stat_total}</code></td><td>Approved and pending members together.</td></tr>
                             <tr><td class="actions-col"><code>{stat_countries}</code></td><td>Number of different countries represented by approved members.</td></tr>
+                            <tr><td class="actions-col"><code>{stat_affiliates}</code></td><td>How many affiliates the listing&rsquo;s Affiliates page shows: its own active ones, not site-wide ones.</td></tr>
                             <tr><td class="actions-col"><code>{stat_opened}</code></td><td>Date you opened the listing.</td></tr>
                             <tr><td class="actions-col"><code>{stat_updated}</code></td><td>The most recent activity date: whichever is more recent of the newest approved member's join date and the &ldquo;last updated&rdquo; date you set for the listing. Shows <em>N/A</em> if neither is set.</td></tr>
                             <tr><td class="actions-col"><code>{stat_newmembers}</code></td><td>Newest approved members, linked to their websites when available. Count set in the Statistics template section (or global default). Shows <em>&hellip;and more</em> when there are more total.</td></tr>
@@ -677,6 +688,7 @@ $epSafe = View::e($ep);
                             <tr><td class="actions-col"><code>{site_name}</code>, <code>{site_url}</code>, <code>{owner_name}</code></td><td>Your website&rsquo;s name, public address and your display name, from general settings.</td></tr>
                             <tr><td class="actions-col"><code>{approval_url}</code></td><td>The raw Approval Page URL exactly as saved, or empty when none is set. Does not fall back to the network homepage &mdash; use <code>{tfl_url}</code> / <code>{tafl_url}</code> if you want that fallback behavior.</td></tr>
                             <tr><td class="actions-col"><code>{if_stat_pending}&hellip;{/if_stat_pending}</code></td><td>Shows the text inside only when there are pending members.</td></tr>
+                            <tr><td class="actions-col"><code>{if_stat_affiliates}&hellip;{/if_stat_affiliates}</code></td><td>Shows the text inside only when the listing has at least one affiliate.</td></tr>
                             <tr><td class="actions-col"><code>{if_stat_updated}&hellip;{/if_stat_updated}</code>, <code>{if_stat_opened}&hellip;{/if_stat_opened}</code>, <code>{if_stat_newmembers}&hellip;{/if_stat_newmembers}</code></td><td>Shows the text inside only when there&rsquo;s a last-updated date, an opened date, or a newest member to show.</td></tr>
                             <tr><td class="actions-col"><code>{if_listing_description}&hellip;{/if_listing_description}</code></td><td>Shows the text inside only when the listing has a description.</td></tr>
                             <tr><td class="actions-col"><code>{if_site_name}&hellip;{/if_site_name}</code></td><td>Shows the text inside only when a Website Name is saved in general settings.</td></tr>
