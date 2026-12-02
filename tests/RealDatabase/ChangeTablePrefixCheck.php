@@ -22,6 +22,9 @@ use Luster\Support\MemberTablesBusy;
  *   save, the byte-for-byte guard leaves that value alone instead of matching it.
  * - The member-table lock held by a second connection makes the rename busy, with
  *   nothing renamed; once it's let go the rename works.
+ * - Delete Listing (through the admin, its real purge) takes the same lock: busy while
+ *   the second connection holds it, nothing deleted; then the listing, its settings
+ *   and its member table all go, with no database errors.
  */
 final class ChangeTablePrefixCheck
 {
@@ -35,8 +38,17 @@ final class ChangeTablePrefixCheck
         $pdo = $site->pdo();
 
         $moon = self::listing($site, 'Moon', 'rdb_moon');
-        $pdo->exec("CREATE TABLE `rdb_moon` (`id` INT UNSIGNED NOT NULL AUTO_INCREMENT, `email` VARCHAR(255) NOT NULL, PRIMARY KEY (`id`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
-        $pdo->exec("INSERT INTO `rdb_moon` (`email`) VALUES ('fan@example.test')");
+        // An Enthusiast member table, as an old install has it (the admin reads its pending count).
+        $pdo->exec(
+            "CREATE TABLE `rdb_moon` (
+                `email` VARCHAR(64) NOT NULL DEFAULT '', `name` VARCHAR(128) NOT NULL DEFAULT '',
+                `country` VARCHAR(128) NOT NULL DEFAULT '', `url` VARCHAR(255) DEFAULT NULL,
+                `pending` TINYINT(1) NOT NULL DEFAULT 0, `password` VARCHAR(255) NOT NULL DEFAULT '',
+                `showemail` TINYINT(1) NOT NULL DEFAULT 1, `showurl` TINYINT(1) NOT NULL DEFAULT 1,
+                `added` DATE DEFAULT NULL, PRIMARY KEY (`email`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+        );
+        $pdo->exec("INSERT INTO `rdb_moon` (email, name, country, pending, added) VALUES ('fan@example.test', 'A Fan', 'Canada', 0, '2010-01-02')");
         // No table for this one, so the refusal below is the registry's on every server
         // (where table names ignore case, an existing RDB_STAR would be refused earlier).
         $star = self::listing($site, 'Star', 'RDB_STAR');
@@ -117,11 +129,45 @@ final class ChangeTablePrefixCheck
             $after->outcome === MemberTableRename::RENAMED && self::registry($site, $moon) === 'rdb_moon4' && self::tableThere($site, 'rdb_moon4'),
             $after->outcome . ' ' . implode(' ', $after->lines),
         );
+
+        // 5. Delete Listing under the same lock, through the admin, with its real purge.
+        $report->section('Delete Listing under the member-table lock');
+        $site->logIn();
+        $site->newDatabaseErrors();
+        $pdo->prepare('INSERT INTO lstr_fanlisting_settings (fanlisting_id) VALUES (?)')->execute([$moon]);
+        $settingsRows = static fn(): int => (int) $site->value('SELECT COUNT(*) FROM lstr_fanlisting_settings WHERE fanlisting_id = ?', [$moon]);
+
+        $held->execute([$lock]);
+        $site->browser->get('/public/admin/listings');
+        $busyPage = $site->browser->post('/public/admin/listings/' . $moon . '/delete');
+        $report->check(
+            "while another connection holds the lock, Delete says to try again and deletes nothing",
+            $busyPage->contains('working with member tables right now')
+                && self::registry($site, $moon) === 'rdb_moon4' && self::tableThere($site, 'rdb_moon4')
+                && $settingsRows() === 1,
+            $busyPage->excerpt(),
+        );
+        $other->prepare('SELECT RELEASE_LOCK(?)')->execute([$lock]);
+
+        $site->browser->get('/public/admin/listings');
+        $deleted = $site->browser->post('/public/admin/listings/' . $moon . '/delete');
+        $report->check(
+            'once it lets go, the listing, its settings and its member table are all deleted',
+            $deleted->contains('deleted successfully')
+                && self::registry($site, $moon) === false && !self::tableThere($site, 'rdb_moon4')
+                && $settingsRows() === 0,
+            $deleted->excerpt(),
+        );
+        $errors = $site->newDatabaseErrors();
+        $report->check('with no database errors', $errors === [], implode(' | ', $errors));
     }
 
     private static function listing(LusterSite $site, string $title, string $table): int
     {
-        $site->pdo()->prepare("INSERT INTO owned (title, subject, dbtable, additional) VALUES (?, ?, ?, '')")->execute([$title, $title, $table]);
+        $site->pdo()->prepare(
+            "INSERT INTO owned (title, subject, dbtable, email, url, status, opened, additional)
+             VALUES (?, ?, ?, 'owner@example.com', ?, 2, '2010-01-01', '')"
+        )->execute([$title, $title, $table, 'https://example.com/' . strtolower($title) . '/']);
 
         return (int) $site->pdo()->lastInsertId();
     }

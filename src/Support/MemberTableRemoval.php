@@ -14,7 +14,6 @@ declare(strict_types=1);
 namespace Luster\Support;
 
 use Luster\Repositories\ListingRepo;
-use RuntimeException;
 
 /**
  * The decision about one listing's member table, made while nothing has been touched.
@@ -36,7 +35,7 @@ final class MemberTableRemoval
     ) {}
 
     /**
-     * @throws RuntimeException With the message to show, when the delete must not go ahead.
+     * @throws MemberTableRemovalRefused With the message to show, when the delete must not go ahead.
      */
     public static function decide(ListingRepo $listings, int $listingId, string $dbprefix): self
     {
@@ -47,7 +46,7 @@ final class MemberTableRemoval
         $table = $listings->physicalMemberTable($dbprefix);
 
         if (ProtectedTables::contains($table)) {
-            throw new RuntimeException(
+            throw new MemberTableRemovalRefused(
                 "This listing's member table is `{$table}`, which Luster or Enthusiast needs for something else. Nothing was deleted. Fix the listing's table name first."
             );
         }
@@ -55,7 +54,7 @@ final class MemberTableRemoval
         try {
             $others = $listings->otherListingsUsingMemberTable($listingId, $table);
         } catch (\Throwable $e) {
-            throw new RuntimeException(
+            throw new MemberTableRemovalRefused(
                 "Luster couldn't check whether another listing also uses the member table `{$table}`, so nothing was deleted. " . $e->getMessage(),
                 0,
                 $e,

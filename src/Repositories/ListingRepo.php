@@ -21,6 +21,9 @@ use Luster\Models\AdditionalField;
 use Luster\Models\Listing;
 use Luster\Support\FieldColumnMap;
 use Luster\Support\MemberTableClaims;
+use Luster\Support\MemberTableRemoval;
+use Luster\Support\MemberTableRemovalRefused;
+use Luster\Support\MemberTablesBusy;
 use Luster\Support\MemberTableRename;
 use Luster\Support\MemberTableRenameRefused;
 use Luster\Support\MemberTableSetup;
@@ -363,6 +366,36 @@ final class ListingRepo
             "DELETE FROM {$this->table} WHERE {$this->pkCol} = :id"
         );
         $stmt->execute(['id' => $id]);
+    }
+
+    /**
+     * Delete Listing, everything to do with the member table under MemberTableClaims, so
+     * a rename, an import or another listing's setup can't change the table between the
+     * decision and the DROP. The listing is read after the lock is taken (a rename that
+     * landed since the page was shown is seen), MemberTableRemoval decides, $purge removes
+     * everything the delete removes (the member table's DROP when the decision says so),
+     * and then the registry row goes. The lock is held until all of that is done.
+     *
+     * @param callable(int, MemberTableRemoval): void $purge
+     * @return array{listing: Listing, removal: MemberTableRemoval}|null Null when the listing was already gone.
+     * @throws MemberTablesBusy          when the lock is held elsewhere; nothing was deleted.
+     * @throws MemberTableRemovalRefused when its member table stops the delete; nothing was deleted.
+     */
+    public function removeListing(int $id, callable $purge): ?array
+    {
+        return MemberTableClaims::for($this->db, $this->config)->run(function () use ($id, $purge): ?array {
+            $this->db->forgetTables();
+            $listing = $this->getById($id);
+            if ($listing === null) {
+                return null;
+            }
+
+            $removal = MemberTableRemoval::decide($this, $id, $listing->dbprefix);
+            $purge($id, $removal);
+            $this->delete($id);
+
+            return ['listing' => $listing, 'removal' => $removal];
+        });
     }
 
     /**

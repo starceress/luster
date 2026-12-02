@@ -36,6 +36,7 @@ use Luster\Repositories\ImportRecordRepo;
 use Luster\Repositories\ListingLifecycleRepo;
 use Luster\Repositories\ListingRepo;
 use Luster\Support\MemberTableRemoval;
+use Luster\Support\MemberTableRemovalRefused;
 use Luster\Support\MemberTableRename;
 use Luster\Support\MemberTableRenameRefused;
 use Luster\Support\MemberTablesBusy;
@@ -930,34 +931,46 @@ final class ListingController extends AdminController
             $notes        = '';
             $refused      = [];
 
+            $busy         = false;
+
             foreach ($selected as $id) {
                 $listing = $listingRepo->getById($id);
                 if ($listing === null) {
                     continue;
                 }
 
+                // Each one read again, decided, purged and deleted under the member-table lock.
                 try {
-                    $removal = MemberTableRemoval::decide($listingRepo, $id, $listing->dbprefix);
-                } catch (\RuntimeException $e) {
+                    $removed = $listingRepo->removeListing($id, fn(int $listingId, MemberTableRemoval $removal) => $this->purgeListingData($listingId, $removal));
+                } catch (MemberTableRemovalRefused $e) {
                     $refused[] = "{$listing->title}: " . $e->getMessage();
+                    continue;
+                } catch (MemberTablesBusy) {
+                    // The rest would wait for the same lock: stop here.
+                    $busy = true;
+                    break;
+                }
+                if ($removed === null) {
                     continue;
                 }
 
-                $this->purgeListingData($id, $removal);
-
-                $listingRepo->delete($id);
-                $notes .= $removal->note();
+                $notes .= $removed['removal']->note();
 
                 $activityRepo->log(
                     (int) $session->get('lstr_admin_id'),
                     'listing.delete',
-                    "Deleted listing #{$id} ({$listing->title}) via bulk action",
+                    "Deleted listing #{$id} ({$removed['listing']->title}) via bulk action",
                     $request->ip(),
                 );
 
                 $deleted++;
             }
 
+            if ($busy) {
+                $refused[] = $deleted === 0
+                    ? MemberTablesBusy::MESSAGE
+                    : "The rest weren't deleted: an import or another listing's setup is working with member tables right now. Please try again in a moment.";
+            }
             if ($deleted > 0 || $refused === []) {
                 $session->set('lstr_flash_success', "Deleted {$deleted} listing(s)." . $notes);
             }
@@ -1487,23 +1500,24 @@ final class ListingController extends AdminController
             return Response::notFound('Listing not found.');
         }
 
-        $prefix  = $listing->dbprefix;
         $session = $this->app->getSession();
         $baseUrl = $this->app->getBaseUrl();
-        $name    = $listing->title;
 
-        // Decided before anything goes. A refusal leaves the whole listing as it is.
+        // Read again, decided, purged and the row deleted, all under the member-table
+        // lock. A refusal or a busy lock leaves the whole listing as it is.
         try {
-            $removal = MemberTableRemoval::decide($listingRepo, $id, $prefix);
-        } catch (\RuntimeException $e) {
+            $removed = $listingRepo->removeListing($id, fn(int $listingId, MemberTableRemoval $removal) => $this->purgeListingData($listingId, $removal));
+        } catch (MemberTablesBusy | MemberTableRemovalRefused $e) {
             $session->set('lstr_flash_error', $e->getMessage());
             return Response::redirect($baseUrl . '/admin/listings');
         }
+        if ($removed === null) {
+            $session->set('lstr_flash_error', 'That listing was already deleted.');
+            return Response::redirect($baseUrl . '/admin/listings');
+        }
 
-        $this->purgeListingData($id, $removal);
-
-        // Delete the listing registry row
-        $listingRepo->delete($id);
+        $name    = $removed['listing']->title;
+        $removal = $removed['removal'];
 
         // Log (fanlisting row is gone but session identity is intact)
         $activityRepo->log(
