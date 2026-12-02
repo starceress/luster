@@ -24,6 +24,8 @@ use Luster\Core\Database;
  * that doesn't exist yet. It belongs to the connection, so it goes if the request dies.
  *
  *  - Setting up a listing holds it from picking a name to recording it.
+ *  - Renaming a listing's member table (Change Table Prefix) holds it from its
+ *    first check to recording the new name, or to finding out what happened.
  *  - An import holds it for its whole run, because it decides which tables are free
  *    when it plans and only claims them later.
  *  - Anything but a clear yes throws MemberTablesBusy before the work starts.

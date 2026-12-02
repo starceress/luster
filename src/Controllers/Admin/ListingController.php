@@ -15,6 +15,7 @@ declare(strict_types=1);
 namespace Luster\Controllers\Admin;
 
 use Luster\Core\Countries;
+use Luster\Core\Database;
 use Luster\Core\ListingLifecycleService;
 use Luster\Core\Mailer;
 use Luster\Core\Request;
@@ -35,6 +36,8 @@ use Luster\Repositories\ImportRecordRepo;
 use Luster\Repositories\ListingLifecycleRepo;
 use Luster\Repositories\ListingRepo;
 use Luster\Support\MemberTableRemoval;
+use Luster\Support\MemberTableRename;
+use Luster\Support\MemberTableRenameRefused;
 use Luster\Support\MemberTablesBusy;
 use Luster\Support\MemberTableSetup;
 use Luster\Support\NewListingSetup;
@@ -1695,9 +1698,11 @@ final class ListingController extends AdminController
     // -----------------------------------------------------------------------
 
     /**
-     * Renders the change-table-prefix form (GET) or renames the member table
-     * and updates the registry row atomically (POST). Validates that the new
-     * prefix is unique across all existing tables and listing registries.
+     * Renders the change-table-prefix form (GET) or renames the member table (POST)
+     * through ListingRepo::renameMemberTable(), which does every check and the rename
+     * under the member-table lock. Only a rename that's confirmed done is logged and
+     * flashed as a success; a refusal, a busy lock, "nothing changed" and "needs
+     * attention" each show the form again with what happened.
      */
     public function editPrefix(Request $request, array $params): Response
     {
@@ -1706,8 +1711,8 @@ final class ListingController extends AdminController
         $db     = $this->app->getDatabase();
         $config = $this->app->getConfig();
 
-        $listingRepo = new ListingRepo($db, $config);
-        $activityRepo   = new ActivityRepo($db);
+        $listingRepo  = new ListingRepo($db, $config);
+        $activityRepo = new ActivityRepo($db);
 
         $listing = $listingRepo->getById($id);
 
@@ -1718,93 +1723,118 @@ final class ListingController extends AdminController
         $session = $this->app->getSession();
         $baseUrl = $this->app->getBaseUrl();
 
-        // Check whether the current member table exists
-        $tableExistsStmt = $db->prepare(
-            'SELECT COUNT(*) FROM information_schema.tables
-             WHERE table_schema = DATABASE() AND table_name = :name'
-        );
-        $tableExistsStmt->execute(['name' => $listing->dbprefix]);
-        $tableExists = (int) $tableExistsStmt->fetchColumn() > 0;
-
-        // ---- POST: save ----
-        if ($request->isPost()) {
-            $newPrefix = trim((string) $request->post('new_prefix', ''));
-            $confirm   = trim((string) $request->post('confirm_prefix', ''));
-            $error     = '';
-
-            if ($newPrefix === '') {
-                $error = 'New prefix cannot be empty.';
-            } elseif (!preg_match('/^[a-zA-Z0-9_]+$/', $newPrefix)) {
-                $error = 'Prefix may only contain letters, numbers, and underscores.';
-            } elseif ($newPrefix === $listing->dbprefix) {
-                $error = 'New prefix is the same as the current prefix — nothing to change.';
-            } elseif ($confirm !== $newPrefix) {
-                $error = 'New prefix confirmation does not match.';
-            }
-
-            if ($error === '') {
-                // Check $newPrefix is not already an existing table
-                $checkTableStmt = $db->prepare(
-                    'SELECT COUNT(*) FROM information_schema.tables
-                     WHERE table_schema = DATABASE() AND table_name = :name'
-                );
-                $checkTableStmt->execute(['name' => $newPrefix]);
-                if ((int) $checkTableStmt->fetchColumn() > 0) {
-                    $error = "A table named \"{$newPrefix}\" already exists in the database.";
+        // Read again when shown after a POST, so the page (and the expected_prefix it
+        // sends next) is what's there now, not what it was before this attempt.
+        $form = function (array $errors, string $typed = '', string $confirmed = '', ?MemberTableRename $outcome = null) use ($listing, $listingRepo, $db, $config, $request): Response {
+            $shown = $listing;
+            if ($request->isPost()) {
+                try {
+                    $shown = $listingRepo->getById($listing->id) ?? $listing;
+                } catch (\Throwable $e) {
+                    error_log('[Luster] Change Table Prefix: reading the listing again failed: ' . get_class($e));
                 }
             }
 
-            if ($error === '') {
-                // Check $newPrefix is not already registered to another fanlisting
-                $isOwned      = ((string) $config->get('enth_table_prefix', '') === '');
-                $regTable     = $isOwned ? 'owned'          : 'enth_fanlistings';
-                $regPkCol     = $isOwned ? 'listingid'      : 'id';
-                $regPrefixCol = $isOwned ? 'dbtable'        : 'dbprefix';
+            return $this->adminLayout('admin/listings/edit-prefix.php', 'Change Table Prefix', 'listings', [
+                'listing'        => $shown,
+                'member_table'   => self::currentMemberTable($listingRepo, $db, $shown->dbprefix),
+                'enth_layout'    => (string) $config->get('enth_table_prefix', '') !== '',
+                'errors'         => $errors,
+                'rename_outcome' => $outcome === null ? null : ['outcome' => $outcome->outcome, 'lines' => $outcome->lines],
+                'new_prefix'     => $typed,
+                'confirm'        => $confirmed,
+            ], '', [
+                $this->crumb('Owned Listings', $this->adminUrl('/admin/listings')),
+                $this->crumb($listing->subject, $this->adminUrl('/admin/listings/' . $listing->id . '/edit')),
+            ]);
+        };
 
-                $checkRegStmt = $db->prepare(
-                    "SELECT COUNT(*) FROM `{$regTable}`
-                     WHERE `{$regPrefixCol}` = :new AND `{$regPkCol}` != :id"
-                );
-                $checkRegStmt->execute(['new' => $newPrefix, 'id' => $id]);
-                if ((int) $checkRegStmt->fetchColumn() > 0) {
-                    $error = "The prefix \"{$newPrefix}\" is already in use by another listing.";
-                }
+        if (!$request->isPost()) {
+            return $form([]);
+        }
+
+        $newPrefix = trim((string) $request->post('new_prefix', ''));
+        $confirm   = trim((string) $request->post('confirm_prefix', ''));
+        $expected  = (string) $request->post('expected_prefix', '');
+
+        $error = '';
+        if ($newPrefix === '') {
+            $error = 'New prefix cannot be empty.';
+        } elseif (!preg_match('/^[a-zA-Z0-9_]+$/', $newPrefix)) {
+            $error = 'Prefix may only contain letters, numbers, and underscores.';
+        } elseif ($newPrefix === $listing->dbprefix) {
+            $error = 'New prefix is the same as the current prefix — nothing to change.';
+        } elseif ($confirm !== $newPrefix) {
+            $error = 'New prefix confirmation does not match.';
+        }
+        if ($error !== '') {
+            return $form([$error], $newPrefix, $confirm);
+        }
+
+        try {
+            $outcome = $listingRepo->renameMemberTable($id, $expected, $newPrefix);
+        } catch (MemberTablesBusy | MemberTableRenameRefused $e) {
+            return $form([$e->getMessage()], $newPrefix, $confirm);
+        } catch (\Throwable $e) {
+            error_log("[Luster] Change Table Prefix #{$id}: " . get_class($e) . ' (code ' . (string) $e->getCode() . ')');
+            return $form([
+                "Something went wrong while renaming, and Luster couldn't check what happened. "
+                . "Look at this listing's Member Storage Name and your database before trying again.",
+            ], $newPrefix, $confirm);
+        }
+
+        // The Activity Log is best-effort here: what happened has already happened, and
+        // the owner must still see it (a failed write goes to the error log instead).
+        $note = static function (string $action, string $description) use ($activityRepo, $session, $request, $id): void {
+            try {
+                $activityRepo->log((int) $session->get('lstr_admin_id'), $action, $description, $request->ip());
+            } catch (\Throwable $e) {
+                error_log("[Luster] Change Table Prefix #{$id}: the Activity Log line couldn't be saved (" . get_class($e) . '): ' . $description);
             }
+        };
 
-            if ($error !== '') {
-                return $this->adminLayout('admin/listings/edit-prefix.php', 'Change Table Prefix', 'listings', [
-                    'listing'   => $listing,
-                    'table_exists' => $tableExists,
-                    'error'        => $error,
-                ], '', [
-                    $this->crumb('Owned Listings', $this->adminUrl('/admin/listings')),
-                    $this->crumb($listing->subject, $this->adminUrl('/admin/listings/' . $listing->id . '/edit')),
-                ]);
-            }
-
-            $oldPrefix = $listing->dbprefix;
-            $listingRepo->updateDbPrefix($id, $oldPrefix, $newPrefix);
-
-            $activityRepo->log(
-                (int) $session->get('lstr_admin_id'),
-                'listing.prefix_changed',
-                "Changed table prefix for listing #{$id}: {$oldPrefix} → {$newPrefix}",
-                $request->ip(),
-            );
-
-            $session->set('lstr_flash_success', "Table prefix changed from \"{$oldPrefix}\" to \"{$newPrefix}\" successfully.");
+        if ($outcome->outcome === MemberTableRename::RENAMED) {
+            $note('listing.prefix_changed', "Renamed the member table for listing #{$id}: {$outcome->oldTable} → {$outcome->newTable}");
+            $session->set('lstr_flash_success', "The member table is now \"{$outcome->newTable}\" (it was \"{$outcome->oldTable}\").");
             return Response::redirect($baseUrl . '/admin/listings/' . $id . '/edit');
         }
 
-        // ---- GET: show form ----
-        return $this->adminLayout('admin/listings/edit-prefix.php', 'Change Table Prefix', 'listings', [
-            'listing'   => $listing,
-            'table_exists' => $tableExists,
-            'error'        => '',
-        ], '', [
-            $this->crumb('Owned Listings', $this->adminUrl('/admin/listings')),
-            $this->crumb($listing->subject, $this->adminUrl('/admin/listings/' . $listing->id . '/edit')),
-        ]);
+        if ($outcome->outcome === MemberTableRename::NEEDS_ATTENTION) {
+            foreach ($outcome->lines as $line) {
+                error_log("[Luster] Change Table Prefix #{$id}: " . $line);
+            }
+            $note(
+                'listing.prefix_change_unresolved',
+                "Renaming the member table for listing #{$id} ({$outcome->oldTable} → {$outcome->newTable}) needs a look: " . implode(' ', $outcome->lines),
+            );
+        }
+
+        return $form([], $newPrefix, $confirm, $outcome);
+    }
+
+    /**
+     * The listing's member table for the page's warning: its name and whether it's
+     * there. No name for a blank or invalid prefix (a blank `enth_` prefix isn't the
+     * table `members`); null for "there" when it couldn't be checked.
+     *
+     * @return array{name: string, exists: ?bool}
+     */
+    private static function currentMemberTable(ListingRepo $listingRepo, Database $db, string $prefix): array
+    {
+        if ($prefix === '' || preg_match('/^[a-zA-Z0-9_]+$/', $prefix) !== 1) {
+            return ['name' => '', 'exists' => false];
+        }
+
+        $table = $listingRepo->physicalMemberTable($prefix);
+        try {
+            $db->forgetTables();
+            $exists = $db->tableExists($table);
+        } catch (\Throwable $e) {
+            error_log('[Luster] Change Table Prefix: checking for the member table failed: ' . get_class($e));
+            $exists = null;
+        }
+
+        return ['name' => $table, 'exists' => $exists];
     }
 
     // -----------------------------------------------------------------------

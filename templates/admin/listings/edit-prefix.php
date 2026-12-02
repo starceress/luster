@@ -3,12 +3,21 @@
  Luster — https://luster.nu | https://github.com/starceress/luster
  Copyright (c) 2026 Star (https://dreamesque.net)
 
- Edit database table prefix page for a single listing. Allows changing the member
- table name (dbtable) with validation, and shows whether the target table already
- exists in the database. This is a rarely used maintenance operation.
+ Edit database table prefix page for a single listing. Renames the listing's member
+ table (ListingRepo::renameMemberTable() does every check under the member-table
+ lock). This is a rarely used maintenance operation.
+
+ Expects $listing, $member_table (name, exists: true/false/null for "couldn't
+ check"), $enth_layout, $errors (single messages, shown as alerts), $rename_outcome
+ (null, or outcome + lines: shown in a callout that stays, since admin.js turns
+ every .alert into a toast that fades) and the typed $new_prefix/$confirm.
 */
 use Luster\Core\View;
-$b = rtrim(View::e($base_url), '/');
+use Luster\Support\MemberTableRename;
+$b       = rtrim(View::e($base_url), '/');
+$table   = (string) ($member_table['name'] ?? '');
+$exists  = $member_table['exists'] ?? null;
+$outcome = $rename_outcome ?? null;
 ?>
 
 <div class="toolbar">
@@ -17,15 +26,40 @@ $b = rtrim(View::e($base_url), '/');
   </a>
 </div>
 
-<?php if (($error ?? '') !== ''): ?>
-  <div class="alert alert-error"><?= View::e($error) ?></div>
+<?php foreach (($errors ?? []) as $error): ?>
+  <div class="alert alert-error"><?= View::e((string) $error) ?></div>
+<?php endforeach; ?>
+
+<?php if ($outcome !== null): ?>
+  <?php $attention = ($outcome['outcome'] ?? '') === MemberTableRename::NEEDS_ATTENTION; ?>
+  <div class="callout <?= $attention ? 'callout-err' : 'callout-warn' ?>" role="status">
+    <?= View::icon('alert') ?>
+    <div>
+      <strong><?= View::e($attention ? "Luster couldn't confirm what happened." : "The table wasn't renamed.") ?></strong>
+      <ul class="callout-list">
+        <?php foreach (($outcome['lines'] ?? []) as $line): ?>
+        <li><?= View::e((string) $line) ?></li>
+        <?php endforeach; ?>
+      </ul>
+    </div>
+  </div>
 <?php endif; ?>
 
-<?php if (!$table_exists): ?>
-  <div class="alert alert-error" style="margin-bottom:1.25rem">
-    <strong>Warning:</strong> the current member storage
-    <code><?= View::e($listing->dbprefix) ?></code>
-    could not be found. Changing this now may cause more problems.
+<?php if ($table === ''): ?>
+  <div class="alert alert-error mb-xl">
+    <strong>Warning:</strong> this listing has no member storage name, so there's no member table to rename.
+  </div>
+<?php elseif ($exists === false): ?>
+  <div class="alert alert-error mb-xl">
+    <strong>Warning:</strong> the member table
+    <code><?= View::e($table) ?></code>
+    could not be found, so there's nothing to rename.
+  </div>
+<?php elseif ($exists === null): ?>
+  <div class="alert alert-warning mb-xl">
+    <strong>Warning:</strong> Luster couldn't check whether the member table
+    <code><?= View::e($table) ?></code>
+    is there.
   </div>
 <?php endif; ?>
 
@@ -35,6 +69,7 @@ $b = rtrim(View::e($base_url), '/');
       data-del-name="<?= View::e($listing->dbprefix) ?>"
       data-del-context-from="new_prefix">
   <input type="hidden" name="_csrf" value="<?= View::e($csrf_token ?? '') ?>">
+  <input type="hidden" name="expected_prefix" value="<?= View::e($listing->dbprefix) ?>">
 
   <div class="card card--gradient">
     <div class="panel-header">
@@ -54,7 +89,12 @@ $b = rtrim(View::e($base_url), '/');
         <span class="field-label">Current Prefix</span>
         <div>
           <div class="readonly-field"><?= View::e($listing->dbprefix) ?></div>
-          <p class="form-hint">The current internal name for this listing's member records.</p>
+          <p class="form-hint">
+            The current internal name for this listing's member records.
+            <?php if ($enth_layout && $table !== ''): ?>
+              Its member table is <code><?= View::e($table) ?></code>.
+            <?php endif; ?>
+          </p>
         </div>
       </div>
 
@@ -63,8 +103,13 @@ $b = rtrim(View::e($base_url), '/');
           New Prefix <span class="req">*</span>
         </label>
         <div>
-          <input id="ep-new-prefix" type="text" name="new_prefix" class="form" pattern="[a-zA-Z0-9_]+" placeholder="e.g. fl_music_" required>
-          <p class="form-hint">Use letters, numbers, and underscores only. Choose a name Luster is not already using.</p>
+          <input id="ep-new-prefix" type="text" name="new_prefix" class="form" pattern="[a-zA-Z0-9_]+" placeholder="e.g. fl_music_" value="<?= View::e($new_prefix ?? '') ?>" required>
+          <p class="form-hint">
+            Use letters, numbers, and underscores only. Choose a name Luster is not already using.
+            <?php if ($enth_layout): ?>
+              Luster adds <code>members</code> to the end: <code>fl2_</code> makes the table <code>fl2_members</code>.
+            <?php endif; ?>
+          </p>
         </div>
       </div>
 
@@ -73,7 +118,7 @@ $b = rtrim(View::e($base_url), '/');
           Confirm Prefix <span class="req">*</span>
         </label>
         <div>
-          <input id="ep-confirm" type="text" name="confirm_prefix" class="form" placeholder="Re-enter new prefix" required>
+          <input id="ep-confirm" type="text" name="confirm_prefix" class="form" placeholder="Re-enter new prefix" value="<?= View::e($confirm ?? '') ?>" required>
           <p class="form-hint">Re-enter the new prefix to confirm the change.</p>
         </div>
       </div>

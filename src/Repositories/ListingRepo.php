@@ -21,6 +21,8 @@ use Luster\Models\AdditionalField;
 use Luster\Models\Listing;
 use Luster\Support\FieldColumnMap;
 use Luster\Support\MemberTableClaims;
+use Luster\Support\MemberTableRename;
+use Luster\Support\MemberTableRenameRefused;
 use Luster\Support\MemberTableSetup;
 use Luster\Support\ProtectedTables;
 use Luster\Support\RequiredColumns;
@@ -399,47 +401,219 @@ final class ListingRepo
     }
 
     /**
-     * Renames the member table and updates the registry row to match.
+     * Renames this listing's member table and records the new name (Change Table
+     * Prefix), all under MemberTableClaims, so an import or another listing's setup
+     * can't adopt or claim the table halfway.
      *
-     * Validates $newPrefix before touching anything. If the registry UPDATE
-     * fails after the RENAME, attempts to RENAME the table back before
-     * re-throwing the original exception.
+     * Under the lock, before anything is renamed, it refuses (MemberTableRenameRefused):
+     * a listing that's gone or whose name changed since the page was opened
+     * ($expectedPrefix); a blank or invalid current name (checked before it's turned
+     * into a table name, since a blank `enth_` prefix would be `members`); a bad new
+     * name or one too long for MySQL; the same table under another capitalisation;
+     * Luster's or Enthusiast's own tables either side; a member table that isn't there;
+     * one another listing shares; a new table name that exists; a new name another
+     * listing uses (ignoring case).
      *
-     * @throws \InvalidArgumentException if $newPrefix contains invalid characters
-     * @throws \PDOException             on database failure
+     * Then ALTER TABLE ... RENAME TO (MySQL, MariaDB and SQLite all take it), and the
+     * registry row, only while it still holds exactly the old name (byte for byte, so a
+     * case-only change by someone else isn't overwritten). Nothing is undone on a guess:
+     * after a failure the tables and the row are read back first (MemberTableRename says
+     * what was found), and "nothing changed" means Luster saw it.
+     *
+     * @throws MemberTablesBusy          when the lock is held elsewhere; nothing was done.
+     * @throws MemberTableRenameRefused  before anything was renamed.
      */
-    public function updateDbPrefix(int $id, string $oldPrefix, string $newPrefix): void
+    public function renameMemberTable(int $id, string $expectedPrefix, string $newPrefix): MemberTableRename
     {
-        if (!preg_match('/^[a-zA-Z0-9_]+$/', $newPrefix)) {
-            throw new \InvalidArgumentException(
-                "Invalid dbprefix '{$newPrefix}': only [a-zA-Z0-9_] allowed."
-            );
-        }
+        return MemberTableClaims::for($this->db, $this->config)->run(
+            fn(): MemberTableRename => $this->renameUnderClaims($id, $expectedPrefix, $newPrefix),
+        );
+    }
 
-        $validatedOld = $this->db->validatePrefix($oldPrefix);
-        $validatedNew = $this->db->validatePrefix($newPrefix);
-
-        // Step 1: rename the member table
-        $this->db->pdo()->exec("RENAME TABLE `{$validatedOld}` TO `{$validatedNew}`");
+    private function renameUnderClaims(int $id, string $expectedPrefix, string $newPrefix): MemberTableRename
+    {
         $this->db->forgetTables();
-
-        // Step 2: update the registry row — roll back the rename on failure
         $dbCol = $this->isOwnedSchema ? 'dbtable' : 'dbprefix';
 
-        try {
-            $stmt = $this->db->prepare(
-                "UPDATE {$this->table} SET `{$dbCol}` = :new WHERE {$this->pkCol} = :id"
-            );
-            $stmt->execute(['new' => $newPrefix, 'id' => $id]);
-        } catch (\PDOException $e) {
-            try {
-                $this->db->pdo()->exec("RENAME TABLE `{$validatedNew}` TO `{$validatedOld}`");
-            } catch (\PDOException) {
-                // Rollback failed — swallow and fall through to re-throw original
-            }
-            $this->db->forgetTables();
-            throw $e;
+        $current = $this->registryPrefix($id);
+        if ($current === null) {
+            throw new MemberTableRenameRefused("This listing doesn't exist any more, so nothing was renamed.");
         }
+        if ($current !== $expectedPrefix) {
+            throw new MemberTableRenameRefused("This listing's member storage name changed since you opened this page. Nothing was changed.");
+        }
+        if ($current === '' || preg_match('/^[a-zA-Z0-9_]+$/', $current) !== 1) {
+            throw new MemberTableRenameRefused('This listing has no member storage name to rename.');
+        }
+        if (preg_match('/^[a-zA-Z0-9_]+$/', $newPrefix) !== 1) {
+            throw new MemberTableRenameRefused('The new name can only have letters, numbers and underscores.');
+        }
+
+        $old = $this->physicalMemberTable($current);
+        $new = $this->physicalMemberTable($newPrefix);
+        if (strlen($new) > 64) {
+            throw new MemberTableRenameRefused("`{$new}` is too long for a table name (64 characters at most).");
+        }
+        if (strcasecmp($old, $new) === 0) {
+            throw new MemberTableRenameRefused('Only the capital letters would change. Some servers treat those as the same table, so choose a different name.');
+        }
+        foreach ([$old, $new] as $table) {
+            if (ProtectedTables::contains($table)) {
+                throw new MemberTableRenameRefused("`{$table}` is a table Luster or Enthusiast needs for something else, so a member table can't be renamed from or to it.");
+            }
+        }
+        if (!$this->db->tableExists($old)) {
+            throw new MemberTableRenameRefused("There's no member table called `{$old}`, so there's nothing to rename.");
+        }
+        $others = $this->otherListingsUsingMemberTable($id, $old);
+        if ($others !== []) {
+            throw new MemberTableRenameRefused(
+                "Other listings keep their members in `{$old}` too (" . $this->listingNames($others) . '). '
+                . 'Renaming it would take their members away as well, so nothing was renamed.'
+            );
+        }
+        if ($this->db->tableExists($new)) {
+            throw new MemberTableRenameRefused("A table called `{$new}` already exists.");
+        }
+        if ($this->prefixTakenByAnother($id, $newPrefix)) {
+            throw new MemberTableRenameRefused("Another listing already uses the name `{$newPrefix}`.");
+        }
+
+        // The rename. A failure is checked: the server may have done it anyway.
+        try {
+            $this->db->pdo()->exec("ALTER TABLE `{$old}` RENAME TO `{$new}`");
+        } catch (\Throwable) {
+            [$oldThere, $newThere] = $this->tablesNow($old, $new);
+            if ($oldThere === true && $newThere === false) {
+                return MemberTableRename::nothingChanged($old, $new, ['The database refused to rename the table.']);
+            }
+            if (!($newThere === true && $oldThere === false)) {
+                return MemberTableRename::needsAttention($old, $new, [
+                    'The database reported a problem renaming the table, and afterwards Luster ' . self::sawTables($old, $new, $oldThere, $newThere),
+                ]);
+            }
+            // It was renamed after all: record it.
+        }
+        $this->db->forgetTables();
+
+        // Only while the row still holds exactly the old name.
+        $sameBytes = $this->db->isSqlite()
+            ? "`{$dbCol}` = :old COLLATE BINARY"
+            : "CAST(`{$dbCol}` AS BINARY) = CAST(:old AS BINARY)";
+        $saved = false;
+        try {
+            $stmt = $this->db->prepare("UPDATE {$this->table} SET `{$dbCol}` = :new WHERE {$this->pkCol} = :id AND {$sameBytes}");
+            $stmt->execute(['new' => $newPrefix, 'id' => $id, 'old' => $current]);
+            $saved = $stmt->rowCount() === 1;
+        } catch (\Throwable) {
+            $saved = false;
+        }
+        if ($saved) {
+            return MemberTableRename::renamed($old, $new);
+        }
+
+        // The row wasn't confirmed saved: read it back before undoing anything.
+        try {
+            $now = $this->registryPrefix($id);
+        } catch (\Throwable) {
+            return MemberTableRename::needsAttention($old, $new, [
+                "The table was renamed to `{$new}`, but Luster couldn't read the listing's member storage name back to check it was saved, so it left the table as it is.",
+            ]);
+        }
+        if ($now === $newPrefix) {
+            return MemberTableRename::renamed($old, $new);
+        }
+        if ($now !== $current) {
+            return MemberTableRename::needsAttention($old, $new, [
+                $now === null
+                    ? "The table was renamed to `{$new}`, but the listing is gone, so the table was left as it is."
+                    : "The table was renamed to `{$new}`, but the listing's member storage name is now `{$now}` (something else changed it), so the table was left as it is.",
+            ]);
+        }
+
+        // Still the old name: rename the table back, then look.
+        try {
+            $this->db->pdo()->exec("ALTER TABLE `{$new}` RENAME TO `{$old}`");
+        } catch (\Throwable) {
+            // Checked below.
+        }
+        [$oldThere, $newThere] = $this->tablesNow($old, $new);
+        if ($oldThere === true && $newThere === false) {
+            return MemberTableRename::nothingChanged($old, $new, ["Luster couldn't save the new name on the listing, so it renamed the table back."]);
+        }
+
+        return MemberTableRename::needsAttention($old, $new, [
+            "Luster couldn't save the new name on the listing, and after renaming the table back it " . self::sawTables($old, $new, $oldThere, $newThere),
+        ]);
+    }
+
+    /** The registry row's member storage name as stored (NULL as ''), or null when there's no row. Throws when it can't be read. */
+    private function registryPrefix(int $id): ?string
+    {
+        $dbCol = $this->isOwnedSchema ? 'dbtable' : 'dbprefix';
+        $stmt  = $this->db->prepare("SELECT `{$dbCol}` FROM {$this->table} WHERE {$this->pkCol} = :id");
+        $stmt->execute(['id' => $id]);
+        $value = $stmt->fetchColumn();
+        $stmt->closeCursor();
+
+        return $value === false ? null : (string) $value;
+    }
+
+    /** Whether another listing's row already uses $prefix, ignoring case. Throws when it can't be read. */
+    private function prefixTakenByAnother(int $id, string $prefix): bool
+    {
+        $dbCol = $this->isOwnedSchema ? 'dbtable' : 'dbprefix';
+        $stmt  = $this->db->prepare("SELECT `{$dbCol}` FROM {$this->table} WHERE {$this->pkCol} <> :id");
+        $stmt->execute(['id' => $id]);
+        foreach ($stmt->fetchAll(\PDO::FETCH_COLUMN) as $taken) {
+            if (strcasecmp((string) $taken, $prefix) === 0) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Whether each table is there now, fresh: true, false, or null when it couldn't be checked.
+     *
+     * @return array{0: ?bool, 1: ?bool}
+     */
+    private function tablesNow(string $old, string $new): array
+    {
+        $this->db->forgetTables();
+        $seen = [];
+        foreach ([$old, $new] as $table) {
+            try {
+                $seen[] = $this->db->tableExists($table);
+            } catch (\Throwable) {
+                $seen[] = null;
+            }
+        }
+        $this->db->forgetTables();
+
+        return [$seen[0], $seen[1]];
+    }
+
+    private static function sawTables(string $old, string $new, ?bool $oldThere, ?bool $newThere): string
+    {
+        $say = static fn(string $table, ?bool $there): string => $there === null
+            ? "couldn't check `{$table}`"
+            : ($there ? "found `{$table}`" : "didn't find `{$table}`");
+
+        return $say($old, $oldThere) . ' and ' . $say($new, $newThere) . '.';
+    }
+
+    /** @param list<int> $ids */
+    private function listingNames(array $ids): string
+    {
+        $names = [];
+        foreach ($ids as $other) {
+            $listing = $this->getById($other);
+            $names[] = $listing !== null && $listing->title !== '' ? $listing->title : 'listing #' . $other;
+        }
+
+        return implode(', ', $names);
     }
 
     /**

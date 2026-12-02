@@ -29,6 +29,7 @@ use Luster\Tests\RealDatabase\AddonsSwitchedOffCheck;
 use Luster\Tests\RealDatabase\AutoLinkCheckCheck;
 use Luster\Tests\RealDatabase\BackupCheck;
 use Luster\Tests\RealDatabase\CapitalsCheck;
+use Luster\Tests\RealDatabase\ChangeTablePrefixCheck;
 use Luster\Tests\RealDatabase\CompatBridgesCheck;
 use Luster\Tests\RealDatabase\DatabaseServer;
 use Luster\Tests\RealDatabase\DatesCheck;
@@ -86,6 +87,7 @@ try {
     BackupCheck::run($report, $server, $newSite('backups'));
     JoinRulesUpgradeCheck::run($report, $newSite('rulesupgrade'));
     WishlistWatcherCheck::run($report, $server, $main, $newSite('watcher'));
+    ChangeTablePrefixCheck::run($report, $server, $newSite('prefix'));
 
     foreach (UpgradeCheck::STARTING_POINTS as $label => $gitRef) {
         UpgradeCheck::run($report, $newSite('from' . $label), $gitRef, $label);

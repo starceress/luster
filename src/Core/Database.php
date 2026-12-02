@@ -100,7 +100,7 @@ final class Database
      * Each answer is kept for the rest of the request, because a page that loops over
      * every listing would otherwise ask the same thing again and again. Anything that
      * creates, renames or drops a member table calls forgetTables() after it:
-     * ListingRepo::provisionMemberTable() and updateDbPrefix(), Delete Listing, and
+     * ListingRepo::provisionMemberTable() and renameMemberTable(), Delete Listing, and
      * ImportController after every import run, including one that failed partway (the
      * sources write through this connection's PDO, so they can't call it themselves).
      * An import step that changes members also calls it first, through
