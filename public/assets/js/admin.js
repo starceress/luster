@@ -2191,11 +2191,8 @@ function lstrTodayIso() {
     }
     // Require line
     if (type === 'rules-gate') {
-      lines.push('$luster_return = true;');
-      lines.push("$gate = require LUSTER_EMBED . '/rules-gate.php';");
-      lines.push("if ($gate !== '') { echo $gate; return; }");
-      lines.push('$luster_return = false;');
-      lines.push("require LUSTER_EMBED . '/join.php';");
+      lines.push("$luster_redirect_url = 'join.php';");
+      lines.push("require LUSTER_EMBED . '/rules-gate.php';");
     } else {
       lines.push("require LUSTER_EMBED . '/" + (FILE[type] || type + '.php') + "';");
     };
@@ -2977,7 +2974,7 @@ function lstrTodayIso() {
           + '<div style="background:#f5f3fc;border:1px solid #d0c8e8;border-radius:6px;padding:.75rem;font-size:.78rem;color:#6a5f87;margin-bottom:.75rem">No jumping ahead in queues. No sharing passwords. Be respectful.</div>'
           + '<label><input type="checkbox" /> Proceed</label>'
           + '<button class="site-btn" style="margin-top:.75rem">Agree &amp; Continue</button>'
-          + '<div class="site-note">Once agreed, the fan is shown the join form instead.</div>';
+          + '<div class="site-note">Once agreed, the fan is sent on to the join page.</div>';
 
       default:
         return '<h4>' + esc(key) + '</h4>';

@@ -39,6 +39,7 @@ use Luster\Addons\Kim\KimMemberRepo;
 use Luster\Addons\Kim\KimPasswordResetRepo;
 use Luster\Addons\Kim\KimSignIn;
 use Luster\Addons\Rules\Controllers\RulesPublicController;
+use Luster\Addons\Rules\RulesGate;
 use Luster\Controllers\Admin\AffiliateController;
 use Luster\Controllers\Admin\AuthController;
 use Luster\Controllers\Admin\GlobalCodesController;
@@ -295,6 +296,18 @@ function forgetVisitorTag(): void
     static $decided = null;
     $decided ??= new ReflectionProperty(VisitorChecks::class, 'tagDecided');
     $decided->setValue(null, false);
+}
+
+/**
+ * RulesGate remembers which listings' rules gates a page already has, for the request,
+ * so the join form and rules-gate.php draw one between them. Each step is a new page,
+ * unless it says "same_page".
+ */
+function forgetRulesGates(): void
+{
+    static $onPage = null;
+    $onPage ??= new ReflectionProperty(RulesGate::class, 'onPage');
+    $onPage->setValue(null, []);
 }
 
 function memberTable(string $layout, int $listing): string
@@ -610,6 +623,7 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
         forgetAddons($app);
         if (empty($step['same_page'])) {
             forgetVisitorTag();
+            forgetRulesGates();
         }
         try {
             switch ($step['do']) {
@@ -1031,8 +1045,12 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
                     $pdo->prepare('INSERT INTO lstr_addons (addon_key) VALUES (?)')->execute([(string) $step['key']]);
                     break;
                 case 'rules_agree':
-                    // The rules gate's "I agree", sent straight to its controller.
-                    (new RulesPublicController($app))->agree($post(['agree' => '1']), ['id' => (string) $listing]);
+                    // The rules gate's "I agree", sent straight to its controller. "back_to" is
+                    // the page address the join snippet's own gate hands it; a later "follow"
+                    // lands where it sent the fan.
+                    $redirect = (new RulesPublicController($app))
+                        ->agree($post(['agree' => '1']), ['id' => (string) $listing], (string) ($step['back_to'] ?? ''))
+                        ->getRedirectUrl();
                     break;
 
                 // ---- KIM ----

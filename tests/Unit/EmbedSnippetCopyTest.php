@@ -45,11 +45,17 @@ final class EmbedSnippetCopyTest extends TestCase
     /**
      * The rules to read (rules.php) and the rules gate (rules-gate.php) have the same names in
      * the Embed Wizard and in Edit Listing's Code Snippets (Collective Code Snippets has neither:
-     * rules belong to a listing).
+     * rules belong to a listing). The gate is "ONLY" the agreement step, since the Join Form
+     * draws it itself (Join Rules plan, J6), and both pages say so.
      */
     public function testTheRulesSnippetsHaveTheSameNames(): void
     {
-        $want = ['rules.php' => 'Rules', 'rules-gate.php' => 'Rules Gate'];
+        $want = ['rules.php' => 'Rules', 'rules-gate.php' => 'Rules Gate ONLY'];
+        foreach (['Embed Wizard', 'Edit Listing'] as $name) {
+            $page = self::page(self::PAGES[$name]);
+            self::assertStringContainsString('The Join Form already includes it.', $page, "{$name}: the gate's description");
+            self::assertStringContainsString('it shows the rules first, and the form once the fan has agreed.', $page, "{$name}: the Join Form's description");
+        }
 
         preg_match_all("/'label'\s*=>\s*'([^']+)',\s*'badge'\s*=>\s*'[^']*',\s*'file'\s*=>\s*'([^']+)'/", self::page(self::PAGES['Embed Wizard']), $items, PREG_SET_ORDER);
         $wizard = [];

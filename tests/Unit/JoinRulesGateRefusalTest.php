@@ -9,9 +9,11 @@ use PHPUnit\Framework\TestCase;
 
 /**
  * The rules gate is its own little form: the fan ticks the box and clicks its button,
- * and only then does the join form under it go through. A fan who fills in the join
- * form first is turned away, but now they're told why, and what they typed is still
- * in the form. (Before, they landed on an empty form with no word at all.)
+ * and only then does a join go through. A join sent first (from a tab opened before the
+ * rules asked, or straight to the controller) is turned away, but now the fan is told
+ * why, above the gate the join snippet shows in place of its form (J6), and what they
+ * typed is back in the form once they agree. (Before, they landed on an empty form with
+ * no word at all.)
  *
  * The same goes for a listing that only has the global rules (Gate Enabled on the
  * Global Rules Template page): the gate shows them, so the join has to ask for them
@@ -87,12 +89,16 @@ final class JoinRulesGateRefusalTest extends TestCase
             self::assertSame([], array_column($r['members'][1], 'name'), "{$label}: nobody joined");
             self::assertSame(self::MESSAGE, array_merge(...$r['flashes'])['lstr_flash_error:join:1'] ?? null, $label);
 
-            $form = $r['embeds'][0]['html'];
-            self::assertStringContainsString(self::MESSAGE, $form, "{$label}: the fan is told why");
-            self::assertStringContainsString('value="Joined Fan"', $form, "{$label}: their name is still there");
-            self::assertStringContainsString('value="joiner@x.test"', $form, "{$label}: and so is their email");
+            // Join Rules plan, J6: the join snippet shows the rules gate in place of its
+            // form until the fan agrees, with the message above it; what they typed waits.
+            $gate = $r['embeds'][0]['html'];
+            self::assertStringContainsString(self::MESSAGE, $gate, "{$label}: the fan is told why");
+            self::assertStringContainsString('value="rules_gate:1"', $gate, "{$label}: with the rules gate");
+            self::assertStringNotContainsString('value="join:1"', $gate, "{$label}: and no join form yet");
+            self::assertStringNotContainsString('value="Joined Fan"', $gate, $label);
 
             $afterAgreeing = $r['embeds'][1]['html'];
+            self::assertStringContainsString('value="join:1"', $afterAgreeing, "{$label}: after agreeing, the form");
             self::assertStringContainsString('value="Joined Fan"', $afterAgreeing, "{$label}: after agreeing, their name is still there");
             self::assertStringContainsString('value="joiner@x.test"', $afterAgreeing, "{$label}: and so is their email");
             self::assertStringNotContainsString(self::MESSAGE, $afterAgreeing, "{$label}: the message was shown once");

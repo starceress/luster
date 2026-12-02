@@ -15,7 +15,7 @@ declare(strict_types=1);
 
 namespace Luster\Controllers\Public;
 
-use Luster\Addons\Rules\ActiveRules;
+use Luster\Addons\Rules\RulesGate;
 use Luster\Core\Application;
 use Luster\Core\Captcha;
 use Luster\Core\Countries;
@@ -152,8 +152,9 @@ final class JoinController
         $rateLimit->hitDefault($ip, RateLimit::ACTION_PUBLIC_JOIN);
 
         // Rules gate enforcement — catches a join sent before the fan agreed to the
-        // rules (the gate is its own form, so filling in the join form under it isn't
-        // enough). The fan gets the form back with a message and what they typed.
+        // rules (a tab opened before the rules asked, or a post sent straight here).
+        // The join snippet shows the gate with this message, and once the fan agrees,
+        // the form with what they typed.
         if ($this->needsRulesAgreement($listingId)) {
             $session->set('lstr_embed_return_to', $backTo);
             return $this->refuse($marker, 'Please read and agree to the rules first, then send the form again.', $old, $backTo);
@@ -395,30 +396,15 @@ final class JoinController
      * True while this listing's rules gate still stands between the fan and joining:
      * the Rules add-on is on, the listing has rules (its own, or the global rules) that
      * ask fans to agree, and this session hasn't agreed to the current version.
-     * submit() refuses a join then, and the join snippet asks too, so it can keep what
-     * a refused fan typed until they've agreed.
+     * submit() refuses a join then (a tab opened before agreeing, or a post sent
+     * straight here), and the join snippet draws the gate in place of its form.
      *
-     * The rules come from ActiveRules, the same place the gate gets them, so a listing
-     * that shows the global rules' gate also asks for agreement here.
+     * The rules come from RulesGate::stillToAgree(), the same place both gates get
+     * them (ActiveRules, which never throws, so a missing lstr_rules table never
+     * blocks joining).
      */
     public function needsRulesAgreement(int $listingId): bool
     {
-        return !$this->rulesAgreed($listingId);
-    }
-
-    /**
-     * Returns true if the fan has agreed to the current rules version for this
-     * listing, or if no rules ask for agreement. ActiveRules never throws, so a
-     * missing lstr_rules table (addon uninstalled mid-session) never blocks joining.
-     */
-    private function rulesAgreed(int $listingId): bool
-    {
-        $ruleSet = ActiveRules::for($this->app)->toAgreeTo($listingId);
-        if ($ruleSet === null) {
-            return true;
-        }
-        $stored = (string) $this->app->getSession()->get('lstr_rules_agreed_' . $listingId, '');
-
-        return $stored === $ruleSet->fingerprint();
+        return RulesGate::stillToAgree($this->app, $listingId) !== null;
     }
 }

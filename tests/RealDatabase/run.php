@@ -36,6 +36,7 @@ use Luster\Tests\RealDatabase\EmailChangesCheck;
 use Luster\Tests\RealDatabase\EverydayWorkCheck;
 use Luster\Tests\RealDatabase\FreshInstallCheck;
 use Luster\Tests\RealDatabase\ImportCheck;
+use Luster\Tests\RealDatabase\JoinFormGateCheck;
 use Luster\Tests\RealDatabase\JoinRulesUpgradeCheck;
 use Luster\Tests\RealDatabase\LusterSite;
 use Luster\Tests\RealDatabase\PagesCheck;
@@ -75,6 +76,7 @@ try {
     ScheduledChecksCheck::run($report, $server, $main, $ids);
     AutoLinkCheckCheck::run($report, $server, $main);
     AddonsSwitchedOffCheck::run($report, $main, $ids);
+    JoinFormGateCheck::run($report, $main, $ids);
     TemplateContractsCheck::run($report, $main, $ids);
     CompatBridgesCheck::run($report, $main, $ids);
     ImportCheck::run($report, $server, $newSite('imports'));

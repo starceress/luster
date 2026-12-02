@@ -3,11 +3,16 @@
  Luster — https://luster.nu | https://github.com/starceress/luster
  Copyright (c) 2026 Star (https://dreamesque.net)
 
- Embeddable rules gate fragment. Place this BEFORE the join embed on your
- page to enforce a "read and agree to the rules" step. Returns the rules
- gate HTML (checkbox or button) if the fan has not yet agreed to the current
- rule version, or an empty string if no gate is needed (rules disabled, no
- rules set, or already agreed this session).
+ Embeddable rules gate fragment: only the agreement step, for a rules page of
+ its own that sends fans on to the join page ($luster_redirect_url). The join
+ form (join.php) already shows this gate itself until the fan agrees, so a join
+ page needs no gate of its own. Returns the rules gate HTML (checkbox or button)
+ if the fan has not yet agreed to the current rule version, or an empty string
+ if no gate is needed (rules disabled, no rules set, or already agreed this
+ session).
+
+ One gate a listing a page (RulesGate::claim()): on a page with this gate and the
+ join form, whichever comes first draws the gate and the other draws none.
 
  While the Rules add-on is switched off (Disable on the Add-ons page), this
  always gives back and prints exactly nothing, so a page that shows the join
@@ -16,7 +21,7 @@
 
 declare(strict_types=1);
 
-use Luster\Addons\Rules\ActiveRules;
+use Luster\Addons\Rules\RulesGate;
 use Luster\Core\View;
 
 // ---------------------------------------------------------------------------
@@ -136,14 +141,16 @@ if ($_lusterRedirectTo === '') {
 }
 // else: already absolute, protocol-relative, or root-relative - used as-is.
 $_lusterApp->getSession()->set('lstr_embed_return_to', $_lusterRedirectTo);
-$_lusterMarker = 'rules_gate:' . $_lusterListingId;
+$_lusterMarker = RulesGate::marker($_lusterListingId);
 
 // ---------------------------------------------------------------------------
 // POST handler — process form submissions inline (self-post)
 // ---------------------------------------------------------------------------
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    if (($_POST['_luster_embed_form'] ?? '') !== $_lusterMarker) {
+    // Not this gate's post, or the join form above already took it (a page that had
+    // already printed when the first one answered goes on running).
+    if (($_POST['_luster_embed_form'] ?? '') !== $_lusterMarker || !RulesGate::claim($_lusterListingId)) {
         if ($luster_return ?? false) { return ''; }
         return;
     }
@@ -162,17 +169,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 // ---------------------------------------------------------------------------
-// 4. Load the rule set — silently returns '' when not needed.
+// 4. The rules this fan still has to agree to — silently returns '' when none.
 //    ActiveRules decides (the listing's own rules or the global rules, and only
 //    when they ask fans to agree), the same way the join form's agreement check
-//    does. It never throws, so a missing table never breaks the host page; the
-//    fan goes on to the join form.
+//    does, and a fan who agreed to this version this session has none. It never
+//    throws, so a missing table never breaks the host page; the fan goes on to
+//    the join form. And '' when the join form above already drew this gate.
 // ---------------------------------------------------------------------------
 
-$_lusterRuleSet = ActiveRules::for($_lusterApp)->toAgreeTo($_lusterListingId);
+$_lusterRuleSet = RulesGate::stillToAgree($_lusterApp, $_lusterListingId);
 
-if ($_lusterRuleSet === null) {
-    // No active rules for this listing — proceed to join form
+if ($_lusterRuleSet === null || !RulesGate::claim($_lusterListingId)) {
     if ($luster_return ?? false) {
         return '';
     }
@@ -180,68 +187,10 @@ if ($_lusterRuleSet === null) {
 }
 
 // ---------------------------------------------------------------------------
-// 5. Check session agreement
+// 5. Render the gate fragment
 // ---------------------------------------------------------------------------
 
-$_lusterSession  = $_lusterApp->getSession();
-$_lusterStoredFp = (string) $_lusterSession->get('lstr_rules_agreed_' . $_lusterListingId, '');
-
-if ($_lusterStoredFp === $_lusterRuleSet->fingerprint()) {
-    // Already agreed to the current version — let join form through
-    if ($luster_return ?? false) {
-        return '';
-    }
-    return;
-}
-
-// ---------------------------------------------------------------------------
-// 6. Render the gate fragment
-// ---------------------------------------------------------------------------
-
-$_lusterBaseUrl    = rtrim((string) $_lusterApp->getConfig()->get('embed_base_url', ''), '/')
-                   ?: $_lusterApp->getBaseUrl();
-$_lusterFormAction = $_lusterSelfUrl;
-
-// Build gate tokens based on gate type
-$_lusterEscGateLabel = htmlspecialchars(
-    $_lusterRuleSet->effectiveGateLabel(),
-    ENT_QUOTES | ENT_SUBSTITUTE,
-    'UTF-8'
-);
-if ($_lusterRuleSet->gateType === 'button') {
-    $_lusterGateCheckboxHtml = '';
-    $_lusterGateButtonHtml   = '<button type="submit" class="fl-submit fl-rules-gate-btn" name="agree" value="1">'
-                             . $_lusterEscGateLabel . '</button>';
-} else {
-    $_lusterGateCheckboxHtml = '<input type="checkbox" class="fl-rules-agree-check" name="agree" value="1" required>';
-    $_lusterGateButtonHtml   = '<button type="submit" class="fl-submit fl-rules-gate-btn">'
-                             . $_lusterEscGateLabel . '</button>';
-}
-
-// The listing tokens, filled the same way as on the Rules embed (RulesTokens).
-$_lusterRulesBodyHtml = \Luster\Support\RulesBodyRenderer::render(
-    $_lusterRuleSet->body,
-    \Luster\Addons\Rules\RulesTokens::forListing($_lusterApp, $_lusterListingId),
-    [
-        'gate_checkbox' => $_lusterGateCheckboxHtml,
-        'gate_button'   => $_lusterGateButtonHtml,
-    ]
-);
-
-if (!\Luster\Support\RulesBodyRenderer::hasGateToken($_lusterRuleSet->body)) {
-    $_lusterRulesBodyHtml .= "\n" . $_lusterGateCheckboxHtml . "\n" . $_lusterGateButtonHtml;
-}
-
-$_lusterHtml = $_lusterApp->getView()->renderFragment('addons/rules/gate.php', [
-    'rules'           => $_lusterRuleSet,
-    'already_agreed'  => false,
-    'form_action'     => $_lusterFormAction,
-    'return_to'       => $_lusterRedirectTo,
-    'csrf_token'      => $_lusterApp->getCSRF()->token(),
-    'rules_body_html' => $_lusterRulesBodyHtml,
-    'form_marker'     => $_lusterMarker,
-]);
-
+$_lusterHtml = RulesGate::html($_lusterApp, $_lusterListingId, $_lusterRuleSet, $_lusterSelfUrl, $_lusterRedirectTo);
 
 // The check for due emails, when one is due (VisitorChecks): only ever on a page's
 // finished HTML, once a page.

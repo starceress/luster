@@ -2053,14 +2053,20 @@ require LUSTER_BASE . '/templates/admin/codes/_listing_panel.php';
             "require LUSTER_EMBED . '/rules.php';",
         ]); ?>
 
-        <?php $snipRow('rules', 'Rules Gate', 'Shows the joining rules and an agreement checkbox. Place it before the Join Form. It prints nothing while this listing has no rules, or its rules don\'t ask fans to agree.', 'badge-info', [
+        <?php
+          // Where a fan goes once they agree: this listing's join page, as its Form URLs
+          // name it (or the collective's default, or the built-in join.php).
+          $_snipJoinPage = (string) (($embed_settings['form_url_join'] ?? '') ?: (($global_form_urls['global_form_url_join'] ?? '') ?: 'join.php'));
+        ?>
+        <?php $snipRow('rules', 'Rules Gate ONLY', 'Only the agreement step, for a rules page of its own that sends fans on to the join page. The Join Form already includes it. It prints nothing while this listing has no rules, or its rules don\'t ask fans to agree.', 'badge-info', [
             '<?php',
             "\$luster_fanlisting_id = {$_snipId};",
+            '$luster_redirect_url = ' . var_export($_snipJoinPage, true) . ';',
             "require LUSTER_EMBED . '/rules-gate.php';",
         ]); ?>
       <?php endif; ?>
 
-      <?php $snipRow('form', 'Join Form', 'Lets fans join this listing.', 'badge-info2', [
+      <?php $snipRow('form', 'Join Form', 'Lets fans join this listing. When its rules ask fans to agree, it shows the rules first, and the form once the fan has agreed.', 'badge-info2', [
           '<?php',
           "\$luster_fanlisting_id = {$_snipId};",
           "require LUSTER_EMBED . '/join.php';",

@@ -59,8 +59,12 @@ final class RulesPublicController
      * back. If the "agree" checkbox value is not "1" the action is a no-op. The redirect
      * target is resolved in priority order: session-stored embed return URL, posted
      * return_to value, listing URL, and finally the app base URL.
+     *
+     * $backTo, when given, takes the session value's place: the join form's own gate
+     * (join.php) always comes back to the page it's on, never to the join form's
+     * $luster_redirect_url, which the session holds for the join itself.
      */
-    public function agree(Request $request, array $params): Response
+    public function agree(Request $request, array $params, string $backTo = ''): Response
     {
         if ($this->switchedOff()) {
             return Response::notFound(self::NO_RULES);
@@ -73,12 +77,12 @@ final class RulesPublicController
             return $ruleSet;
         }
 
-        $session  = $this->app->getSession();
-        $baseUrl  = $this->app->getBaseUrl();
+        $session       = $this->app->getSession();
+        $baseUrl       = $this->app->getBaseUrl();
+        $embedReturnTo = $backTo !== '' ? $backTo : (string) $session->get('lstr_embed_return_to', '');
 
         // Require explicit checkbox confirmation — browser required= is client-only
         if ($request->post('agree', '') !== '1') {
-            $embedReturnTo = (string) $session->get('lstr_embed_return_to', '');
             $listingRepo   = new \Luster\Repositories\ListingRepo($this->app->getDatabase(), $this->app->getConfig());
             $listing       = $listingRepo->getById($listingId);
             $fallback      = $listing !== null ? $listing->url : ($this->app->getConfig()->get('app_url', $baseUrl));
@@ -91,7 +95,7 @@ final class RulesPublicController
 
         // Resolve where to redirect after agreement — validate each candidate
         // so only proper http/https URLs with a real host are accepted.
-        $returnTo = (string) $session->get('lstr_embed_return_to', '');
+        $returnTo = $embedReturnTo;
         if (!$this->isValidReturnUrl($returnTo)) {
             $returnTo = trim((string) $request->post('return_to', ''));
         }

@@ -67,7 +67,7 @@ $items = [
         'label' => 'Join Form',
         'badge' => 'Form',
         'file'  => 'join.php',
-        'desc'  => 'Embeds the join form where fans can submit their information. Extra fields also appear here.',
+        'desc'  => 'Embeds the join form where fans can submit their information. Extra fields also appear here. When the listing\'s rules ask fans to agree, it shows the rules first, and the form once the fan has agreed.',
     ],
     'members' => [
         'label' => 'Members List',
@@ -142,10 +142,10 @@ $items = [
         'desc'  => 'Shows this listing\'s rules to read, with no agreement form, for a rules page of its own. It shows the listing\'s custom rules or the global rules, whichever it uses, and prints nothing while it has none. Requires the Join Rules add-on to be installed.',
     ],
     'rules-gate' => [
-        'label' => 'Rules Gate',
+        'label' => 'Rules Gate ONLY',
         'badge' => 'Addon',
         'file'  => 'rules-gate.php',
-        'desc'  => 'Shows the joining rules and an agreement checkbox. Place it before the join embed — if the fan has not agreed yet, render this and stop; if the return is empty, show the join form. Requires the Join Rules add-on to be installed and rules to be enabled for this listing.',
+        'desc'  => 'Only the agreement step, for a rules page of its own that sends fans on to the join page (join.php in the code: change it if your join page is named differently). The Join Form already includes it. Requires the Join Rules add-on to be installed and rules that ask fans to agree.',
     ],
     'owned' => [
         'label' => 'Owned Listings',

@@ -264,10 +264,11 @@ final class EverydayWorkCheck
      * What a fan sends with the Join form on $form: their details, the answer to
      * its question (a built-in one: nothing else is saved yet), the site's trap
      * left empty, and the form's id. Null when the page doesn't show all of those.
+     * JoinFormGateCheck sends it too.
      *
      * @return array<string, string>|null
      */
-    private static function joinFields(Page $form): ?array
+    public static function joinFields(Page $form): ?array
     {
         $trap = preg_match('/<div style="display:none" aria-hidden="true"><input type="text" name="([^"]+)"/', $form->body, $found) === 1
             ? html_entity_decode($found[1], ENT_QUOTES)

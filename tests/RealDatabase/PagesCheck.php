@@ -30,6 +30,8 @@ final class PagesCheck
         'affiliates'            => 'A Friend',
         'collective-newsfeed'   => PageFixtures::COLLECTIVE_NEWS,
         'collective-stats'      => 'Total members',
+        // The listing's rules ask fans to agree, so the join form shows them first (J6).
+        'join'                  => PageFixtures::RULES_TEXT,
         'kim-list'              => 'Cats',
         'latest-joined-listing' => PageFixtures::JOINED_NAME,
         'members'               => 'Brazil (20)',
@@ -92,6 +94,12 @@ final class PagesCheck
         foreach (self::embedsWithOptions($ids) as $url => $mustShow) {
             self::openEmbed($report, $site, $url, $mustShow);
         }
+
+        // The rules PageFixtures gave both listings ask fans to agree, which puts the gate in
+        // front of their join forms (Join Rules J6). The checks after this one draw those
+        // join forms as a fan who hasn't agreed, so the rules go once they're drawn here.
+        $site->pdo()->prepare('DELETE FROM lstr_rules WHERE fanlisting_id IN (?, ?)')
+            ->execute([(int) $ids['listing'], (int) $ids['capitals_listing']]);
 
         $report->check('the scheduled job (cron.php) runs', $site->runCron() === 0);
 

@@ -8,10 +8,18 @@
  layout wrapper. The form self-posts to the host page URL and redirects back
  after submission, re-rendering with a flash success or error message inline.
  Supports CAPTCHA, additional fields, country selection, and the Rules gate.
+
+ The rules come first: while the listing's rules ask fans to agree and this fan
+ hasn't, this draws the rules gate in place of the form. The gate posts back to
+ this same page (handled here, whatever $luster_redirect_url says, which is only
+ for the join), and then the form shows. One gate a listing a page: with
+ rules-gate.php on the page too, whichever comes first draws it (RulesGate).
 */
 
 declare(strict_types=1);
 
+use Luster\Addons\Rules\Controllers\RulesPublicController;
+use Luster\Addons\Rules\RulesGate;
 use Luster\Core\Captcha;
 use Luster\Core\Countries;
 use Luster\Core\View;
@@ -80,12 +88,34 @@ if ($_lusterRedirectTo === '') {
 }
 $_lusterApp->getSession()->set('lstr_embed_return_to', $_lusterRedirectTo);
 $_lusterMarker = 'join:' . $_lusterListingId;
+// The page's own address, relative like the default above: where the rules gate this
+// draws (step 5) posts and comes back to, never $luster_redirect_url.
+$_lusterSelfUrl = (string) ($_SERVER['REQUEST_URI'] ?? '/');
 
 // ---------------------------------------------------------------------------
 // POST handler — process form submissions inline (self-post)
 // ---------------------------------------------------------------------------
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    // The rules gate drawn in place of the form posts back here with the gate's own
+    // marker: taken before the "not my form" return below, unless a rules-gate.php
+    // above already took it. Agreeing comes back to this page, where the form now shows.
+    if (($_POST['_luster_embed_form'] ?? '') === RulesGate::marker($_lusterListingId) && RulesGate::claim($_lusterListingId)) {
+        if (!$_lusterApp->getCSRF()->validate((string) ($_POST['_csrf'] ?? ''))) {
+            $_lusterApp->getSession()->set('lstr_flash_error:' . $_lusterMarker, 'Security check failed. Please reload the page and try again.');
+            $_lusterUrl = $_lusterSelfUrl;
+        } elseif ($_lusterApp->isAddonInstalled('Rules')) {
+            $_lusterUrl = (new RulesPublicController($_lusterApp))
+                ->agree(new \Luster\Core\Request(), ['id' => $_lusterListingId], $_lusterSelfUrl)
+                ->getRedirectUrl() ?? $_lusterSelfUrl;
+        } else {
+            // Switched off since the gate was drawn: nothing to agree to, and the form shows.
+            $_lusterUrl = $_lusterSelfUrl;
+        }
+        if (!headers_sent()) { header('Location: ' . $_lusterUrl, true, 302); exit; }
+        echo '<script>window.location.replace(' . json_encode($_lusterUrl) . ');</script>';
+        return;
+    }
     if (($_POST['_luster_embed_form'] ?? '') !== $_lusterMarker) {
         if ($luster_return ?? false) { return ''; }
         return;
@@ -135,11 +165,13 @@ $_lusterError   = (string) $_lusterSession->get('lstr_flash_error:' . $_lusterMa
 $_lusterOld     = (array)  $_lusterSession->get('lstr_flash_old:' . $_lusterMarker,          []);
 $_lusterSession->remove('lstr_flash_success_html:' . $_lusterMarker);
 $_lusterSession->remove('lstr_flash_error:' . $_lusterMarker);
-// What a refused fan typed is used up by this draw, except while the rules gate still
-// stands. A join sent before agreeing comes back here with the fan's answers, and then
-// the fan agrees in the gate's own form, which brings the page back a second time:
-// the answers have to still be there for that draw.
-if (!(new \Luster\Controllers\Public\JoinController($_lusterApp))->needsRulesAgreement($_lusterListingId)) {
+// The rules this fan still has to agree to, if any (step 5 draws them in place of the
+// form). What a refused fan typed is used up by this draw, except while the rules gate
+// still stands. A join sent before agreeing comes back here with the fan's answers, and
+// then the fan agrees in the gate, which brings the page back a second time: the
+// answers have to still be there for that draw.
+$_lusterGateRules = RulesGate::stillToAgree($_lusterApp, $_lusterListingId);
+if ($_lusterGateRules === null) {
     $_lusterSession->remove('lstr_flash_old:' . $_lusterMarker);
 }
 
@@ -151,7 +183,32 @@ if ($_lusterSuccess !== '') {
 }
 
 // ---------------------------------------------------------------------------
-// 5. Build wrapped fields and render fragment (no layout wrapper)
+// 5. The rules first: while this listing's rules ask fans to agree and this fan
+//    hasn't, the gate in place of the form. It posts back to this page (above),
+//    and once the fan agrees the form shows. A refused join's message goes above
+//    it. When a rules-gate.php above already drew this listing's gate, no second
+//    one: only that message, or exactly nothing. No FormGuard entry is made here,
+//    and what a refused fan typed is kept for the form.
+// ---------------------------------------------------------------------------
+
+if ($_lusterGateRules !== null) {
+    $_lusterHtml = $_lusterError !== ''
+        ? '<div class="fl-embed fl-embed--join"><div class="fl-errors"><p>' . View::e($_lusterError) . '</p></div></div>'
+        : '';
+    if (RulesGate::claim($_lusterListingId)) {
+        $_lusterHtml .= RulesGate::html($_lusterApp, $_lusterListingId, $_lusterGateRules, $_lusterSelfUrl, $_lusterSelfUrl);
+    }
+    if ($_lusterHtml !== '') {
+        // The check for due emails, as below.
+        $_lusterHtml .= \Luster\Support\VisitorChecks::tag($_lusterApp);
+    }
+    if ($luster_return ?? false) { return $_lusterHtml; }
+    echo $_lusterHtml;
+    return;
+}
+
+// ---------------------------------------------------------------------------
+// 6. Build wrapped fields and render fragment (no layout wrapper)
 // ---------------------------------------------------------------------------
 
 $_lusterBaseUrl    = rtrim((string) $_lusterApp->getConfig()->get('embed_base_url', ''), '/')

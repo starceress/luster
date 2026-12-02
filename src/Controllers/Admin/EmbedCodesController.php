@@ -14,6 +14,7 @@ declare(strict_types=1);
 
 namespace Luster\Controllers\Admin;
 
+use Luster\Addons\Rules\RulesGate;
 use Luster\Core\Application;
 use Luster\Core\Countries;
 use Luster\Core\Request;
@@ -338,6 +339,31 @@ final class EmbedCodesController
             ob_end_clean();
             $html = '<p style="color:#c00;font-family:monospace">Error: '
                 . htmlspecialchars($e->getMessage(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</p>';
+        }
+
+        // The Join Form shows the rules first while the listing's rules ask fans to agree
+        // (a preview has agreed to nothing), so a second panel shows the form a fan gets
+        // once they have. That agreement is the preview's own: FormGuard::preview() takes
+        // it away again afterwards.
+        $gateRules = $key === 'join' && isset($luster_fanlisting_id)
+            ? RulesGate::stillToAgree($this->app, (int) $luster_fanlisting_id)
+            : null;
+        if ($gateRules !== null) {
+            $this->app->getSession()->set('lstr_rules_agreed_' . (int) $luster_fanlisting_id, $gateRules->fingerprint());
+            try {
+                ob_start();
+                $result   = require $embedFile;
+                $buffered = ob_get_clean() ?: '';
+                $agreed   = is_string($result) ? $result : $buffered;
+            } catch (\Throwable $e) {
+                ob_end_clean();
+                $agreed = '<p style="color:#c00;font-family:monospace">Error: '
+                    . htmlspecialchars($e->getMessage(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</p>';
+            }
+            $html = $this->previewTabbedPanels([
+                ['label' => 'Rules First',    'html' => $html],
+                ['label' => 'After Agreeing', 'html' => $agreed],
+            ]);
         }
 
         // An empty preview says why. The Rules embed is empty while the listing has no

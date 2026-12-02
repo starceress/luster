@@ -865,7 +865,8 @@ final class CompatBridgesCheck
      *    includes written as a bare file name (found next to the page) and two as an
      *    absolute path, opened with address parameters Luster doesn't use. Each part
      *    is checked for what it draws for Dogs: the stats' member count, the members,
-     *    the rules text, and the join form's own listing;
+     *    the rules text with their gate, and, once the fan agrees there, the join form's
+     *    own listing (the join form draws no second gate under it);
      *  - a pending member stays off that members list;
      *  - the members list's own country and page links, two members a page: a country
      *    shows only its members, and Next shows the rest;
@@ -949,9 +950,20 @@ final class CompatBridgesCheck
                 $page->contains('[STATS=Dogs]') && str_contains($stats($page->body), 'Members:' . $approved($dogsTable) . 'total')
                     && str_contains($members, 'Accept Approved')
                     && str_contains($between($page->body, '[MEMBERS-END]', '[RULES-END]'), 'Bridge rules: be kind to the dogs.')
-                    && str_contains($between($page->body, '[RULES-END]', '[END]'), 'value="join:' . $dogs . '"')
+                    && str_contains($between($page->body, '[MEMBERS-END]', '[RULES-END]'), 'value="rules_gate:' . $dogs . '"')
+                    && !str_contains($between($page->body, '[RULES-END]', '[END]'), 'rules_gate:')
                     && !$page->contains(self::ERROR_LINE) && $page->contains('[END]'),
                 $page->excerpt(900),
+            );
+            // Join Rules J6: Dogs' rules ask fans to agree, so the join form waits under the
+            // rules' gate (one gate a listing a page) and shows once the fan agrees there.
+            $agreed = $site->browser->post($onePage, ['_luster_embed_form' => 'rules_gate:' . $dogs, 'agree' => '1']);
+            $report->check(
+                "Fanatically: agreeing to the rules there comes back to the same page, where the join form draws Dogs' own",
+                $agreed->url === $site->url . $onePage
+                    && str_contains($between($agreed->body, '[RULES-END]', '[END]'), 'value="join:' . $dogs . '"')
+                    && !$agreed->contains('rules_gate:') && $agreed->contains('[END]'),
+                $agreed->url . "\n" . $agreed->excerpt(900),
             );
             $report->check(
                 'Fanatically: the members list shows the approved members and never the pending one',
