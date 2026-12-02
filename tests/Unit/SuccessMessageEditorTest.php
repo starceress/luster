@@ -207,8 +207,8 @@ final class SuccessMessageEditorTest extends TestCase
         $this->setGlobal(self::GLOBAL);
         $this->setOwn(1, TemplateRescueScope::standardText(self::KEY));
         $builtIn = [];
-        foreach (SuccessRenderer::LISTING_ACTION_LABELS as $action => $label) {
-            $builtIn[$label] = SuccessRenderer::defaultTemplate($action);
+        foreach (self::previewDraws() as $label => [$action, $sample]) {
+            $builtIn[$label] = trim(SuccessRenderer::render('', $action, $sample));
         }
         self::assertSame($builtIn, $this->fansSee(1), 'Luster\'s own words, not the Global message');
 
@@ -343,12 +343,29 @@ final class SuccessMessageEditorTest extends TestCase
             'template_html' => '{if_joined_pending}<p>Hi {fan_name} at {listing_title} ({listing_url}), {action}</p>{/if_joined_pending}{if_removed}<p>Bye from {listing_title}{fan_name}</p>{/if_removed}{if_updated}&nbsp;{/if_updated}',
         ]), ['id' => '2'])->getBody();
 
-        self::assertSame(array_values(SuccessRenderer::LISTING_ACTION_LABELS), self::labels($body), 'each moment, in order');
+        self::assertSame(array_keys(self::previewDraws()), self::labels($body), 'each moment, in order');
         $moments = self::moments($body);
         self::assertSame('<p>Hi Usagi at Star &lt;b&gt;FL&lt;/b&gt; (https://fans.test/fl_star/), joined-pending</p>', $moments['After joining']);
         self::assertSame('<p>Bye from Star &lt;b&gt;FL&lt;/b&gt;</p>', $moments['After a member removes themselves'], 'only joining has a name');
         foreach (['updated', 'updated-pending', 'reset-sent', 'reset-done', 'code-submitted', 'adopt-submitted'] as $action) {
             self::assertSame(SuccessRenderer::defaultTemplate($action), $moments[SuccessRenderer::LISTING_ACTION_LABELS[$action]], $action . ': nothing of its own, so Luster\'s sentence');
+        }
+    }
+
+    public function testBothPreviewsFillEveryContactAndAffiliateToken(): void
+    {
+        $tpl = '{if_contact_sent}<p>C {sender_name} {sender_email} {listing_title}</p>{/if_contact_sent}'
+            . '{if_affiliate_apply_sent}<p>A {aff_name} {aff_url} {if_aff_email}with {aff_email}{/if_aff_email}{if_no_aff_email}without{/if_no_aff_email} {listing_title}</p>{/if_affiliate_apply_sent}';
+        $previews = [
+            'listing' => [$this->listings()->templatesPreview($this->post(['template_type' => 'success', 'template_html' => $tpl]), ['id' => '2']), 'Star &lt;b&gt;FL&lt;/b&gt;'],
+            'global'  => [$this->listings()->globalTemplatesPreview($this->post(['template_type' => 'success', 'template_html' => $tpl]), []), htmlspecialchars(SampleTemplateData::LISTING_TITLE, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')],
+        ];
+
+        foreach ($previews as $where => [$response, $title]) {
+            $moments = self::moments($response->getBody());
+            self::assertSame('<p>C Usagi usagi@example.com ' . $title . '</p>', $moments['After sending a contact message'], $where);
+            self::assertSame('<p>A Moonlit Fans https://example.com/moonlit/ with owner@example.com ' . $title . '</p>', $moments['After applying to be an affiliate (with an email)'], $where);
+            self::assertSame('<p>A Moonlit Fans https://example.com/moonlit/ without ' . $title . '</p>', $moments['After applying to be an affiliate (without an email)'], $where);
         }
     }
 
@@ -360,9 +377,10 @@ final class SuccessMessageEditorTest extends TestCase
         ]), [])->getBody();
 
         $moments = self::moments($body);
-        self::assertSame(array_values(SuccessRenderer::LISTING_ACTION_LABELS), array_keys($moments));
-        // The default's own reset-done part, the empty lines of the two parts after it, then the added one.
-        self::assertSame(SuccessRenderer::defaultTemplate('reset-done') . "\n\n" . '<p>' . SampleTemplateData::LISTING_TITLE . '</p>', $moments['After setting a new password']);
+        self::assertSame(array_keys(self::previewDraws()), array_keys($moments));
+        // The default's own reset-done part, the empty lines of the parts after it, then the added one.
+        $after = count(SuccessRenderer::LISTING_ACTIONS) - 1 - (int) array_search('reset-done', SuccessRenderer::LISTING_ACTIONS, true);
+        self::assertSame(SuccessRenderer::defaultTemplate('reset-done') . str_repeat("\n", $after) . '<p>' . SampleTemplateData::LISTING_TITLE . '</p>', $moments['After setting a new password']);
         self::assertSame(SuccessRenderer::defaultTemplate('joined-pending'), $moments['After joining']);
     }
 
@@ -510,6 +528,46 @@ final class SuccessMessageEditorTest extends TestCase
         self::assertSame([self::OWN], $this->history(1, self::KEY));
     }
 
+    public function testAPackCarriesTheContactAndAffiliatePartsToAnotherListing(): void
+    {
+        $message = '{if_contact_sent}<p>Thanks, {sender_name}!</p>{/if_contact_sent}{if_affiliate_apply_sent}<p>Got it, {aff_name}.</p>{/if_affiliate_apply_sent}';
+        $this->setOwn(1, $message);
+
+        $pack = json_decode($this->packs()->export($this->post([]), ['id' => '1'])->getBody(), true);
+        $this->packs()->importApply($this->post(['templates_json' => json_encode([self::KEY => $pack['templates'][self::KEY] ?? ''])]), ['id' => '2']);
+
+        self::assertSame($message, $this->own(2));
+        $seen = $this->fansSee(2);
+        self::assertSame('<p>Thanks, Usagi!</p>', $seen['After sending a contact message']);
+        self::assertSame('<p>Got it, Moonlit Fans.</p>', $seen['After applying to be an affiliate (with an email)']);
+    }
+
+    public function testAnOldContactOrAffiliateMessageIsShownWithHowToKeepIt(): void
+    {
+        $html = (static function (array $vars): string {
+            extract($vars);
+            ob_start();
+            include dirname(__DIR__, 2) . '/templates/admin/listings/_old-success-messages.php';
+            return (string) ob_get_clean();
+        })(['old_success_messages' => ['contact' => "<p>Old & \"kind\" words</p>", 'affiliate' => '<p>Ta</p>']]);
+
+        self::assertStringContainsString('Your old contact form message', $html);
+        self::assertStringContainsString('<code>{if_contact_sent}...{/if_contact_sent}</code>', $html);
+        self::assertStringContainsString('&lt;p&gt;Old &amp; &quot;kind&quot; words&lt;/p&gt;</textarea>', $html, 'escaped');
+        self::assertStringContainsString('Your old affiliate application message', $html);
+        self::assertStringContainsString('<code>{if_affiliate_apply_sent}...{/if_affiliate_apply_sent}</code>', $html);
+        self::assertStringNotContainsString(' name=', $html, 'never sent back with the form');
+        self::assertStringNotContainsString('class="alert', $html, 'admin.js would fade an .alert away');
+
+        $none = (static function (): string {
+            $old_success_messages = [];
+            ob_start();
+            include dirname(__DIR__, 2) . '/templates/admin/listings/_old-success-messages.php';
+            return (string) ob_get_clean();
+        })();
+        self::assertSame('', trim($none));
+    }
+
     public function testTheGlobalPackCarriesTheMessage(): void
     {
         $this->setGlobal(self::GLOBAL);
@@ -555,7 +613,8 @@ final class SuccessMessageEditorTest extends TestCase
             $view = (string) file_get_contents($root . '/' . $file);
             preg_match_all("/\\\$l?tok\\('" . $textarea . "', '\\{if_(\\w+)\\}/", $view, $found);
             $expected = array_map(static fn(string $a): string => str_replace('-', '_', $a), SuccessRenderer::LISTING_ACTIONS);
-            self::assertSame($expected, $found[1], $file);
+            // {if_aff_email} is a condition on the applicant, not a moment.
+            self::assertSame($expected, array_values(array_diff($found[1], ['aff_email'])), $file);
         }
     }
 
@@ -680,11 +739,38 @@ final class SuccessMessageEditorTest extends TestCase
         self::assertNotNull($row);
 
         $seen = [];
-        foreach (SuccessRenderer::LISTING_ACTION_LABELS as $action => $label) {
-            $seen[$label] = trim($message->render($row, $action, $action === 'joined-pending' ? ['fan_name' => 'Usagi'] : []));
+        foreach (self::previewDraws() as $label => [$action, $sample]) {
+            $seen[$label] = trim($message->render($row, $action, $sample));
         }
 
         return $seen;
+    }
+
+    /**
+     * The Preview's draws, as previewSuccessMoments() makes them: each moment under its
+     * label with the sample values its form would fill in, and the affiliate moment twice,
+     * with an email and without.
+     *
+     * @return array<string, array{0: string, 1: array<string, string>}>
+     */
+    private static function previewDraws(): array
+    {
+        $draws = [];
+        foreach (SuccessRenderer::LISTING_ACTION_LABELS as $action => $label) {
+            if ($action === 'affiliate-apply-sent') {
+                $applicant = ['aff_name' => 'Moonlit Fans', 'aff_url' => 'https://example.com/moonlit/'];
+                $draws[$label . ' (with an email)']    = [$action, $applicant + ['aff_email' => 'owner@example.com']];
+                $draws[$label . ' (without an email)'] = [$action, $applicant + ['aff_email' => '']];
+                continue;
+            }
+            $draws[$label] = [$action, match ($action) {
+                'joined-pending' => ['fan_name' => 'Usagi'],
+                'contact-sent'   => ['sender_name' => 'Usagi', 'sender_email' => 'usagi@example.com'],
+                default          => [],
+            }];
+        }
+
+        return $draws;
     }
 
     /** @return list<string> The Preview's labels, in order. */

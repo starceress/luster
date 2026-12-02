@@ -1016,7 +1016,7 @@ $epSafe = View::e($ep);
             <span class="chevron-head-text">Success Message<span class="chevron-head-sub">The message a fan sees after one of a listing's forms worked. Edit it on the listing's Templates tab, or for every listing on Global Templates. It has a part for each moment, and a moment it shows nothing for gets Luster's own sentence.</span></span>
           </summary>
           <div class="chevron-body">
-            <p class="text-muted">The collective's own forms, the KIM List, and the contact and affiliate application forms keep Luster's own sentences.</p>
+            <p class="text-muted">The collective's own forms and the KIM List keep Luster's own sentences.</p>
             <div class="table-wrap">
                         <table class="data-table">
                           <thead><tr><th class="actions-col">Embed Token</th><th>What it shows</th></tr></thead>
@@ -1027,9 +1027,14 @@ $epSafe = View::e($ep);
                             <tr><td class="actions-col"><code>{if_reset_sent}&hellip;{/if_reset_sent}</code>, <code>{if_reset_done}&hellip;{/if_reset_done}</code></td><td>Shows the text inside after someone asks for a new password link (whether or not the address was found), or after they set a new password.</td></tr>
                             <tr><td class="actions-col"><code>{if_code_submitted}&hellip;{/if_code_submitted}</code></td><td>Shows the text inside after someone donates a code.</td></tr>
                             <tr><td class="actions-col"><code>{if_adopt_submitted}&hellip;{/if_adopt_submitted}</code></td><td>Shows the text inside after someone applies to adopt the listing. Only with the Adoption add-on.</td></tr>
+                            <tr><td class="actions-col"><code>{if_contact_sent}&hellip;{/if_contact_sent}</code></td><td>Shows the text inside after someone sends a message with the listing's contact form.</td></tr>
+                            <tr><td class="actions-col"><code>{if_affiliate_apply_sent}&hellip;{/if_affiliate_apply_sent}</code></td><td>Shows the text inside after someone applies to be an affiliate.</td></tr>
                             <tr><td class="actions-col"><code>{listing_title}</code>, <code>{listing_url}</code></td><td>The listing's name and link, at every moment.</td></tr>
                             <tr><td class="actions-col"><code>{fan_name}</code></td><td>The name the fan typed. Only after joining.</td></tr>
-                            <tr><td class="actions-col"><code>{action}</code></td><td>Which moment it is: <code>joined-pending</code>, <code>updated</code>, <code>updated-pending</code>, <code>removed</code>, <code>reset-sent</code>, <code>reset-done</code>, <code>code-submitted</code> or <code>adopt-submitted</code>.</td></tr>
+                            <tr><td class="actions-col"><code>{sender_name}</code>, <code>{sender_email}</code></td><td>The name and email typed in the contact form (the name is &ldquo;there&rdquo; if it was left blank). Only after a contact message.</td></tr>
+                            <tr><td class="actions-col"><code>{aff_name}</code>, <code>{aff_url}</code>, <code>{aff_email}</code></td><td>The applicant's name, site and email. Only after an affiliate application.</td></tr>
+                            <tr><td class="actions-col"><code>{if_aff_email}&hellip;{/if_aff_email}</code>, <code>{if_no_aff_email}&hellip;{/if_no_aff_email}</code></td><td>Shows the text inside when the applicant gave an email, or when they didn't.</td></tr>
+                            <tr><td class="actions-col"><code>{action}</code></td><td>Which moment it is: <code>joined-pending</code>, <code>updated</code>, <code>updated-pending</code>, <code>removed</code>, <code>reset-sent</code>, <code>reset-done</code>, <code>code-submitted</code>, <code>adopt-submitted</code>, <code>contact-sent</code> or <code>affiliate-apply-sent</code>.</td></tr>
                           </tbody>
                         </table>
                         </div>

@@ -40,7 +40,7 @@ final class SuccessRendererTest extends TestCase
     {
         $default = SuccessRenderer::defaultListingTemplate();
         self::assertSame(
-            ['joined-pending', 'updated', 'updated-pending', 'removed', 'reset-sent', 'reset-done', 'code-submitted', 'adopt-submitted'],
+            ['joined-pending', 'updated', 'updated-pending', 'removed', 'reset-sent', 'reset-done', 'code-submitted', 'adopt-submitted', 'contact-sent', 'affiliate-apply-sent'],
             SuccessRenderer::LISTING_ACTIONS,
         );
         foreach (SuccessRenderer::LISTING_ACTIONS as $action) {
@@ -48,18 +48,25 @@ final class SuccessRendererTest extends TestCase
             self::assertSame(1, substr_count($default, '{if_' . $condition . '}'), $action);
             self::assertSame(1, substr_count($default, '{/if_' . $condition . '}'), $action);
         }
-        self::assertCount(8, explode("\n", $default), 'one part to a line');
+        self::assertCount(10, explode("\n", $default), 'one part to a line');
     }
 
     /** Saving the default unchanged must change nothing anyone sees. */
     public function testTheDefaultListingMessageDrawsEachMomentsBuiltInMessage(): void
     {
         $default = SuccessRenderer::defaultListingTemplate();
+        $context = ['fan_name' => 'Alice', 'listing_title' => 'Moon FL', 'sender_name' => 'Usagi', 'aff_name' => 'Moonlit Fans'];
         foreach (SuccessRenderer::LISTING_ACTIONS as $action) {
-            $drawn = SuccessRenderer::render($default, $action, ['fan_name' => 'Alice', 'listing_title' => 'Moon FL']);
-            self::assertSame(SuccessRenderer::render('', $action), trim($drawn), $action);
-            self::assertSame(SuccessRenderer::defaultTemplate($action), trim($drawn), $action);
+            $drawn = SuccessRenderer::render($default, $action, $context);
+            self::assertSame(SuccessRenderer::render('', $action, $context), trim($drawn), $action);
+            if (!str_contains(SuccessRenderer::defaultTemplate($action), '{')) {
+                self::assertSame(SuccessRenderer::defaultTemplate($action), trim($drawn), $action);
+            }
         }
+        self::assertSame(
+            '<div class="fl-success"><p>Your message has been sent. Thank you for getting in touch, Usagi!</p></div>',
+            trim(SuccessRenderer::render($default, 'contact-sent', $context)),
+        );
     }
 
     // -----------------------------------------------------------------------
@@ -333,5 +340,35 @@ final class SuccessRendererTest extends TestCase
         $tpl  = '{if_code_submitted}yes{/if_code_submitted}';
         $html = SuccessRenderer::render($tpl, 'code-submitted');
         self::assertSame('yes', $html);
+    }
+
+    // -----------------------------------------------------------------------
+    // Built-ins with tokens, and Luster-built markup
+    // -----------------------------------------------------------------------
+
+    /** The contact built-in says the sender's name, escaped, and what they typed stays text. */
+    public function testTheContactBuiltInSaysTheNameAsTyped(): void
+    {
+        $context = ['sender_name' => '<b>{action}</b> & {listing_title}', 'listing_title' => 'Moon FL'];
+        $expected = '<div class="fl-success"><p>Your message has been sent. Thank you for getting in touch, &lt;b&gt;{action}&lt;/b&gt; &amp; {listing_title}!</p></div>';
+
+        self::assertSame($expected, SuccessRenderer::render('', 'contact-sent', $context), 'no message saved');
+        self::assertSame($expected, SuccessRenderer::render('{if_joined_pending}<p>Hi</p>{/if_joined_pending}', 'contact-sent', $context), 'a message with nothing for this moment');
+    }
+
+    public function testMarkupLusterBuiltGoesInAsIsUnderAnHtmlName(): void
+    {
+        self::assertSame(
+            '<p>Done: <ul><li>Moon</li></ul></p>',
+            SuccessRenderer::render('{if_contact_sent}<p>Done: {list_html}</p>{/if_contact_sent}', 'contact-sent', [], ['list_html' => '<ul><li>Moon</li></ul>']),
+        );
+    }
+
+    /** Stricter than TemplateEngine, which lets a few raw names through without _html (input, aff_image...). */
+    public function testMarkupUnderAnyOtherNameIsRefused(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage("'aff_image' is markup, so its name must end in _html");
+        SuccessRenderer::render('{aff_image}', 'affiliate-apply-sent', [], ['aff_image' => '<img src="x">']);
     }
 }

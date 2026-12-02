@@ -29,6 +29,7 @@ use Luster\Repositories\SiteSettingsRepo;
 use Luster\Support\CollectiveFormUrlResolver;
 use Luster\Support\FormGuard;
 use Luster\Support\FormTextRules;
+use Luster\Support\ListingSuccessMessage;
 use Luster\Support\OwnerNotice;
 
 /**
@@ -104,8 +105,7 @@ final class ContactController
         $guard = new FormGuard($this->app->getDatabase());
         if ($guard->isTrapped($request)) {
             $session->remove('lstr_embed_return_to');
-            $senderName = trim((string) $request->post('name', '')) ?: 'there';
-            $session->set('lstr_flash_success_html:' . $marker, self::contactSentHtml($senderName));
+            $session->set('lstr_flash_success_html:' . $marker, $this->listingContactSent($listing, $request));
             return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $fallbackUrl);
         }
 
@@ -199,7 +199,7 @@ final class ContactController
         }
 
         $session->remove('lstr_embed_return_to');
-        $session->set('lstr_flash_success_html:' . $marker, self::contactSentHtml($name));
+        $session->set('lstr_flash_success_html:' . $marker, $this->listingContactSent($listing, $request));
         return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $fallbackUrl);
     }
 
@@ -346,7 +346,24 @@ final class ContactController
     // -----------------------------------------------------------------------
 
     /**
-     * Returns the inline HTML shown to the fan after a message is sent successfully.
+     * A listing's "message sent" words: its Success Message's contact moment (the
+     * listing's, else the Global one, else Luster's sentence), with the trimmed name
+     * and email as sent. The real send and the spam trap both use this, so they read
+     * the same; "there" stands in only for a name that's blank.
+     */
+    private function listingContactSent(\Luster\Models\Listing $listing, Request $request): string
+    {
+        $db   = $this->app->getDatabase();
+        $name = trim((string) $request->post('name', ''));
+
+        return (new ListingSuccessMessage(new ListingSettingsRepo($db), new SiteSettingsRepo($db)))->render($listing, 'contact-sent', [
+            'sender_name'  => $name === '' ? 'there' : $name,
+            'sender_email' => trim((string) $request->post('email', '')),
+        ]);
+    }
+
+    /**
+     * Returns the inline HTML shown to the fan after a collective message is sent.
      */
     private static function contactSentHtml(string $senderName): string
     {

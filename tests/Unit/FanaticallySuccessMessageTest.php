@@ -491,6 +491,9 @@ final class FanaticallySuccessMessageTest extends TestCase
             'reset-done'      => SuccessRenderer::defaultTemplate('reset-done'),
             'code-submitted'  => SuccessRenderer::defaultTemplate('code-submitted'),
             'adopt-submitted' => SuccessRenderer::defaultTemplate('adopt-submitted'),
+            // Fanatically has no contact or affiliate message to bring over: Luster's own.
+            'contact-sent'         => '<div class="fl-success"><p>Your message has been sent. Thank you for getting in touch, Usagi!</p></div>',
+            'affiliate-apply-sent' => SuccessRenderer::defaultTemplate('affiliate-apply-sent'),
         ], $seen);
     }
 
@@ -595,7 +598,7 @@ final class FanaticallySuccessMessageTest extends TestCase
         $listing = Listing::fromRow(['listingid' => 1, 'title' => 'Moon & Stars', 'url' => 'https://fans.test/moon/', 'status' => 2]);
         $seen    = [];
         foreach (SuccessRenderer::LISTING_ACTIONS as $action) {
-            $seen[$action] = trim($message->render($listing, $action));
+            $seen[$action] = trim($message->render($listing, $action, $action === 'contact-sent' ? ['sender_name' => 'Usagi'] : []));
         }
 
         return $seen;

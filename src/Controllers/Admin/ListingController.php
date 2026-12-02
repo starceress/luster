@@ -2216,17 +2216,32 @@ final class ListingController extends AdminController
      * The Success Message's Preview, on the listing's Templates tab and on Global
      * Templates: every moment under its own label, drawn by SuccessRenderer just as
      * a fan sees it, so a moment the message says nothing for shows Luster's own
-     * sentence. Only joining fills {fan_name}, as on the real forms.
+     * sentence. Each moment gets sample values for what its form fills in (joining the
+     * fan's name, contact the sender, an application the applicant), and the affiliate
+     * moment is drawn twice, with an email and without, so both of {if_aff_email}'s
+     * sides show.
      */
     private function previewSuccessMoments(string $tpl, string $title, string $url): string
     {
+        $samples = [
+            'joined-pending'       => [['fan_name' => 'Usagi']],
+            'contact-sent'         => [['sender_name' => 'Usagi', 'sender_email' => 'usagi@example.com']],
+            'affiliate-apply-sent' => [
+                ['aff_name' => 'Moonlit Fans', 'aff_url' => 'https://example.com/moonlit/', 'aff_email' => 'owner@example.com'],
+                ['aff_name' => 'Moonlit Fans', 'aff_url' => 'https://example.com/moonlit/', 'aff_email' => ''],
+            ],
+        ];
+
         $html = '';
         foreach (SuccessRenderer::LISTING_ACTION_LABELS as $action => $label) {
-            $context = ['listing_title' => $title, 'listing_url' => $url];
-            if ($action === 'joined-pending') {
-                $context['fan_name'] = 'Usagi';
+            foreach ($samples[$action] ?? [[]] as $sample) {
+                $shown = $label;
+                if ($action === 'affiliate-apply-sent') {
+                    $shown .= $sample['aff_email'] !== '' ? ' (with an email)' : ' (without an email)';
+                }
+                $html .= $this->previewSectionLabel($shown)
+                    . SuccessRenderer::render($tpl, $action, $sample + ['listing_title' => $title, 'listing_url' => $url]);
             }
-            $html .= $this->previewSectionLabel($label) . SuccessRenderer::render($tpl, $action, $context);
         }
 
         return $html;
@@ -2677,6 +2692,12 @@ final class ListingController extends AdminController
         $templates            = $settingsRepo->getTemplates($id);
         $templates['codes_template'] = $settingsRepo->getCodesTemplate($id);
         $templates['success_template'] = $settingsRepo->getSuccessTemplate($id);
+        // Messages the contact and affiliate forms read before they joined the Success
+        // Message. Nothing reads them now; the Success Message box shows any that hold text.
+        $oldSuccessMessages = array_filter([
+            'contact'   => $settingsRepo->getContactSentTemplate($id),
+            'affiliate' => $settingsRepo->getAffiliateApplySentTemplate($id),
+        ], static fn(?string $text): bool => $text !== null && trim($text) !== '');
         $siteSettingsRepo     = new SiteSettingsRepo($db);
         $globalTemplates      = $siteSettingsRepo->getGlobalTemplates();
         $globalFormUrls       = $siteSettingsRepo->getGlobalFormUrls();
@@ -2797,6 +2818,7 @@ final class ListingController extends AdminController
             'member_storage_problem' => $hasMemberTable ? '' : MemberStorageUnavailable::describe($memberRepo->tableNameFor($listing->dbprefix)),
             'finish_setup_action' => $this->finishSetupAction($listing, $listingRepo),
             'templates'           => $templates,
+            'old_success_messages' => $oldSuccessMessages,
             'global_templates'    => $globalTemplates,
             'global_form_urls'    => $globalFormUrls,
             'template_sources'    => $templateSources,

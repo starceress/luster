@@ -31,9 +31,11 @@ use Luster\Core\TemplateEngine;
  *
  * $context keys (all plain scalars — escaped automatically by TemplateEngine):
  *   fan_name, listing_title, listing_url   — generic success
- *   sender_name, sender_email,
- *   site_name, owner_name, owner_email     — contact-sent
+ *   sender_name, sender_email              — contact-sent
  *   aff_name, aff_url, aff_email           — affiliate-apply-sent
+ *
+ * $html: markup Luster built and escaped itself (never anything a fan typed), as
+ * raw tokens whose keys end in _html.
  *
  * Conditions resolved from $action (key = action slug, '-' → '_'):
  *   joined_pending, updated, updated_pending, removed,
@@ -52,6 +54,10 @@ use Luster\Core\TemplateEngine;
  * the action's built-in message instead, so a fan never gets an empty box: a
  * listing's Success Message only has to say something for the moments it
  * wants to change.
+ *
+ * A built-in message may use tokens and conditions too ('contact-sent' says the
+ * sender's name): one with a "{" in it goes through the same TemplateEngine pass
+ * as an owner's message, with the same values, wherever it's used.
  */
 final class SuccessRenderer
 {
@@ -73,15 +79,15 @@ final class SuccessRenderer
         'kim-reset-done'       => '<div class="fl-success"><p>Your KIM List password has been updated successfully.</p></div>',
         'kim-removed'          => '<div class="fl-success"><p>Your KIM List entries have been removed.</p></div>',
         'adopt-submitted'      => '<div class="fl-success"><p>Thank you for your interest in adopting this fanlisting. Your application has been received.</p></div>',
-        'contact-sent'         => '<div class="fl-success"><p>Your message has been sent. Thank you for getting in touch!</p></div>',
+        'contact-sent'         => '<div class="fl-success"><p>Your message has been sent. Thank you for getting in touch, {sender_name}!</p></div>',
         'affiliate-apply-sent' => '<div class="fl-success"><p>Your application has been received. Thank you!</p></div>',
     ];
 
     /**
      * The moments a listing's Success Message covers, in the order its forms
      * come: Join, Update (saved, held, removed), Reset (link sent, password
-     * set), code donation and adoption. Each is a part of the default
-     * message (defaultListingTemplate()).
+     * set), code donation, adoption, the contact form and the affiliate
+     * application. Each is a part of the default message (defaultListingTemplate()).
      *
      * @var list<string>
      */
@@ -94,6 +100,8 @@ final class SuccessRenderer
         'reset-done',
         'code-submitted',
         'adopt-submitted',
+        'contact-sent',
+        'affiliate-apply-sent',
     ];
 
     /**
@@ -110,7 +118,9 @@ final class SuccessRenderer
         'reset-sent'      => 'After asking for a new password link',
         'reset-done'      => 'After setting a new password',
         'code-submitted'  => 'After donating a code',
-        'adopt-submitted' => 'After applying to adopt (Adoption add-on)',
+        'adopt-submitted'      => 'After applying to adopt (Adoption add-on)',
+        'contact-sent'         => 'After sending a contact message',
+        'affiliate-apply-sent' => 'After applying to be an affiliate',
     ];
 
     /**
@@ -189,18 +199,23 @@ final class SuccessRenderer
      * Renders success HTML for the given action.
      *
      * @param array<string, string> $context  plain-text token values — escaped by TemplateEngine
+     * @param array<string, string> $html     markup Luster built and escaped itself; keys must end in _html
+     * @throws \InvalidArgumentException for an $html key that doesn't end in _html
      */
     public static function render(
         string $template,
         string $action,
         array $context = [],
+        array $html = [],
     ): string {
+        foreach (array_keys($html) as $key) {
+            if (!str_ends_with((string) $key, '_html')) {
+                throw new \InvalidArgumentException("SuccessRenderer::render(): '{$key}' is markup, so its name must end in _html.");
+            }
+        }
+
         $action  = self::RETIRED_ACTIONS[$action] ?? $action;
         $builtIn = self::DEFAULTS[$action] ?? '<div class="fl-success"><p>Done.</p></div>';
-
-        if ($template === '') {
-            return $builtIn;
-        }
 
         // Build action-based conditions: 'joined-pending' → condition key 'joined_pending'
         $conditions = [];
@@ -234,10 +249,18 @@ final class SuccessRenderer
             'aff_email'     => '',
         ], array_map('strval', $context));
 
-        $html = TemplateEngine::render($template, $escaped, [], $conditions);
+        $draw = static fn(string $tpl): string => str_contains($tpl, '{')
+            ? TemplateEngine::render($tpl, $escaped, $html, $conditions)
+            : $tpl;
+
+        if ($template === '') {
+            return $draw($builtIn);
+        }
+
+        $drawn = TemplateEngine::render($template, $escaped, $html, $conditions);
 
         // Nothing for this moment (its part deleted, or a message that only
         // covers others): the built-in message, never an empty box.
-        return self::showsNothing($html) ? $builtIn : $html;
+        return self::showsNothing($drawn) ? $draw($builtIn) : $drawn;
     }
 }

@@ -879,7 +879,7 @@ $_tplCsrf = View::e($csrf_token ?? '');
 
         <div class="tpl-group-section" data-tpl-group="success" <?= $_grp('success') ?>>
           <div class="section-label">Success Message <?= $srcBadge('success_template') ?></div>
-          <p class="form-hint form-hint--spaced">What a fan sees after one of this listing's forms worked: joining, updating, removing themselves, the password reset, donating a code or applying to adopt. Each moment has its own part. Delete a part, and that moment shows Luster's own sentence instead.</p>
+          <p class="form-hint form-hint--spaced">What a fan sees after one of this listing's forms worked: joining, updating, removing themselves, the password reset, donating a code, applying to adopt, sending a contact message or applying to be an affiliate. Each moment has its own part. Delete a part, and that moment shows Luster's own sentence instead.</p>
           <div class="field-group">
             <textarea id="success_template" name="success_template" class="form form-mono" spellcheck="false"><?= View::e($tplSuccessVal) ?></textarea>
           </div>
@@ -887,6 +887,7 @@ $_tplCsrf = View::e($csrf_token ?? '');
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="success" data-textarea="success_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
             <button type="button" class="btn btn-quaternary btn-xs" data-textarea="success_template">Reset to Default</button>
           </div>
+          <?php include LUSTER_BASE . '/templates/admin/listings/_old-success-messages.php'; ?>
         </div>
 
         <div class="tpl-group-section" data-tpl-group="statistics" <?= $_grp('statistics') ?>>
@@ -1201,10 +1202,18 @@ $_tplCsrf = View::e($csrf_token ?? '');
             <?= $ltok('success_template', '{if_reset_done}{/if_reset_done}',           '{if_reset_done}...{/if_reset_done}',           'Shows after a member sets a new password with the emailed link.') ?>
             <?= $ltok('success_template', '{if_code_submitted}{/if_code_submitted}',   '{if_code_submitted}...{/if_code_submitted}',   'Shows after someone donates a code.') ?>
             <?= $ltok('success_template', '{if_adopt_submitted}{/if_adopt_submitted}', '{if_adopt_submitted}...{/if_adopt_submitted}', 'Shows after someone applies to adopt this listing. Only with the Adoption add-on.') ?>
+            <?= $ltok('success_template', '{if_contact_sent}{/if_contact_sent}', '{if_contact_sent}...{/if_contact_sent}', 'Shows after someone sends a message with the contact form.') ?>
+            <?= $ltok('success_template', '{if_affiliate_apply_sent}{/if_affiliate_apply_sent}', '{if_affiliate_apply_sent}...{/if_affiliate_apply_sent}', 'Shows after someone applies to be an affiliate.') ?>
             <?= $ltok('success_template', '{listing_title}', '{listing_title}', 'The listing\'s display name.') ?>
             <?= $ltok('success_template', '{listing_url}',   '{listing_url}',   'The link to the listing.') ?>
             <?= $ltok('success_template', '{fan_name}',      '{fan_name}',      'The name the fan typed. Only after joining; blank at every other moment.') ?>
-            <?= $ltok('success_template', '{action}',        '{action}',        'Which moment it is: joined-pending, updated, updated-pending, removed, reset-sent, reset-done, code-submitted or adopt-submitted. Handy in a class name.') ?>
+            <?= $ltok('success_template', '{sender_name}',  '{sender_name}',  'The name typed in the contact form ("there" if it was left blank). Only after a contact message.') ?>
+            <?= $ltok('success_template', '{sender_email}', '{sender_email}', 'The email typed in the contact form. Only after a contact message.') ?>
+            <?= $ltok('success_template', '{aff_name}',     '{aff_name}',     'The applicant\'s name or site name. Only after an affiliate application.') ?>
+            <?= $ltok('success_template', '{aff_url}',      '{aff_url}',      'The applicant\'s site address. Only after an affiliate application.') ?>
+            <?= $ltok('success_template', '{aff_email}',    '{aff_email}',    'The applicant\'s email, if they gave one. Only after an affiliate application.') ?>
+            <?= $ltok('success_template', '{if_aff_email}{/if_aff_email}', '{if_aff_email}...{/if_aff_email}', 'Shows only when the applicant gave an email ({if_no_aff_email} for when they didn\'t).') ?>
+            <?= $ltok('success_template', '{action}',        '{action}',        'Which moment it is: joined-pending, updated, updated-pending, removed, reset-sent, reset-done, code-submitted, adopt-submitted, contact-sent or affiliate-apply-sent. Handy in a class name.') ?>
           </tbody></table>
         </div>
       </details>

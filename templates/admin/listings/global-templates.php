@@ -535,10 +535,18 @@ $_grp = static fn(string $g) => ($activeGroup !== 'all' && $activeGroup !== $g) 
             <?= $tok('listing_default_success_template', '{if_reset_done}{/if_reset_done}',           '{if_reset_done}...{/if_reset_done}',           'Shows after a member sets a new password with the emailed link.') ?>
             <?= $tok('listing_default_success_template', '{if_code_submitted}{/if_code_submitted}',   '{if_code_submitted}...{/if_code_submitted}',   'Shows after someone donates a code.') ?>
             <?= $tok('listing_default_success_template', '{if_adopt_submitted}{/if_adopt_submitted}', '{if_adopt_submitted}...{/if_adopt_submitted}', 'Shows after someone applies to adopt a listing. Only with the Adoption add-on.') ?>
+            <?= $tok('listing_default_success_template', '{if_contact_sent}{/if_contact_sent}', '{if_contact_sent}...{/if_contact_sent}', 'Shows after someone sends a message with the contact form.') ?>
+            <?= $tok('listing_default_success_template', '{if_affiliate_apply_sent}{/if_affiliate_apply_sent}', '{if_affiliate_apply_sent}...{/if_affiliate_apply_sent}', 'Shows after someone applies to be an affiliate.') ?>
             <?= $tok('listing_default_success_template', '{listing_title}', '{listing_title}', 'The listing&rsquo;s display name.') ?>
             <?= $tok('listing_default_success_template', '{listing_url}',   '{listing_url}',   'The link to the listing.') ?>
             <?= $tok('listing_default_success_template', '{fan_name}',      '{fan_name}',      'The name the fan typed. Only after joining; blank at every other moment.') ?>
-            <?= $tok('listing_default_success_template', '{action}',        '{action}',        'Which moment it is: joined-pending, updated, updated-pending, removed, reset-sent, reset-done, code-submitted or adopt-submitted. Handy in a class name.') ?>
+            <?= $tok('listing_default_success_template', '{sender_name}',  '{sender_name}',  'The name typed in the contact form ("there" if it was left blank). Only after a contact message.') ?>
+            <?= $tok('listing_default_success_template', '{sender_email}', '{sender_email}', 'The email typed in the contact form. Only after a contact message.') ?>
+            <?= $tok('listing_default_success_template', '{aff_name}',     '{aff_name}',     'The applicant\'s name or site name. Only after an affiliate application.') ?>
+            <?= $tok('listing_default_success_template', '{aff_url}',      '{aff_url}',      'The applicant\'s site address. Only after an affiliate application.') ?>
+            <?= $tok('listing_default_success_template', '{aff_email}',    '{aff_email}',    'The applicant\'s email, if they gave one. Only after an affiliate application.') ?>
+            <?= $tok('listing_default_success_template', '{if_aff_email}{/if_aff_email}', '{if_aff_email}...{/if_aff_email}', 'Shows only when the applicant gave an email ({if_no_aff_email} for when they didn\'t).') ?>
+            <?= $tok('listing_default_success_template', '{action}',        '{action}',        'Which moment it is: joined-pending, updated, updated-pending, removed, reset-sent, reset-done, code-submitted, adopt-submitted, contact-sent or affiliate-apply-sent. Handy in a class name.') ?>
           </tbody></table>
         </div>
       </details>

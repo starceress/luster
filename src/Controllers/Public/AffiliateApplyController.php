@@ -31,6 +31,7 @@ use Luster\Repositories\SiteSettingsRepo;
 use Luster\Support\CollectiveFormUrlResolver;
 use Luster\Support\FormGuard;
 use Luster\Support\FormTextRules;
+use Luster\Support\ListingSuccessMessage;
 use Luster\Support\OwnerNotice;
 use Luster\Support\SuccessRenderer;
 
@@ -119,8 +120,7 @@ final class AffiliateApplyController
         $guard = new FormGuard($this->app->getDatabase());
         if ($guard->isTrapped($request)) {
             $session->remove('lstr_embed_return_to');
-            $affApplySentTpl = $settingsRepo->getAffiliateApplySentTemplate($listingId) ?? '';
-            $session->set('lstr_flash_success_html:' . $marker, SuccessRenderer::render($affApplySentTpl, 'affiliate-apply-sent'));
+            $session->set('lstr_flash_success_html:' . $marker, $this->listingApplySent($listing, $request));
             return Response::redirect($formUrl);
         }
 
@@ -205,14 +205,7 @@ final class AffiliateApplyController
         $this->sendAdminNotification($listing, $name, $url, $email, $message, $this->resolveImagePath($imagePath));
 
         $session->remove('lstr_embed_return_to');
-        $affApplySentTpl = $settingsRepo->getAffiliateApplySentTemplate($listingId) ?? '';
-        $session->set('lstr_flash_success_html:' . $marker, SuccessRenderer::render($affApplySentTpl, 'affiliate-apply-sent', [
-            'aff_name'      => $name,
-            'aff_url'       => $url,
-            'aff_email'     => $email,
-            'listing_title' => $listing->title,
-            'listing_url'   => $listing->url,
-        ]));
+        $session->set('lstr_flash_success_html:' . $marker, $this->listingApplySent($listing, $request));
         return Response::redirect($formUrl);
     }
 
@@ -368,6 +361,23 @@ final class AffiliateApplyController
 
         // Only an empty box means affiliates.php: a saved "0" is a page like any other.
         return CollectiveFormUrlResolver::resolve(trim((string) $override) !== '' ? $override : 'affiliates.php', $siteUrl, $siteUrl);
+    }
+
+    /**
+     * A listing's "application received" words: its Success Message's affiliate moment
+     * (the listing's, else the Global one, else Luster's sentence), with the trimmed
+     * name, site and email as sent. The real application and the spam trap both use
+     * this, so they read the same.
+     */
+    private function listingApplySent(\Luster\Models\Listing $listing, Request $request): string
+    {
+        $db = $this->app->getDatabase();
+
+        return (new ListingSuccessMessage(new ListingSettingsRepo($db), new SiteSettingsRepo($db)))->render($listing, 'affiliate-apply-sent', [
+            'aff_name'  => trim((string) $request->post('name', '')),
+            'aff_url'   => trim((string) $request->post('url', '')),
+            'aff_email' => trim((string) $request->post('email', '')),
+        ]);
     }
 
     /**
