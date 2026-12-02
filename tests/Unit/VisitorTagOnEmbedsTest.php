@@ -90,7 +90,7 @@ final class VisitorTagOnEmbedsTest extends TestCase
 
     public function testTheHarnessDrawsAllButTheFourTheRealDatabaseCheckOpens(): void
     {
-        self::assertCount(25, self::embeds(), 'A new embed gets a line in the provider, or in the real-database check');
+        self::assertCount(26, self::embeds(), 'A new embed gets a line in the provider, or in the real-database check');
     }
 
     /**

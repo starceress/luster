@@ -68,6 +68,10 @@ final class AddonsSwitchedOffCheck
             ->execute([$listing]);
         try {
             self::checkForm($report, $site, 'Rules', 'Rules', '/embed-host.php?embed=rules-gate&listing=' . $listing, ['agree' => '1'], null);
+            // The Rules embed (to read, no form) is one of the lists.
+            self::checkList($report, $site, 'Rules', 'The rules', '/embed-host.php?embed=rules&listing=' . $listing, 'Be kind to the moon.');
+            $read = self::visit(self::visitor(), $site, '/embed-host.php?embed=rules&listing=' . $listing, null);
+            $report->check('The rules: give no session even while Rules is on (there\'s no form)', $read['status'] === 200 && !$read['cookie'], self::explain($read));
         } finally {
             if ($oldRules === false) {
                 $pdo->prepare('DELETE FROM lstr_rules WHERE fanlisting_id = ?')->execute([$listing]);

@@ -35,6 +35,7 @@ final class PagesCheck
         'members'               => 'Brazil (20)',
         'newsfeed'              => PageFixtures::LISTING_NEWS,
         'random-joined-listing' => PageFixtures::JOINED_NAME,
+        'rules'                 => PageFixtures::RULES_TEXT,
         'rules-gate'            => PageFixtures::RULES_TEXT,
         'stats'                 => 'Members:',
         'wishlist'              => PageFixtures::WISHED_SUBJECT,

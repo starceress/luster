@@ -42,6 +42,32 @@ final class EmbedSnippetCopyTest extends TestCase
         self::assertStringContainsString('already includes', $page, 'its description says the Affiliates and Codes snippets have the form too');
     }
 
+    /**
+     * The rules to read (rules.php) and the rules gate (rules-gate.php) have the same names in
+     * the Embed Wizard and in Edit Listing's Code Snippets (Collective Code Snippets has neither:
+     * rules belong to a listing).
+     */
+    public function testTheRulesSnippetsHaveTheSameNames(): void
+    {
+        $want = ['rules.php' => 'Rules', 'rules-gate.php' => 'Rules Gate'];
+
+        preg_match_all("/'label'\s*=>\s*'([^']+)',\s*'badge'\s*=>\s*'[^']*',\s*'file'\s*=>\s*'([^']+)'/", self::page(self::PAGES['Embed Wizard']), $items, PREG_SET_ORDER);
+        $wizard = [];
+        foreach ($items as $item) {
+            $wizard[$item[2]] = $item[1];
+        }
+        self::assertSame($want, array_intersect_key($wizard, $want), 'Embed Wizard');
+
+        preg_match_all("/\\\$snipRow\('[^']*',\s*'([^']+)',(?:(?!\\\$snipRow\().)*?require LUSTER_EMBED \. '\/([a-z-]+\.php)';/s", self::page(self::PAGES['Edit Listing']), $rows, PREG_SET_ORDER);
+        $listing = [];
+        foreach ($rows as $row) {
+            $listing[$row[2]] = $row[1];
+        }
+        self::assertSame($want, array_intersect_key($listing, $want), 'Edit Listing');
+
+        self::assertStringNotContainsString("'/rules", self::page(self::PAGES['Collective Code Snippets']));
+    }
+
     /** The lines given to $snip() / $snipRow() on the two server-drawn pages: none is a comment or ends with one. */
     public function testNoSnippetCodeHasComments(): void
     {

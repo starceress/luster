@@ -2047,7 +2047,13 @@ require LUSTER_BASE . '/templates/admin/codes/_listing_panel.php';
       ]); ?>
 
       <?php if ($rules_addon_installed ?? false): ?>
-        <?php $snipRow('rules', 'Rules', 'Shows the joining rules and an agreement checkbox. Place it before the Join Form. It prints nothing while this listing has no rules, or its rules don\'t ask fans to agree.', 'badge-info', [
+        <?php $snipRow('rules', 'Rules', 'Shows this listing\'s rules to read, with no agreement form, for a rules page of its own. It prints nothing while this listing has no rules.', 'badge-info', [
+            '<?php',
+            "\$luster_fanlisting_id = {$_snipId};",
+            "require LUSTER_EMBED . '/rules.php';",
+        ]); ?>
+
+        <?php $snipRow('rules', 'Rules Gate', 'Shows the joining rules and an agreement checkbox. Place it before the Join Form. It prints nothing while this listing has no rules, or its rules don\'t ask fans to agree.', 'badge-info', [
             '<?php',
             "\$luster_fanlisting_id = {$_snipId};",
             "require LUSTER_EMBED . '/rules-gate.php';",

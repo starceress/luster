@@ -51,6 +51,7 @@ $iconMap = [
     'col-contact'  => 'email',
     'col-update'   => 'notes',
     'wishlist'     => 'wishlist',
+    'rules'        => 'rules',
     'rules-gate'   => 'rules',
 ];
 $badgeMeta = [
@@ -134,8 +135,14 @@ $items = [
         'file'  => 'adopt.php',
         'desc'  => 'An adoption application form. Visitors pick which fanlisting to apply for from a dropdown. Requires the Adoption add-on.',
     ],
+    'rules' => [
+        'label' => 'Rules',
+        'badge' => 'Addon',
+        'file'  => 'rules.php',
+        'desc'  => 'Shows this listing\'s rules to read, with no agreement form, for a rules page of its own. It shows the listing\'s custom rules or the global rules, whichever it uses, and prints nothing while it has none. Requires the Join Rules add-on to be installed.',
+    ],
     'rules-gate' => [
-        'label' => 'Join Form + Rules',
+        'label' => 'Rules Gate',
         'badge' => 'Addon',
         'file'  => 'rules-gate.php',
         'desc'  => 'Shows the joining rules and an agreement checkbox. Place it before the join embed — if the fan has not agreed yet, render this and stop; if the return is empty, show the join form. Requires the Join Rules add-on to be installed and rules to be enabled for this listing.',

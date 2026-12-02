@@ -202,13 +202,6 @@ $_lusterBaseUrl    = rtrim((string) $_lusterApp->getConfig()->get('embed_base_ur
                    ?: $_lusterApp->getBaseUrl();
 $_lusterFormAction = $_lusterSelfUrl;
 
-try {
-    $_lusterListing = (new \Luster\Repositories\ListingRepo($_lusterApp->getDatabase(), $_lusterApp->getConfig()))
-        ->getById($_lusterListingId);
-} catch (\Throwable) {
-    $_lusterListing = null;
-}
-
 // Build gate tokens based on gate type
 $_lusterEscGateLabel = htmlspecialchars(
     $_lusterRuleSet->effectiveGateLabel(),
@@ -225,29 +218,10 @@ if ($_lusterRuleSet->gateType === 'button') {
                              . $_lusterEscGateLabel . '</button>';
 }
 
-$_lusterSettingsRepo = new \Luster\Repositories\ListingSettingsRepo($_lusterApp->getDatabase());
-$_lusterEmbedSettings = $_lusterSettingsRepo->getResolvedEmbedSettings($_lusterListingId);
-$_lusterGlobalDefaults = $_lusterSettingsRepo->getGlobalFormUrlDefaults();
-$_lusterListingUrl = $_lusterListing?->url ?? '';
-
-$_lusterResolveUrl = static function (string $settingKey) use ($_lusterEmbedSettings, $_lusterGlobalDefaults, $_lusterListingUrl): string {
-    return \Luster\Support\ListingFormUrlResolver::resolve(
-        (string) ($_lusterEmbedSettings[$settingKey] ?? ''),
-        $_lusterListingUrl,
-        (string) ($_lusterGlobalDefaults[$settingKey] ?? ''),
-    );
-};
-
+// The listing tokens, filled the same way as on the Rules embed (RulesTokens).
 $_lusterRulesBodyHtml = \Luster\Support\RulesBodyRenderer::render(
     $_lusterRuleSet->body,
-    [
-        'subject'       => $_lusterListing?->subject ?? '',
-        'listing_title' => $_lusterListing?->title ?? '',
-        'listing_type'  => $_lusterSettingsRepo->getListingType($_lusterListingId),
-        'listing_url'   => $_lusterListingUrl,
-        'join_url'      => $_lusterResolveUrl('form_url_join'),
-        'update_url'    => $_lusterResolveUrl('form_url_update'),
-    ],
+    \Luster\Addons\Rules\RulesTokens::forListing($_lusterApp, $_lusterListingId),
     [
         'gate_checkbox' => $_lusterGateCheckboxHtml,
         'gate_button'   => $_lusterGateButtonHtml,

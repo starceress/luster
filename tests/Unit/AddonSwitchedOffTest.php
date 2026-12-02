@@ -384,6 +384,7 @@ final class AddonSwitchedOffTest extends TestCase
         'collective-newsfeed' => 'Collective News',
         'wishlist'            => 'A Wished Subject',
         'rules-gate'          => 'Be kind to the moon.',
+        'rules'               => 'Be kind to the moon.',
     ];
 
     /**
@@ -413,7 +414,7 @@ final class AddonSwitchedOffTest extends TestCase
         ];
     }
 
-    /** @return list<array<string, mixed>> The four snippets for listing 1, as a page draws them. */
+    /** @return list<array<string, mixed>> The snippets for listing 1, as a page draws them. */
     private static function listAndRulesDraws(bool $echo): array
     {
         return array_map(static fn(string $embed): array => ['do' => 'embed', 'embed' => $embed, 'echo' => $echo], array_keys(self::SHOWS));
@@ -425,7 +426,7 @@ final class AddonSwitchedOffTest extends TestCase
         return [
             'News Feed' => ['Newsfeed', ['newsfeed', 'collective-newsfeed']],
             'Wishlist'  => ['Wishlist', ['wishlist']],
-            'Rules'     => ['Rules', ['rules-gate']],
+            'Rules'     => ['Rules', ['rules-gate', 'rules']],
         ];
     }
 
@@ -443,11 +444,12 @@ final class AddonSwitchedOffTest extends TestCase
         ]));
 
         self::assertNull($r['error']);
-        self::assertCount(8, $r['embeds']);
+        $count = count(self::SHOWS);
+        self::assertCount(2 * $count, $r['embeds']);
         $embeds = array_keys(self::SHOWS);
         foreach ($r['embeds'] as $i => $drawn) {
-            $embed = $embeds[$i % 4];
-            $how   = $i < 4 ? 'given back' : 'printed';
+            $embed = $embeds[$i % $count];
+            $how   = $i < $count ? 'given back' : 'printed';
             if (in_array($embed, $its, true)) {
                 self::assertSame('', $drawn['html'], "{$embed} ({$how}) gives back nothing while {$key} is off");
                 self::assertSame('', $drawn['printed'], "{$embed} ({$how}) prints nothing while {$key} is off");

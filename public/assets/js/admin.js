@@ -1928,7 +1928,7 @@ function lstrTodayIso() {
   var pickItems = root.querySelectorAll('.ec-qc-item'); // no-op in new layout; kept for selectItem() loop
 
   var navGroups = [
-    { val: 'l', keys: ['join','members','stats','affiliates','aff-apply','update','reset','codes','codes-submit','contact','newsfeed','rules-gate'] },
+    { val: 'l', keys: ['join','members','stats','affiliates','aff-apply','update','reset','codes','codes-submit','contact','newsfeed','rules','rules-gate'] },
     { val: 'c', keys: ['owned','joined','cstats','aff-col','col-aff-apply','random','latest','random-joined','latest-joined','col-codes','col-codes-submit','kim','kim-list','kim-update','kim-reset','col-newsfeed','col-contact','col-update','wishlist','adopt'] },
   ];
 
@@ -2097,14 +2097,14 @@ function lstrTodayIso() {
     contact: 'contact.php', newsfeed: 'newsfeed.php', adopt: 'adopt.php',
     'col-newsfeed': 'collective-newsfeed.php', 'col-contact': 'collective-contact.php',
     'col-update': 'collective-update.php',
-    wishlist: 'wishlist.php', 'rules-gate': 'rules-gate.php',
+    wishlist: 'wishlist.php', rules: 'rules.php', 'rules-gate': 'rules-gate.php',
   };
 
   function generateCode(type, vals) {
     var lines = [];
     lines.push('<?php');
     // Listing ID
-    var needsId = ['join','members','stats','update','reset','aff-apply','codes','codes-submit','contact','newsfeed','rules-gate'];
+    var needsId = ['join','members','stats','update','reset','aff-apply','codes','codes-submit','contact','newsfeed','rules','rules-gate'];
     if (needsId.indexOf(type) !== -1) {
       var lid = parseInt(vals.lid || (listings.length ? listings[0].id : 1), 10) || 1;
       lines.push('$luster_fanlisting_id = ' + lid + ';');
@@ -2444,6 +2444,9 @@ function lstrTodayIso() {
     'kim-reset': {
       fields: [],
       note: 'Set your KIM page links in Settings first. After that, this snippet is ready to copy.',
+    },
+    rules: {
+      fields: [{ id: 'lid', label: 'Listing', type: 'listing', hint: '' }],
     },
     'rules-gate': {
       fields: [{ id: 'lid', label: 'Listing', type: 'listing', hint: '' }],
@@ -2962,6 +2965,11 @@ function lstrTodayIso() {
           + '<p class="site-sub">Enter your email to receive a reset link.</p>'
           + '<label>Email</label><input class="fld" placeholder="you@example.com" />'
           + '<button class="site-btn">Send reset link</button>';
+
+      case 'rules':
+        return '<h4>Joining Rules</h4>'
+          + '<div style="background:#f5f3fc;border:1px solid #d0c8e8;border-radius:6px;padding:.75rem;font-size:.78rem;color:#6a5f87;margin-bottom:.75rem">No jumping ahead in queues. No sharing passwords. Be respectful.</div>'
+          + '<div class="site-note">The rules to read, with no agreement form. They stay on the page after a fan agrees.</div>';
 
       case 'rules-gate':
         return '<h4>Joining Rules</h4>'

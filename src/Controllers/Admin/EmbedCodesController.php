@@ -161,6 +161,7 @@ final class EmbedCodesController
             'col-newsfeed' => 'collective-newsfeed.php',
             'col-contact'  => 'collective-contact.php',
             'wishlist'     => 'wishlist.php',
+            'rules'        => 'rules.php',
             'rules-gate'   => 'rules-gate.php',
         ];
 
@@ -339,9 +340,16 @@ final class EmbedCodesController
                 . htmlspecialchars($e->getMessage(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</p>';
         }
 
+        // An empty preview says why. The Rules embed is empty while the listing has no
+        // rules; the gate also while its rules don't ask fans to agree (or this browser
+        // has agreed already).
+        if ($key === 'rules' && trim($html) === '') {
+            $html = '<p style="color:#777;font-style:italic">This listing has no rules right now. '
+                . 'Set them up under <strong>Admin &rarr; Join Rules</strong> to see a preview.</p>';
+        }
         if ($key === 'rules-gate' && trim($html) === '') {
-            $html = '<p style="color:#777;font-style:italic">No rules are enabled for this listing. '
-                . 'Enable rules from <strong>Admin &rarr; Join Rules</strong> to see a preview.</p>';
+            $html = '<p style="color:#777;font-style:italic">No rules asking fans to agree are on for this listing. '
+                . 'Set them up under <strong>Admin &rarr; Join Rules</strong> to see a preview.</p>';
         }
 
         return Response::html($this->previewWrap($html, $appUrl));

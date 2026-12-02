@@ -198,4 +198,45 @@ final class RulesBodyRendererTest extends TestCase
         // button-mode section must not (proves {if_gate_checkbox} works).
         self::assertSame(1, substr_count($html, 'type="checkbox"'));
     }
+
+    /**
+     * The Rules embed's render (Join Rules plan, J5): the rules to read, with no agreement
+     * controls of any kind, tokens filled and escaped as everywhere else.
+     */
+    public function testRenderDisplayShowsTheRulesWithNoAgreementControls(): void
+    {
+        $html = RulesBodyRenderer::renderDisplay(RulesBodyRenderer::defaultBody(), [
+            'subject'    => 'Moon & Stars',
+            'update_url' => 'https://example.com/update.php',
+        ]);
+
+        self::assertStringContainsString('You must be a genuine fan of Moon &amp; Stars.', $html);
+        self::assertStringContainsString('href="https://example.com/update.php"', $html);
+        self::assertStringContainsString('By joining, you agree to follow the rules.', $html, 'The line stays, without its checkbox');
+        self::assertStringNotContainsString('<input', $html);
+        self::assertStringNotContainsString('<button', $html);
+        self::assertStringNotContainsString('{gate_', $html, 'No token left behind');
+        self::assertStringNotContainsString('if_gate_checkbox', $html);
+    }
+
+    public function testRenderDisplayAddsNothingToABodyWithoutGateTokens(): void
+    {
+        self::assertSame('<p>Be kind to the moon.</p>', RulesBodyRenderer::renderDisplay('<p>Be kind to the moon.</p>'));
+        self::assertStringContainsString('Be kind', RulesBodyRenderer::renderDisplay('Be kind to the moon.'), 'A plain-text body still reads');
+        self::assertStringNotContainsString('<button', RulesBodyRenderer::renderDisplay('Be kind to the moon.'));
+    }
+
+    /**
+     * A plain-text body (no tags, no {gate_button}) with a gate token: the gate's path leaves
+     * the token as written, so the display render takes it out of the text, conditional
+     * blocks included, and a line that held only the token goes with it.
+     */
+    public function testRenderDisplayTakesGateTokensOutOfAPlainTextBody(): void
+    {
+        self::assertSame('<p>Be kind to the moon.</p>', RulesBodyRenderer::renderDisplay("Be kind to the moon.\n{gate_checkbox}"));
+        self::assertSame(
+            '<ol><li>Be kind to Moon &amp; Stars.</li></ol><p>I agree.</p>',
+            RulesBodyRenderer::renderDisplay("1. Be kind to {subject}.\n\n{if_gate_checkbox}Tick: {gate_checkbox}{/if_gate_checkbox}I agree.", ['subject' => 'Moon & Stars']),
+        );
+    }
 }

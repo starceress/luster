@@ -88,6 +88,29 @@ RULES;
     }
 
     /**
+     * Renders the body to read, with no agreement controls: {gate_checkbox} and
+     * {gate_button} come out blank and {if_gate_checkbox}...{/if_gate_checkbox} blocks are
+     * removed, and nothing is added when the body has no gate tokens. For the Rules embed,
+     * which shows the rules on a page of their own (the rules gate is where fans agree).
+     *
+     * A plain-text body takes the same path as on the gate, which leaves a gate token
+     * as written (the gate adds its controls after the text), so here the tokens are
+     * taken out of the text first.
+     *
+     * @param array<string,string> $escaped Text-token values (auto-escaped)
+     */
+    public static function renderDisplay(string $body, array $escaped = []): string
+    {
+        if (self::isHtmlTemplate($body)) {
+            return self::render($body, $escaped, ['gate_checkbox' => '', 'gate_button' => '']);
+        }
+
+        $text = self::applyGateCheckboxConditional($body, false);
+
+        return self::renderLegacyPlainText(str_replace(['{gate_checkbox}', '{gate_button}'], '', $text), $escaped);
+    }
+
+    /**
      * Renders the body for preview, showing gate controls that match the current
      * gate settings from the admin form.
      *
