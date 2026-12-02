@@ -1928,7 +1928,7 @@ function lstrTodayIso() {
   var pickItems = root.querySelectorAll('.ec-qc-item'); // no-op in new layout; kept for selectItem() loop
 
   var navGroups = [
-    { val: 'l', keys: ['join','members','stats','affiliates','aff-apply','update','reset','codes','codes-submit','contact','newsfeed','rules','rules-gate'] },
+    { val: 'l', keys: ['join','members','stats','page-data','affiliates','aff-apply','update','reset','codes','codes-submit','contact','newsfeed','rules','rules-gate'] },
     { val: 'c', keys: ['owned','joined','cstats','aff-col','col-aff-apply','random','latest','random-joined','latest-joined','col-codes','col-codes-submit','kim','kim-list','kim-update','kim-reset','col-newsfeed','col-contact','col-update','wishlist','adopt'] },
   ];
 
@@ -2098,6 +2098,7 @@ function lstrTodayIso() {
     'col-newsfeed': 'collective-newsfeed.php', 'col-contact': 'collective-contact.php',
     'col-update': 'collective-update.php',
     wishlist: 'wishlist.php', rules: 'rules.php', 'rules-gate': 'rules-gate.php',
+    'page-data': 'page-data.php',
   };
 
   function generateCode(type, vals) {
@@ -2111,6 +2112,9 @@ function lstrTodayIso() {
     } else if (type === 'affiliates') {
       var aid = (vals.lid === '0' || vals.lid === '') ? 0 : (parseInt(vals.lid, 10) || (listings.length ? listings[0].id : 1));
       lines.push('$luster_fanlisting_id = ' + aid + ';');
+    } else if (type === 'page-data') {
+      var pdid = (vals.lid === '0' || vals.lid === '') ? 0 : (parseInt(vals.lid, 10) || (listings.length ? listings[0].id : 1));
+      if (pdid > 0) lines.push('$luster_fanlisting_id = ' + pdid + ';');
     } else if (type === 'aff-col') {
       lines.push('$luster_fanlisting_id = 0;');
       if (vals.per_page && vals.per_page !== '') lines.push('$luster_per_page      = ' + (parseInt(vals.per_page, 10) || 20) + ';');
@@ -2186,7 +2190,7 @@ function lstrTodayIso() {
       }
     }
     // Date format override
-    if (['stats','owned','joined','random','latest','random-joined','latest-joined'].indexOf(type) !== -1 && vals.date_format) {
+    if (['stats','page-data','owned','joined','random','latest','random-joined','latest-joined'].indexOf(type) !== -1 && vals.date_format) {
       lines.push('$luster_date_format = ' + phpStr(vals.date_format) + ';');
     }
     // Require line
@@ -2258,6 +2262,14 @@ function lstrTodayIso() {
         { id: 'date_format', label: 'Date format', type: 'select',
           opts: [['','Automatic'],['F j, Y','November 15, 2026'],['M j, Y','Nov 15, 2026'],['Y-m-d','2026-11-15']],
           hint: 'How dates appear in the stats snippet.' },
+      ],
+    },
+    'page-data': {
+      fields: [
+        { id: 'lid', label: 'Listing', type: 'listing_or_zero', hint: 'Choose Collective for your collective\'s own pages: then only your site\'s name, address and your display name load.' },
+        { id: 'date_format', label: 'Date format', type: 'select',
+          opts: [['','Automatic'],['F j, Y','November 15, 2026'],['M j, Y','Nov 15, 2026'],['Y-m-d','2026-11-15']],
+          hint: 'How the opening date appears in $luster_stat_opened.' },
       ],
     },
     affiliates: {
@@ -2639,6 +2651,8 @@ function lstrTodayIso() {
 
   function buildPreviewUrl() {
     if (!currentKey || !adminBase) return '';
+    // Page Data prints nothing, so there's nothing to preview.
+    if (currentKey === 'page-data') return '';
     var url = adminBase + '/admin/embed-codes/preview?key=' + encodeURIComponent(currentKey);
     if (currentKey === 'aff-col' || currentKey === 'col-aff-apply' || currentKey === 'col-codes' || currentKey === 'col-codes-submit') {
       url += '&lid=0';

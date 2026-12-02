@@ -23,6 +23,7 @@ $iconMap = [
     'join'         => 'add',
     'members'      => 'members',
     'stats'        => 'sparkles',
+    'page-data'    => 'notes',
     'affiliates'   => 'link',
     'aff-apply'    => 'link',
     'update'       => 'notes',
@@ -80,6 +81,12 @@ $items = [
         'badge' => 'Stats',
         'file'  => 'stats.php',
         'desc'  => 'Listing statistics with live data — member count, dates, newest member, and more. Edit the template in Edit Listing → Templates.',
+    ],
+    'page-data' => [
+        'label' => 'Page Data (for your header)',
+        'badge' => 'Data',
+        'file'  => 'page-data.php',
+        'desc'  => 'Loads your listing\'s title, subject, description, picture and status, and your site\'s name, into PHP variables your own header and footer print, like <?= $luster_listing_title ?>. It prints nothing itself. Put it at the top of your shared header, before <!DOCTYPE html>. Choose Collective for your collective\'s own pages. Template Help has the full list of variables.',
     ],
     'affiliates' => [
         'label' => 'Affiliates',
@@ -414,6 +421,7 @@ $epSafe = View::e($ep);
       <a href="#ec-ref-updates-tokens" class="ref-jump-pill" data-ref-jump="ec-ref-updates-tokens">Updates</a>
       <a href="#ec-ref-wishlist-tokens" class="ref-jump-pill" data-ref-jump="ec-ref-wishlist-tokens">Wishlist</a>
       <a href="#ec-ref-kim-tokens" class="ref-jump-pill" data-ref-jump="ec-ref-kim-tokens">KIM members</a>
+      <a href="#ec-ref-page-data" class="ref-jump-pill" data-ref-jump="ec-ref-page-data">Page data for your header</a>
       <a href="#ec-ref-cstat-vars" class="ref-jump-pill" data-ref-jump="ec-ref-cstat-vars">Stats for custom PHP</a>
     </div>
 
@@ -495,20 +503,20 @@ $epSafe = View::e($ep);
                             <tr><td class="actions-col"><code>$luster_stats_template</code></td><td>A custom stats layout for this one snippet. Leave this out to use the stats layout saved in Luster.</td></tr>
                           </tbody>
                         </table>
-                        <p class="text-muted mt-sm">Variables you can print on your page after the stats embed runs. Every stats token has one: <code>$luster_</code> and the token&rsquo;s name, so <code>{stat_approved}</code> is <code>&lt;?= $luster_stat_approved ?&gt;</code>. They&rsquo;re already made safe for the page, so print them as they are, without <code>htmlspecialchars()</code>.</p>
+                        <p class="text-muted mt-sm">Variables you can print on your page after the stats embed runs. Every stats token has one: <code class="link-break">$luster_</code> and the token&rsquo;s name, so <code>{stat_approved}</code> is <code>&lt;?= $luster_stat_approved ?&gt;</code>. They&rsquo;re already made safe for the page, so print them as they are, without <code>htmlspecialchars()</code>. For a header that comes before the stats box, use the Page Data snippet: <a href="#ec-ref-page-data" data-ref-jump="ec-ref-page-data">Page data for your header</a>.</p>
                         <div class="table-wrap">
                         <table class="data-table">
                           <thead><tr><th class="actions-col">Variable</th><th>What it contains</th></tr></thead>
                           <tbody>
-                            <tr><td class="actions-col"><code>$luster_listing_title</code>, <code>$luster_listing_subject</code>, <code>$luster_listing_subject_or_title</code>, <code>$luster_listing_url</code></td><td>The listing&rsquo;s title, subject, subject or title, and address.</td></tr>
-                            <tr><td class="actions-col"><code>$luster_listing_description</code></td><td>The listing description from the Edit Listing page. <code>$luster_description</code> is the same thing, under its older name.</td></tr>
-                            <tr><td class="actions-col"><code>$luster_meta_description</code></td><td>The description, or &ldquo;A fanlisting for&rdquo; and the subject when there isn&rsquo;t one. Made for a <code>&lt;meta name="description"&gt;</code> tag. <code>$luster_page_title</code> is the title under an older name.</td></tr>
-                            <tr><td class="actions-col"><code>$luster_stat_opened</code></td><td>The date the listing opened, or <em>Unknown</em>.</td></tr>
-                            <tr><td class="actions-col"><code>$luster_site_name</code>, <code>$luster_site_url</code>, <code>$luster_owner_name</code></td><td>Your website&rsquo;s name, public address and your display name.</td></tr>
-                            <tr><td class="actions-col"><code>$luster_stat_approved</code>, <code>$luster_stat_pending</code>, <code>$luster_stat_total</code>, <code>$luster_stat_countries</code>, <code>$luster_stat_affiliates</code></td><td>The counts, as whole numbers.</td></tr>
-                            <tr><td class="actions-col"><code>$luster_stat_updated</code>, <code>$luster_stat_growth</code>, <code>$luster_stat_growth_rate</code></td><td>The last-updated date (or <em>N/A</em>) and the growth rate, with and without &ldquo;members/day&rdquo;.</td></tr>
-                            <tr><td class="actions-col"><code>$luster_stat_newmembers</code>, <code>$luster_approved_by_link</code></td><td>Prints HTML: the newest members as links, and the approving network as a link.</td></tr>
-                            <tr><td class="actions-col"><code>$luster_approved_by</code>, <code>$luster_network_name</code>, <code>$luster_approval_url</code>, <code>$luster_tfl_url</code>, <code>$luster_tafl_url</code></td><td>The network values, the same as their tokens.</td></tr>
+                            <tr><td class="actions-col"><code class="link-break">$luster_listing_title</code>, <code class="link-break">$luster_listing_subject</code>, <code class="link-break">$luster_listing_subject_or_title</code>, <code class="link-break">$luster_listing_url</code></td><td>The listing&rsquo;s title, subject, subject or title, and address.</td></tr>
+                            <tr><td class="actions-col"><code class="link-break">$luster_listing_description</code></td><td>The listing description from the Edit Listing page. <code class="link-break">$luster_description</code> is the same thing, under its older name.</td></tr>
+                            <tr><td class="actions-col"><code class="link-break">$luster_meta_description</code></td><td>The description, or &ldquo;A fanlisting for&rdquo; and the subject when there isn&rsquo;t one. Made for a <code>&lt;meta name="description"&gt;</code> tag. <code class="link-break">$luster_page_title</code> is the title under an older name.</td></tr>
+                            <tr><td class="actions-col"><code class="link-break">$luster_stat_opened</code></td><td>The date the listing opened, or <em>Unknown</em>.</td></tr>
+                            <tr><td class="actions-col"><code class="link-break">$luster_site_name</code>, <code class="link-break">$luster_site_url</code>, <code class="link-break">$luster_owner_name</code></td><td>Your website&rsquo;s name, public address and your display name.</td></tr>
+                            <tr><td class="actions-col"><code class="link-break">$luster_stat_approved</code>, <code class="link-break">$luster_stat_pending</code>, <code class="link-break">$luster_stat_total</code>, <code class="link-break">$luster_stat_countries</code>, <code class="link-break">$luster_stat_affiliates</code></td><td>The counts, as whole numbers.</td></tr>
+                            <tr><td class="actions-col"><code class="link-break">$luster_stat_updated</code>, <code class="link-break">$luster_stat_growth</code>, <code class="link-break">$luster_stat_growth_rate</code></td><td>The last-updated date (or <em>N/A</em>) and the growth rate, with and without &ldquo;members/day&rdquo;.</td></tr>
+                            <tr><td class="actions-col"><code class="link-break">$luster_stat_newmembers</code>, <code class="link-break">$luster_approved_by_link</code></td><td>Prints HTML: the newest members as links, and the approving network as a link.</td></tr>
+                            <tr><td class="actions-col"><code class="link-break">$luster_approved_by</code>, <code class="link-break">$luster_network_name</code>, <code class="link-break">$luster_approval_url</code>, <code class="link-break">$luster_tfl_url</code>, <code class="link-break">$luster_tafl_url</code></td><td>The network values, the same as their tokens.</td></tr>
                           </tbody>
                         </table>
                         </div>
@@ -638,6 +646,7 @@ $epSafe = View::e($ep);
                           </tbody>
                         </table>
                         </div>
+                      <p class="text-muted mt-sm">For your site&rsquo;s name, address and display name in a collective page&rsquo;s own header, use the Page Data snippet with Collective chosen: <a href="#ec-ref-page-data" data-ref-jump="ec-ref-page-data">Page data for your header</a>.</p>
                       <details class="form-details">
                         <summary>Advanced stats setting</summary>
                         <div class="form-details-body table-wrap">
@@ -1148,6 +1157,49 @@ $epSafe = View::e($ep);
 
     <h2 class="ref-zone-head">Advanced</h2>
     <div class="ref-topic-list">
+        <details class="card chevron topic-card" id="ec-ref-page-data">
+          <summary class="chevron-head">
+            <span class="chevron-head-icon"><?= View::icon('notes', ['width' => 15, 'height' => 15]) ?></span>
+            <span class="chevron-head-text">Page data for your header<span class="chevron-head-sub">Your listing&rsquo;s and your site&rsquo;s details as PHP variables, for your own header, footer and pages. The Page Data snippet loads them and prints nothing itself.</span></span>
+          </summary>
+          <div class="chevron-body">
+            <p>Put the Page Data snippet at the top of your shared header, before <code>&lt;!DOCTYPE html&gt;</code>. Every page that uses that header can then print the values, in the header, the page or the footer:</p>
+            <pre class="ec-pre">&lt;?php
+$luster_fanlisting_id = 11;
+require LUSTER_EMBED . '/page-data.php';
+?&gt;
+&lt;!DOCTYPE html&gt;
+&lt;html lang="en"&gt;
+&lt;head&gt;
+&lt;title&gt;&lt;?= $luster_listing_title ?&gt;&lt;/title&gt;
+&lt;meta name="description" content="&lt;?= $luster_meta_description ?&gt;"&gt;
+&lt;/head&gt;
+&lt;body&gt;
+&lt;h1&gt;&lt;?= $luster_listing_title ?&gt;&lt;/h1&gt;</pre>
+            <p>And in a footer:</p>
+            <pre class="ec-pre">&lt;p&gt;&lt;?= $luster_listing_title ?&gt; is part of
+&lt;a href="&lt;?= $luster_site_url ?&gt;"&gt;&lt;?= $luster_site_name ?&gt;&lt;/a&gt;, run by &lt;?= $luster_owner_name ?&gt;.&lt;/p&gt;</pre>
+            <div class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th class="actions-col">Variable</th><th>What it holds</th><th>For example</th></tr></thead>
+              <tbody>
+                <tr><td class="actions-col"><code class="link-break">$luster_listing_title</code></td><td>The listing&rsquo;s title. <code class="link-break">$luster_page_title</code> is the same.</td><td>The Dark Knight</td></tr>
+                <tr><td class="actions-col"><code class="link-break">$luster_listing_subject</code></td><td>What the listing is about.</td><td>Batman</td></tr>
+                <tr><td class="actions-col"><code class="link-break">$luster_listing_subject_or_title</code></td><td>The subject, or the title when there&rsquo;s no subject.</td><td>Batman</td></tr>
+                <tr><td class="actions-col"><code class="link-break">$luster_listing_url</code></td><td>The listing&rsquo;s address.</td><td>https://example.com/batman/</td></tr>
+                <tr><td class="actions-col"><code class="link-break">$luster_listing_description</code></td><td>The description from Edit Listing, or blank. <code class="link-break">$luster_description</code> is the same.</td><td>A fanlisting for the Caped Crusader.</td></tr>
+                <tr><td class="actions-col"><code class="link-break">$luster_meta_description</code></td><td>The description, or &ldquo;A fanlisting for&rdquo; and the subject when there isn&rsquo;t one. Made for <code>&lt;meta name="description"&gt;</code>.</td><td>A fanlisting for Batman</td></tr>
+                <tr><td class="actions-col"><code class="link-break">$luster_stat_opened</code></td><td>The date the listing opened, or <em>Unknown</em>.</td><td>March 5, 2024</td></tr>
+                <tr><td class="actions-col"><code class="link-break">$luster_listing_image_url</code></td><td>The address of the listing&rsquo;s picture, for an <code>&lt;img src&gt;</code>, or blank without one.</td><td>?luster_img=listings/batman.png</td></tr>
+                <tr><td class="actions-col"><code class="link-break">$luster_listing_status</code></td><td><em>current</em>, <em>upcoming</em>, <em>pending</em>, <em>closed</em> or <em>adopted_out</em>.</td><td>current</td></tr>
+                <tr><td class="actions-col"><code class="link-break">$luster_site_name</code>, <code class="link-break">$luster_site_url</code>, <code class="link-break">$luster_owner_name</code></td><td>Your website&rsquo;s name, public address and your display name, from general settings. These load on a collective&rsquo;s own pages too.</td><td>Moon &amp; Stars, https://example.com, Star</td></tr>
+              </tbody>
+            </table>
+            </div>
+            <p class="text-muted mt-sm">They&rsquo;re already made safe for the page, so print them as they are, without <code>htmlspecialchars()</code>. Upcoming and closed listings work too. On a collective&rsquo;s own pages, choose Collective in the snippet: then only the site&rsquo;s details load. If the listing can&rsquo;t be read, its values are blank and the page carries on, and your site&rsquo;s details still load. A PHP warning goes to PHP&rsquo;s error log instead of the page, and the values still load.</p>
+            <p class="text-muted mt-sm">A stats box for a different listing changes the listing variables for the rest of the page. Including the Page Data snippet again with the first listing&rsquo;s number switches them back, and blanks the other listing&rsquo;s numbers.</p>
+          </div>
+        </details>
         <details class="card chevron topic-card" id="ec-ref-cstat-vars">
           <summary class="chevron-head">
             <span class="chevron-head-icon"><?= View::icon('sparkles', ['width' => 15, 'height' => 15]) ?></span>

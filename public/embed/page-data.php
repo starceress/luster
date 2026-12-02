@@ -17,8 +17,10 @@
  main pages). Every value is already escaped, the same as its stats token, so it
  prints as it is.
 
- It never stops or spoils the page: anything that goes wrong leaves the values
- blank and goes to the PHP error log. It starts no session, makes no form and
+ It never stops or spoils the page. When the listing can't be read, its
+ values are blank (the site's stay when they loaded). A PHP warning is
+ logged instead of shown, and the values still load. Both go to the PHP
+ error log. It starts no session, makes no form and
  leaves the "Powered by Luster" line and the visitor check to the embeds that
  print. Including it again with another ID switches the listing.
 */

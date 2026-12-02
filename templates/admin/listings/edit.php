@@ -2093,6 +2093,12 @@ require LUSTER_BASE . '/templates/admin/codes/_listing_panel.php';
           "require LUSTER_EMBED . '/stats.php';",
       ]); ?>
 
+      <?php $snipRow('notes', 'Page Data (for your header)', 'Loads this listing\'s title, description, picture and status, and your site\'s name, for your own header and footer to print (like <?= $luster_listing_title ?>). It prints nothing itself. Put it at the top of your shared header, before <!DOCTYPE html>. The Full Embed Wizard\'s Template Help lists every value.', 'badge-info', [
+          '<?php',
+          "\$luster_fanlisting_id = {$_snipId};",
+          "require LUSTER_EMBED . '/page-data.php';",
+      ]); ?>
+
       <?php $snipRow('image', 'Codes', 'Shows approved fan codes for this listing, and the code donation form with them when donations are on.', 'badge-info', [
           '<?php',
           "\$luster_fanlisting_id = {$_snipId};",

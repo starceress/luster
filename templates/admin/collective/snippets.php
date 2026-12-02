@@ -414,6 +414,24 @@ $snip = static function(array $lines): string {
 
       <?php $_s = $snip([
           '<?php',
+          "require LUSTER_EMBED . '/page-data.php';",
+      ]); ?>
+      <li class="es-item">
+        <div class="es-item-row">
+          <span class="es-item-icon"><?= View::icon('notes', ['width' => 15, 'height' => 15]) ?></span>
+          <div class="es-item-meta">
+            <span class="es-item-label">Page Data (for your header)</span>
+            <span class="es-item-desc">Loads your site&rsquo;s name, address and display name for your own header and footer to print (like <code>&lt;?= $luster_site_name ?&gt;</code>). It prints nothing itself. Put it at the top of your shared header, before <code>&lt;!DOCTYPE html&gt;</code>. On a listing&rsquo;s own pages, use its Page Data snippet in Edit Listing &rarr; Code Snippets instead.</span>
+          </div>
+          <span class="badge badge-info">Data</span> ✦
+          <button type="button" class="btn btn-quaternary btn-xs es-toggle" aria-expanded="false">View Code</button>
+          <button type="button" class="btn btn-primary btn-xs es-copy" data-snippet="<?= $_s ?>">Copy</button>
+        </div>
+        <div class="es-snippet" hidden><pre class="es-snippet-pre"><?= $_s ?></pre></div>
+      </li>
+
+      <?php $_s = $snip([
+          '<?php',
           "require LUSTER_EMBED . '/wishlist.php';",
       ]); ?>
       <li class="es-item">
