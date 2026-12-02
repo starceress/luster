@@ -208,21 +208,43 @@ final class NewsfeedBodySanitizerTest extends TestCase
 
     public function testFindTagEndNeverThrowsRegardlessOfInput(): void
     {
-        foreach ([50, 1000, 10000] as $n) {
-            $raw = '<b ' . str_repeat('"', $n) . 'title="oops</b>';
+        // PHP stops a runaway regex at pcre.backtrack_limit, quickly, and a stopped
+        // match looks the same as "no tag end" for these inputs. So a backtracking
+        // scanner would pass this test unnoticed. Raise the limit and switch the
+        // regex JIT off while the test runs, so one shows up as slow instead.
+        $oldBacktrackLimit = (string) ini_get('pcre.backtrack_limit');
+        $oldJit            = (string) ini_get('pcre.jit');
+        ini_set('pcre.backtrack_limit', '100000000');
+        ini_set('pcre.jit', '0');
+
+        try {
+            // The first call in a process loads the class and compiles its patterns,
+            // which took over 0.1 s on its own on a busy machine. Warm it up first so
+            // only the scan is timed. The scan takes about 10 ms at n=10000; one that
+            // went quadratic or started backtracking takes seconds, so 0.5 s still
+            // catches that with plenty of room.
+            NewsfeedBodySanitizer::sanitize('<b>warm-up</b>');
+            $limit = 0.5;
+
+            foreach ([50, 1000, 10000] as $n) {
+                $raw = '<b ' . str_repeat('"', $n) . 'title="oops</b>';
+                $start = microtime(true);
+                $result = NewsfeedBodySanitizer::sanitize($raw);
+                $elapsed = microtime(true) - $start;
+
+                $this->assertLessThan($limit, $elapsed, "n={$n} should resolve quickly");
+                $this->assertStringNotContainsString('<b>', $result);
+            }
+
+            // Same shape inside <a ...>'s attribute area specifically.
+            $raw = '<a href="' . str_repeat('"', 1000) . 'text</a>';
             $start = microtime(true);
-            $result = NewsfeedBodySanitizer::sanitize($raw);
-            $elapsed = microtime(true) - $start;
-
-            $this->assertLessThan(0.1, $elapsed, "n={$n} should resolve quickly");
-            $this->assertStringNotContainsString('<b>', $result);
+            NewsfeedBodySanitizer::sanitize($raw);
+            $this->assertLessThan($limit, microtime(true) - $start);
+        } finally {
+            ini_set('pcre.backtrack_limit', $oldBacktrackLimit);
+            ini_set('pcre.jit', $oldJit);
         }
-
-        // Same shape inside <a ...>'s attribute area specifically.
-        $raw = '<a href="' . str_repeat('"', 1000) . 'text</a>';
-        $start = microtime(true);
-        NewsfeedBodySanitizer::sanitize($raw);
-        $this->assertLessThan(0.1, microtime(true) - $start);
     }
 
     // -----------------------------------------------------------------------
