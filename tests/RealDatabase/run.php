@@ -35,6 +35,7 @@ use Luster\Tests\RealDatabase\DatabaseServer;
 use Luster\Tests\RealDatabase\DatesCheck;
 use Luster\Tests\RealDatabase\EmailChangesCheck;
 use Luster\Tests\RealDatabase\EverydayWorkCheck;
+use Luster\Tests\RealDatabase\ExtendedStatsCheck;
 use Luster\Tests\RealDatabase\FreshInstallCheck;
 use Luster\Tests\RealDatabase\ImportCheck;
 use Luster\Tests\RealDatabase\JoinFormGateCheck;
@@ -88,6 +89,7 @@ try {
     JoinRulesUpgradeCheck::run($report, $newSite('rulesupgrade'));
     WishlistWatcherCheck::run($report, $server, $main, $newSite('watcher'));
     ChangeTablePrefixCheck::run($report, $server, $newSite('prefix'));
+    ExtendedStatsCheck::run($report, $newSite('stats'));
 
     foreach (UpgradeCheck::STARTING_POINTS as $label => $gitRef) {
         UpgradeCheck::run($report, $newSite('from' . $label), $gitRef, $label);
