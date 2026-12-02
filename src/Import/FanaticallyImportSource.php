@@ -608,6 +608,17 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             }
         }
 
+        // Fanatically's Adoption Watcher settings mean nothing to Luster's Wishlist
+        // Watcher, so none come over; say where Luster's is switched on, whether the
+        // listings or only the Wishlist are coming over.
+        if ($options->importListings || $options->importWishlist) {
+            $watchSettings = $options->importListings ? $globalSettings : $this->readGlobalSettings($source, $p);
+            if (($watchSettings['adoption_watch_auto'] ?? '0') === '1') {
+                $transformedNotes[] = 'Not brought over — Fanatically\'s Adoption Watcher was checking automatically. '
+                    . 'Luster has its own Wishlist Watcher (with the Wishlist add-on), off until you switch it on under Wishlist, then Watcher.';
+            }
+        }
+
         if ($options->importJoined) {
             $upcomingJoinedCount = self::previewCount($source, "SELECT COUNT(*) FROM `{$p}joined` WHERE status = 'upcoming'");
             if ($upcomingJoinedCount === null) {

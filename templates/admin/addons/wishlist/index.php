@@ -130,6 +130,7 @@ $showDragHint = isset($typeTabs[$filter_type])
     <a href="<?= $b ?>/admin/wishlist/add" class="btn btn-primary btn-sm">
       <?= View::icon('add') ?> Add Wishlist Entry
     </a>
+    <a href="<?= $b ?>/admin/wishlist/watcher" class="btn btn-quaternary btn-sm"><?= View::icon('eye-on') ?>Watcher</a>
     <a href="<?= $b ?>/admin/wishlist/settings" class="btn btn-quaternary btn-sm"><?= View::icon('gear') ?>Wishlist Settings</a>
   </div>
 </div>

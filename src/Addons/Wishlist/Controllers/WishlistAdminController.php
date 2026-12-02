@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace Luster\Addons\Wishlist\Controllers;
 
+use Luster\Addons\Wishlist\Watcher\WishlistWatcher;
+use Luster\Addons\Wishlist\Watcher\WishlistWatchRepo;
 use Luster\Addons\Wishlist\WishlistRepo;
 use Luster\Controllers\Admin\AdminController;
 use Luster\Core\Request;
@@ -164,6 +166,7 @@ final class WishlistAdminController extends AdminController
                     'entry' => null,
                     'old'   => $data,
                     'error' => implode(' ', $errors),
+                    ...$this->watcherFields((string) $request->post('also_known_as', '')),
                     ...$this->getCatData(),
                 ], '', [
                     $this->crumb('Wishlist', $this->adminUrl('/admin/wishlist')),
@@ -187,7 +190,7 @@ final class WishlistAdminController extends AdminController
                 $request->ip(),
             );
 
-            $session->set('lstr_flash_success', 'Wishlist entry added.');
+            $session->set('lstr_flash_success', 'Wishlist entry added.' . $this->watchAfterSave($id, $request));
             return Response::redirect($this->app->getBaseUrl() . '/admin/wishlist');
         }
 
@@ -195,6 +198,7 @@ final class WishlistAdminController extends AdminController
             'entry' => null,
             'old'   => [],
             'error' => '',
+            ...$this->watcherFields(''),
             ...$this->getCatData(),
         ], '', [
             $this->crumb('Wishlist', $this->adminUrl('/admin/wishlist')),
@@ -245,6 +249,7 @@ final class WishlistAdminController extends AdminController
                     'entry' => $entry,
                     'old'   => $data,
                     'error' => implode(' ', $errors),
+                    ...$this->watcherFields((string) $request->post('also_known_as', '')),
                     ...$this->getCatData(),
                 ], '', [
                     $this->crumb('Wishlist', $this->adminUrl('/admin/wishlist')),
@@ -277,7 +282,7 @@ final class WishlistAdminController extends AdminController
                 $request->ip(),
             );
 
-            $session->set('lstr_flash_success', 'Wishlist entry updated.');
+            $session->set('lstr_flash_success', 'Wishlist entry updated.' . $this->watchAfterSave($id, $request));
             return Response::redirect($this->app->getBaseUrl() . '/admin/wishlist');
         }
 
@@ -285,6 +290,7 @@ final class WishlistAdminController extends AdminController
             'entry' => $entry,
             'old'   => [],
             'error' => '',
+            ...$this->watcherFields(null, $id),
             ...$this->getCatData(),
         ], '', [
             $this->crumb('Wishlist', $this->adminUrl('/admin/wishlist')),
@@ -556,6 +562,85 @@ final class WishlistAdminController extends AdminController
      * Category entries are built from the parallel cat_network / cat_name arrays and
      * joined as a comma-separated string.
      */
+    // -----------------------------------------------------------------------
+    // The Wishlist Watcher's part of the form
+    // -----------------------------------------------------------------------
+
+    /**
+     * The Also known as box: shown only while the watcher is on, holding what was
+     * typed ($typed), or the wish's saved names ($typed null, for $wishId). When those
+     * can't be read the box isn't shown at all, so saving the form can't replace them
+     * with a blank one.
+     *
+     * @return array{watcher_on: bool, also_known_as: string}
+     */
+    private function watcherFields(?string $typed, int $wishId = 0): array
+    {
+        if (!$this->watcherOn()) {
+            return ['watcher_on' => false, 'also_known_as' => ''];
+        }
+        if ($typed === null) {
+            try {
+                $names = (new WishlistWatchRepo($this->app->getDatabase()))->namesFor([$wishId])[$wishId]['alias'] ?? [];
+            } catch (\Throwable $e) {
+                error_log('[Luster] Wishlist Watcher, reading a wish\'s other names: ' . get_class($e));
+                return ['watcher_on' => false, 'also_known_as' => ''];
+            }
+            $typed = implode("\n", $names);
+        }
+
+        return ['watcher_on' => true, 'also_known_as' => $typed];
+    }
+
+    private function watcherOn(): bool
+    {
+        try {
+            return WishlistWatcher::for($this->app->getDatabase(), $this->app->getConfig())->settings()['enabled'];
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    /**
+     * After a wish is saved, with the watcher on: its Also known as names (only when
+     * the form had the box, so a form opened while the watcher was off never wipes
+     * them), then matching it against what's stored. What to add to the flash.
+     */
+    private function watchAfterSave(int $wishId, Request $request): string
+    {
+        if (!$this->watcherOn()) {
+            return '';
+        }
+
+        try {
+            $typed = $request->post('also_known_as');
+            if ($typed !== null) {
+                (new WishlistWatchRepo($this->app->getDatabase()))->replaceAliases($wishId, self::nameLines((string) $typed), time());
+            }
+            $found = WishlistWatcher::for($this->app->getDatabase(), $this->app->getConfig())->matchWish($wishId)?->sureNew ?? 0;
+        } catch (\Throwable $e) {
+            error_log('[Luster] Wishlist Watcher, matching a saved wish: ' . get_class($e));
+            return ' The Wishlist Watcher couldn\'t save its other names or check it just now.';
+        }
+
+        return match (true) {
+            $found === 0 => '',
+            $found === 1 => ' The watcher found 1 recent update about this subject.',
+            default      => " The watcher found {$found} recent updates about this subject.",
+        };
+    }
+
+    /**
+     * @return list<string> Each non-blank line once, every one kept: "This is it" adds
+     * names with no limit, so a box sent back unchanged must keep them all.
+     */
+    private static function nameLines(string $text): array
+    {
+        $lines = array_filter(array_map('trim', preg_split('/\R/u', $text) ?: []), static fn(string $line): bool => $line !== '');
+
+        return array_values(array_unique($lines));
+    }
+
     private function collectFormData(Request $request): array
     {
         $rawNetworks = array_values((array) $request->post('cat_network', []));

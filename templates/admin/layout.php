@@ -162,7 +162,7 @@ $htmlClassAttr = $htmlClasses === [] ? '' : ' class="' . View::e(implode(' ', $h
       <?php endif; ?>
 
       <?php if (in_array('Wishlist', $_navAddons, true)): ?>
-      <a href="<?= $b ?>/admin/wishlist" class="nav-item<?= navActive('wishlist', $s) ?>"><span class="nav-icon"><?= View::icon('wishlist') ?></span> Wishlist</a>
+      <a href="<?= $b ?>/admin/wishlist" class="nav-item<?= navActive('wishlist', $s) ?>"><span class="nav-icon"><?= View::icon('wishlist') ?></span> Wishlist<?php if (($nav_wishlist_watch ?? 0) > 0): ?><span class="badge badge-pending ml-auto" title="Wishlist Watcher: listings open for your wishes"><?= (int) $nav_wishlist_watch ?></span><?php endif; ?></a>
       <?php endif; ?>
 
       <a href="<?= $b ?>/admin/embed-codes" class="nav-item<?= navActive('embed-codes', $s) ?>"><span class="nav-icon"><?= View::icon('embed') ?></span> Embed Wizard</a>

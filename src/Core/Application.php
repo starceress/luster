@@ -263,6 +263,14 @@ final class Application
             $pendingAdoptions = (new \Luster\Addons\Adoption\AdoptionRepo($this->database))->countNew();
         }
 
+        // Wishlist Watcher: sure matches open now that the owner hasn't seen (0 while it's off).
+        $wishlistWatch = 0;
+        if (in_array('Wishlist', $this->installedAddonKeys, true)) {
+            try {
+                $wishlistWatch = \Luster\Addons\Wishlist\Watcher\WishlistWatcher::for($this->database, $this->config)->badgeCount();
+            } catch (\Throwable) {}
+        }
+
         $pendingCodes = 0;
         try {
             $pendingCodes = (new \Luster\Repositories\CodesRepo($this->database))->countPendingAll();
@@ -336,6 +344,7 @@ final class Application
             'nav_pending_members'    => $pending,
             'nav_pending_kim'        => $pendingKim,
             'nav_pending_adoptions'  => $pendingAdoptions,
+            'nav_wishlist_watch'     => $wishlistWatch,
             'nav_pending_codes'      => $pendingCodes,
             'nav_pending_affiliates' => $pendingAffiliates,
             'nav_lc_dead'           => $navLcDead,

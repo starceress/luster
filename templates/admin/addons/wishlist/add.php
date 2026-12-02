@@ -125,6 +125,16 @@ $dataExisting = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON_H
         </div>
       </div>
 
+      <?php if (!empty($watcher_on)): ?>
+      <div class="field-row">
+        <label class="field-label" for="wl-aka">Also Known As</label>
+        <div>
+          <textarea id="wl-aka" name="also_known_as" class="form" rows="3" spellcheck="false"><?= View::e((string) ($also_known_as ?? '')) ?></textarea>
+          <p class="form-hint">Other names the networks might use for this subject, one per line. The <a href="<?= $b ?>/admin/wishlist/watcher" class="link">Wishlist Watcher</a> counts an update with one of these as a sure match.</p>
+        </div>
+      </div>
+      <?php endif; ?>
+
       <div class="field-row">
         <span class="field-label">Image</span>
         <?php if ($isEdit && ($entry->image ?? '') !== ''): ?>

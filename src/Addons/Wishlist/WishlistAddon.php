@@ -14,6 +14,7 @@ declare(strict_types=1);
 
 namespace Luster\Addons\Wishlist;
 
+use Luster\Addons\Wishlist\Controllers\WatcherController;
 use Luster\Addons\Wishlist\Controllers\WishlistAdminController;
 use Luster\Core\AddonInterface;
 use Luster\Core\Router;
@@ -145,5 +146,15 @@ final class WishlistAddon implements AddonInterface
         $router->post('/admin/wishlist/{id}/delete-image', WishlistAdminController::class, 'deleteImage');
         $router->post('/admin/wishlist/{id}/toggle',       WishlistAdminController::class, 'toggle');
         $router->post('/admin/wishlist/reorder',         WishlistAdminController::class, 'reorder');
+
+        // The Wishlist Watcher (it does nothing outside until it's switched on there).
+        $router->get('/admin/wishlist/watcher',               WatcherController::class, 'index');
+        $router->post('/admin/wishlist/watcher/check-now',    WatcherController::class, 'checkNow');
+        $router->post('/admin/wishlist/watcher/settings',     WatcherController::class, 'settings');
+        $router->post('/admin/wishlist/watcher/seen',         WatcherController::class, 'seen');
+        $router->post('/admin/wishlist/watcher/all-seen',     WatcherController::class, 'allSeen');
+        $router->post('/admin/wishlist/watcher/dismiss',      WatcherController::class, 'dismiss');
+        $router->post('/admin/wishlist/watcher/this-is-it',   WatcherController::class, 'thisIsIt');
+        $router->post('/admin/wishlist/watcher/not-this',     WatcherController::class, 'notThis');
     }
 }
