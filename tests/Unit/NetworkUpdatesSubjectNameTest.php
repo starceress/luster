@@ -23,6 +23,15 @@ final class NetworkUpdatesSubjectNameTest extends TestCase
         self::assertSame('', SubjectName::name(' ;:! '));
     }
 
+    public function testNormalisedIsNameWithoutTheDecoding(): void
+    {
+        self::assertSame('d and apos angelo', SubjectName::normalised('D&apos;Angelo'), 'entities are left as written');
+        self::assertSame('dangelo', SubjectName::normalised("D'Angelo"));
+        foreach (['D&amp;apos;Angelo', 'O&#039;Brien&#44; Conan', 'Salt &amp; Pepper', 'Pixel  Quest: Bramble (Thorn)'] as $name) {
+            self::assertSame(SubjectName::name($name), SubjectName::normalised(html_entity_decode($name, ENT_QUOTES | ENT_HTML5, 'UTF-8')), $name);
+        }
+    }
+
     public function testAccentsComeOffWhenIntlIsThere(): void
     {
         $expected = class_exists(\Normalizer::class) ? 'pokemon mew' : "pok\u{e9}mon mew";

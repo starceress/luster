@@ -51,8 +51,52 @@ final class NetworkUpdatesTables
         );
         SQL;
 
+    /** The Wishlist and the Watcher's two tables, as WishlistAddon::install() makes them, on SQLite. */
+    public const WISHLIST_DDL = <<<'SQL'
+        CREATE TABLE lstr_wishlist (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            subject VARCHAR(255) NOT NULL DEFAULT '',
+            url VARCHAR(255) NOT NULL DEFAULT '',
+            image VARCHAR(255) NULL,
+            category VARCHAR(500) NOT NULL DEFAULT '',
+            type VARCHAR(10) NOT NULL DEFAULT 'wanted',
+            description TEXT NULL,
+            added_at DATE NULL,
+            sort_order INTEGER NOT NULL DEFAULT 0,
+            active INTEGER NOT NULL DEFAULT 1
+        );
+        CREATE TABLE lstr_wishlist_watch_matches (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            wishlist_id INTEGER NOT NULL,
+            mention_id INTEGER NOT NULL,
+            kind VARCHAR(16) NOT NULL,
+            found_at INTEGER NOT NULL,
+            found_by VARCHAR(16) NOT NULL,
+            seen_at INTEGER NULL,
+            dismissed_at INTEGER NULL,
+            email_state VARCHAR(16) NOT NULL DEFAULT 'not_needed',
+            cancel_reason VARCHAR(16) NOT NULL DEFAULT '',
+            emailed_at INTEGER NULL,
+            UNIQUE (wishlist_id, mention_id)
+        );
+        CREATE TABLE lstr_wishlist_watch_names (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            wishlist_id INTEGER NOT NULL,
+            name VARCHAR(255) NOT NULL,
+            name_hash CHAR(64) NOT NULL,
+            kind VARCHAR(16) NOT NULL,
+            created_at INTEGER NOT NULL,
+            UNIQUE (wishlist_id, kind, name_hash)
+        );
+        SQL;
+
     public static function make(): Database
     {
         return SqliteDatabase::make(self::DDL);
+    }
+
+    public static function makeWithWishlist(): Database
+    {
+        return SqliteDatabase::make(self::DDL . ';' . self::WISHLIST_DDL);
     }
 }

@@ -56,7 +56,15 @@ final class SubjectName
 
     public static function name(string $name): string
     {
-        $name = html_entity_decode($name, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        return self::normalised(html_entity_decode($name, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+    }
+
+    /**
+     * name() for a name whose entities are already decoded: decoding again would turn
+     * "D&amp;apos;Angelo", once decoded, into "D'Angelo", other words than name() gives.
+     */
+    public static function normalised(string $name): string
+    {
         $name = mb_strtolower($name, 'UTF-8');
 
         if (class_exists(\Normalizer::class)) {

@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Luster\Addons\Wishlist;
 
+use Luster\Addons\Wishlist\Watcher\WishlistWatchRepo;
 use Luster\Core\Database;
 use Luster\Repositories\ImportRecordRepo;
 
@@ -329,12 +330,16 @@ final class WishlistRepo
     /**
      * Deletes a wishlist entry by primary key. Its import records go with it, so a
      * new entry given the same ID can't be taken for an imported one; a delete that
-     * fails keeps them.
+     * fails keeps them. So do its Wishlist Watcher matches and names, in the same
+     * transaction, so a new wish given the same ID never inherits them.
      */
     public function delete(int $id): void
     {
-        $this->importRecords()->deleteWithRecords(ImportRecordRepo::WISHLIST, [$id],
-            fn(): bool => $this->db->prepare('DELETE FROM lstr_wishlist WHERE id = :id')->execute(['id' => $id]));
+        $this->importRecords()->deleteWithRecords(ImportRecordRepo::WISHLIST, [$id], function () use ($id): bool {
+            (new WishlistWatchRepo($this->db))->deleteForWish($id);
+
+            return $this->db->prepare('DELETE FROM lstr_wishlist WHERE id = :id')->execute(['id' => $id]);
+        });
     }
 
     /** Changes the type of a single entry without touching other fields. */
