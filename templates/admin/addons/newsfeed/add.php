@@ -124,7 +124,7 @@ $backLabel  = trim((string) ($back_label ?? $ctxDisplay)) ?: 'Collective';
         <div class="field-row">
           <label class="field-label">Posted by</label>
           <div>
-            <span class="field-value"><?= View::e($is_edit ? $update->author : $author) ?></span>
+            <span class="field-value"><?= View::e($author ?? ($is_edit ? $update->author : '')) ?></span>
             <p class="form-hint">The admin account posting this entry. Not displayed publicly &mdash; stored for record-keeping only.</p>
           </div>
         </div>

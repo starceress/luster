@@ -44,6 +44,9 @@ final class PublicCategoryPresenter
      * Renders the category navigator for the owned listings embed.
      *
      * @param array<int, array{id: int, name: string, slug: string, source: string, parent_id: int|null, parent_name: string|null, listing_count: int}> $categories
+     * @param ?int $dropdownAllCount How many listings the dropdown's "All" choice shows: this page's own
+     *                              status (current, past...), not $totalCount, which counts every status for
+     *                              the browse index's "All Listings" link. Null shows no count.
      * @return array{html: string, show_listings: bool}
      */
     public static function renderOwned(
@@ -67,6 +70,7 @@ final class PublicCategoryPresenter
         bool   $showAdoptedOut  = false,
         int    $pastCount       = 0,
         bool   $showPast        = true,
+        ?int   $dropdownAllCount = null,
     ): array {
         $e = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 
@@ -103,7 +107,7 @@ final class PublicCategoryPresenter
         // Per-category page: compact switcher (only when viewing a real category, not a pseudo-view)
         if ($currentId > 0) {
             $html = $showCatSwitcher
-                ? self::renderOwnedDropdown($categories, $currentId, $formAction, $e, $view, $pseudoEntries)
+                ? self::renderOwnedDropdown($categories, $currentId, $formAction, $e, $view, $pseudoEntries, $dropdownAllCount ?? 0)
                 : '';
             return ['html' => $html, 'show_listings' => true];
         }
@@ -111,7 +115,7 @@ final class PublicCategoryPresenter
         // Overview (no category selected): list or dropdown
         $html = $showList
             ? self::renderOwnedList($categories, $currentId, $formAction, $e, $view, $pseudoEntries)
-            : self::renderOwnedDropdown($categories, $currentId, $formAction, $e, $view, $pseudoEntries);
+            : self::renderOwnedDropdown($categories, $currentId, $formAction, $e, $view, $pseudoEntries, $dropdownAllCount ?? 0);
 
         return ['html' => $html, 'show_listings' => true];
     }
@@ -347,6 +351,7 @@ final class PublicCategoryPresenter
         callable $e,
         string   $view = '',
         array    $pseudoEntries = [],
+        int      $totalCount = 0,
     ): string {
         // Separate top-level and children for optgroup rendering
         $topLevel = [];
@@ -363,7 +368,7 @@ final class PublicCategoryPresenter
         $html .= self::dropdownFormOpen($formAction, $e);
         $html .= '<label class="fl-label" for="fl-owned-cat">Category:</label> ';
         $html .= '<select class="fl-select" id="fl-owned-cat" name="cat">';
-        $html .= '<option value="0"' . ($currentId === 0 && $view === '' ? ' selected' : '') . '>All</option>';
+        $html .= '<option value="0"' . ($currentId === 0 && $view === '' ? ' selected' : '') . '>All' . ($totalCount > 0 ? ' (' . $totalCount . ')' : '') . '</option>';
 
         foreach ($pseudoEntries as $entry) {
             $html .= '<option value="' . $e($entry['value']) . '"' . ($entry['active'] ? ' selected' : '') . '>';
@@ -377,18 +382,23 @@ final class PublicCategoryPresenter
         $isSel = static function (array $c, int $currentId): string {
             return $currentId === (int) $c['id'] ? ' selected' : '';
         };
+        // How many listings each one has, as the Joined dropdown shows. A parent's count
+        // takes in its subcategories' listings (ListingRepo::getCategoryList()).
+        $count = static function (array $c): string {
+            return ' (' . (int) ($c['listing_count'] ?? 0) . ')';
+        };
 
         foreach ($topLevel as $cat) {
             $kids = $children[(int) $cat['id']] ?? [];
             if (!empty($kids)) {
                 $html .= '<optgroup label="' . $e($cat['name']) . '">';
-                $html .= '<option value="' . $e($optVal($cat)) . '"' . $isSel($cat, $currentId) . '>' . $e($cat['name']) . ' (all)</option>';
+                $html .= '<option value="' . $e($optVal($cat)) . '"' . $isSel($cat, $currentId) . '>All ' . $e($cat['name']) . $count($cat) . '</option>';
                 foreach ($kids as $child) {
-                    $html .= '<option value="' . $e($optVal($child)) . '"' . $isSel($child, $currentId) . '>' . $e($child['name']) . '</option>';
+                    $html .= '<option value="' . $e($optVal($child)) . '"' . $isSel($child, $currentId) . '>' . $e($child['name']) . $count($child) . '</option>';
                 }
                 $html .= '</optgroup>';
             } else {
-                $html .= '<option value="' . $e($optVal($cat)) . '"' . $isSel($cat, $currentId) . '>' . $e($cat['name']) . '</option>';
+                $html .= '<option value="' . $e($optVal($cat)) . '"' . $isSel($cat, $currentId) . '>' . $e($cat['name']) . $count($cat) . '</option>';
             }
         }
 
@@ -396,7 +406,7 @@ final class PublicCategoryPresenter
         foreach ($children as $parentId => $kids) {
             if (!isset(array_column($topLevel, 'id', 'id')[$parentId])) {
                 foreach ($kids as $child) {
-                    $html .= '<option value="' . $e($optVal($child)) . '"' . $isSel($child, $currentId) . '>' . $e($child['name']) . '</option>';
+                    $html .= '<option value="' . $e($optVal($child)) . '"' . $isSel($child, $currentId) . '>' . $e($child['name']) . $count($child) . '</option>';
                 }
             }
         }
@@ -471,7 +481,7 @@ final class PublicCategoryPresenter
         // Per-category page: compact switcher (only when not in a pseudo-view)
         if ($picked && $view === '') {
             $html = $showCatSwitcher
-                ? self::renderJoinedDropdown($categories, $categoryByIds ?? $currentCategory, $formAction, $e, $totalCount, $pseudoEntries, $view, $categoryByIds !== null)
+                ? self::renderJoinedDropdown($categories, $categoryByIds ?? $currentCategory, $formAction, $e, $totalCount, $pseudoEntries, $view, $categoryByIds !== null, $counts)
                 : '';
             return ['html' => $html, 'show_listings' => true];
         }
@@ -479,7 +489,7 @@ final class PublicCategoryPresenter
         // Overview (no category selected) or pseudo-view active
         $html = $showList
             ? self::renderJoinedList($categories, $currentCategory, $formAction, $e, $totalCount, $pseudoEntries, $view)
-            : self::renderJoinedDropdown($categories, $currentCategory, $formAction, $e, $totalCount, $pseudoEntries, $view);
+            : self::renderJoinedDropdown($categories, $currentCategory, $formAction, $e, $totalCount, $pseudoEntries, $view, false, $counts);
 
         return ['html' => $html, 'show_listings' => true];
     }
@@ -580,6 +590,7 @@ final class PublicCategoryPresenter
         array    $pseudoEntries = [],
         string   $view = '',
         bool     $nameOnly = false,
+        array    $counts = [],
     ): string {
         $html  = '<div class="fl-category-nav">';
         $html .= self::dropdownFormOpen($formAction, $e);
@@ -606,7 +617,7 @@ final class PublicCategoryPresenter
 
         foreach ($categories as $catName) {
             $sel   = $currentCategory === $catName ? ' selected' : '';
-            $html .= '<option value="' . $e($catName) . '"' . $sel . '>' . $e($catName) . '</option>';
+            $html .= '<option value="' . $e($catName) . '"' . $sel . '>' . $e($catName) . ' (' . (int) ($counts[$catName] ?? 0) . ')</option>';
         }
 
         $html .= '</select>';

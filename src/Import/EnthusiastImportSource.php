@@ -3010,7 +3010,7 @@ final class EnthusiastImportSource implements ImportSourceInterface, WritesMembe
                 // A new member: every built-in this table has.
                 $insert = ['email' => $email] + self::onlyColumns([
                     'name'      => trim((string) ($row['name']      ?? '')),
-                    'country'   => trim((string) ($row['country']   ?? '')),
+                    'country'   => \Luster\Core\Countries::canonical(trim((string) ($row['country']   ?? ''))),
                     'url'       => trim((string) ($row['url']       ?? '')),
                     'pending'   => self::memberPending($row),
                     'password'  => (string)      ($row['password']  ?? ''),
@@ -3027,7 +3027,7 @@ final class EnthusiastImportSource implements ImportSourceInterface, WritesMembe
                 if ($options->conflictStrategy !== 'skip') {
                     $core = [
                         'name'     => trim((string) ($row['name']     ?? '')),
-                        'country'  => trim((string) ($row['country']  ?? '')),
+                        'country'  => \Luster\Core\Countries::canonical(trim((string) ($row['country']  ?? ''))),
                         'url'      => trim((string) ($row['url']      ?? '')),
                         'pending'  => self::memberPending($row),
                         'password' => (string)      ($row['password'] ?? ''),

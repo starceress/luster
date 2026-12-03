@@ -22,6 +22,30 @@ namespace Luster\Core;
 final class Countries
 {
     /**
+     * The parts of the United Kingdom that Enthusiast's country list had on their own
+     * (it had no "United Kingdom"). Luster's list has only "United Kingdom", so these
+     * are saved as that: imports change them as they copy members (canonical()), and
+     * Migration 121 changed the ones already saved.
+     */
+    public const UK_PARTS = ['England', 'Scotland', 'Wales', 'Northern Ireland'];
+
+    /**
+     * $country as Luster saves it: one of UK_PARTS, in any capitals and with any
+     * spacing, becomes "United Kingdom". Anything else comes back as it was given.
+     */
+    public static function canonical(string $country): string
+    {
+        $key = strtolower((string) preg_replace('/\s+/', ' ', trim($country)));
+        foreach (self::UK_PARTS as $part) {
+            if ($key === strtolower($part)) {
+                return 'United Kingdom';
+            }
+        }
+
+        return $country;
+    }
+
+    /**
      * Returns an alphabetically sorted list of country names.
      *
      * @return string[]

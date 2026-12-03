@@ -5464,7 +5464,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         $data = [
             'email'     => $email,
             'name'      => (string) ($mem['name']    ?? ''),
-            'country'   => (string) ($mem['country'] ?? ''),
+            'country'   => \Luster\Core\Countries::canonical((string) ($mem['country'] ?? '')),
             'url'       => (string) ($mem['url']     ?? ''),
             'password'  => (string) ($mem['password_hash'] ?? ''),
             // Fanatically has no such setting, so nobody agreed to show it.

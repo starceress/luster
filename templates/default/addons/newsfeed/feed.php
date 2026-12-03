@@ -39,7 +39,9 @@ if (isset($newsfeed_template_html) && $newsfeed_template_html !== null) {
   <h3 class="fl-newsfeed-title"><?= View::e($u->title) ?></h3>
   <div class="fl-newsfeed-meta">
     <span class="fl-newsfeed-date"><b>Date Posted:</b> <time datetime="<?= View::e(substr($u->postedAt, 0, 10)) ?>"><?= View::e(date('F j, Y', strtotime($u->postedAt))) ?></time></span>
-    <?php if ($owner_name !== ''): ?> by <span class="fl-newsfeed-author"><?= View::e($owner_name) ?></span><?php endif; ?><br>
+    <?php // The post's author as NewsfeedAuthor shows it; a post with none shows the Owner Name, as it always did. ?>
+    <?php $_author = (string) (($authors ?? [])[$u->id] ?? ''); if ($_author === '') { $_author = $owner_name; } ?>
+    <?php if ($_author !== ''): ?> by <span class="fl-newsfeed-author"><?= View::e($_author) ?></span><?php endif; ?><br>
     <?php if ($show_cats && !empty($u->categories())): ?>
       <b>Categories:</b> <span class="fl-newsfeed-categories">
         <?php foreach ($u->categories() as $_ci => $_cat): ?>

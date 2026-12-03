@@ -378,7 +378,7 @@ final class MemberFileImport
         $values = [
             'email'    => $email,
             'name'     => $text('name'),
-            'country'  => $text('country'),
+            'country'  => \Luster\Core\Countries::canonical($text('country')),
             'url'      => $text('url'),
             // Copied as it is: an old MD5 password still signs in and is rehashed then.
             'password' => isset($columns['password']) ? (string) ($row[$columns['password']] ?? '') : '',

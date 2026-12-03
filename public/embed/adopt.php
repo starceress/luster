@@ -143,7 +143,7 @@ if ($_lusterAdoptable === []) {
     // submittable form here would only ever fail server-side validation.
     // Show the informational message on its own instead of a broken form
     // (no fields, no submit button).
-    $_lusterFormHtml = '<p>No listings are currently available for adoption.</p>';
+    $_lusterFormHtml = '<p class="fl-empty">No listings are currently available for adoption.</p>';
 } else {
     // This form's own entry (FormGuard): the time check, and its question's answer.
     // Always the collective's (scope 0), whichever listing the fan picks.

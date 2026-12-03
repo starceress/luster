@@ -17,6 +17,7 @@ use DateTimeImmutable;
 use DateTimeZone;
 use Luster\Core\Application;
 use Luster\Core\Config;
+use Luster\Core\Countries;
 use Luster\Core\Database;
 use Luster\Core\Mailer;
 use Luster\Core\Validator;
@@ -262,6 +263,12 @@ final class QueuedUpdateApplier
             $stage        = self::STAGE_CHECKS;
 
             $changes = self::allowedChanges($pending->changes, array_keys($widths), $fieldColumns);
+            // A country queued as England, Scotland, Wales or Northern Ireland (from an
+            // import, or from before Migration 121) is saved as United Kingdom, like every
+            // other country Luster saves now. The request itself stays as it came in.
+            if (isset($changes['country'])) {
+                $changes['country'] = Countries::canonical((string) $changes['country']);
+            }
             $changes = self::withoutUnchanged($changes, $before);
             if ($changes === []) {
                 return $this->removeRequest($id, self::result('nothing', $base));

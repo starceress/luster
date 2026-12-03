@@ -82,6 +82,14 @@ if ($_lusterCategoryIds !== []) {
     $_lusterCategory   = '';
 }
 
+// Dropdown View shows every listing until a category is picked: a visit with
+// nothing chosen is ?cat=all, with "All Listings" picked in the dropdown. List View
+// (browse mode) keeps its category index. Older snippets that set $luster_category
+// to 'all' or $luster_show_all_by_default get the same page.
+if (!$_lusterBrowseByCat && $_lusterCategory === '' && $_lusterPseudoView === '' && $_lusterCategoryIds === []) {
+    $_lusterCategory = 'all';
+}
+
 // ---------------------------------------------------------------------------
 // 3. Load listings and categories
 // ---------------------------------------------------------------------------

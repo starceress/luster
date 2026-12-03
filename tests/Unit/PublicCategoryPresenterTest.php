@@ -470,7 +470,7 @@ final class PublicCategoryPresenterTest extends TestCase
             ['Anime', 'all'], [], 5, '', '/joined', showList: true, browseMode: false, categoryByIds: 'all',
         );
 
-        self::assertStringContainsString('<option value="all" selected>all</option>', $result['html'], 'The category called all');
+        self::assertMatchesRegularExpression('~<option value="all" selected>all \(\d+\)</option>~', $result['html'], 'The category called all, with its count');
         self::assertStringNotContainsString('<option value="all" selected>All Listings', $result['html']);
         self::assertStringNotContainsString('disabled selected', $result['html']);
 

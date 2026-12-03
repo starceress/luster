@@ -35,6 +35,8 @@ $_renderItem = static function ($fl) use ($uploads_url): void {
 <?php endif; ?>
 
 <?php if ($current_category === 'all' && !empty($categories)): ?>
+  <?php /* Dropdown View already has the category dropdown above (category_html), so this one is only for List View, which shows a Back link there instead. */ ?>
+  <?php if ($browse_by_category ?? false): ?>
   <form method="GET" action="<?= View::e($form_action) ?>" class="fl-category-nav fl-category-dropdown"><?= $form_fields ?? '' ?>
     <label class="fl-label" for="fl-joined-cat"><b>Choose Category:</b></label>
     <select class="fl-select" id="fl-joined-cat" name="cat">
@@ -45,6 +47,7 @@ $_renderItem = static function ($fl) use ($uploads_url): void {
     </select>
     <noscript><button type="submit" class="fl-btn">Go</button></noscript>
   </form>
+  <?php endif; ?>
   <h2 class="fl-cat-heading">All Listings (<?= (int) $total_count ?>)</h2>
 <?php endif; ?>
 

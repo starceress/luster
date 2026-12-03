@@ -396,6 +396,28 @@ final class FanaticallyImportCountsTest extends TestCase
         self::assertContains("1 request(s) were already approved or rejected in Luster, so they weren't queued again.", $row['warnings']);
     }
 
+    /**
+     * A queued country is kept as Fanatically had it ("Wales"), so a request handled before
+     * Migration 121 still matches its saved fingerprint and isn't queued again; it only
+     * becomes United Kingdom when it's applied (QueuedUpdateApplier).
+     */
+    public function testAQueuedCountryIsKeptAsItCameSoAHandledRequestStaysHandled(): void
+    {
+        $src = $this->site();
+        $this->addSourceListing($src, 1, 'Moon', self::MOON);
+        $this->addSourceMember($src, 1, 'a@fans.test', true, null, json_encode(['name' => 'Aye', 'country' => 'Wales']));
+        $tgt  = $this->luster();
+        $more = ['import_listings' => '1', 'import_members' => '1'];
+
+        $this->import($src, $tgt, 'skip', $more);
+        $queued = json_decode((string) $tgt->query('SELECT changes FROM lstr_pending_updates')->fetchColumn(), true);
+        self::assertSame('Wales', $queued['country'] ?? null);
+
+        $tgt->exec('DELETE FROM lstr_pending_updates'); // handled in Luster
+        $row = $this->resultRow($this->import($src, $tgt, 'skip', $more), 'Pending Member Updates');
+        self::assertSame([0, 0, 1, 0], self::four($row));
+    }
+
     // ------------------------------------------------------------------
     // The report and the results page
     // ------------------------------------------------------------------

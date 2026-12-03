@@ -291,6 +291,28 @@ final class MemberFileImportTest extends TestCase
         self::assertSame([1, 0, null, 'Happy'], [(int) $members[0]['showemail'], (int) $members[0]['showurl'], $members[0]['added'], $members[0]['additional_mood']]);
     }
 
+    /** Enthusiast listed England, Scotland, Wales and Northern Ireland, and no United Kingdom: they come in as United Kingdom. */
+    public function testThePartsOfTheUnitedKingdomComeInAsUnitedKingdom(): void
+    {
+        [$db, $config, $import] = $this->make('enth_', self::ENTH_TABLE);
+
+        $file     = ['email', 'name', 'country'];
+        $detected = MemberFileImport::detect($file);
+        $rows     = [
+            ['email' => 'a@example.com', 'name' => 'A', 'country' => 'England'],
+            ['email' => 'b@example.com', 'name' => 'B', 'country' => 'northern ireland'],
+            ['email' => 'c@example.com', 'name' => 'C', 'country' => 'Peru'],
+            ['email' => 'd@example.com', 'name' => 'D', 'country' => 'New England'],
+        ];
+
+        $import->run($this->listing('fl_moon_'), $detected, $this->plan($db, $config, 'enth_', 'fl_moon_', $detected, $file), $rows);
+
+        self::assertSame(
+            ['United Kingdom', 'United Kingdom', 'Peru', 'New England'],
+            $db->pdo()->query('SELECT country FROM fl_moon_members ORDER BY email')->fetchAll(\PDO::FETCH_COLUMN),
+        );
+    }
+
     /** Listing Admin's URL, join date and email choice used to be looked for under the wrong names. */
     public function testAListingAdminFileBringsItsUrlDateAndEmailChoice(): void
     {

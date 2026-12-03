@@ -1255,7 +1255,7 @@ final class ListingAdminImportSource implements ImportSourceInterface, WritesMem
                 $insert = [
                     'email'     => $email,
                     'name'      => trim((string) ($row['mName'] ?? '')),
-                    'country'   => trim((string) ($row['mCountry'] ?? '')),
+                    'country'   => \Luster\Core\Countries::canonical(trim((string) ($row['mCountry'] ?? ''))),
                     'url'       => trim((string) ($row['mURL'] ?? '')),
                     'pending'   => (int) ($row['mPending'] ?? 0),
                     'password'  => (string) ($row['mPassword'] ?? ''),

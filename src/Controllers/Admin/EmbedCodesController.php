@@ -290,7 +290,6 @@ final class EmbedCodesController
             $panels = [
                 ['label' => 'List View',     'html' => $runJoined(['luster_browse_by_category' => true])],
                 ['label' => 'Dropdown View', 'html' => $runJoined([])],
-                ['label' => 'Show All',      'html' => $runJoined(['luster_category' => 'all'])],
             ];
             return Response::html($this->previewWrap($this->previewTabbedPanels($panels), $appUrl));
         }

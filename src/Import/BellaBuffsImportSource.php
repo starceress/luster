@@ -404,7 +404,7 @@ final class BellaBuffsImportSource implements ImportSourceInterface, WritesMembe
                 'email'     => $m['email'],
                 'name'      => $m['name'],
                 'url'       => $m['url'],
-                'country'   => $m['country'],
+                'country'   => \Luster\Core\Countries::canonical((string) $m['country']),
                 'pending'   => $pending,
                 'password'  => '',
                 'showemail' => $m['dispemail'] === 'yes' ? 1 : 0,

@@ -593,8 +593,7 @@ $epSafe = View::e($ep);
                         <table class="data-table">
                           <thead><tr><th class="actions-col">Setting</th><th>What it does</th></tr></thead>
                           <tbody>
-                            <tr><td class="actions-col"><code>$luster_category</code></td><td>Choose what joined listings to show. Leave it blank to let visitors choose a category. Use <code>'all'</code> to show everything grouped by category. Or type one category name to show only that category.</td></tr>
-                            <tr><td class="actions-col"><code>$luster_show_all_by_default</code></td><td>Set this to <code>true</code> if you want all joined listings to show right away, while still letting visitors choose a category.</td></tr>
+                            <tr><td class="actions-col"><code>$luster_category</code></td><td>Choose what joined listings to show first. Leave it blank to show everything, grouped by category, with a dropdown to pick one. Or type one category name to start on that category.</td></tr>
                             <tr><td class="actions-col"><code>$luster_browse_by_category</code></td><td>Set this to <code>true</code> if you want visitors to choose a category first, then see the joined listings in that category.</td></tr>
                           </tbody>
                         </table>

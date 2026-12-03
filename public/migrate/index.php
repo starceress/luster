@@ -3966,6 +3966,83 @@ try {
     $errors[] = 'Migration 120 &mdash; ' . htmlspecialchars($e->getMessage(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
 
+// --- Migration 121: members from England, Scotland, Wales or Northern Ireland are in the United Kingdom.
+// Enthusiast's country list had those four and no "United Kingdom"; Luster's has only
+// "United Kingdom". So an imported fan showed as England on the member list while the
+// join and update forms said United Kingdom (Star's choice, Dec 2: all four, in the
+// saved data). Every listing's member table gets its country column changed, nothing
+// else; the importers change them as they copy members from now on
+// (Countries::canonical()). A listing with no member table, or a table with no country
+// column, is skipped. A table that can't be changed is named, and the migration stays
+// to do, so the next run tries again. Safe to run again: once changed, nothing matches.
+try {
+    $ukParts      = ['England', 'Scotland', 'Wales', 'Northern Ireland'];
+    $ownedLayout  = (string) ($config['enth_table_prefix'] ?? '') === '';
+    $registry     = $ownedLayout ? 'owned' : 'enth_fanlistings';
+    $memberTables = [];
+
+    $hasRegistry = (int) $pdo->query(
+        "SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '{$registry}'"
+    )->fetchColumn() > 0;
+    if ($hasRegistry) {
+        $names = $pdo->query($ownedLayout
+            ? "SELECT DISTINCT `dbtable` FROM `owned` WHERE `dbtable` IS NOT NULL AND `dbtable` <> ''"
+            : "SELECT DISTINCT `dbprefix` FROM `enth_fanlistings` WHERE `dbprefix` IS NOT NULL AND `dbprefix` <> ''"
+        )->fetchAll(PDO::FETCH_COLUMN);
+        foreach ($names as $name) {
+            $table = $ownedLayout ? (string) $name : (string) $name . 'members';
+            // Only a plain table name ever goes into the SQL text, never anything else.
+            if (preg_match('/^[a-zA-Z0-9_]+$/', $table) === 1) {
+                $memberTables[$table] = true;
+            }
+        }
+    }
+
+    // The country column and how many characters it holds (NULL for TEXT types).
+    $countryColumn = $pdo->prepare(
+        "SELECT CHARACTER_MAXIMUM_LENGTH FROM INFORMATION_SCHEMA.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :t AND COLUMN_NAME = 'country'"
+    );
+    $placeholders = implode(', ', array_fill(0, count($ukParts), '?'));
+    $changedRows  = 0;
+    $notChanged   = [];
+    $tooShort     = [];
+    foreach (array_keys($memberTables) as $table) {
+        $countryColumn->execute(['t' => $table]);
+        $maxLength = $countryColumn->fetchColumn();
+        if ($maxLength === false) {
+            continue; // no such table, or no country column
+        }
+        // A server that isn't strict would cut "United Kingdom" short to fit.
+        if ($maxLength !== null && (int) $maxLength < strlen('United Kingdom')) {
+            $tooShort[] = $table;
+            continue;
+        }
+        try {
+            $update = $pdo->prepare("UPDATE `{$table}` SET `country` = 'United Kingdom' WHERE `country` IN ({$placeholders})");
+            $update->execute($ukParts);
+            $changedRows += $update->rowCount();
+        } catch (PDOException $e) {
+            $notChanged[] = $table . ' (' . $e->getMessage() . ')';
+        }
+    }
+
+    if ($notChanged !== []) {
+        $errors[] = 'Migration 121 &mdash; couldn\'t change the countries in '
+            . htmlspecialchars(implode('; ', $notChanged), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')
+            . '. Run the migrations again to retry.';
+    } elseif (!(int) $pdo->query('SELECT COUNT(*) FROM `lstr_migrations` WHERE migration_number = 121')->fetchColumn()) {
+        $pdo->exec('INSERT IGNORE INTO `lstr_migrations` (migration_number) VALUES (121)');
+        $done[] = "Migration 121: {$changedRows} member(s) from England, Scotland, Wales or Northern Ireland now say United Kingdom."
+            . ($tooShort !== []
+                ? ' Left as they were, because their country column is too short for it: '
+                    . htmlspecialchars(implode(', ', $tooShort), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '.'
+                : '');
+    }
+} catch (PDOException $e) {
+    $errors[] = 'Migration 121 &mdash; ' . htmlspecialchars($e->getMessage(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+}
+
 // Build results HTML
 
 echo mig_page('Migration Results', 'Migration Results', 'All migrations have been processed.', mig_render_results($done, $errors), false, $migSelectedSkin);

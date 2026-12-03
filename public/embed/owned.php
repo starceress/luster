@@ -186,6 +186,14 @@ $_lusterRequestUri = (string) ($_SERVER['REQUEST_URI'] ?? '');
 $_lusterFormAction = HostPageUrl::to($_lusterRequestUri, ['cat']);
 [$_lusterFormPath, $_lusterFormFields] = HostPageUrl::forForm($_lusterRequestUri, ['cat']);
 
+// The dropdown's "All" choice shows this page's own status pool ($luster_status, e.g.
+// current or past), so that's what it counts, not the site-wide total. When the page
+// is already showing that pool (no category, no pending/upcoming view), its listings
+// are the count; otherwise the pool is read once more.
+$_lusterDropdownAllCount = ($_lusterCatId === 0 && $_lusterContentStatus === $_lusterStatus)
+    ? count($_lusterListings)
+    : count($_lusterListingRepo->getFiltered($_lusterStatus, null, $_lusterExcludePending, $_lusterSortBy, $_lusterOrder));
+
 // ---------------------------------------------------------------------------
 // 3c. Build the category navigator HTML via PublicCategoryPresenter
 // ---------------------------------------------------------------------------
@@ -211,6 +219,7 @@ $_lusterPresenterResult = PublicCategoryPresenter::renderOwned(
     $_lusterShowAdoptedOutPseudo,
     $_lusterPastCount,
     $_lusterShowPastPseudo,
+    $_lusterDropdownAllCount,
 );
 
 $_lusterCategoryHtml  = $_lusterPresenterResult['html'];

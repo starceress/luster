@@ -13,9 +13,11 @@
 
 declare(strict_types=1);
 
+use Luster\Addons\Newsfeed\NewsfeedAuthor;
 use Luster\Addons\Newsfeed\NewsfeedRepo;
 use Luster\Core\Pagination;
 use Luster\Core\TemplateEngine;
+use Luster\Repositories\AdminUserRepo;
 use Luster\Repositories\ListingRepo;
 use Luster\Repositories\ListingSettingsRepo;
 use Luster\Repositories\SiteSettingsRepo;
@@ -143,6 +145,22 @@ $_lusterUpdResolved         = ListingTemplateResolver::resolve(
 );
 $_lusterNewsfeedTemplate = $_lusterUpdResolved['should_render_template'] ? $_lusterUpdResolved['value'] : null;
 
+// A post saved under an admin's username shows that admin's display name
+// (NewsfeedAuthor), in a saved template and in the built-in layout alike. The
+// accounts are read once for the whole feed.
+$_lusterAdmins    = (static function () use ($_lusterApp): array {
+    try {
+        return (new AdminUserRepo($_lusterApp->getDatabase()))->getAll();
+    } catch (\Throwable) {
+        return [];
+    }
+})();
+$_lusterOwnerName = (string) $_lusterApp->getConfig()->get('owner_name', '');
+$_lusterAuthors   = [];
+foreach ($_lusterUpdates as $_lusterEntry) {
+    $_lusterAuthors[$_lusterEntry->id] = NewsfeedAuthor::shown((string) ($_lusterEntry->author ?? ''), $_lusterAdmins, $_lusterOwnerName);
+}
+
 if ($_lusterNewsfeedTemplate !== null) {
     $_lusterNewsfeedTemplate = str_replace('{site_name}', htmlspecialchars((string) $_lusterApp->getConfig()->get('site_name', 'Collective'), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'), $_lusterNewsfeedTemplate);
     // Apply listing context tokens to the template SHELL before loop rendering
@@ -169,20 +187,21 @@ if ($_lusterNewsfeedTemplate !== null) {
         $tplForLoop,
         'newsfeed_entry',
         $_lusterUpdates,
-        static function (string $inner, object $entry): string {
+        static function (string $inner, object $entry) use ($_lusterAdmins, $_lusterOwnerName): string {
+            $author = NewsfeedAuthor::shown((string) ($entry->author ?? ''), $_lusterAdmins, $_lusterOwnerName);
             return TemplateEngine::render(
                 $inner,
                 [
                     'newsfeed_title'      => $entry->title,
                     'newsfeed_date'       => date('F j, Y', strtotime($entry->postedAt)),
-                    'newsfeed_author'     => $entry->author ?? '',
+                    'newsfeed_author'     => $author,
                     'newsfeed_categories' => implode(', ', $entry->categories()),
                 ],
                 [
                     'newsfeed_body_html' => NewsfeedBodySanitizer::toDisplayHtml($entry->body),
                 ],
                 [
-                    'author'     => ($entry->author ?? '') !== '',
+                    'author'     => $author !== '',
                     'categories' => count($entry->categories()) > 0,
                 ],
             );
@@ -196,6 +215,7 @@ if ($_lusterNewsfeedTemplate !== null) {
 
 $_lusterHtml = $_lusterApp->getView()->renderFragment('addons/newsfeed/feed.php', [
     'updates'               => $_lusterUpdates,
+    'authors'               => $_lusterAuthors,
     'total'                 => $_lusterTotal,
     'page'                  => $_lusterPage,
     'pages'                 => $_lusterPages,

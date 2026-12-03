@@ -2192,8 +2192,6 @@ function lstrTodayIso() {
     }
     if (type === 'joined') {
       if (vals.display_mode === 'browse')     lines.push('$luster_browse_by_category = true;');
-      if (vals.display_mode === 'all')        lines.push('$luster_category           = ' + phpStr('all') + ';');
-      if (vals.show_all_by_default === 'true') lines.push('$luster_show_all_by_default = true;');
     }
     if (type === 'codes' || type === 'col-codes') {
       if (vals.per_page && vals.per_page !== '') lines.push('$luster_per_page = ' + (parseInt(vals.per_page, 10) || 20) + ';');
@@ -2351,8 +2349,7 @@ function lstrTodayIso() {
     },
     joined: {
       fields: [
-        { id: 'display_mode', label: 'Display', type: 'select', opts: [['browse','List View'],['','Dropdown View'],['all','Show All']], hint: 'Choose whether listings are organized by a category list, a category dropdown, or shown all at once' },
-        { id: 'show_all_by_default', label: 'Show All By Default', type: 'select', opts: [['','No'],['true','Yes']], hint: 'Listings are shown all at once and can be filtered through a category dropdown.', showIf: { field: 'display_mode', equals: '' } },
+        { id: 'display_mode', label: 'Display', type: 'select', opts: [['browse','List View'],['','Dropdown View']], hint: 'List View shows a list of categories to choose from first. Dropdown View shows every listing, with a category dropdown to narrow them down.' },
         { id: 'date_format', label: 'Date Format', type: 'select',
           opts: [['','Automatic'],['F j, Y','November 15, 2026'],['M j, Y','Nov 15, 2026'],['Y-m-d','2026-11-15']],
           hint: 'How listing dates appear.' },
@@ -2917,13 +2914,12 @@ function lstrTodayIso() {
 
       case 'joined': {
         var mode2 = vals.display_mode || '';
-        var showAllFirst2 = vals.show_all_by_default === 'true';
         var joinedDfMap = {'F j, Y':'November 15, 2026','M j, Y':'Nov 15, 2026','Y-m-d':'2026-11-15'};
         var joinedDfNote = vals.date_format && joinedDfMap[vals.date_format] ? '<div class="site-note">Dates: ' + joinedDfMap[vals.date_format] + '</div>' : '';
         var sampleRows2 = [['Sailor Moon','Anime'],['Pokémon','Games'],['Star Wars','Movies']].map(function (it) {
           return '<div class="site-row"><a class="site-link" href="#">' + it[0] + '</a><span class="site-flag">' + it[1] + '</span></div>';
         }).join('');
-        var catDropdown2 = '<select class="fld fld--select"><option>— Choose a category —</option><option>Anime (12)</option><option>Games (8)</option><option>Movies (5)</option></select>';
+        var catDropdown2 = '<select class="fld fld--select"><option>All Listings (25)</option><option>Anime (12)</option><option>Games (8)</option><option>Movies (5)</option></select>';
         var catList2 = '<ul style="margin:0 0 .25rem;padding-left:18px"><li><a class="site-link" href="#">Anime (12)</a></li><li><a class="site-link" href="#">Games (8)</a></li><li><a class="site-link" href="#">Movies (5)</a></li></ul>';
         var switcher2 = '<select class="fld fld--select" style="margin-bottom:.35rem"><option>Anime</option><option>Games</option><option>Movies</option></select>';
         if (mode2 === 'browse') {
@@ -2934,16 +2930,7 @@ function lstrTodayIso() {
             + switcher2
             + sampleRows2 + joinedDfNote;
         }
-        if (mode2 === 'all') {
-          return '<h4>Joined fanlistings</h4>' + sampleRows2 + joinedDfNote;
-        }
-        if (showAllFirst2) {
-          return '<h4>Joined fanlistings</h4>' + catDropdown2 + sampleRows2 + joinedDfNote;
-        }
-        return '<h4>Joined fanlistings</h4>'
-          + catDropdown2
-          + '<div class="site-note">Listings appear after a category is chosen.</div>'
-          + joinedDfNote;
+        return '<h4>Joined fanlistings</h4>' + catDropdown2 + sampleRows2 + joinedDfNote;
       }
 
       case 'cstats': {

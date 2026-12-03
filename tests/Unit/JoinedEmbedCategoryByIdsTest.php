@@ -95,7 +95,7 @@ final class JoinedEmbedCategoryByIdsTest extends TestCase
         [$html] = $this->draw([self::embed(['luster_category_ids' => [1, 2]])]);
 
         self::assertShowsAnime($html, 'The dropdown layout');
-        self::assertStringContainsString('<option value="Anime" selected>Anime</option>', $html);
+        self::assertMatchesRegularExpression('~<option value="Anime" selected>Anime \(\d+\)</option>~', $html, 'picked, with its count');
         self::assertStringNotContainsString('disabled selected', $html, 'No "Choose a category" placeholder');
         self::assertStringNotContainsString('<option value="all" selected', $html);
     }

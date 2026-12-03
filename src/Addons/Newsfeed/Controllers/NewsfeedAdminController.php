@@ -13,12 +13,14 @@ declare(strict_types=1);
 
 namespace Luster\Addons\Newsfeed\Controllers;
 
+use Luster\Addons\Newsfeed\NewsfeedAuthor;
 use Luster\Addons\Newsfeed\NewsfeedEntry;
 use Luster\Addons\Newsfeed\NewsfeedRepo;
 use Luster\Controllers\Admin\AdminController;
 use Luster\Core\Request;
 use Luster\Core\Response;
 use Luster\Repositories\ActivityRepo;
+use Luster\Repositories\AdminUserRepo;
 use Luster\Repositories\ListingLifecycleRepo;
 use Luster\Repositories\ListingRepo;
 use Luster\Repositories\SiteSettingsRepo;
@@ -345,6 +347,13 @@ final class NewsfeedAdminController extends AdminController
             'ctx_label'        => $contextLabel,
             'back_label'       => $contextLabel,
             'is_edit'          => true,
+            // As the public feed shows it: an older post saved under a username shows
+            // that admin's name (NewsfeedAuthor::shown()).
+            'author'           => NewsfeedAuthor::shown(
+                $entry->author,
+                (new AdminUserRepo($db))->getAll(),
+                (string) $config->get('owner_name', ''),
+            ),
             'error'            => $error,
         ], '', $breadcrumbs);
     }
@@ -523,7 +532,7 @@ final class NewsfeedAdminController extends AdminController
             'ctx_label'        => $contextLabel,
             'back_label'       => $contextLabel,
             'is_edit'          => false,
-            'author'           => (string) $session->get('lstr_admin_username', ''),
+            'author'           => $this->postAuthor(),
             'error'            => $error,
         ], '', [
             $this->crumb('News Feed', $this->adminUrl('/admin/newsfeed')),
@@ -545,7 +554,7 @@ final class NewsfeedAdminController extends AdminController
         $body     = trim((string) $request->post('body',      ''));
         $category = trim((string) $request->post('category',  ''));
         $postedAt = trim((string) $request->post('posted_at', ''));
-        $author   = (string) $session->get('lstr_admin_username', '');
+        $author   = $this->postAuthor();
 
         $errors = $this->validateFields($title, $body, $postedAt);
 
@@ -647,4 +656,18 @@ final class NewsfeedAdminController extends AdminController
         ];
     }
 
+    /**
+     * The name a new post goes under: the signed-in admin's display name, else the
+     * site's Owner Name, else their username (NewsfeedAuthor::forPoster()).
+     */
+    private function postAuthor(): string
+    {
+        $session = $this->app->getSession();
+
+        return NewsfeedAuthor::forPoster(
+            (string) $session->get('lstr_admin_display_name', ''),
+            (string) $this->app->getConfig()->get('owner_name', ''),
+            (string) $session->get('lstr_admin_username', ''),
+        );
+    }
 }
