@@ -8,6 +8,7 @@
  ExtendedStatsRepo; a listing whose members couldn't be counted shows a dash, never 0.
 */
 use Luster\Core\View;
+use Luster\Support\StatsChart;
 
 $b = rtrim(View::e($base_url), '/');
 
@@ -101,7 +102,27 @@ foreach ($listings['rows'] ?? [] as $row) {
     $first = $growth['first'];
     $last  = $growth['last'];
     $total = (int) $growth['baseline'];
+
+    // The two charts: what joined each month, and the total after it. One scale each.
+    $joinedPoints = [];
+    $totalPoints  = [];
+    $running      = $total;
+    foreach ($growth['months'] as $ym => $joined) {
+        $running       += (int) $joined;
+        $label          = $monthLabel((string) $ym) . ((string) $ym === $last ? ' (so far)' : '');
+        $joinedPoints[] = ['label' => $label, 'value' => (int) $joined];
+        $totalPoints[]  = ['label' => $label, 'value' => $running];
+    }
+    $monthTicks = StatsChart::monthTicks(array_map('strval', array_keys($growth['months'])));
+    $joinedVals = array_column($joinedPoints, 'value');
+    $span       = $monthLabel($first) . ' to ' . $monthLabel($last) . ' so far';
   ?>
+  <div class="card-body">
+    <div class="section-label">Joined each month</div>
+    <?= StatsChart::columns($joinedPoints, $monthTicks, 'Members who joined each month, ' . $span . ': from ' . number_format($joinedVals === [] ? 0 : min($joinedVals)) . ' to ' . number_format($joinedVals === [] ? 0 : max($joinedVals)) . ' a month.') ?>
+    <div class="section-label">Total members</div>
+    <?= StatsChart::line($totalPoints, $monthTicks, 'Total members after each month, ' . $span . ': ' . number_format($totalPoints[0]['value'] ?? 0) . ' after the first, ' . number_format($running) . ' now.') ?>
+  </div>
   <div class="table-wrap">
     <table class="data-table mem-table">
       <caption class="sr-only">Members who joined each month, <?= View::e($monthLabel($first)) ?> to <?= View::e($monthLabel($last)) ?> so far, and the total after each month</caption>
@@ -137,6 +158,19 @@ foreach ($listings['rows'] ?? [] as $row) {
     <div class="card-body"><p class="text-muted">No approved members yet.</p></div>
   <?php else: ?>
     <?php $share = static fn(int $n): string => $n > 0 && $n * 200 < $approved ? 'under 1%' : round($n / $approved * 100) . '%'; ?>
+    <?php
+      $countryRows = array_map(static fn(array $r): array => ['label' => (string) $r['country'], 'value' => (int) $r['count']], $countries['rows']);
+      if ((int) $countries['elsewhere'] > 0) {
+          $countryRows[] = ['label' => 'Everywhere else', 'value' => (int) $countries['elsewhere']];
+      }
+      if ((int) $countries['none'] > 0) {
+          $countryRows[] = ['label' => 'No country given', 'value' => (int) $countries['none']];
+      }
+      $topCountry = $countries['rows'][0] ?? null;
+    ?>
+    <div class="card-body">
+      <?= StatsChart::rows($countryRows, 'Approved members by country, most first' . ($topCountry !== null ? ': ' . $topCountry['country'] . ' has the most, ' . number_format((int) $topCountry['count']) . ' of ' . number_format($approved) . '.' : '.')) ?>
+    </div>
     <div class="table-wrap">
       <table class="data-table mem-table">
         <caption class="sr-only">Approved members by country, most first</caption>
@@ -173,6 +207,21 @@ foreach ($listings['rows'] ?? [] as $row) {
 <!-- ──── LISTINGS ────────────────────────────────────────────────────── -->
 <div class="card">
   <div class="card-head"><?= View::icon('star') ?> Listings</div>
+  <?php
+    $listingBars = [];
+    foreach ($listings['rows'] as $row) {
+        if ($row['approved'] !== null) {
+            $listingBars[] = ['label' => $nameOf((int) $row['id']), 'value' => (int) $row['approved']];
+        }
+    }
+    usort($listingBars, static fn(array $a, array $b): int => [$b['value'], $a['label']] <=> [$a['value'], $b['label']]);
+  ?>
+  <?php if ($listingBars !== []): ?>
+    <div class="card-body">
+      <div class="section-label">Members per listing</div>
+      <?= StatsChart::rows($listingBars, 'Approved members per listing, most first: ' . $listingBars[0]['label'] . ' has the most, ' . number_format($listingBars[0]['value']) . '.') ?>
+    </div>
+  <?php endif; ?>
   <div class="table-wrap">
     <table class="data-table mem-table">
       <caption class="sr-only">Each listing: its status, network, approved and pending members, how many countries they're from, and the newest member's join date</caption>

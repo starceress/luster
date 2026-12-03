@@ -2024,6 +2024,50 @@ details.chevron:not([open]) > summary { border-bottom: none; border-radius: calc
 
 .lc-prog-label { min-width: 4.5rem; }
 
+/* ---- STATISTICS CHARTS -------------------------------- */
+
+.stats-chart { display: flex; align-items: flex-start; margin-bottom: 1.25rem; }
+
+.stats-chart-axis { flex: none; overflow: visible; }
+
+.stats-chart-plot { flex: 1 1 auto; min-width: 0; overflow: visible; }
+
+.stats-chart text { font-family: inherit; font-size: 12px; }
+
+.stats-chart-tick { fill: var(--text-muted); }
+
+.stats-chart--rows { display: block; }
+
+.stats-chart-row { padding: .25rem .375rem; border-radius: 4px; }
+
+.stats-chart-row:hover { background: var(--bg-subtle); }
+
+.stats-chart-label { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--text); }
+
+.stats-chart-row-line { display: flex; align-items: center; gap: .5rem; }
+
+.stats-chart-track { flex: 1 1 auto; min-width: 0; }
+
+.stats-chart-value { flex: none; width: 7ch; text-align: right; font-variant-numeric: tabular-nums; font-size: 12px; color: var(--text-muted); }
+
+.stats-chart-grid { stroke: var(--border); stroke-width: 1; }
+
+.stats-chart-grid--base { stroke: var(--text-muted); }
+
+.stats-chart-bar { fill: var(--accent); }
+
+.stats-chart-line { stroke: var(--accent); stroke-width: 2; stroke-linecap: round; }
+
+.stats-chart-dot { fill: var(--accent); stroke: var(--bg-card); stroke-width: 2; }
+
+.stats-chart-hit { fill: transparent; }
+
+.stats-chart-mark:hover .stats-chart-hit { fill: var(--bg-subtle); }
+
+@media (max-width: 600px) {
+.stats-chart-tick--alt { display: none; }
+}
+
 /* ---- SCROLL TO TOP ------------------------------------ */
 
 .scroll-to-top { position: fixed; bottom: 2rem; right: 2rem; z-index: 900; width: 40px; height: 40px; border-radius: 50%; border: 1px solid rgb(from var(--preview) r g b / .25); background: rgb(from var(--preview) r g b / .08); color: var(--text-dim); cursor: pointer; display: flex; align-items: center; justify-content: center; opacity: 0; visibility: hidden; transition: opacity .3s, visibility .3s, background .2s, color .2s; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }

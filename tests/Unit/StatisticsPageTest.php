@@ -385,6 +385,40 @@ final class StatisticsPageTest extends TestCase
         self::assertStringNotContainsString('<caption', $html);
     }
 
+    /**
+     * Unit E3: each card has its chart (Growth has two, joined and total, each on its
+     * own scale), described in a sentence, and still every table.
+     *
+     * @runInSeparateProcess
+     */
+    public function testEveryCardHasItsChartsAndStillItsTables(): void
+    {
+        $this->fixture();
+        $this->listing('moon', 'Moon');
+        $this->listing('sun', 'Sun');
+        $this->listing('gone', 'Gone', table: false);
+        $this->member('moon', self::lastMonth(), 'France');
+        $this->member('moon', self::thisMonth(), 'France');
+        $this->member('sun', self::thisMonth(), 'Chile');
+
+        $html = $this->page();
+
+        preg_match_all('# role="img" aria-label="([^"]*)"#', $html, $charts);
+        self::assertCount(4, $charts[1]);
+        self::assertStringStartsWith('Members who joined each month, ', $charts[1][0]);
+        self::assertStringEndsWith(': from 0 to 2 a month.', $charts[1][0]);
+        self::assertStringStartsWith('Total members after each month, ', html_entity_decode($charts[1][1]));
+        self::assertStringEndsWith(' 3 now.', $charts[1][1]);
+        self::assertSame('Approved members by country, most first: France has the most, 2 of 3.', $charts[1][2]);
+        self::assertSame('Approved members per listing, most first: Moon has the most, 2.', $charts[1][3]);
+        self::assertStringContainsString('<title>' . date('M Y', (int) strtotime(self::thisMonth())) . ' (so far): 2</title>', $html);
+        self::assertStringNotContainsString('title="Gone: ', $html, "a listing that isn't counted has no bar");
+
+        foreach (['Members who joined each month', 'Approved members by country', 'Each listing', 'Listings by status'] as $caption) {
+            self::assertNotSame([], self::rows($html, $caption), "the {$caption} table is still there");
+        }
+    }
+
     // -----------------------------------------------------------------------
     // Both layouts, statuses, categories, escaping
     // -----------------------------------------------------------------------
