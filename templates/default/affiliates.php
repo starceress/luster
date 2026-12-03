@@ -21,12 +21,14 @@ use Luster\Core\View;
     <div class="fl-pagination-wrap"><?= $pagination ?></div>
   <?php endif; ?>
 <?php elseif (empty($affiliates)): ?>
-  <p class="fl-empty">No affiliates to display yet.</p>
+  <h2 class="fl-heading">Affiliates</h2>
+  <p class="fl-empty">No affiliates yet.</p>
   <?php if (($affiliate_apply_toggle ?? '') !== '' || ($affiliate_apply_form ?? '') !== ''): ?>
     <?= $affiliate_apply_toggle ?? '' ?>
     <?= $affiliate_apply_form ?? '' ?>
   <?php endif; ?>
 <?php else: ?>
+  <h2 class="fl-heading">Affiliates</h2>
   <p class="fl-hint">
     <?= (int) $total ?> affiliate<?= $total !== 1 ? 's' : '' ?>
   </p>

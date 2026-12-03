@@ -28,13 +28,15 @@ if (isset($form_html)) {
   <div class="fl-errors"><?= $errors ?></div>
 <?php endif; ?>
 
+<h2 class="fl-heading">Reset Password</h2>
+
 <?php if (!$token_valid): ?>
   <p class="fl-errors">
     This reset link has expired or is invalid.
     <a href="<?= View::e($reset_url) ?>">Request a new one.</a>
   </p>
 <?php else: ?>
-  <p class="fl-hint">Choose a new password. Minimum 12 characters.</p>
+  <p class="fl-form-intro">Choose a new password. Minimum 12 characters.</p>
 
   <form class="fl-form fl-form-reset-confirm" method="POST" action="<?= View::e($form_action) ?>">
     <input type="hidden" name="_csrf"  value="<?= View::e($csrf_token) ?>">

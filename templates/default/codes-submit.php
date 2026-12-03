@@ -28,6 +28,9 @@ use Luster\Core\View;
   <div class="fl-errors"><?= $errors ?></div>
 <?php endif; ?>
 
+<h2 class="fl-heading">Code Donation Form</h2>
+<p class="fl-form-intro">Made a code? Send it in with the form below.</p>
+
 <form class="fl-form fl-form-codes-submit" method="POST" action="<?= View::e($form_action) ?>" enctype="multipart/form-data">
   <input type="hidden" name="_csrf" value="<?= View::e($csrf_token) ?>">
   <?php if (!empty($form_marker ?? '')): ?><input type="hidden" name="_luster_embed_form" value="<?= View::e($form_marker) ?>"><?php endif; ?>
@@ -35,11 +38,13 @@ use Luster\Core\View;
   <!-- Honeypot — hidden from humans, filled by bots -->
   <?= $guard_fields ?>
 
-  <?= $f['submitter_name'] ?>
-  <?= $f['submitter_email'] ?>
-  <?= $f['submitter_url'] ?>
-  <?= $f['code_image'] ?>
-  <?= $f['captcha'] ?>
+  <div class="fl-form-fields">
+    <?= $f['submitter_name'] ?>
+    <?= $f['submitter_email'] ?>
+    <?= $f['submitter_url'] ?>
+    <?= $f['code_image'] ?>
+    <?= $f['captcha'] ?>
+  </div>
 
   <div class="fl-form-actions">
     <button type="submit" class="fl-submit">Submit Code</button>

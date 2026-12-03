@@ -346,7 +346,7 @@ final class CodesTemplateRendererTest extends TestCase
         );
 
         self::assertNotNull($html);
-        self::assertStringContainsString('<h2>88×31</h2>', $html);
+        self::assertStringContainsString('<h3 class="fl-code-group-label">88×31</h3>', $html);
         self::assertStringContainsString('src="/uploads/codes/classic.gif"', $html);
         self::assertStringContainsString('src="/uploads/codes/jamie.gif"', $html);
         self::assertStringContainsString('<span class="fl-code-caption">Classic</span>', $html);

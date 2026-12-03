@@ -582,13 +582,14 @@ final class FanaticallyTemplateTranslatorTest extends TestCase
         self::assertTrue($r->importable, (string) $r->manualOnlyReason);
         self::assertSame('wishlist_template', $r->targetTemplateKey);
         self::assertStringStartsWith('<div class="mine">{if_has_items}{if_has_top}', $r->translatedContent);
-        self::assertStringEndsWith('{/if_has_items}{if_no_items}<p class="fl-empty">No wishlist entries to display.</p>{/if_no_items}</div>', $r->translatedContent);
+        self::assertStringEndsWith('{/if_has_items}{if_no_items}<p class="fl-empty">No wishlist entries yet.</p>{/if_no_items}</div>', $r->translatedContent);
         foreach (['top' => 'Top Priority', 'wanted' => 'Wanted'] as $type => $label) {
             self::assertStringContainsString('{each_wishlist_item_' . $type . '}<p class="w-' . $type . '">{item_subject} (' . $label . ')</p>{/each_wishlist_item_' . $type . '}', $r->translatedContent);
         }
         self::assertStringContainsString('{each_wishlist_item_granted}<p class="w-granted">{item_subject} (Granted) done</p>{/each_wishlist_item_granted}', $r->translatedContent);
-        // Luster's own headings stay.
-        self::assertStringContainsString('<h2>Top Wanted</h2>', $r->translatedContent);
+        // Luster's own section headings stay; its page heading doesn't, the page has its own.
+        self::assertStringContainsString('<h3 class="fl-wishlist-group-label">Top Wanted</h3>', $r->translatedContent);
+        self::assertStringNotContainsString('fl-heading', $r->translatedContent);
         $notes = implode(' ', $r->notes);
         self::assertStringContainsString('Luster shows 25 wishlist entries a page', $notes);
         self::assertStringContainsString("If Luster's Wishlist add-on isn't turned on, this is saved for when it is.", $notes);
@@ -619,14 +620,17 @@ final class FanaticallyTemplateTranslatorTest extends TestCase
     /** A missing half is Luster's own: its built-in wishlist, or its row. */
     public function testAMissingWishlistHalfIsLustersOwn(): void
     {
+        $default = SiteSettingsRepo::defaultWishlistTemplate();
+        $opening = substr($default, 0, (int) strpos($default, '{if_has_top}'));
+
         $noPage = $this->t->composeWishlist(null, self::WISHLIST_ITEM);
         self::assertTrue($noPage->importable, (string) $noPage->manualOnlyReason);
-        self::assertStringStartsWith('{if_has_top}', $noPage->translatedContent);
+        self::assertStringStartsWith($opening . '{if_has_top}', $noPage->translatedContent, "Luster's own page, its heading included");
         self::assertSame(3, substr_count($noPage->translatedContent, '<p class="w-'));
 
         $noItem = $this->t->composeWishlist('<section>{content}</section>', null);
         self::assertTrue($noItem->importable, (string) $noItem->manualOnlyReason);
-        self::assertSame('<section>' . SiteSettingsRepo::defaultWishlistTemplate() . '</section>', $noItem->translatedContent);
+        self::assertSame('<section>' . substr($default, strlen($opening)) . '</section>', $noItem->translatedContent, "The owner's page has its own heading");
     }
 
     /** Anything Luster can't show stops the file, naming the half it's in. */
@@ -2078,7 +2082,8 @@ final class FanaticallyTemplateTranslatorTest extends TestCase
         self::assertCount($takenOut, $r->takenOut);
         self::assertSame(1, substr_count($r->translatedContent, FanaticallyTemplateTranslator::formBlock($key)));
         self::assertStringContainsString('<p class="mine">Welcome to {listing_title}!</p>', $r->translatedContent);
-        self::assertDoesNotMatchRegularExpression('/\{\/?if_/', $r->translatedContent);
+        // Fanatically's own conditions are gone; the only ones left are the links under Luster's form.
+        self::assertDoesNotMatchRegularExpression('/\{\/?if_(success|form|pending)\}/', $r->translatedContent);
     }
 
     /**

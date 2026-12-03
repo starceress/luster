@@ -17,7 +17,7 @@ use PHPUnit\Framework\TestCase;
 final class KimFormLinksTest extends TestCase
 {
     private const UPDATE_LINK = '<a href="u">Update your entry</a>';
-    private const RESET_LINK  = '<a href="r">Forgot password?</a>';
+    private const RESET_LINK  = '<a href="r">Forgot your password?</a>';
     private const LIST_LINK   = '<a href="l">View the KIM list</a>';
 
     /**
@@ -53,7 +53,7 @@ final class KimFormLinksTest extends TestCase
         $result = KimFormLinks::addTo($key, '<div class="mine">{submit_button}</div>' . "\n");
 
         self::assertStringStartsWith('<div class="mine">{submit_button}</div>' . "\n\n", $result);
-        self::assertStringContainsString('fl-kim-meta', $result);
+        self::assertStringContainsString('fl-form-links', $result);
     }
 
     /**
@@ -80,7 +80,7 @@ final class KimFormLinksTest extends TestCase
         $saved  = '{if_lost_password_url}<a href="{lost_password_url}">Lost it?</a>{/if_lost_password_url}';
         $result = KimFormLinks::addTo('kim_update_form_template', $saved);
 
-        self::assertSame($saved . "\n\n" . KimFormLinks::UPDATE, $result);
+        self::assertSame($saved . "\n\n" . KimFormLinks::UPDATE_LIST_ONLY, $result);
     }
 
     public function testAnUnknownTemplateIsRefused(): void
@@ -106,7 +106,7 @@ final class KimFormLinksTest extends TestCase
      */
     public static function signUpLinks(): array
     {
-        $open = '<p class="fl-kim-meta"> Already signed up? ';
+        $open = '<p class="fl-form-links"> Already signed up? ';
         $dot  = ' &middot; ';
 
         return [
@@ -138,7 +138,7 @@ final class KimFormLinksTest extends TestCase
      */
     public static function updateLinks(): array
     {
-        $open = 'FORM <p class="fl-kim-meta"> ';
+        $open = 'FORM <p class="fl-form-links"> ';
 
         return [
             'both'       => ['r', 'l', $open . self::RESET_LINK . ' &middot; ' . self::LIST_LINK . ' </p>'],
@@ -190,6 +190,7 @@ final class KimFormLinksTest extends TestCase
 
         self::assertStringContainsString('<?= $form_html ?>', $templated);
         self::assertStringNotContainsString('fl-kim-meta', $templated);
+        self::assertStringNotContainsString('fl-form-links', $templated);
     }
 
     /**

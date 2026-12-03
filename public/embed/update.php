@@ -24,6 +24,7 @@ use Luster\Repositories\SiteSettingsRepo;
 use Luster\Support\FormFieldBuilder;
 use Luster\Support\FormIds;
 use Luster\Support\FormTemplateRenderer;
+use Luster\Support\ListingFormLinks;
 use Luster\Support\ListingTemplateResolver;
 use Luster\Support\MemberSignIn;
 
@@ -208,18 +209,16 @@ if ($_lusterSignedIn) {
 }
 
 // ---------------------------------------------------------------------------
-// 6. Build "Forgot your password?" URL (step 1 only)
+// 6. Build "Forgot your password?" URL (step 1 only). A host page's own
+//    $luster_lost_password_url wins, and a blank one leaves the link out.
 // ---------------------------------------------------------------------------
 
-if (isset($luster_lost_password_url)) {
-    $_lusterLostPasswordUrl = (string) $luster_lost_password_url;
-} else {
-    $_lusterResetPage = (string) ($_lusterEmbedSettings['form_url_reset'] ?? '');
-    $_lusterResetGlobal = $_lusterGlobalDefaults['form_url_reset'] ?? '';
-    $_lusterLostPasswordUrl = ($_lusterResetPage !== '' || $_lusterResetGlobal !== '')
-        ? \Luster\Support\ListingFormUrlResolver::resolve($_lusterResetPage, $_lusterListing->url, $_lusterResetGlobal)
-        : '';
-}
+$_lusterLostPasswordUrl = ListingFormLinks::url(
+    isset($luster_lost_password_url) ? (string) $luster_lost_password_url : null,
+    (string) ($_lusterEmbedSettings['form_url_reset'] ?? ''),
+    (string) ($_lusterGlobalDefaults['form_url_reset'] ?? ''),
+    (string) $_lusterListing->url,
+);
 
 // ---------------------------------------------------------------------------
 // 7. Render fragment
@@ -250,7 +249,7 @@ if (!$_lusterSignedIn) {
         $_lusterProcessed = TemplateEngine::conditionals($_lusterUpdateFormTpl, [
             'not_signed_in' => true,
             'signed_in'     => false,
-        ]);
+        ] + ListingFormLinks::updateConditions($_lusterLostPasswordUrl));
         $_lusterTokens = [
             '{listing_title}'          => View::e((string) $_lusterListing->title),
             '{listing_subject}'        => View::e((string) $_lusterListing->subject),

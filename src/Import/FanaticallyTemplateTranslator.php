@@ -895,7 +895,7 @@ final class FanaticallyTemplateTranslator
      * Luster's words when its wishlist has nothing to show (templates/default/
      * wishlist.php), for where Fanatically's {no_items} was.
      */
-    private const WISHLIST_EMPTY = '<p class="fl-empty">No wishlist entries to display.</p>';
+    private const WISHLIST_EMPTY = '<p class="fl-empty">No wishlist entries yet.</p>';
 
     /**
      * Fanatically's KIM page (kim.php, show-fanatically-kim.php:197-215). {content}
@@ -2119,8 +2119,13 @@ final class FanaticallyTemplateTranslator
         ];
 
         // Luster's built-in wishlist, with the owner's item in each section's loop
-        // (each copy no longer than the item checked, plus a letter per {type}).
-        $sections = SiteSettingsRepo::defaultWishlistTemplate();
+        // (each copy no longer than the item checked, plus a letter per {type}). The
+        // owner's page brings its own heading and {no_items}, so {content} is the
+        // sections only; Luster's heading and empty message go on Luster's own page.
+        $default  = SiteSettingsRepo::defaultWishlistTemplate();
+        $start    = strpos($default, '{if_has_top}');
+        $opening  = $start === false ? '' : substr($default, 0, $start);
+        $sections = $start === false ? $default : substr($default, $start);
         if ($item !== null) {
             $done     = $this->translateWishlistItem($item, $itemName);
             $comments = $done['comments'];
@@ -2136,6 +2141,7 @@ final class FanaticallyTemplateTranslator
         }
 
         if ($page === null) {
+            $sections = $opening . $sections;
             if (strlen($sections) > self::MAX_TEMPLATE_BYTES) {
                 return $this->composedResult($key, $original, false, [], false, $this->tooBigReason(strlen($sections)), $comments, [], $notes);
             }

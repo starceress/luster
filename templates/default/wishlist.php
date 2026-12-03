@@ -24,11 +24,12 @@ if (isset($wishlist_template_html) && $wishlist_template_html !== null) {
 }
 
 if (empty($entries)) {
-    echo '<div class="fl-embed fl-embed--wishlist"><p class="fl-empty">No wishlist entries to display.</p></div>';
+    echo '<div class="fl-embed fl-embed--wishlist"><h2 class="fl-heading">Wishlist</h2><p class="fl-empty">No wishlist entries yet.</p></div>';
     return;
 }
 
 echo '<div class="fl-embed fl-embed--wishlist">';
+echo '<h2 class="fl-heading">Wishlist</h2>';
 
 $typeLabels = [
     'top'     => 'Top Wanted',

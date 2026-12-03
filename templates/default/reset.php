@@ -29,9 +29,7 @@ if (isset($form_html)) {
 <?php endif; ?>
 
 <h2 class="fl-heading">Reset Password</h2>
-<p class="fl-hint">
-  Forgot your password? Enter your email address and a link will be sent to reset your password.
-</p>
+<p class="fl-form-intro">Forgot your password? Enter your email address and a link will be sent to reset your password.</p>
 
 <form class="fl-form fl-form-reset" method="POST" action="<?= View::e($form_action) ?>">
   <input type="hidden" name="_csrf" value="<?= View::e($csrf_token) ?>">
@@ -49,4 +47,8 @@ if (isset($form_html)) {
     <button type="reset" class="fl-btn-secondary">Clear</button>
   </div>
 </form>
+
+<?php if (($update_url ?? '') !== ''): ?>
+<p class="fl-form-links"><a href="<?= View::e($update_url) ?>">&larr; Back to Update</a></p>
+<?php endif; ?>
 </div>

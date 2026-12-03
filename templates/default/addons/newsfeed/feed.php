@@ -29,6 +29,7 @@ if (isset($newsfeed_template_html) && $newsfeed_template_html !== null) {
 }
 ?>
 <div class="fl-embed fl-embed--newsfeed">
+<h2 class="fl-heading">News Feed</h2>
 <?php if (empty($updates)): ?>
 <p class="fl-empty">No entries yet.</p>
 <?php else: ?>

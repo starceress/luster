@@ -3336,8 +3336,11 @@ final class ListingController extends AdminController
             '{captcha_question}'               => View::e($captchaQuestion),
             '{submit_button}'                  => '<button type="submit" class="fl-submit">Join Listing</button>',
             '{clear_button}'                   => '<button type="reset" class="fl-btn-secondary">Clear Form</button>',
+            '{update_url}'                     => '#',
+            '{lost_password_url}'              => '#',
         ];
 
+        $tpl   = TemplateEngine::conditionals($tpl, \Luster\Support\ListingFormLinks::joinConditions('#', '#'));
         $inner = FormTemplateRenderer::expandTokens($tpl, $tokens);
         return FormTemplateRenderer::wrapForm($inner, '#', $this->app->getCSRF()->token(), $guardFields, false, preview: true);
     }
@@ -3490,7 +3493,7 @@ final class ListingController extends AdminController
         $processed = TemplateEngine::conditionals($tpl, [
             'not_signed_in' => true,
             'signed_in'     => false,
-        ]);
+        ] + \Luster\Support\ListingFormLinks::updateConditions('#'));
 
         $inner = FormTemplateRenderer::expandTokens($processed, $tokens);
         $guardFields = $this->previewTrap();
@@ -3521,6 +3524,7 @@ final class ListingController extends AdminController
             '{captcha_block_input}' => '',
             '{captcha_question}'    => '',
             '{reset_request_url}' => '#',
+            '{update_url}'        => '#',
             '{submit_button}'     => '<button type="submit" class="fl-submit">Send Reset Link</button>',
             '{clear_button}'      => '<button type="reset" class="fl-btn-secondary">Clear</button>',
         ];
@@ -3533,7 +3537,7 @@ final class ListingController extends AdminController
             'step_confirm'  => false,
             'token_valid'   => false,
             'token_invalid' => false,
-        ]);
+        ] + \Luster\Support\ListingFormLinks::resetConditions('#'));
 
         $inner = FormTemplateRenderer::expandTokens($processed, $tokens);
         $guardFields = $this->previewTrap();
@@ -4249,7 +4253,7 @@ final class ListingController extends AdminController
         $processed = TemplateEngine::conditionals($tpl, [
             'not_signed_in' => true,
             'signed_in'     => false,
-        ]);
+        ] + \Luster\Support\ListingFormLinks::updateConditions('#'));
 
         $inner = FormTemplateRenderer::expandTokens($processed, $tokens);
         $guardFields = $this->previewTrap();
@@ -4279,6 +4283,7 @@ final class ListingController extends AdminController
             '{captcha_block_input}' => '',
             '{captcha_question}'    => '',
             '{reset_request_url}' => '#',
+            '{update_url}'        => '#',
             '{submit_button}'     => '<button type="submit" class="fl-submit">Send Reset Link</button>',
             '{clear_button}'      => '<button type="reset" class="fl-btn-secondary">Clear</button>',
         ];
@@ -4291,7 +4296,7 @@ final class ListingController extends AdminController
             'step_confirm'  => false,
             'token_valid'   => false,
             'token_invalid' => false,
-        ]);
+        ] + \Luster\Support\ListingFormLinks::resetConditions('#'));
 
         $inner = FormTemplateRenderer::expandTokens($processed, $tokens);
         $guardFields = $this->previewTrap();

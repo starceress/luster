@@ -32,32 +32,32 @@ if (isset($form_html) && $form_html !== null) {
 }
 ?>
 <div class="fl-embed fl-embed--kim-reset"><div class="fl-kim">
-  <h2 class="fl-kim-heading">KIM List &mdash; Reset Password</h2>
-  <p class="fl-kim-intro">
-    Enter your email address below. If any matching KIM entries are found,
-    we will send a reset link for each one.
-  </p>
-
   <?php if ($errors !== ''): ?>
     <div class="fl-errors"><?= $errors ?></div>
   <?php endif; ?>
+
+  <h2 class="fl-heading">KIM List &mdash; Reset Password</h2>
+  <p class="fl-form-intro">Enter the email you signed up with and we'll send you a link to reset your Keep In Mind password.</p>
 
   <form class="fl-form fl-form-kim-reset" method="POST" action="<?= View::e($form_action) ?>">
     <input type="hidden" name="_csrf" value="<?= View::e($csrf_token) ?>">
     <?php if (!empty($form_marker ?? '')): ?><input type="hidden" name="_luster_embed_form" value="<?= View::e($form_marker) ?>"><?php endif; ?>
 
-    <?= $f['email'] ?>
-
     <!-- Honeypot — hidden from humans, filled by bots -->
     <?= $guard_fields ?>
 
+    <div class="fl-form-fields">
+      <?= $f['email'] ?>
+    </div>
+
     <div class="fl-form-actions">
       <button class="fl-submit fl-btn" type="submit">Send Reset Link</button>
+      <button class="fl-btn-secondary" type="reset">Clear</button>
     </div>
   </form>
 
   <?php if ($_linkUpdate !== null): ?>
-  <p class="fl-kim-meta">
+  <p class="fl-form-links">
     <a href="<?= View::e($_linkUpdate) ?>">&larr; Back to Update</a>
   </p>
   <?php endif; ?>

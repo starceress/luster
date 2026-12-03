@@ -783,9 +783,9 @@ final class TemplateContractsCheck
         $report->check('wishlist: every entry shows once, in its own section with its kind and label (' . count($expected) . ')',
             array_unique($counts) === [1] && substr_count($shown->body, '<p class="wish-row">') === count($expected), json_encode(array_combine($expected, $counts)));
         $report->check('wishlist: only granted entries say so', substr_count($shown->body, ' (done)') === 1, $shown->excerpt());
-        $report->check('wishlist: no empty state with entries', !str_contains($shown->body, 'No wishlist entries to display.'), $shown->excerpt());
+        $report->check('wishlist: no empty state with entries', !str_contains($shown->body, 'No wishlist entries yet.'), $shown->excerpt());
         $report->check('wishlist, past the last page: the empty state shows in the owner\'s design',
-            str_contains($empty->body, '<div class="wish-check">') && str_contains($empty->body, '<p class="fl-empty">No wishlist entries to display.</p>') && !str_contains($empty->body, 'wish-row'),
+            str_contains($empty->body, '<div class="wish-check">') && str_contains($empty->body, '<p class="fl-empty">No wishlist entries yet.</p>') && !str_contains($empty->body, 'wish-row'),
             $empty->excerpt());
         preg_match_all('/\{\/?\w+\}/', $page . $item . $result->translatedContent, $tokens);
         foreach (['wishlist' => $shown, 'wishlist, past the last page' => $empty] as $where => $drawn) {

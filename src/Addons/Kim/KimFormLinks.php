@@ -34,26 +34,38 @@ final class KimFormLinks
     /** Pack field: true when the pack's KIM templates hold their own links. */
     public const PACK_MARKER = 'kim_links_in_templates';
 
-    public const SIGNUP = '{if_kim_any_link}' . "\n"
-        . '<p class="fl-kim-meta">' . "\n"
-        . 'Already signed up?' . "\n"
-        . '{if_kim_update_url}<a href="{kim_update_url}">Update your entry</a>{/if_kim_update_url}' . "\n"
-        . '{if_lost_password_url}{if_kim_update_url}&middot; {/if_kim_update_url}<a href="{lost_password_url}">Forgot password?</a>{/if_lost_password_url}' . "\n"
-        . '{if_kim_list_url}{if_kim_link_before_list}&middot; {/if_kim_link_before_list}<a href="{kim_list_url}">View the KIM list</a>{/if_kim_list_url}' . "\n"
-        . '</p>' . "\n"
+    public const SIGNUP = '{if_kim_any_link}' . "
+"
+        . '<p class="fl-form-links">' . "
+"
+        . 'Already signed up?' . "
+"
+        . '{if_kim_update_url}<a href="{kim_update_url}">Update your entry</a>{/if_kim_update_url}' . "
+"
+        . '{if_lost_password_url}{if_kim_update_url}&middot; {/if_kim_update_url}<a href="{lost_password_url}">Forgot your password?</a>{/if_lost_password_url}' . "
+"
+        . '{if_kim_list_url}{if_kim_link_before_list}&middot; {/if_kim_link_before_list}<a href="{kim_list_url}">View the KIM list</a>{/if_kim_list_url}' . "
+"
+        . '</p>' . "
+"
         . '{/if_kim_any_link}';
 
-    public const RESET = '{if_kim_update_url}<p class="fl-kim-meta"><a href="{kim_update_url}">&larr; Back to Update</a></p>{/if_kim_update_url}';
+    public const RESET = '{if_kim_update_url}<p class="fl-form-links"><a href="{kim_update_url}">&larr; Back to Update</a></p>{/if_kim_update_url}';
 
-    /** The Update form's built-in template already has its own "Forgot your password?" link. */
-    public const UPDATE = '{if_kim_list_url}<p class="fl-kim-meta"><a href="{kim_list_url}">View the KIM list</a></p>{/if_kim_list_url}';
-
-    private const UPDATE_WITH_FORGOT_LINK = '{if_kim_any_link}' . "\n"
-        . '<p class="fl-kim-meta">' . "\n"
-        . '{if_lost_password_url}<a href="{lost_password_url}">Forgot password?</a>{/if_lost_password_url}' . "\n"
-        . '{if_kim_list_url}{if_lost_password_url}&middot; {/if_lost_password_url}<a href="{kim_list_url}">View the KIM list</a>{/if_kim_list_url}' . "\n"
-        . '</p>' . "\n"
+    public const UPDATE = '{if_kim_any_link}' . "
+"
+        . '<p class="fl-form-links">' . "
+"
+        . '{if_lost_password_url}<a href="{lost_password_url}">Forgot your password?</a>{/if_lost_password_url}' . "
+"
+        . '{if_kim_list_url}{if_lost_password_url}&middot; {/if_lost_password_url}<a href="{kim_list_url}">View the KIM list</a>{/if_kim_list_url}' . "
+"
+        . '</p>' . "
+"
         . '{/if_kim_any_link}';
+
+    /** For a saved Update template that already has a "Forgot your password?" link of its own. */
+    public const UPDATE_LIST_ONLY = '{if_kim_list_url}<p class="fl-form-links"><a href="{kim_list_url}">View the KIM list</a></p>{/if_kim_list_url}';
 
     /**
      * What decides which links show on the sign-up form. Pass '' for a page there's no link to.
@@ -135,7 +147,7 @@ final class KimFormLinks
         $links = match ($templateKey) {
             'kim_signup_form_template' => self::SIGNUP,
             'kim_reset_form_template'  => self::RESET,
-            'kim_update_form_template' => str_contains($template, '{lost_password_url}') ? self::UPDATE : self::UPDATE_WITH_FORGOT_LINK,
+            'kim_update_form_template' => str_contains($template, '{lost_password_url}') ? self::UPDATE_LIST_ONLY : self::UPDATE,
             default                    => throw new \InvalidArgumentException('Not a KIM form template: ' . $templateKey),
         };
 

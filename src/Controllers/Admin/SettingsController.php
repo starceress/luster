@@ -1294,10 +1294,10 @@ final class SettingsController extends AdminController
             . '</tbody></table>';
 
         $step2Html = '<div class="fl-kim">'
+            . '<h2 class="fl-heading">KIM List &mdash; Update or Remove Information</h2>'
             . '<p class="fl-hint">Signed in as <strong>' . $_e('fan@example.com') . '</strong>.'
             . ' <a href="#">Not you?</a></p>'
-            . '<h2 class="fl-kim-heading">Update Your Entries</h2>'
-            . '<p class="fl-kim-intro">Select entries to update and fill in the fields below, or check <strong>Remove?</strong> on any row to delete that entry. Click <strong>Save Changes</strong> when done.</p>'
+            . '<p class="fl-form-intro">Select entries to update and fill in the fields below, or check <strong>Remove?</strong> on any row to delete that entry. Click <strong>Save Changes</strong> when done.</p>'
             . '<div class="fl-kim-table-wrap">' . $tableHtml . '</div>'
             . '<fieldset class="fl-fieldset fl-kim-changes"><legend class="fl-label">Changes to apply to selected entries</legend>'
             . $f2['new_name'] . $f2['new_email'] . $f2['new_url'] . $f2['new_password'] . $f2['new_password_confirm']
@@ -1762,6 +1762,7 @@ final class SettingsController extends AdminController
             . $f2['new_password'] . $f2['new_password_confirm']
             . '</fieldset>';
         $step2Html = '<div class="fl-collective-update">'
+            . '<h2 class="fl-heading">Update or Remove Information</h2>'
             . '<p class="fl-form-intro">Updating memberships for: ' . $_e('fan@example.com') . '</p>'
             . '<p class="fl-form-intro">Select the listings to apply changes to below, fill in any fields you want to change, and click "Update Memberships." Leave a field blank to keep your current value.</p>'
             . $listingsHtml

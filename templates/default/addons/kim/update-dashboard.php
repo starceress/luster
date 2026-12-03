@@ -26,6 +26,8 @@ if (($success_html ?? '') !== '') {
 ?>
 <div class="fl-embed fl-embed--kim-update"><div class="fl-kim">
 
+  <h2 class="fl-heading">KIM List &mdash; Update or Remove Information</h2>
+
   <p class="fl-hint">
     Signed in as <strong><?= View::e($auth_email) ?></strong>.
     <a href="<?= View::e($sign_out_url) ?>">Not you?</a>
@@ -38,16 +40,15 @@ if (($success_html ?? '') !== '') {
     <div class="fl-errors"><?= $errors ?></div>
   <?php endif; ?>
 
-  <h2 class="fl-kim-heading">Update Your Entries</h2>
-  <p class="fl-kim-intro">
+  <p class="fl-form-intro">
     Select the entries you want to update, fill in any fields you want to change,
     and click <strong>Save Changes</strong>. Leave fields blank to keep the current value.
     Check <strong>Remove?</strong> on any row to delete that entry instead.
   </p>
   <p class="fl-hint">
     Only entries that use the password you signed in with are shown here. To manage any
-    others, sign in with that entry's password, or use Forgot password, which emails a
-    link for each approved entry at your address.
+    others, sign in with that entry's password, or use the "Forgot your password?" link,
+    which emails a link for each approved entry at your address.
   </p>
 
   <form class="fl-form fl-form-kim-save" method="POST" action="<?= View::e($save_action) ?>">
@@ -106,7 +107,7 @@ if (($success_html ?? '') !== '') {
   </form>
 
   <?php if ($_linkReset !== null): ?>
-  <p class="fl-kim-meta"><a href="<?= View::e($_linkReset) ?>">Forgot password?</a></p>
+  <p class="fl-form-links"><a href="<?= View::e($_linkReset) ?>">Forgot your password?</a></p>
   <?php endif; ?>
 
 </div></div>

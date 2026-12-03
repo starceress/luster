@@ -28,20 +28,24 @@ use Luster\Core\View;
   <div class="fl-errors"><?= $errors ?></div>
 <?php endif; ?>
 
+<h2 class="fl-heading">Contact Form</h2>
+<p class="fl-form-intro">Have a question or comment? Send a message with the form below.</p>
+
 <form class="fl-form fl-form-contact" method="POST" action="<?= View::e($form_action) ?>">
   <input type="hidden" name="_csrf" value="<?= View::e($csrf_token) ?>">
   <?php if (!empty($form_marker ?? '')): ?><input type="hidden" name="_luster_embed_form" value="<?= View::e($form_marker) ?>"><?php endif; ?>
 
-  <?= $f['name'] ?>
-  <?= $f['email'] ?>
-  <?= $f['url'] ?>
-  <?= $f['subject'] ?>
-  <?= $f['message'] ?>
-
   <!-- Honeypot — hidden from humans, filled by bots -->
   <?= $guard_fields ?>
 
-  <?= $f['captcha_answer'] ?>
+  <div class="fl-form-fields">
+    <?= $f['name'] ?>
+    <?= $f['email'] ?>
+    <?= $f['url'] ?>
+    <?= $f['subject'] ?>
+    <?= $f['message'] ?>
+    <?= $f['captcha_answer'] ?>
+  </div>
 
   <div class="fl-form-actions">
     <button type="submit" class="fl-submit">Send Message</button>

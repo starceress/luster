@@ -24,7 +24,7 @@ $_linkSignup = isset($link_signup) && $link_signup !== '' ? $link_signup : null;
 <?php return; ?>
 <?php endif; ?>
 <div class="fl-embed fl-embed--kim-list"><div class="fl-kim">
-  <h2 class="fl-kim-heading fl-kim-subject-heading">KIM — <?= View::e($listing->subject) ?></h2>
+  <h2 class="fl-heading fl-kim-subject-heading">KIM List &mdash; <?= View::e($listing->subject) ?></h2>
 
   <p class="fl-kim-meta">
     <?php if ($_linkList !== null): ?><a href="<?= View::e($_linkList) ?>">&larr; Back to KIM List</a><?php endif; ?>
@@ -36,7 +36,7 @@ $_linkSignup = isset($link_signup) && $link_signup !== '' ? $link_signup : null;
       <div class="fl-pagination-wrap"><?= $pagination ?></div>
     <?php endif; ?>
   <?php elseif (empty($members)): ?>
-    <p class="fl-empty">No one has signed up for this fanlisting yet.</p>
+    <p class="fl-empty">No one has signed up yet.</p>
   <?php else: ?>
     <p class="fl-kim-count"><?= $total ?? count($members) ?> interested</p>
     <ul class="fl-kim-member-list">
@@ -58,6 +58,6 @@ $_linkSignup = isset($link_signup) && $link_signup !== '' ? $link_signup : null;
   <?php endif; ?>
 
   <p class="fl-kim-meta">
-    <a href="<?= $_linkSignup !== null ? View::e($_linkSignup) : $b . '/kim' ?>">Sign up to be on this list</a>
+    Interested in adopting this fanlisting? <a href="<?= $_linkSignup !== null ? View::e($_linkSignup) : $b . '/kim' ?>">Sign up to be on this list</a>
   </p>
 </div></div>

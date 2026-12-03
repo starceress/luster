@@ -477,12 +477,23 @@ $epSafe = View::e($ep);
                           </tbody>
                         </table>
                         </div>
+                      <div class="section-label mt-2xl">Join Form</div>
+                      <div class="table-wrap">
+                        <table class="data-table">
+                          <thead><tr><th class="actions-col">Setting</th><th>What it does</th></tr></thead>
+                          <tbody>
+                            <tr><td class="actions-col"><code>$luster_update_url</code></td><td>Changes where the &ldquo;Update your information&rdquo; link under the form goes. Set it to <code>''</code> to leave the link out.</td></tr>
+                            <tr><td class="actions-col"><code>$luster_lost_password_url</code></td><td>Changes where the &ldquo;Forgot your password?&rdquo; link under the form goes. Set it to <code>''</code> to leave the link out.</td></tr>
+                          </tbody>
+                        </table>
+                        </div>
                       <div class="section-label mt-2xl">Password Reset</div>
                       <div class="table-wrap">
                         <table class="data-table">
                           <thead><tr><th class="actions-col">Setting</th><th>What it does</th></tr></thead>
                           <tbody>
                             <tr><td class="actions-col" colspan="2">The embed auto-detects the reset step from the URL. If the URL has <code>?token=...</code>, it shows the new-password form.</td></tr>
+                            <tr><td class="actions-col"><code>$luster_update_url</code></td><td>Changes where the &ldquo;Back to Update&rdquo; link under the form goes. Set it to <code>''</code> to leave the link out.</td></tr>
                           </tbody>
                         </table>
                         </div>
@@ -491,7 +502,7 @@ $epSafe = View::e($ep);
                         <table class="data-table">
                           <thead><tr><th class="actions-col">Setting</th><th>What it does</th></tr></thead>
                           <tbody>
-                            <tr><td class="actions-col"><code>$luster_lost_password_url</code></td><td>Changes where the &ldquo;Forgot your password?&rdquo; link goes. Use this if your password reset form is on a custom page.</td></tr>
+                            <tr><td class="actions-col"><code>$luster_lost_password_url</code></td><td>Changes where the &ldquo;Forgot your password?&rdquo; link goes. Use this if your password reset form is on a custom page. Set it to <code>''</code> to leave the link out.</td></tr>
                           </tbody>
                         </table>
                         </div>

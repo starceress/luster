@@ -19,6 +19,7 @@ use Luster\Repositories\ListingRepo;
 use Luster\Repositories\ListingSettingsRepo;
 use Luster\Repositories\SiteSettingsRepo;
 use Luster\Support\FormTemplateRenderer;
+use Luster\Support\ListingFormLinks;
 use Luster\Support\ListingTemplateResolver;
 
 // ---------------------------------------------------------------------------
@@ -231,6 +232,17 @@ if ($_lusterStep === 'confirm') {
         ListingSettingsRepo::defaultResetFormTemplate(),
     );
     $_lusterResetFormTpl2 = $_lusterRstResolved2['should_render_template'] ? $_lusterRstResolved2['value'] : '';
+
+    // The "Back to Update" link under the form: the listing's Update page. A host
+    // page's own $luster_update_url wins, and a blank one leaves the link out.
+    $_lusterEmbedSettings2 = $_lusterSettingsRepo2->getResolvedEmbedSettings($_lusterListingId);
+    $_lusterGlobalUrls2    = $_lusterSettingsRepo2->getGlobalFormUrlDefaults();
+    $_lusterUpdateUrl      = ListingFormLinks::url(
+        isset($luster_update_url) ? (string) $luster_update_url : null,
+        (string) ($_lusterEmbedSettings2['form_url_update'] ?? ''),
+        (string) ($_lusterGlobalUrls2['form_url_update'] ?? ''),
+        (string) $_lusterListing->url,
+    );
     $_lusterFormAction1   = $_lusterRedirectTo;
     $_lusterF             = $_lusterApp->getFormFieldBuilder()->build([
         ['type' => 'email', 'name' => 'email',          'id' => 'rst-email',   'label' => 'Email',    'required' => true, 'value' => $_lusterOldEmail, 'attrs' => ['maxlength' => '255', 'autocomplete' => 'email']],
@@ -243,7 +255,7 @@ if ($_lusterStep === 'confirm') {
             'step_confirm'  => false,
             'token_valid'   => false,
             'token_invalid' => false,
-        ]);
+        ] + ListingFormLinks::resetConditions($_lusterUpdateUrl));
         $_lusterTokens1 = [
             '{listing_title}'             => View::e((string) $_lusterListing->title),
             '{listing_subject}'           => View::e((string) $_lusterListing->subject),
@@ -255,6 +267,7 @@ if ($_lusterStep === 'confirm') {
             '{field_new_password}'        => '',
             '{field_new_password_confirm}' => '',
             '{reset_request_url}'         => View::e($_lusterFormAction1),
+            '{update_url}'                => View::e($_lusterUpdateUrl),
             '{submit_button}'             => '<button type="submit" class="fl-submit">Send Reset Link</button>',
             '{clear_button}'              => '<button type="reset" class="fl-btn-secondary">Clear</button>',
         ];
@@ -268,6 +281,7 @@ if ($_lusterStep === 'confirm') {
         'listing_url'  => $_lusterListing->url,
         'page_title'   => 'Reset Password',
         'form_action'  => $_lusterFormAction1,
+        'update_url'   => $_lusterUpdateUrl,
         'csrf_token'   => $_lusterApp->getCSRF()->token(),
         'guard_fields' => $_lusterGuardFields,
         'errors'       => $_lusterError !== ''

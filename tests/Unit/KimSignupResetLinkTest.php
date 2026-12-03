@@ -38,7 +38,7 @@ final class KimSignupResetLinkTest extends TestCase
         $html = (string) end($r['embeds'])['html'];
         self::assertStringContainsString('kim-email', $html, $label . ': the form was drawn');
 
-        return preg_match('#<a[^>]*href="([^"]*)"[^>]*>Forgot password\?</a>#', $html, $m) === 1 ? html_entity_decode($m[1]) : null;
+        return preg_match('#<a[^>]*href="([^"]*)"[^>]*>Forgot (?:your )?password\?</a>#', $html, $m) === 1 ? html_entity_decode($m[1]) : null;
     }
 
     public function testTheLinkGoesWhereItShould(): void

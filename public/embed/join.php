@@ -22,6 +22,7 @@ use Luster\Addons\Rules\Controllers\RulesPublicController;
 use Luster\Addons\Rules\RulesGate;
 use Luster\Core\Captcha;
 use Luster\Core\Countries;
+use Luster\Core\TemplateEngine;
 use Luster\Core\View;
 use Luster\Repositories\FieldRepo;
 use Luster\Repositories\ListingRepo;
@@ -31,6 +32,7 @@ use Luster\Support\FormFieldBuilder;
 use Luster\Support\FormGuard;
 use Luster\Support\FormIds;
 use Luster\Support\FormTemplateRenderer;
+use Luster\Support\ListingFormLinks;
 use Luster\Support\ListingTemplateResolver;
 
 // ---------------------------------------------------------------------------
@@ -240,6 +242,23 @@ $_lusterDescriptors = [
 ];
 $_lusterF = $_lusterFb->build($_lusterDescriptors, $_lusterWrapperTpl);
 
+// The links under the form ("Already a member?"): the listing's Update and Password
+// Reset pages. A host page's own $luster_update_url / $luster_lost_password_url wins,
+// and a blank one leaves that link out.
+$_lusterGlobalFormUrls  = $_lusterSettingsRepo->getGlobalFormUrlDefaults();
+$_lusterUpdateUrl       = ListingFormLinks::url(
+    isset($luster_update_url) ? (string) $luster_update_url : null,
+    (string) ($_lusterEmbedSettings['form_url_update'] ?? ''),
+    (string) ($_lusterGlobalFormUrls['form_url_update'] ?? ''),
+    (string) $_lusterListing->url,
+);
+$_lusterLostPasswordUrl = ListingFormLinks::url(
+    isset($luster_lost_password_url) ? (string) $luster_lost_password_url : null,
+    (string) ($_lusterEmbedSettings['form_url_reset'] ?? ''),
+    (string) ($_lusterGlobalFormUrls['form_url_reset'] ?? ''),
+    (string) $_lusterListing->url,
+);
+
 $_lusterFormHtml     = null;
 $_lusterGlobalTpls   = (new SiteSettingsRepo($_lusterApp->getDatabase()))->getGlobalTemplates();
 $_lusterJoinResolved = ListingTemplateResolver::resolve(
@@ -279,8 +298,15 @@ if ($_lusterJoinFormTpl !== '') {
         '{captcha_question}'              => View::e($_lusterCaptchaQ),
         '{submit_button}'                 => '<button type="submit" class="fl-submit">Join Listing</button>',
         '{clear_button}'                  => '<button type="reset" class="fl-btn-secondary">Clear Form</button>',
+        '{update_url}'                    => View::e($_lusterUpdateUrl),
+        '{lost_password_url}'             => View::e($_lusterLostPasswordUrl),
     ];
 
+    // Conditions first, on the owner's own text, before any field HTML goes in.
+    $_lusterJoinFormTpl = TemplateEngine::conditionals(
+        $_lusterJoinFormTpl,
+        ListingFormLinks::joinConditions($_lusterUpdateUrl, $_lusterLostPasswordUrl),
+    );
     $_lusterInnerHtml = FormTemplateRenderer::expandTokens($_lusterJoinFormTpl, $_lusterTokens);
     $_lusterFormHtml  = FormTemplateRenderer::wrapForm(
         $_lusterInnerHtml,
@@ -311,6 +337,8 @@ $_lusterHtml = $_lusterApp->getView()->renderFragment('join.php', [
     'country_field_enabled' => $_lusterCountryEnabled,
     'form_html'             => $_lusterFormHtml,
     'form_marker'           => $_lusterMarker,
+    'update_url'            => $_lusterUpdateUrl,
+    'lost_password_url'     => $_lusterLostPasswordUrl,
 ]);
 
 

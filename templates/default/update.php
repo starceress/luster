@@ -4,7 +4,7 @@
  Copyright (c) 2026 Star (https://dreamesque.net)
 
  Update membership content fragment (two-step). Step 1 presents a sign-in form
- (email + password) with a "Forgot password?" link. Step 2 shows the editable
+ (email + password) with a "Forgot your password?" link. Step 2 shows the editable
  profile fields and an option to permanently delete the membership. Served as a
  embeddable fragment via
  View::renderFragment() from embed/update.php. Supports custom form templates.
@@ -34,7 +34,7 @@ if (isset($form_html)) {
 <?php if (!$signed_in): ?>
 
   <h2 class="fl-heading">Update or Remove Information</h2>
-  <p>If you are an existing member and would like to update your information or remove your membership entirely, log in with your current email address and password below.</p>
+  <p class="fl-form-intro">If you are an existing member and would like to update your information or remove your membership entirely, log in with your current email address and password below.</p>
 
   <!-- ── Step 1: Sign in ──────────────────────────────────────────────── -->
   <form class="fl-form fl-form-signin" method="POST" action="<?= View::e($sign_in_action) ?>">
@@ -56,12 +56,13 @@ if (isset($form_html)) {
   </form>
 
   <?php if (($lost_password_url ?? '') !== ''): ?>
-    <p class="fl-lost-password"><a href="<?= View::e($lost_password_url) ?>">Forgot your password?</a></p>
+    <p class="fl-form-links"><a href="<?= View::e($lost_password_url) ?>">Forgot your password?</a></p>
   <?php endif; ?>
 
 <?php else: ?>
 
   <!-- ── Step 2: Update form ──────────────────────────────────────────── -->
+  <h2 class="fl-heading">Update or Remove Information</h2>
   <p class="fl-hint">
     Signed in as <strong><?= View::e($field_email) ?></strong>.
     <a href="<?= View::e($sign_out_url) ?>">Not you?</a>

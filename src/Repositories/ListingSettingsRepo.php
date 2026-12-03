@@ -438,11 +438,16 @@ final class ListingSettingsRepo
      */
     public static function defaultAdoptFormTemplate(): string
     {
-        return '{field_name}' . "\n"
+        return '<h2 class="fl-heading">Adoption Application</h2>' . "\n"
+             . '<p class="fl-form-intro">Want to adopt this fanlisting? Fill out the form below.</p>' . "\n"
+             . '<div class="fl-form-fields">' . "\n"
+             . '{field_name}' . "\n"
              . '{field_email}' . "\n"
              . '{field_url}' . "\n"
              . '{field_message}' . "\n"
              . '{captcha_block}' . "\n"
+             . '</div>' . "\n"
+             . "\n"
              . '<div class="fl-form-actions">' . "\n"
              . '{submit_button}' . "\n"
              . '{clear_button}' . "\n"
@@ -475,6 +480,7 @@ final class ListingSettingsRepo
     public static function defaultContactFormTemplate(): string
     {
         return '<h2 class="fl-heading">Contact Form</h2>' . "\n"
+             . '<p class="fl-form-intro">Have a question or comment? Send a message with the form below.</p>' . "\n"
              . '<div class="fl-form-fields">' . "\n"
              . '{field_name}' . "\n"
              . '{field_email}' . "\n"
@@ -596,9 +602,6 @@ final class ListingSettingsRepo
     }
 
     /**
-     * Default Update (edit membership) Form template used when no override is stored.
-     */
-    /**
      * Default Update Membership Form template used when no override is stored.
      *
      * Covers only the sign-in step (email + password to reach the editable
@@ -611,17 +614,18 @@ final class ListingSettingsRepo
     public static function defaultUpdateFormTemplate(): string
     {
         return '<h2 class="fl-heading">Update or Remove Information</h2>' . "\n"
-            . '<p>If you are an existing member and would like to update your information or remove your membership entirely, log in with your current email address and password below.</p>' . "\n"
-            . "\n"
+            . '<p class="fl-form-intro">If you are an existing member and would like to update your information or remove your membership entirely, log in with your current email address and password below.</p>' . "\n"
             . '<div class="fl-form-fields">' . "\n"
             . '{field_signin_email}' . "\n"
             . '{field_signin_password}' . "\n"
             . '</div>' . "\n"
-            . '<p class="fl-lost-password"><a href="{lost_password_url}" class="fl-link">Forgot your password?</a></p>' . "\n"
+            . "\n"
             . '<div class="fl-form-actions">' . "\n"
             . '{submit_button}' . "\n"
             . '{clear_button}' . "\n"
-            . '</div>';
+            . '</div>' . "\n"
+            . "\n"
+            . '{if_lost_password_url}<p class="fl-form-links"><a href="{lost_password_url}">Forgot your password?</a></p>{/if_lost_password_url}';
     }
 
     /**
@@ -637,8 +641,7 @@ final class ListingSettingsRepo
     public static function defaultResetFormTemplate(): string
     {
         return '<h2 class="fl-heading">Reset Password</h2>' . "\n"
-            . '<p>Forgot your password? Enter your email address and a link will be sent to reset your password.</p>' . "\n"
-            . "\n"
+            . '<p class="fl-form-intro">Forgot your password? Enter your email address and a link will be sent to reset your password.</p>' . "\n"
             . '<div class="fl-form-fields">' . "\n"
             . '{field_email}' . "\n"
             . '</div>' . "\n"
@@ -646,7 +649,9 @@ final class ListingSettingsRepo
             . '<div class="fl-form-actions">' . "\n"
             . '{submit_button}' . "\n"
             . '{clear_button}' . "\n"
-            . '</div>';
+            . '</div>' . "\n"
+            . "\n"
+            . '{if_update_url}<p class="fl-form-links"><a href="{update_url}">&larr; Back to Update</a></p>{/if_update_url}';
     }
 
     /**
@@ -726,7 +731,8 @@ final class ListingSettingsRepo
      */
     public static function defaultMembersListTemplate(): string
     {
-        return '{if_show_search}' . "\n"
+        return '<h2 class="fl-heading">Members</h2>' . "\n"
+            . '{if_show_search}' . "\n"
             . '<div class="fl-member-controls">' . "\n"
             . '<p class="fl-member-sort">Sort by: {sort_link_date} | {sort_link_name} | {sort_link_country}</p>' . "\n"
             . '</div>' . "\n"
@@ -940,7 +946,8 @@ final class ListingSettingsRepo
      */
     public static function defaultMembersTemplate(): string
     {
-        return '{if_show_search}' . "\n"
+        return '<h2 class="fl-heading">Members</h2>' . "\n"
+            . '{if_show_search}' . "\n"
             . '<div class="fl-member-controls">' . "\n"
             . '<p class="fl-member-sort">Sort by: {sort_link_date} | {sort_link_name} | {sort_link_country}</p>' . "\n"
             . '</div>' . "\n"
@@ -1051,7 +1058,7 @@ final class ListingSettingsRepo
             . '{each_size_group}' . "\n"
             . "\n"
             . '<div class="fl-code-group">' . "\n"
-            . '<h2>{group_size}</h2>' . "\n"
+            . '<h3 class="fl-code-group-label">{group_size}</h3>' . "\n"
             . "\n"
             . '<ul class="fl-code-list">' . "\n"
             . '{each_code}' . "\n"
@@ -1084,7 +1091,8 @@ final class ListingSettingsRepo
      */
     public static function defaultJoinFormTemplate(): string
     {
-        return '<h2>Join Form</h2>' . "\n"
+        return '<h2 class="fl-heading">Join Form</h2>' . "\n"
+            . '<p class="fl-form-intro">Want to join? Fill out the form below.</p>' . "\n"
             . '<div class="fl-form-fields">' . "\n"
             . '{field_name}' . "\n"
             . '{field_email}' . "\n"
@@ -1099,7 +1107,15 @@ final class ListingSettingsRepo
             . '<div class="fl-form-actions">' . "\n"
             . '{submit_button}' . "\n"
             . '{clear_button}' . "\n"
-            . '</div>';
+            . '</div>' . "\n"
+            . "\n"
+            . '{if_any_link}' . "\n"
+            . '<p class="fl-form-links">' . "\n"
+            . 'Already a member?' . "\n"
+            . '{if_update_url}<a href="{update_url}">Update your information</a>{/if_update_url}' . "\n"
+            . '{if_lost_password_url}{if_update_url}&middot; {/if_update_url}<a href="{lost_password_url}">Forgot your password?</a>{/if_lost_password_url}' . "\n"
+            . '</p>' . "\n"
+            . '{/if_any_link}';
     }
 
     /**
@@ -1108,6 +1124,7 @@ final class ListingSettingsRepo
     public static function defaultAffiliateApplyFormTemplate(): string
     {
         return '<h2 class="fl-heading">Affiliate Application</h2>' . "\n"
+            . '<p class="fl-form-intro">Want to affiliate? Fill out the form below.</p>' . "\n"
             . '<div class="fl-form-fields">' . "\n"
             . '{field_name}' . "\n"
             . '{field_email}' . "\n"
@@ -1129,6 +1146,7 @@ final class ListingSettingsRepo
     public static function defaultCodesSubmitFormTemplate(): string
     {
         return '<h2 class="fl-heading">Code Donation Form</h2>' . "\n"
+            . '<p class="fl-form-intro">Made a code? Send it in with the form below.</p>' . "\n"
             . '<div class="fl-form-fields">' . "\n"
             . '{field_submitter_name}' . "\n"
             . '{field_submitter_email}' . "\n"
@@ -1136,6 +1154,7 @@ final class ListingSettingsRepo
             . '{field_code_image}' . "\n"
             . '{captcha_block}' . "\n"
             . '</div>' . "\n"
+            . "\n"
             . '<div class="fl-form-actions">' . "\n"
             . '{submit_button}' . "\n"
             . '{clear_button}' . "\n"

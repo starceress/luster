@@ -35,19 +35,23 @@ if (isset($form_html)) {
   <div class="fl-errors"><?= $errors ?></div>
 <?php endif; ?>
 
+<h2 class="fl-heading">Adoption Application</h2>
+<p class="fl-form-intro">Want to adopt a fanlisting? Fill out the form below.</p>
+
 <form class="fl-form fl-form-adopt" method="POST" action="<?= View::e($form_action) ?>">
   <input type="hidden" name="_csrf" value="<?= View::e($csrf_token) ?>">
   <?php if (!empty($form_marker ?? '')): ?><input type="hidden" name="_luster_embed_form" value="<?= View::e($form_marker) ?>"><?php endif; ?>
 
-  <?= $f['name'] ?>
-  <?= $f['email'] ?>
-  <?= $f['url'] ?>
-  <?= $f['message'] ?>
-
   <!-- Honeypot — hidden from humans, filled by bots -->
   <?= $guard_fields ?>
 
-  <?= $f['captcha_answer'] ?>
+  <div class="fl-form-fields">
+    <?= $f['name'] ?>
+    <?= $f['email'] ?>
+    <?= $f['url'] ?>
+    <?= $f['message'] ?>
+    <?= $f['captcha_answer'] ?>
+  </div>
 
   <div class="fl-form-actions">
     <button type="submit" class="fl-submit">Submit Application</button>

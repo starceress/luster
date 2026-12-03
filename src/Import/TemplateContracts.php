@@ -120,8 +120,8 @@ final class TemplateContracts
         'join_form_template' => [
             'values'       => ['listing_title', 'listing_url', 'field_name', 'field_email', 'field_url', 'field_country',
                                'additional_fields', 'field_password', 'field_password_confirm', 'captcha_block',
-                               'clear_button'],
-            'conditions'   => [],
+                               'clear_button', 'update_url', 'lost_password_url'],
+            'conditions'   => ['any_link', 'update_url', 'lost_password_url'],
             'needs'        => ['submit_button'],
             'needs_one_of' => [],
             'why'          => "This page has no {form}, so there's nowhere for Luster to put its form. Saved as it is, your "
@@ -130,7 +130,7 @@ final class TemplateContracts
         // public/embed/update.php (the sign-in step)
         'update_form_template' => [
             'values'       => ['listing_title', 'field_signin_email', 'field_signin_password', 'lost_password_url', 'clear_button'],
-            'conditions'   => [],
+            'conditions'   => ['lost_password_url'],
             'needs'        => ['submit_button'],
             'needs_one_of' => [],
             'why'          => "This page has no {form}, so there's nowhere for Luster to put its form. Saved as it is, your "
@@ -138,8 +138,8 @@ final class TemplateContracts
         ],
         // public/embed/reset.php (the request step)
         'reset_form_template' => [
-            'values'       => ['listing_title', 'field_email', 'clear_button'],
-            'conditions'   => [],
+            'values'       => ['listing_title', 'field_email', 'clear_button', 'update_url'],
+            'conditions'   => ['update_url'],
             'needs'        => ['submit_button'],
             'needs_one_of' => [],
             'why'          => "This page has no {form}, so there's nowhere for Luster to put its form. Saved as it is, your "

@@ -321,7 +321,7 @@ final class CompatBridge
         'collective-newsfeed'   => ['luster_per_page', 'luster_show_cats'],
         'collective-stats'      => ['luster_count', 'luster_cache_ttl'],
         'contact'               => ['luster_contact_action', 'luster_redirect_url'],
-        'join'                  => ['luster_redirect_url'],
+        'join'                  => ['luster_lost_password_url', 'luster_redirect_url', 'luster_update_url'],
         'joined'                => [
             'luster_browse_by_category', 'luster_category', 'luster_date_format',
             'luster_show_all_by_default', 'luster_show_pending',
@@ -350,7 +350,7 @@ final class CompatBridge
         ],
         'random-joined-listing' => ['luster_date_format'],
         'random-listing'        => ['luster_date_format', 'luster_status'],
-        'reset'                 => ['luster_redirect_url'],
+        'reset'                 => ['luster_redirect_url', 'luster_update_url'],
         'rules-gate'            => ['luster_redirect_url'],
         'stats'                 => ['luster_date_format', 'luster_stats_template'],
         'update'                => ['luster_lost_password_url', 'luster_redirect_url'],

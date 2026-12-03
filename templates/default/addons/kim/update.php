@@ -34,12 +34,12 @@ if (isset($form_html) && $form_html !== null) {
 }
 ?>
 <div class="fl-embed fl-embed--kim-update"><div class="fl-kim">
-  <h2 class="fl-kim-heading">KIM List &mdash; Sign In</h2>
-  <p class="fl-kim-intro">Sign in to manage your KIM List entries across all fanlistings.</p>
-
   <?php if ($errors !== ''): ?>
     <div class="fl-errors"><?= $errors ?></div>
   <?php endif; ?>
+
+  <h2 class="fl-heading">KIM List &mdash; Update or Remove Information</h2>
+  <p class="fl-form-intro">Enter the email and password you signed up with to update your Keep In Mind info.</p>
 
   <form class="fl-form fl-form-kim-update" method="POST" action="<?= View::e($form_action) ?>">
     <input type="hidden" name="_csrf" value="<?= View::e($csrf_token) ?>">
@@ -48,21 +48,24 @@ if (isset($form_html) && $form_html !== null) {
     <!-- Honeypot — hidden from humans, filled by bots -->
     <?= $guard_fields ?>
 
-    <?= $f['email'] ?>
-    <?= $f['password'] ?>
+    <div class="fl-form-fields">
+      <?= $f['email'] ?>
+      <?= $f['password'] ?>
+    </div>
 
     <div class="fl-form-actions">
       <button class="fl-submit fl-btn" type="submit">Sign In</button>
+      <button class="fl-btn-secondary" type="reset">Clear</button>
     </div>
   </form>
 
   <?php
   $_metaLinks = [];
-  if ($_linkReset !== null) $_metaLinks[] = '<a href="' . View::e($_linkReset) . '">Forgot password?</a>';
+  if ($_linkReset !== null) $_metaLinks[] = '<a href="' . View::e($_linkReset) . '">Forgot your password?</a>';
   if ($_linkList  !== null) $_metaLinks[] = '<a href="' . View::e($_linkList)  . '">View the KIM list</a>';
   ?>
   <?php if (!empty($_metaLinks)): ?>
-  <p class="fl-kim-meta">
+  <p class="fl-form-links">
     <?= implode(' &middot; ', $_metaLinks) ?>
   </p>
   <?php endif; ?>

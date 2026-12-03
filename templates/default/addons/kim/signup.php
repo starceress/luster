@@ -31,43 +31,44 @@ if (isset($form_html) && $form_html !== null) {
 }
 ?>
 <div class="fl-embed fl-embed--kim-signup"><div class="fl-kim">
-    <h2 class="fl-kim-heading">KIM List &mdash; Sign Up</h2>
-    <p class="fl-kim-intro">
-      Want to be kept in mind if a listing becomes available for adoption? Sign up below.
-    </p>
-
     <?php if ($errors !== ''): ?>
       <div class="fl-errors"><?= $errors ?></div>
     <?php endif; ?>
+
+    <h2 class="fl-heading">KIM List &mdash; Sign Up</h2>
+    <p class="fl-form-intro">Want to be kept in mind if a listing becomes available for adoption? Sign up below.</p>
 
     <form class="fl-form fl-form-kim-signup" method="POST" action="<?= View::e($form_action) ?>">
       <input type="hidden" name="_csrf" value="<?= View::e($csrf_token) ?>">
       <?php if (!empty($form_marker ?? '')): ?><input type="hidden" name="_luster_embed_form" value="<?= View::e($form_marker) ?>"><?php endif; ?>
 
-      <?= $f['name'] ?>
-      <?= $f['email'] ?>
-      <?= $f['url'] ?>
-      <?= $f['fanlisting_id'] ?>
-      <?= $f['password'] ?>
-      <?= $f['password_confirm'] ?>
-      <?= $f['captcha_answer'] ?>
-
       <!-- Honeypot — hidden from humans, filled by bots -->
       <?= $guard_fields ?>
 
+      <div class="fl-form-fields">
+        <?= $f['name'] ?>
+        <?= $f['email'] ?>
+        <?= $f['url'] ?>
+        <?= $f['fanlisting_id'] ?>
+        <?= $f['password'] ?>
+        <?= $f['password_confirm'] ?>
+        <?= $f['captcha_answer'] ?>
+      </div>
+
       <div class="fl-form-actions">
         <button class="fl-submit fl-btn" type="submit">Sign Up</button>
+        <button class="fl-btn-secondary" type="reset">Clear</button>
       </div>
     </form>
 
     <?php
     $_metaLinks = [];
     if ($_linkUpdate !== null) $_metaLinks[] = '<a href="' . View::e($_linkUpdate) . '">Update your entry</a>';
-    if ($_linkReset  !== null) $_metaLinks[] = '<a href="' . View::e($_linkReset)  . '">Forgot password?</a>';
+    if ($_linkReset  !== null) $_metaLinks[] = '<a href="' . View::e($_linkReset)  . '">Forgot your password?</a>';
     if ($_linkList   !== null) $_metaLinks[] = '<a href="' . View::e($_linkList)   . '">View the KIM list</a>';
     ?>
     <?php if (!empty($_metaLinks)): ?>
-    <p class="fl-kim-meta">
+    <p class="fl-form-links">
       Already signed up? <?= implode(' &middot; ', $_metaLinks) ?>
     </p>
     <?php endif; ?>

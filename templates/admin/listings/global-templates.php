@@ -488,6 +488,11 @@ $_grp = static fn(string $g) => ($activeGroup !== 'all' && $activeGroup !== $g) 
             <?= $tok('listing_default_join_form_template', '{captcha_question}', '{captcha_question}', 'The captcha question text on its own.') ?>
             <?= $tok('listing_default_join_form_template', '{submit_button}', '{submit_button}', 'The "Join Listing" submit button.') ?>
             <?= $tok('listing_default_join_form_template', '{clear_button}',  '{clear_button}',  'The "Clear Form" button.') ?>
+            <?= $tok('listing_default_join_form_template', '{update_url}', '{update_url}', 'URL of the Update form page, for an &ldquo;Already a member?&rdquo; link.') ?>
+            <?= $tok('listing_default_join_form_template', '{if_update_url}{/if_update_url}', '{if_update_url}...{/if_update_url}', 'Shows only when there&rsquo;s an Update page to link to.') ?>
+            <?= $tok('listing_default_join_form_template', '{lost_password_url}', '{lost_password_url}', 'URL of the password reset page, for a &ldquo;Forgot your password?&rdquo; link.') ?>
+            <?= $tok('listing_default_join_form_template', '{if_lost_password_url}{/if_lost_password_url}', '{if_lost_password_url}...{/if_lost_password_url}', 'Shows only when there&rsquo;s a password reset page to link to.') ?>
+            <?= $tok('listing_default_join_form_template', '{if_any_link}{/if_any_link}', '{if_any_link}...{/if_any_link}', 'Shows when there&rsquo;s at least one of the two links above.') ?>
           </tbody></table>
         </div>
       </details>
@@ -501,6 +506,7 @@ $_grp = static fn(string $g) => ($activeGroup !== 'all' && $activeGroup !== $g) 
             <?= $tok('listing_default_update_form_template', '{field_signin_email}',    '{field_signin_email}',    'The Email field, with label and wrapper.') ?>
             <?= $tok('listing_default_update_form_template', '{field_signin_password}', '{field_signin_password}', 'The Password field, with label and wrapper.') ?>
             <?= $tok('listing_default_update_form_template', '{lost_password_url}',     '{lost_password_url}',     'URL of the password reset page.') ?>
+            <?= $tok('listing_default_update_form_template', '{if_lost_password_url}{/if_lost_password_url}', '{if_lost_password_url}...{/if_lost_password_url}', 'Shows only when there&rsquo;s a password reset page to link to.') ?>
             <?= $tok('listing_default_update_form_template', '{submit_button}',    '{submit_button}',    'The submit button.') ?>
             <?= $tok('listing_default_update_form_template', '{clear_button}',     '{clear_button}',     'The &ldquo;Clear&rdquo; reset button.') ?>
             <?= $tok('listing_default_update_form_template', '{listing_title}',   '{listing_title}',   'The listing&rsquo;s display name.') ?>
@@ -519,6 +525,8 @@ $_grp = static fn(string $g) => ($activeGroup !== 'all' && $activeGroup !== $g) 
             <?= $tok('listing_default_reset_form_template', '{field_email}',   '{field_email}',   'The Email field, with label and wrapper.') ?>
             <?= $tok('listing_default_reset_form_template', '{submit_button}', '{submit_button}', 'The submit button.') ?>
             <?= $tok('listing_default_reset_form_template', '{clear_button}',  '{clear_button}',  'The &ldquo;Clear&rdquo; reset button.') ?>
+            <?= $tok('listing_default_reset_form_template', '{update_url}', '{update_url}', 'URL of the Update form page, for a &ldquo;Back to Update&rdquo; link.') ?>
+            <?= $tok('listing_default_reset_form_template', '{if_update_url}{/if_update_url}', '{if_update_url}...{/if_update_url}', 'Shows only when there&rsquo;s an Update page to link to.') ?>
             <?= $tok('listing_default_reset_form_template', '{listing_title}',   '{listing_title}',   'The listing&rsquo;s display name.') ?>
             <?= $tok('listing_default_reset_form_template', '{listing_subject}', '{listing_subject}', 'What the listing is about (the subject/topic, e.g. "Archaeology").') ?>
             <?= $tok('listing_default_reset_form_template', '{listing_url}',     '{listing_url}',     'The link to the listing.') ?>
