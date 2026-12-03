@@ -1043,7 +1043,7 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
                     break;
                 case 'collective_request':
                     $session->set('lstr_embed_return_to', (string) $step['return_to']);
-                    (new CollectiveUpdateController($app))->request($post(['email' => $email]));
+                    (new CollectiveUpdateController($app))->request($post(['email' => $email] + $body));
                     break;
                 case 'collective':
                     $session->set('lstr_embed_return_to', 'https://fans.test/update.php');

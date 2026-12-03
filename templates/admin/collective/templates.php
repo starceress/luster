@@ -400,7 +400,7 @@ $srcBadge = static function (string $key) use ($ct): string {
         <!-- ── Success Message ── -->
         <div class="tpl-group-section" data-tpl-group="success" <?= $_grp('success') ?>>
           <div class="section-label">Success Message <?= $srcBadge('collective_success_template') ?></div>
-          <p class="form-hint mb-md">What fans see after one of the collective&rsquo;s own forms worked: the contact form, affiliate application, code donation, adoption form and the KIM List&rsquo;s forms. One part per moment, each inside its <code>{if_...}</code> condition; a part you leave out shows Luster&rsquo;s own sentence. A listing&rsquo;s forms use that listing&rsquo;s Success Message instead.</p>
+          <p class="form-hint mb-md">What fans see after one of the collective&rsquo;s own forms worked: the contact form, affiliate application, code donation, adoption form, the KIM List&rsquo;s forms and the Collective Update Membership Form. One part per moment, each inside its <code>{if_...}</code> condition; a part you leave out shows Luster&rsquo;s own sentence. A listing&rsquo;s forms use that listing&rsquo;s Success Message instead.</p>
           <div class="field-group">
             <textarea name="collective_success_template" id="collective_success_template" class="form form-mono" spellcheck="false"><?= View::e($successVal) ?></textarea>
           </div>
@@ -1054,6 +1054,11 @@ $srcBadge = static function (string $key) use ($ct): string {
             <?= $tok('collective_success_template', '{if_kim_removed}{/if_kim_removed}',                   '{if_kim_removed}...{/if_kim_removed}',                   'Shows after a fan removes every one of their KIM entries. Only with the KIM add-on.') ?>
             <?= $tok('collective_success_template', '{if_kim_reset_sent}{/if_kim_reset_sent}',             '{if_kim_reset_sent}...{/if_kim_reset_sent}',             'Shows after someone asks for a new KIM password link. It shows whether or not the address was found, so it never says which. Only with the KIM add-on.') ?>
             <?= $tok('collective_success_template', '{if_kim_reset_done}{/if_kim_reset_done}',             '{if_kim_reset_done}...{/if_kim_reset_done}',             'Shows after a fan sets a new KIM password with the emailed link. Only with the KIM add-on.') ?>
+            <?= $tok('collective_success_template', '{if_collective_update_sent}{/if_collective_update_sent}',       '{if_collective_update_sent}...{/if_collective_update_sent}',       'Shows after someone asks the Collective Update Membership Form for a link. It shows whether or not the address was found, so it never says which.') ?>
+            <?= $tok('collective_success_template', '{if_collective_updated}{/if_collective_updated}',               '{if_collective_updated}...{/if_collective_updated}',               'Shows after someone updates their memberships with that link. Put {changes_html} where the lists of what happened go.') ?>
+            <?= $tok('collective_success_template', '{if_collective_update_removed}{/if_collective_update_removed}', '{if_collective_update_removed}...{/if_collective_update_removed}', 'Shows after someone removes memberships with that link. Put {changes_html} where the list of what happened goes.') ?>
+            <?= $tok('collective_success_template', '{changes_html}', '{changes_html}', 'Luster\'s lists of what the Collective Update Membership Form did: updated, held for review, already matching, address taken, and so on. Always shown: if you leave it out, they go after your words.') ?>
+            <?= $tok('collective_success_template', '{if_no_changes}{/if_no_changes}', '{if_no_changes}...{/if_no_changes}', 'Shows when an update changed nothing because every detail already matched.') ?>
             <?= $tok('collective_success_template', '{sender_name}',  '{sender_name}',  'The name typed in the contact form ("there" if it was left blank). Only after a contact message.') ?>
             <?= $tok('collective_success_template', '{sender_email}', '{sender_email}', 'The email typed in the contact form. Only after a contact message.') ?>
             <?= $tok('collective_success_template', '{aff_name}',     '{aff_name}',     'The applicant\'s name or site name. Only after an affiliate application.') ?>
@@ -1063,7 +1068,7 @@ $srcBadge = static function (string $key) use ($ct): string {
             <?= $tok('collective_success_template', '{listing_title}', '{listing_title}', 'The listing chosen on the adoption form. Only after an adoption application.') ?>
             <?= $tok('collective_success_template', '{listing_url}',   '{listing_url}',   'The link to the listing chosen on the adoption form. Only after an adoption application.') ?>
             <?= $tok('collective_success_template', '{fan_name}',      '{fan_name}',      'The name typed on the KIM sign-up form. Only after a KIM sign-up.') ?>
-            <?= $tok('collective_success_template', '{action}',        '{action}',        'Which moment it is: contact-sent, affiliate-apply-sent, code-submitted, adopt-submitted, kim-signed-up, kim-updated, kim-email-changed, kim-removed, kim-reset-sent or kim-reset-done.') ?>
+            <?= $tok('collective_success_template', '{action}',        '{action}',        'Which moment it is: contact-sent, affiliate-apply-sent, code-submitted, adopt-submitted, kim-signed-up, kim-updated, kim-email-changed, kim-removed, kim-reset-sent, kim-reset-done, collective-update-sent, collective-updated or collective-update-removed.') ?>
           </tbody></table>
         </div>
       </details>

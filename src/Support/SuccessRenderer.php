@@ -42,11 +42,17 @@ use Luster\Core\TemplateEngine;
  *   reset_sent, reset_done, code_submitted,
  *   kim_signed_up, kim_updated, kim_email_changed, kim_removed,
  *   kim_reset_sent, kim_reset_done,
- *   adopt_submitted, contact_sent, affiliate_apply_sent
+ *   adopt_submitted, contact_sent, affiliate_apply_sent,
+ *   collective_update_sent, collective_updated, collective_update_removed
  *
  * Additional context-based conditions:
  *   aff_email    — true when $context['aff_email'] is non-empty
  *   no_aff_email — inverse
+ *   no_changes   — $flags['no_changes']: a collective update that changed nothing
+ *
+ * {changes_html} (an $html token, '' unless given) is the collective update's lists of
+ * what happened, as Luster builds them; CollectiveSuccessMessage::drawWithChanges()
+ * makes sure they always reach the fan.
  *
  * Retired actions (see RETIRED_ACTIONS) still have their condition registered,
  * always false, so an old saved template's block is hidden rather than printed.
@@ -84,6 +90,11 @@ final class SuccessRenderer
         'adopt-submitted'      => '<div class="fl-success"><p>Thank you for your interest in adopting this fanlisting. Your application has been received.</p></div>',
         'contact-sent'         => '<div class="fl-success"><p>Your message has been sent. Thank you for getting in touch, {sender_name}!</p></div>',
         'affiliate-apply-sent' => '<div class="fl-success"><p>Your application has been received. Thank you!</p></div>',
+        // The collective update form's, exactly as its controller wrote them before. The
+        // lists ({changes_html}) bring their own <div class="fl-success"> boxes.
+        'collective-update-sent'    => '<p class="fl-success">If your email is registered for one or more fanlistings here, you\'ll receive a verification link shortly.</p>',
+        'collective-updated'        => '{if_no_changes}<p class="fl-success">No changes were needed — your membership details were already up to date.</p>{/if_no_changes}{changes_html}',
+        'collective-update-removed' => '<p class="fl-success">Done! {changes_html}.</p>',
     ];
 
     /**
@@ -131,7 +142,8 @@ final class SuccessRenderer
      * order its forms come: the collective contact form, affiliate application and code
      * donation, the Adoption add-on's collective form, and the KIM add-on's sign-up,
      * signed-in save (updated, new address, everything removed) and password reset (link
-     * sent, password set). Each is a part of its default (defaultCollectiveTemplate()).
+     * sent, password set), then the collective update form (link sent, updated, memberships
+     * removed). Each is a part of its default (defaultCollectiveTemplate()).
      *
      * @var list<string>
      */
@@ -146,6 +158,9 @@ final class SuccessRenderer
         'kim-removed',
         'kim-reset-sent',
         'kim-reset-done',
+        'collective-update-sent',
+        'collective-updated',
+        'collective-update-removed',
     ];
 
     /**
@@ -164,6 +179,9 @@ final class SuccessRenderer
         'kim-removed'          => 'After removing every KIM entry (KIM add-on)',
         'kim-reset-sent'       => 'After asking for a new KIM password link (KIM add-on)',
         'kim-reset-done'       => 'After setting a new KIM password (KIM add-on)',
+        'collective-update-sent'    => 'After asking for a link to update memberships',
+        'collective-updated'        => 'After updating memberships with that link',
+        'collective-update-removed' => 'After removing memberships with that link',
     ];
 
     /**
@@ -226,10 +244,19 @@ final class SuccessRenderer
     }
 
     /**
+     * The rest of an HTML tag after its name, up to the ">" that really ends it: a quoted
+     * attribute value may hold a ">" (or a "</style>"), so it's read quote by quote.
+     * Used after "<script", "<style" or any tag name, here and in
+     * CollectiveSuccessMessage::drawWithChanges().
+     */
+    public const TAG_REST = '(?:[^>"\']|"[^"]*"|\'[^\']*\')*>';
+
+    /**
      * Whether drawn HTML shows a fan nothing at all. It reads the markup, not
      * the CSS, so it can't know what a style hides:
      *
-     * - comments, and <script> and <style> elements with what's in them, show nothing;
+     * - comments, and <script> and <style> elements with what's in them, show nothing
+     *   (their opening tags read with TAG_REST);
      * - an <img> or inline <svg> tag shows something;
      * - otherwise what's left is the text, with entities decoded, and every
      *   Unicode space, separator, control and format character taken out (the
@@ -241,7 +268,7 @@ final class SuccessRenderer
      */
     public static function showsNothing(string $html): bool
     {
-        $markup = preg_replace(['/<!--.*?-->/s', '/<(script|style)\b[^>]*>.*?<\/\1\s*>/is'], '', $html);
+        $markup = preg_replace(['/<!--.*?-->/s', '/<(script|style)\b' . self::TAG_REST . '.*?<\/\1\s*>/is'], '', $html);
         if ($markup === null) {
             return false;
         }
@@ -259,6 +286,7 @@ final class SuccessRenderer
      *
      * @param array<string, string> $context  plain-text token values — escaped by TemplateEngine
      * @param array<string, string> $html     markup Luster built and escaped itself; keys must end in _html
+     * @param array{no_changes?: bool} $flags conditions only the caller knows (no_changes)
      * @throws \InvalidArgumentException for an $html key that doesn't end in _html
      */
     public static function render(
@@ -266,15 +294,58 @@ final class SuccessRenderer
         string $action,
         array $context = [],
         array $html = [],
+        array $flags = [],
     ): string {
+        [$action, $escaped, $html, $conditions] = self::prepare($action, $context, $html, $flags);
+        $builtIn = self::DEFAULTS[$action] ?? '<div class="fl-success"><p>Done.</p></div>';
+
+        $draw = static fn(string $tpl): string => str_contains($tpl, '{')
+            ? TemplateEngine::render($tpl, $escaped, $html, $conditions)
+            : $tpl;
+
+        if ($template === '') {
+            return $draw($builtIn);
+        }
+
+        $drawn = TemplateEngine::render($template, $escaped, $html, $conditions);
+
+        // Nothing for this moment (its part deleted, or a message that only
+        // covers others): the built-in message, never an empty box.
+        return self::showsNothing($drawn) ? $draw($builtIn) : $drawn;
+    }
+
+    /**
+     * An owner's message drawn as render() draws it, but without the built-in fallback:
+     * for a caller that has to look at the drawing before deciding (drawWithChanges()).
+     *
+     * @param array<string, string> $context
+     * @param array<string, string> $html
+     * @param array{no_changes?: bool} $flags
+     */
+    public static function drawOnly(string $template, string $action, array $context = [], array $html = [], array $flags = []): string
+    {
+        [, $escaped, $html, $conditions] = self::prepare($action, $context, $html, $flags);
+
+        return TemplateEngine::render($template, $escaped, $html, $conditions);
+    }
+
+    /**
+     * The values both of the above draw with.
+     *
+     * @param array<string, string> $context
+     * @param array<string, string> $html
+     * @param array{no_changes?: bool} $flags
+     * @return array{0: string, 1: array<string, string>, 2: array<string, string>, 3: array<string, bool>}
+     */
+    private static function prepare(string $action, array $context, array $html, array $flags): array
+    {
         foreach (array_keys($html) as $key) {
             if (!str_ends_with((string) $key, '_html')) {
                 throw new \InvalidArgumentException("SuccessRenderer::render(): '{$key}' is markup, so its name must end in _html.");
             }
         }
 
-        $action  = self::RETIRED_ACTIONS[$action] ?? $action;
-        $builtIn = self::DEFAULTS[$action] ?? '<div class="fl-success"><p>Done.</p></div>';
+        $action = self::RETIRED_ACTIONS[$action] ?? $action;
 
         // Build action-based conditions: 'joined-pending' → condition key 'joined_pending'
         $conditions = [];
@@ -290,6 +361,9 @@ final class SuccessRenderer
         $affEmail                    = (string) ($context['aff_email'] ?? '');
         $conditions['aff_email']     = ($affEmail !== '');
         $conditions['no_aff_email']  = ($affEmail === '');
+
+        // Only the collective update knows whether it changed anything.
+        $conditions['no_changes'] = (bool) ($flags['no_changes'] ?? false);
 
         // Token map — all known keys pre-populated as empty strings so unset
         // context keys produce empty output rather than an unreplaced {token}
@@ -308,18 +382,7 @@ final class SuccessRenderer
             'aff_email'     => '',
         ], array_map('strval', $context));
 
-        $draw = static fn(string $tpl): string => str_contains($tpl, '{')
-            ? TemplateEngine::render($tpl, $escaped, $html, $conditions)
-            : $tpl;
-
-        if ($template === '') {
-            return $draw($builtIn);
-        }
-
-        $drawn = TemplateEngine::render($template, $escaped, $html, $conditions);
-
-        // Nothing for this moment (its part deleted, or a message that only
-        // covers others): the built-in message, never an empty box.
-        return self::showsNothing($drawn) ? $draw($builtIn) : $drawn;
+        // {changes_html} draws nothing where no lists were given, never the token itself.
+        return [$action, $escaped, array_merge(['changes_html' => ''], $html), $conditions];
     }
 }

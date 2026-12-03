@@ -30,6 +30,8 @@ use Luster\Repositories\ListingRepo;
 use Luster\Repositories\ListingSettingsRepo;
 use Luster\Repositories\MemberRepo;
 use Luster\Repositories\PendingUpdateRepo;
+use Luster\Repositories\SiteSettingsRepo;
+use Luster\Support\CollectiveSuccessMessage;
 use Luster\Support\FormGuard;
 use Luster\Support\MemberAddressBusy;
 use Luster\Support\MemberChangeList;
@@ -77,7 +79,7 @@ final class CollectiveUpdateController
         // Honeypot — silent accept so bots see no difference
         $guard = new FormGuard($this->app->getDatabase());
         if ($guard->isTrapped($request)) {
-            $session->set('lstr_flash_success_html:' . $marker, '<p class="fl-success">If your email is registered for one or more fanlistings here, you\'ll receive a verification link shortly.</p>');
+            $session->set('lstr_flash_success_html:' . $marker, $this->successMessage()->render('collective-update-sent'));
             return Response::redirect($embedReturnTo);
         }
 
@@ -144,7 +146,7 @@ final class CollectiveUpdateController
         }
 
         // Always the same neutral message to prevent enumeration
-        $session->set('lstr_flash_success_html:' . $marker, '<p class="fl-success">If your email is registered for one or more fanlistings here, you\'ll receive a verification link shortly.</p>');
+        $session->set('lstr_flash_success_html:' . $marker, $this->successMessage()->render('collective-update-sent'));
         return Response::redirect($embedReturnTo);
     }
 
@@ -293,6 +295,10 @@ final class CollectiveUpdateController
 
         // Set if a transaction can't be closed. Nothing more goes near the database after that.
         $stopped = false;
+
+        // The owner's Collective Success Message, read now: after a transaction that can't be
+        // closed, reading it would be more database work.
+        $successTemplate = $this->successMessage()->saved();
 
         // Tracks the address the confirmation email should go to. Starts as the
         // verified (old) address; switches to the new one the moment an
@@ -531,11 +537,13 @@ final class CollectiveUpdateController
             ];
         }
 
-        if ($sections === []) {
-            $session->set('lstr_flash_success_html:' . $marker, '<p class="fl-success">No changes were needed — your membership details were already up to date.</p>');
-        } else {
-            $session->set('lstr_flash_success_html:' . $marker, self::renderSuccessSections($sections));
-        }
+        // The lists are Luster's; the owner's Collective Success Message goes around them.
+        $session->set('lstr_flash_success_html:' . $marker, CollectiveSuccessMessage::drawWithChanges(
+            $successTemplate,
+            'collective-updated',
+            $sections === [] ? '' : self::renderSuccessSections($sections),
+            $sections === [],
+        ));
 
         $session->remove('lstr_embed_return_to');
         return Response::redirect($embedReturnTo);
@@ -664,7 +672,7 @@ final class CollectiveUpdateController
                 . implode(', ', array_map(static fn(array $item): string => htmlspecialchars(self::label($item)), $unavailable));
         }
 
-        $session->set('lstr_flash_success_html:collective_update', '<p class="fl-success">Done! ' . implode('. ', $parts) . '.</p>');
+        $session->set('lstr_flash_success_html:collective_update', $this->successMessage()->renderWithChanges('collective-update-removed', implode('. ', $parts)));
         return Response::redirect($embedReturnTo);
     }
 
@@ -818,13 +826,21 @@ final class CollectiveUpdateController
         }
     }
 
+    /** The owner's Collective Success Message (else Luster's), for this form's moments. */
+    private function successMessage(): CollectiveSuccessMessage
+    {
+        return new CollectiveSuccessMessage(new SiteSettingsRepo($this->app->getDatabase()));
+    }
+
     /**
      * Renders the bulleted-list success message shown after submit(), one
      * section per outcome bucket (updated / queued / skipped / email_conflict).
+     * It's the {changes_html} of the Collective Success Message; public so its Preview
+     * draws sample lists the same way.
      *
      * @param array<int, array{intro: string, items: array<int, array{title: string, subject: string}>, outro: string}> $sections
      */
-    private static function renderSuccessSections(array $sections): string
+    public static function renderSuccessSections(array $sections): string
     {
         $html = '';
         foreach ($sections as $section) {

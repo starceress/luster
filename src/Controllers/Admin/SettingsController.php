@@ -19,6 +19,7 @@ namespace Luster\Controllers\Admin;
 
 use Luster\Addons\Newsfeed\NewsfeedRepo;
 use Luster\Addons\Wishlist\WishlistRepo;
+use Luster\Controllers\Public\CollectiveUpdateController;
 use Luster\Core\Config;
 use Luster\Core\Countries;
 use Luster\Support\DateFormatter;
@@ -508,10 +509,29 @@ final class SettingsController extends AdminController
      * Every moment of the Collective Success Message as the box holds it now, each
      * under its name, with sample values for the tokens that moment fills; the
      * affiliate moment twice, with an email and without, so both sides of
-     * {if_aff_email} show.
+     * {if_aff_email} show, and the collective update twice, with sample lists and with
+     * nothing changed. The update's moments are drawn the way fans get them
+     * (CollectiveSuccessMessage::drawWithChanges()).
      */
     private static function coltplPreviewSuccess(string $tpl): string
     {
+        $sampleLists = CollectiveUpdateController::renderSuccessSections([
+            [
+                'intro' => 'Your information has been successfully updated across the following listing(s):',
+                'items' => [['title' => 'Moonlit Harbor', 'subject' => 'Sailor Moon'], ['title' => 'Starlight Garden', 'subject' => '']],
+                'outro' => 'Your changes are effective immediately.',
+            ],
+        ]);
+        $withChanges = [
+            'collective-updated' => [
+                ' (with changes)'        => [$sampleLists, false],
+                ' (nothing to change)'   => ['', true],
+            ],
+            'collective-update-removed' => [
+                '' => ['Membership deleted: Moonlit Harbor (Sailor Moon)', false],
+            ],
+        ];
+
         $samples = [
             'contact-sent'         => [['sender_name' => 'Usagi', 'sender_email' => 'usagi@example.com']],
             'affiliate-apply-sent' => [
@@ -522,20 +542,28 @@ final class SettingsController extends AdminController
             'kim-signed-up'        => [['fan_name' => 'Usagi']],
         ];
 
+        $label = static fn(string $shown): string => '<div style="margin:1.5rem 0 .5rem;padding:.35rem .6rem;background:#eef1f8;'
+            . 'border-left:3px solid #889bd6;font:600 .75rem sans-serif;color:#445;'
+            . 'text-transform:uppercase;letter-spacing:.04em">'
+            . htmlspecialchars($shown, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')
+            . '</div>';
+
         $html = '';
-        foreach (SuccessRenderer::COLLECTIVE_ACTION_LABELS as $action => $label) {
+        foreach (SuccessRenderer::COLLECTIVE_ACTION_LABELS as $action => $actionLabel) {
+            if (isset($withChanges[$action])) {
+                foreach ($withChanges[$action] as $suffix => [$lists, $noChanges]) {
+                    $html .= $label($actionLabel . $suffix)
+                        . CollectiveSuccessMessage::drawWithChanges($tpl, $action, $lists, $noChanges);
+                }
+                continue;
+            }
             foreach ($samples[$action] ?? [[]] as $sample) {
-                $shown = $label;
+                $shown = $actionLabel;
                 if ($action === 'affiliate-apply-sent') {
                     $shown .= $sample['aff_email'] !== '' ? ' (with an email)' : ' (without an email)';
                 }
                 // The same label as the listing Success Message's Preview.
-                $html .= '<div style="margin:1.5rem 0 .5rem;padding:.35rem .6rem;background:#eef1f8;'
-                    . 'border-left:3px solid #889bd6;font:600 .75rem sans-serif;color:#445;'
-                    . 'text-transform:uppercase;letter-spacing:.04em">'
-                    . htmlspecialchars($shown, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')
-                    . '</div>'
-                    . SuccessRenderer::render($tpl, $action, $sample);
+                $html .= $label($shown) . SuccessRenderer::render($tpl, $action, $sample);
             }
         }
 

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Luster\Tests\Unit;
 
 use Luster\Controllers\Admin\SettingsController;
+use Luster\Controllers\Public\CollectiveUpdateController;
 use Luster\Controllers\Admin\TemplatePackController;
 use Luster\Core\Application;
 use Luster\Core\Database;
@@ -201,9 +202,13 @@ final class CollectiveSuccessEditorTest extends TestCase
         self::assertSame('<p>A Moonlit Fans https://example.com/moonlit/ without</p>', $moments['After applying to be an affiliate (without an email)']);
         self::assertSame('<p>Adopt Moonlit Harbor https://example.com/moonlit-harbor/</p>', $moments['After applying to adopt (Adoption add-on)']);
         self::assertSame('<p>KIM Usagi, kim-signed-up</p>', $moments['After signing up to the KIM List (KIM add-on)']);
-        foreach (['code-submitted', 'kim-updated', 'kim-email-changed', 'kim-removed', 'kim-reset-sent', 'kim-reset-done'] as $action) {
+        foreach (['code-submitted', 'kim-updated', 'kim-email-changed', 'kim-removed', 'kim-reset-sent', 'kim-reset-done', 'collective-update-sent'] as $action) {
             self::assertSame(SuccessRenderer::defaultTemplate($action), $moments[SuccessRenderer::COLLECTIVE_ACTION_LABELS[$action]], $action . ': nothing of its own, so Luster\'s sentence');
         }
+        $updated = SuccessRenderer::COLLECTIVE_ACTION_LABELS['collective-updated'];
+        self::assertSame(self::sampleLists(), $moments[$updated . ' (with changes)'], 'Luster\'s lists, with no words of its own');
+        self::assertStringContainsString('No changes were needed', $moments[$updated . ' (nothing to change)']);
+        self::assertSame('<p class="fl-success">Done! Membership deleted: Moonlit Harbor (Sailor Moon).</p>', $moments[SuccessRenderer::COLLECTIVE_ACTION_LABELS['collective-update-removed']]);
 
         $this->save($tpl);
         self::assertSame($this->fansSee(), $moments, 'what a fan sees, through the forms\' own path');
@@ -263,7 +268,8 @@ final class CollectiveSuccessEditorTest extends TestCase
         preg_match_all("/\\\$tok\\('" . self::KEY . "', '\\{if_(\\w+)\\}/", $view, $found);
 
         $expected = array_map(static fn(string $a): string => str_replace('-', '_', $a), SuccessRenderer::COLLECTIVE_ACTIONS);
-        self::assertSame($expected, array_values(array_diff($found[1], ['aff_email'])));
+        // {if_aff_email} and {if_no_changes} are conditions on what happened, not moments.
+        self::assertSame($expected, array_values(array_diff($found[1], ['aff_email', 'no_changes'])));
     }
 
     public function testThePageShowsTheBoxWithWhatsSavedOrLustersOwn(): void
@@ -341,16 +347,37 @@ final class CollectiveSuccessEditorTest extends TestCase
         return $this->settings()->previewCollectiveTemplate($this->post(['template_type' => 'collective_success', 'template_html' => $tpl]), [])->getBody();
     }
 
+    /** The Preview's sample lists for the collective update (coltplPreviewSuccess()). */
+    private static function sampleLists(): string
+    {
+        return CollectiveUpdateController::renderSuccessSections([[
+            'intro' => 'Your information has been successfully updated across the following listing(s):',
+            'items' => [['title' => 'Moonlit Harbor', 'subject' => 'Sailor Moon'], ['title' => 'Starlight Garden', 'subject' => '']],
+            'outro' => 'Your changes are effective immediately.',
+        ]]);
+    }
+
     /**
      * The Preview's draws: each moment under its label with the sample values its form
-     * would fill in, the affiliate moment twice.
+     * would fill in, the affiliate moment twice, and the collective update with sample
+     * lists, with nothing changed, and after a removal (the lists, and whether nothing
+     * changed, as a third and fourth value).
      *
-     * @return array<string, array{0: string, 1: array<string, string>}>
+     * @return array<string, array{0: string, 1: array<string, string>, 2?: string, 3?: bool}>
      */
     private static function previewDraws(): array
     {
         $draws = [];
         foreach (SuccessRenderer::COLLECTIVE_ACTION_LABELS as $action => $label) {
+            if ($action === 'collective-updated') {
+                $draws[$label . ' (with changes)']      = [$action, [], self::sampleLists(), false];
+                $draws[$label . ' (nothing to change)'] = [$action, [], '', true];
+                continue;
+            }
+            if ($action === 'collective-update-removed') {
+                $draws[$label] = [$action, [], 'Membership deleted: Moonlit Harbor (Sailor Moon)', false];
+                continue;
+            }
             if ($action === 'affiliate-apply-sent') {
                 $applicant = ['aff_name' => 'Moonlit Fans', 'aff_url' => 'https://example.com/moonlit/'];
                 $draws[$label . ' (with an email)']    = [$action, $applicant + ['aff_email' => 'owner@example.com']];
@@ -378,8 +405,10 @@ final class CollectiveSuccessEditorTest extends TestCase
     {
         $message = new CollectiveSuccessMessage($this->site());
         $seen    = [];
-        foreach (self::previewDraws() as $label => [$action, $sample]) {
-            $seen[$label] = trim($message->render($action, $sample));
+        foreach (self::previewDraws() as $label => $draw) {
+            $seen[$label] = trim(isset($draw[2])
+                ? $message->renderWithChanges($draw[0], $draw[2], $draw[3])
+                : $message->render($draw[0], $draw[1]));
         }
 
         return $seen;

@@ -644,6 +644,12 @@ final class MemberEmailRekeyTest extends TestCase
         $page = html_entity_decode(self::flashed($r), ENT_QUOTES);
         self::assertStringContainsString('successfully updated', $page);
         self::assertStringContainsString("We couldn't confirm your changes were saved on the following listing(s)", $page);
+
+        // After the rollback that failed, only the locks are let go: the message the fan
+        // sees (the Collective Success Message) was read before anything was written.
+        $failed = (int) array_key_last(array_filter($r['statements'], static fn(string $s): bool => str_starts_with($s, 'SELECT * FROM fl_sun')));
+        $after  = array_slice($r['statements'], $failed + 1);
+        self::assertSame([], array_values(array_filter($after, static fn(string $s): bool => !str_contains($s, 'RELEASE_LOCK') && $s !== 'ROLLBACK')), 'no more database work');
     }
 
     public function testARenameThatStartsInsideAnOpenTransactionDoesNothing(): void
