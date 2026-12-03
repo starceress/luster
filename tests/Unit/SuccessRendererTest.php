@@ -19,7 +19,7 @@ final class SuccessRendererTest extends TestCase
         return [
             'joined-pending', 'updated', 'updated-pending',
             'removed', 'reset-sent', 'reset-done', 'code-submitted',
-            'kim-signed-up', 'kim-updated', 'kim-reset-done', 'kim-removed',
+            'kim-signed-up', 'kim-updated', 'kim-email-changed', 'kim-reset-done', 'kim-removed',
             'adopt-submitted', 'contact-sent', 'affiliate-apply-sent',
         ];
     }

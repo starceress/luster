@@ -122,6 +122,18 @@ final class KimSignIn
         return $stamps !== [];
     }
 
+    /**
+     * Whether this sign-in would still reach an entry once $removedIds are gone: what
+     * afterSave() would say, worked out without saving anything (a trapped save's message
+     * has to match the real one's).
+     *
+     * @param list<int> $removedIds
+     */
+    public static function wouldStillReach(Session $session, array $removedIds): bool
+    {
+        return array_diff_key(self::stamps($session), array_flip($removedIds)) !== [];
+    }
+
     /** @return array<int, string> Entry id => stamp. A sign-in from before these existed has none. */
     private static function stamps(Session $session): array
     {

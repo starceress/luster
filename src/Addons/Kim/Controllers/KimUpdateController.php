@@ -89,10 +89,10 @@ final class KimUpdateController
             return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $fallbackUrl);
         }
 
-        // Honeypot
+        // Honeypot. A real sign-in shows no message either: the dashboard (or, for a
+        // trapped one, the sign-in form again) is all there is to see.
         $guard = new FormGuard($this->app->getDatabase());
         if ($guard->isTrapped($request)) {
-            $session->set('lstr_flash_success_html:kim_update', SuccessRenderer::render('', 'kim-updated'));
             return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $fallbackUrl);
         }
 
@@ -172,11 +172,9 @@ final class KimUpdateController
             return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $kimUpdateUrl);
         }
 
-        // Honeypot
-        $guard = new FormGuard($this->app->getDatabase());
-        if ($guard->isTrapped($request)) {
-            return Response::redirect($dashboardUrl);
-        }
+        // Honeypot. A trapped save goes through every check a real one does and ends with
+        // the message the real one would give, but writes and sends nothing (below).
+        $trapped = (new FormGuard($this->app->getDatabase()))->isTrapped($request);
 
         $db          = $this->app->getDatabase();
         $kimRepo     = new KimMemberRepo($db);
@@ -264,6 +262,36 @@ final class KimUpdateController
         }
 
         $updateTargets = $hasFieldChanges ? $targetIds : [];
+
+        if ($trapped) {
+            // The same "address taken" check as the real save (read only), so the same
+            // message and the same email outcome.
+            if ($newEmail !== '' && $newEmail !== $authedEmail) {
+                $byId = [];
+                foreach ($reachable as $entry) {
+                    $byId[$entry->id] = $entry;
+                }
+                foreach ($updateTargets as $tid) {
+                    $holder = $kimRepo->findByEmailAndFanlisting($newEmail, $byId[$tid]->fanlistingId);
+                    if ($holder !== null && $holder->id !== $tid) {
+                        $session->set('lstr_flash_error:kim_update', 'That email address is already registered for one or more of the selected fanlistings. Email not changed.');
+                        $newEmail = '';
+                        break;
+                    }
+                }
+            }
+
+            // The real save takes the typed values back out once it's saved; so does this.
+            $session->remove('lstr_flash_old:kim_update');
+
+            return $this->afterSave(
+                self::successAction($updateTargets !== [], $authedEmail, $newEmail, KimSignIn::wouldStillReach($session, $deleteIds)),
+                $embedReturnTo,
+                $kimUpdateUrl,
+                $dashboardUrl,
+            );
+        }
+
         $newHash       = ($updateTargets !== [] && $newPassword !== '') ? password_hash($newPassword, PASSWORD_ARGON2ID) : null;
         $locked        = [];
 
@@ -375,26 +403,52 @@ final class KimUpdateController
 
         $this->notifyOwner($locked, $deleteIds, $updateTargets, $newName, $newUrl, $newEmail, $newHash !== null, $listingRepo);
 
-        // If email changed, the auth session is now stale — clear it so the user re-authenticates
-        if ($updateTargets !== [] && $newEmail !== '' && $newEmail !== $authedEmail) {
-            KimSignIn::forget($session);
-            $session->set(
-                'lstr_flash_success_html:kim_update',
-                SuccessRenderer::render('Your entries were updated. Please sign in again with your new email address.', 'kim-updated'),
-            );
-            return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $kimUpdateUrl);
+        return $this->afterSave(
+            self::successAction($updateTargets !== [], $authedEmail, $newEmail, $stillReaches),
+            $embedReturnTo,
+            $kimUpdateUrl,
+            $dashboardUrl,
+        );
+    }
+
+    /**
+     * Which message a save ends with, from what it really did: the email it really
+     * changed ('' when it was refused because the address is taken) and whether the
+     * sign-in still reaches an entry afterwards. The real save and a trapped one both
+     * decide here, so they can't drift apart.
+     *
+     *  - kim-email-changed  entries were updated with a new address: sign in again with it
+     *  - kim-removed        nothing this sign-in reached is left
+     *  - kim-updated        everything else
+     */
+    public static function successAction(bool $updated, string $authedEmail, string $newEmail, bool $stillReaches): string
+    {
+        if ($updated && $newEmail !== '' && $newEmail !== $authedEmail) {
+            return 'kim-email-changed';
         }
 
-        // Check whether every entry this sign-in reached is now gone
-        if (!$stillReaches) {
-            KimSignIn::forget($session);
+        return $stillReaches ? 'kim-updated' : 'kim-removed';
+    }
+
+    /**
+     * The end of a save, real or trapped: its message, and where it goes. A new address
+     * or no entries left means the sign-in is over.
+     */
+    private function afterSave(string $action, string $embedReturnTo, string $kimUpdateUrl, string $dashboardUrl): Response
+    {
+        $session = $this->app->getSession();
+        $session->set('lstr_flash_success_html:kim_update', SuccessRenderer::render('', $action));
+
+        if ($action === 'kim-updated') {
+            return Response::redirect($dashboardUrl);
+        }
+
+        KimSignIn::forget($session);
+        if ($action === 'kim-removed') {
             $session->remove('lstr_embed_return_to');
-            $session->set('lstr_flash_success_html:kim_update', SuccessRenderer::render('', 'kim-removed'));
-            return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $kimUpdateUrl);
         }
 
-        $session->set('lstr_flash_success_html:kim_update', SuccessRenderer::render('', 'kim-updated'));
-        return Response::redirect($dashboardUrl);
+        return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $kimUpdateUrl);
     }
 
     /**

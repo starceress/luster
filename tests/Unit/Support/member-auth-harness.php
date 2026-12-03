@@ -567,6 +567,9 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
     $error = null;
     $tallies = [];
     $stepFlashes = [];
+    // The lstr_flash_old:* values (what a form sent back with an error keeps), each step's
+    // apart from its messages.
+    $stepOldFlashes = [];
     $maxId = static fn(string $table): int => (int) $pdo->query("SELECT MAX(id) FROM {$table}")->fetchColumn();
     $kimIds = static function (array $names) use (&$ids): array {
         return array_map(static fn($n): string => (string) ($ids[$n] ?? $n), $names);
@@ -575,7 +578,7 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
     // What the scenario left behind, once its steps are done. A form an embed handles
     // ends in a redirect and exit() ("embed_post"), so that scenario is reported on
     // the way out instead, with exited = true.
-    $finish = static function (bool $exited) use ($pdo, $app, $s, $layout, $mailFile, $logFile, $logStart, &$ids, &$error, &$tallies, &$stepFlashes, &$embeds, &$reads, &$mailStart, &$mailAtRelease): array {
+    $finish = static function (bool $exited) use ($pdo, $app, $s, $layout, $mailFile, $logFile, $logStart, &$ids, &$error, &$tallies, &$stepFlashes, &$stepOldFlashes, &$embeds, &$reads, &$mailStart, &$mailAtRelease): array {
         $pdo->beforeStatement = null;
         // Only what the code did is traced, not reading the results here.
         $traced = $pdo->statements;
@@ -623,6 +626,7 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
                 'remember_tokens' => 'lstr_admin_remember_tokens',
             ]),
             'flashes'        => $stepFlashes,
+            'old_flashes'    => $stepOldFlashes,
             'embeds'         => $embeds,
             'reads'          => $reads,
             'error_log'      => $read('SELECT level, message, source FROM lstr_error_log ORDER BY id'),
@@ -1103,16 +1107,22 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
                         $_SESSION[FormGuard::SESSION_KEY][$formId]['at'] -= 60;
                         FormGuard::keepAnswer($formId, ['7']);
                     }
-                    $exitReport = static function () use ($finish, &$stepFlashes): array {
+                    $exitReport = static function () use ($finish, &$stepFlashes, &$stepOldFlashes): array {
                         // The step that exited never reached the end of the loop, where
                         // its messages would have been read.
                         $flashes = [];
+                        $old     = [];
                         foreach ($_SESSION as $key => $value) {
-                            if (str_starts_with((string) $key, 'lstr_flash_') && !str_contains((string) $key, 'old')) {
-                                $flashes[(string) $key] = $value;
+                            if (str_starts_with((string) $key, 'lstr_flash_')) {
+                                if (str_contains((string) $key, 'old')) {
+                                    $old[(string) $key] = $value;
+                                } else {
+                                    $flashes[(string) $key] = $value;
+                                }
                             }
                         }
-                        $stepFlashes[] = $flashes;
+                        $stepFlashes[]    = $flashes;
+                        $stepOldFlashes[] = $old;
                         return $finish(true);
                     };
                     $typed      = array_map(static fn($value) => is_array($value) ? $value : (string) $value, $body);
@@ -1160,7 +1170,7 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
                     };
                     break;
                 case 'kim_sign_in':
-                    (new KimUpdateController($app))->submitSignIn($post(['email' => $email, 'password' => $step['password']]), []);
+                    (new KimUpdateController($app))->submitSignIn($post(['email' => $email, 'password' => $step['password']] + $body), []);
                     break;
                 case 'kim_save':
                     $body['entry_ids']  = $kimIds($step['entries'] ?? []);
@@ -1257,9 +1267,12 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
         }
 
         $flashes = [];
+        $old     = [];
         foreach ($_SESSION as $key => $value) {
             if (str_starts_with((string) $key, 'lstr_flash_')) {
-                if (!str_contains((string) $key, 'old')) {
+                if (str_contains((string) $key, 'old')) {
+                    $old[(string) $key] = $value;
+                } else {
                     $flashes[(string) $key] = $value;
                 }
                 // Kept when the next step is the page a browser would be redirected to.
@@ -1268,7 +1281,8 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
                 }
             }
         }
-        $stepFlashes[] = $flashes;
+        $stepFlashes[]    = $flashes;
+        $stepOldFlashes[] = $old;
     }
 
     $results[] = $finish(false);

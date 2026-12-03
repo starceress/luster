@@ -76,6 +76,7 @@ final class SuccessRenderer
         'code-submitted'       => '<div class="fl-success"><p>Thank you for your code submission! It will appear after review.</p></div>',
         'kim-signed-up'        => '<div class="fl-success"><p>Thank you for signing up! Your entry is pending approval.</p></div>',
         'kim-updated'          => '<div class="fl-success"><p>Your KIM List entry has been updated successfully.</p></div>',
+        'kim-email-changed'    => '<div class="fl-success"><p>Your entries were updated. Please sign in again with your new email address.</p></div>',
         'kim-reset-done'       => '<div class="fl-success"><p>Your KIM List password has been updated successfully.</p></div>',
         'kim-removed'          => '<div class="fl-success"><p>Your KIM List entries have been removed.</p></div>',
         'adopt-submitted'      => '<div class="fl-success"><p>Thank you for your interest in adopting this fanlisting. Your application has been received.</p></div>',
