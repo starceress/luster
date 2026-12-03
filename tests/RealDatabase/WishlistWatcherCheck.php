@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Luster\Tests\RealDatabase;
 
 use Luster\Addons\Wishlist\WishlistAddon;
+use Luster\Repositories\SiteSettingsRepo;
+use Luster\Support\CheckingLink;
 use Luster\Support\NetworkUpdates\FeedRunLock;
 use Luster\Support\NetworkUpdates\NetworkUpdatesRepo;
 use Luster\Support\NetworkUpdates\PostReading;
@@ -29,6 +31,7 @@ use PDO;
  * - SettingClaim's "someone else got there first" is MySQL's duplicate key.
  * - The run lock: one connection holds it, a second can't take it or think it holds it,
  *   and it's free again once the first lets go or its connection closes.
+ * - Unit W3: the automatic check through the real scheduled checks (automaticCheck()).
  */
 final class WishlistWatcherCheck
 {
@@ -170,7 +173,84 @@ final class WishlistWatcherCheck
         $report->check('a connection that closes lets go of the lock', $c->take());
         $c->release();
 
+        self::automaticCheck($report, $site);
+
         $site->stopWebServer();
+    }
+
+    /**
+     * Unit W3: the automatic check as the scheduled checks' fifth job, over HTTP. Another
+     * connection holds this install's run lock the whole time, so a check that starts
+     * says "still running" and never asks TFL or TAFL for anything.
+     */
+    private static function automaticCheck(Report $report, LusterSite $site): void
+    {
+        $pdo = $site->pdo();
+        // The add-on as WishlistAddon::install() makes it now, and installed.
+        $pdo->exec('DROP TABLE `lstr_wishlist`');
+        (new WishlistAddon())->install($pdo);
+        $pdo->exec("INSERT IGNORE INTO `lstr_addons` (`addon_key`) VALUES ('Wishlist')");
+        $settings = new SiteSettingsRepo($site->luster());
+        foreach (['overdue_notify_enabled', 'pending_digest_enabled', 'update_email_notify', 'scheduled_visitor_trigger'] as $key) {
+            $settings->set($key, '0');
+        }
+        $holder = new FeedRunLock($site->luster(), (string) $site->config()->get('db_name', ''));
+        $report->check("another connection holds this install's run lock", $holder->take());
+        $posts = (int) $site->value('SELECT COUNT(*) FROM lstr_network_update_posts');
+
+        // The Watcher page first, as the owner would open it: its form's token.
+        $watcherPage = $site->browser->get('/public/admin/wishlist/watcher');
+        $saved       = $site->browser->post('/public/admin/wishlist/watcher/settings', ['enabled' => '1', 'every' => '12', 'days' => '30', 'email_open' => '1', 'email_risk' => '1']);
+        $nextDue     = (string) $site->value("SELECT setting_value FROM lstr_site_settings WHERE setting_key = 'scheduled_checks_next_due'");
+        $report->check(
+            "switching the watcher on saves when it's next due (never checked: 12 hours after 1970, so now)",
+            $watcherPage->status === 200 && $saved->contains('The Wishlist Watcher is on.')
+                && $site->value("SELECT setting_value FROM lstr_site_settings WHERE setting_key = 'wishlist_watch_enabled'") === '1'
+                && str_starts_with($nextDue, '43200 '),
+            "page {$watcherPage->status}, next due {$nextDue}",
+        );
+
+        $page = $site->browser->get('/public/admin/settings');
+        $report->check(
+            "an admin page never runs it, and Settings says it waits for a visit, the link or the task",
+            // No row at all: fetchColumn()'s false.
+            $site->value("SELECT setting_value FROM lstr_site_settings WHERE setting_key = 'wishlist_watch_last_attempt'") === false
+                && str_contains($page->body, 'The Wishlist Watcher checks the same way'),
+        );
+
+        $token = CheckingLink::token($settings);
+        $link  = self::openLink($site, $token);
+        $report->check(
+            'the checking link runs it, and it says another check still holds the networks',
+            $link['status'] === 200 && str_contains($link['body'], '"ran":{"wishlist_watch":"still running"}')
+                && ctype_digit((string) $site->value("SELECT setting_value FROM lstr_site_settings WHERE setting_key = 'wishlist_watch_last_attempt'"))
+                && (int) $site->value('SELECT COUNT(*) FROM lstr_network_update_posts') === $posts,
+            $link['body'],
+        );
+
+        $pdo->exec("DELETE FROM `lstr_addons` WHERE `addon_key` = 'Wishlist'");
+        $settings->set('wishlist_watch_last_attempt', '0');
+        $link = self::openLink($site, $token);
+        $page = $site->browser->get('/public/admin/settings');
+        $report->check(
+            "with the add-on uninstalled there's no such job, and Settings doesn't mention it",
+            $link['status'] === 200 && str_contains($link['body'], '"ran":{}') && str_contains($link['body'], '"wishlist_watch"')
+                && $site->value("SELECT setting_value FROM lstr_site_settings WHERE setting_key = 'wishlist_watch_last_attempt'") === '0'
+                && !str_contains($page->body, 'The Wishlist Watcher checks the same way'),
+            $link['body'],
+        );
+
+        $holder->release();
+    }
+
+    /** @return array{status: int, body: string} one GET of public/cron/run.php, as a scheduling site opens it */
+    private static function openLink(LusterSite $site, string $token): array
+    {
+        $curl = curl_init($site->url . '/public/cron/run.php?token=' . rawurlencode($token));
+        curl_setopt_array($curl, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 120]);
+        $body = curl_exec($curl);
+
+        return ['status' => (int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE), 'body' => is_string($body) ? $body : ''];
     }
 
     /**

@@ -15,6 +15,7 @@ declare(strict_types=1);
 
 namespace Luster\Core;
 
+use Luster\Addons\Wishlist\Watcher\WishlistWatcher;
 use Luster\Controllers\Admin\LinkCheckerController;
 use Luster\Import\ImportKeeps;
 use Luster\Middleware\AuthMiddleware;
@@ -24,6 +25,7 @@ use Luster\Repositories\ErrorLogRepo;
 use Luster\Repositories\ListingRepo;
 use Luster\Repositories\MemberRepo;
 use Luster\Repositories\SiteSettingsRepo;
+use Luster\Support\Deadline;
 use Luster\Support\FormFieldBuilder;
 use Luster\Support\MemberAddressLock;
 use Luster\Support\ScheduledChecks;
@@ -481,9 +483,17 @@ final class Application
         return $this->scheduledChecks()->run($trigger, $budgetSeconds, $adminId > 0 ? $adminId : null);
     }
 
-    /** The runner for the owner's own emails, wired to this install. */
+    /**
+     * The runner for the owner's own emails, wired to this install. With the Wishlist
+     * add-on installed it also runs the Wishlist Watcher's automatic check.
+     */
     public function scheduledChecks(): ScheduledChecks
     {
+        $watch = $this->isAddonInstalled('Wishlist')
+            ? fn(bool $askPageOne, int $maxOlderPages, Deadline $deadline): string
+                => WishlistWatcher::for($this->database, $this->config)->runAutomatic($askPageOne, $maxOlderPages, $deadline)
+            : null;
+
         return new ScheduledChecks(
             $this->database,
             $this->config,
@@ -495,6 +505,7 @@ final class Application
                 $this->isAddonInstalled('Adoption'),
             ),
             new UpdateChecker(new SiteSettingsRepo($this->database)),
+            watch: $watch,
         );
     }
 

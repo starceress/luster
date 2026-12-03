@@ -19,6 +19,7 @@ use Luster\Support\NetworkUpdates\FeedRunLock;
 use Luster\Support\NetworkUpdates\FeedsRun;
 use Luster\Support\NetworkUpdates\NetworkUpdatesRepo;
 use Luster\Support\NetworkUpdates\UpdateFeeds;
+use Luster\Support\ScheduledChecks;
 use Luster\Support\SettingClaim;
 
 /**
@@ -26,8 +27,8 @@ use Luster\Support\SettingClaim;
  *
  *  - Check Now claims `wishlist_watch_last_attempt` (SettingClaim), only when the last
  *    attempt is over 2 minutes old, then calls runClaimed(). Two at once run once.
- *  - The automatic job (W3) is claimed by the scheduled-checks runner, which then calls
- *    runClaimed() straight away. runClaimed() never claims.
+ *  - The automatic job is claimed by the scheduled-checks runner, which then calls
+ *    runAutomatic(), and that runClaimed() straight away. runClaimed() never claims.
  *  - runClaimed() takes the run lock (FeedRunLock) first and lets go in a finally:
  *    without it nothing is read, stored or matched ("still running"). A run that loses
  *    it partway stops writing (UpdateFeeds asks before each page; matching asks first).
@@ -46,9 +47,9 @@ final class WishlistWatcher
     public const LAST_SUCCESS = 'wishlist_watch_last_success';
     public const CATCHING_UP  = 'wishlist_watch_catching_up';
 
-    /** Hours between automatic checks, the first the default... */
-    public const EVERY_CHOICES = [6, 12, 24, 48];
-    public const EVERY_DEFAULT = 12;
+    /** Hours between automatic checks (the scheduled-checks runner's, which times them)... */
+    public const EVERY_CHOICES = ScheduledChecks::WATCH_EVERY_CHOICES;
+    public const EVERY_DEFAULT = ScheduledChecks::WATCH_EVERY_DEFAULT;
 
     /** ...and days of updates to look back over. */
     public const DAYS_CHOICES = [14, 30, 60, 90];
@@ -198,6 +199,22 @@ final class WishlistWatcher
         }
 
         return $this->runClaimed('check_now', true, self::MAX_OLDER_PAGES, new Deadline(self::CHECK_NOW_SECONDS, $this->clock));
+    }
+
+    /**
+     * The scheduled-checks runner's job (Support\ScheduledChecks, 'wishlist_watch'): the
+     * runner has already claimed the attempt timer and picked the deadline and older-page
+     * limit for what started it. Says what happened for the checking link's report:
+     * 'done', 'out of time', 'still running', 'lock lost', or 'off' when the watcher was
+     * switched off after the runner looked (nothing is read then).
+     */
+    public function runAutomatic(bool $askPageOne, int $maxOlderPages, Deadline $deadline): string
+    {
+        if (!$this->settings()['enabled']) {
+            return 'off';
+        }
+
+        return str_replace('_', ' ', $this->runClaimed('automatic', $askPageOne, $maxOlderPages, $deadline)->outcome);
     }
 
     /**

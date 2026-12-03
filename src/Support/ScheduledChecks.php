@@ -4,11 +4,11 @@
  Copyright (c) 2026 Star (https://dreamesque.net)
 
  The one runner for the emails Luster sends its owner by itself: the overdue
- reminder, the weekly pending digest and the update notice. Every way of
- starting the checks goes through run(): an admin page, the scheduled task
- (public/cron.php), and later a visitor or a checking link. Each email is
- claimed before it's sent, so two requests at the same moment can never send
- the same one twice.
+ reminder, the weekly pending digest and the update notice, plus the Wishlist
+ Watcher's automatic check. Every way of starting the checks goes through run():
+ an admin page, the scheduled task (public/cron.php), a visitor or a checking
+ link. Each email is claimed before it's sent, so two requests at the same moment
+ can never send the same one twice.
 */
 
 declare(strict_types=1);
@@ -29,7 +29,7 @@ use Luster\Repositories\SiteSettingsRepo;
 /**
  * Runs whichever of the owner's emails are due.
  *
- * Four jobs. A job is either started and run to the end, or left for the next
+ * Five jobs. A job is either started and run to the end, or left for the next
  * request; it's never stopped between its claim and its email:
  *
  *   overdue       claims overdue_notify_last_sent (a day), finds the overdue listings
@@ -42,6 +42,13 @@ use Luster\Repositories\SiteSettingsRepo;
  *   update_email  claims update_notify_claim ("<version> <time>") and emails a new
  *                 version once. The release is read fresh for every decision, and
  *                 again after the claim, never kept from earlier in the run
+ *   wishlist_watch  claims wishlist_watch_last_attempt (every 6 to 48 hours, or 10
+ *                 minutes while older pages are still owed) and runs the Wishlist
+ *                 Watcher's check through $watch, asking for page 1 once an interval
+ *                 (wishlist_watch_page_one_at). Only there while the Wishlist add-on
+ *                 is installed ($watch isn't null) and the watcher is switched on
+ *                 (exactly '1': it makes outside requests). Never from an admin page,
+ *                 which mustn't wait on the networks
  *
  * A claim moves one timer from the value this request read to a new one, in a single
  * statement only one request can win (claim()). Timers only ever move forward:
@@ -67,18 +74,32 @@ final class ScheduledChecks
     public const UPDATE_FETCH_EVERY = 86400;   // a day
     public const UPDATE_RETRY_AFTER = 86400;   // a day after an update email that didn't go
 
+    /** The Wishlist Watcher's hours between checks (wishlist_watch_every), the default for anything else. */
+    public const WATCH_EVERY_CHOICES = [6, 12, 24, 48];
+    public const WATCH_EVERY_DEFAULT = 12;
+
+    /** How soon it comes back while older pages are still owed (wishlist_watch_catching_up). */
+    public const WATCH_CATCH_UP_EVERY = 600;   // 10 minutes
+
+    /** How long a check may take, and how many older pages it may read: a visitor's, then anyone else's. */
+    public const WATCH_VISITOR_SECONDS = 12.0;
+    public const WATCH_VISITOR_PAGES   = 4;
+    public const WATCH_SECONDS         = 60.0;
+    public const WATCH_PAGES           = 24;
+
     /** The jobs, in the order they go when they've been due for equally long. */
-    public const JOBS = ['overdue', 'digest', 'update_fetch', 'update_email'];
+    public const JOBS = ['overdue', 'digest', 'update_fetch', 'update_email', 'wishlist_watch'];
 
     /** The jobs that can send an email. */
-    private const EMAIL_JOBS = ['overdue', 'digest', 'update_email'];
+    private const EMAIL_JOBS = ['overdue', 'digest', 'update_email', 'wishlist_watch'];
 
     /** For the Error Log: what each job is called when it fails. */
     private const JOB_NAMES = [
-        'overdue'      => 'Overdue notification',
-        'digest'       => 'Pending items digest',
-        'update_fetch' => 'Update check',
-        'update_email' => 'Update notification',
+        'overdue'        => 'Overdue notification',
+        'digest'         => 'Pending items digest',
+        'update_fetch'   => 'Update check',
+        'update_email'   => 'Update notification',
+        'wishlist_watch' => 'Wishlist Watcher',
     ];
 
     /** Every setting a run reads, in one query. */
@@ -92,6 +113,11 @@ final class ScheduledChecks
         'update_live_fetch_last_attempt',
         'update_notified_version',
         'update_notify_claim',
+        'wishlist_watch_enabled',
+        'wishlist_watch_every',
+        'wishlist_watch_last_attempt',
+        'wishlist_watch_catching_up',
+        'wishlist_watch_page_one_at',
         'scheduled_checks_next_due',
     ];
 
@@ -111,6 +137,15 @@ final class ScheduledChecks
     /** @var \Closure(): float seconds on a clock that only goes forward, for the budget */
     private readonly \Closure $clock;
 
+    /**
+     * The Wishlist Watcher's check, for a runner that has already claimed its timer;
+     * null when the add-on isn't installed. Built by Application, so this class
+     * never needs the add-on's.
+     *
+     * @var (\Closure(bool, int, Deadline): string)|null ask for page 1, most older pages, deadline; says what happened
+     */
+    private readonly ?\Closure $watch;
+
     /** What started this run; null outside run(). */
     private ?string $trigger = null;
 
@@ -128,6 +163,7 @@ final class ScheduledChecks
      * @param \Closure(): array<string, mixed>|null       $gather defaults to $digest->gather()
      * @param \Closure(): int|null                        $now    defaults to time()
      * @param \Closure(): float|null                      $clock  defaults to hrtime()
+     * @param (\Closure(bool, int, Deadline): string)|null $watch the Wishlist Watcher's check; null = no such job
      */
     public function __construct(
         private readonly Database $db,
@@ -139,7 +175,9 @@ final class ScheduledChecks
         ?\Closure $gather = null,
         ?\Closure $now = null,
         ?\Closure $clock = null,
+        ?\Closure $watch = null,
     ) {
+        $this->watch    = $watch;
         $this->settings = new SiteSettingsRepo($db);
         $this->activity = new ActivityRepo($db);
         $this->errors   = new ErrorLogRepo($db);
@@ -286,6 +324,22 @@ final class ScheduledChecks
             }
         }
 
+        if ($this->watch !== null && $s['wishlist_watch_enabled']['value'] === '1') {
+            // The networks' first page is asked for once an interval, timed from the
+            // last check that asked for it (wishlist_watch_page_one_at), never from the
+            // last attempt: the 10-minute runs while catching up move that on every time,
+            // and an older page that keeps failing would then keep page 1 waiting forever.
+            $last  = self::time($s['wishlist_watch_last_attempt']);
+            $every = self::watchHours($s['wishlist_watch_every']) * 3600;
+            $plans['wishlist_watch'] = [
+                'since'    => $last + ($s['wishlist_watch_catching_up']['value'] === '1' ? min($every, self::WATCH_CATCH_UP_EVERY) : $every),
+                'key'      => 'wishlist_watch_last_attempt',
+                'seen'     => $s['wishlist_watch_last_attempt'],
+                'claim'    => (string) $now,
+                'page_one' => $now >= self::time($s['wishlist_watch_page_one_at']) + $every,
+            ];
+        }
+
         return $plans;
     }
 
@@ -325,7 +379,9 @@ final class ScheduledChecks
 
     /**
      * The jobs this run can start now, oldest first (equally old: in JOBS order). An
-     * admin page never asks GitHub itself here; it has UpdateChecker's own check.
+     * admin page never asks GitHub itself here; it has UpdateChecker's own check. Nor
+     * does it run the Wishlist Watcher, which waits for a visit, the checking link or
+     * the scheduled task.
      *
      * @param array<string, array<string, mixed>> $schedule
      * @param array<string, true>                 $looked
@@ -338,7 +394,7 @@ final class ScheduledChecks
             if (!isset($schedule[$job]) || isset($looked[$job]) || $schedule[$job]['since'] > $now) {
                 continue;
             }
-            if ($job === 'update_fetch' && $this->trigger === self::ADMIN) {
+            if (($job === 'update_fetch' || $job === 'wishlist_watch') && $this->trigger === self::ADMIN) {
                 continue;
             }
             $due[$job] = $schedule[$job];
@@ -416,10 +472,11 @@ final class ScheduledChecks
             }
 
             return match ($job) {
-                'overdue'      => $this->sendOverdue(),
-                'digest'       => $this->sendDigest(),
-                'update_fetch' => $this->fetchUpdate(),
-                'update_email' => $this->sendUpdate((string) $plan['version'], (string) $plan['claim']),
+                'overdue'        => $this->sendOverdue(),
+                'digest'         => $this->sendDigest(),
+                'update_fetch'   => $this->fetchUpdate(),
+                'update_email'   => $this->sendUpdate((string) $plan['version'], (string) $plan['claim']),
+                'wishlist_watch' => $this->runWatch((bool) $plan['page_one'], (string) $plan['claim']),
             };
         } catch (\Throwable $e) {
             $this->logFailure(self::JOB_NAMES[$job], $job, $e);
@@ -504,6 +561,37 @@ final class ScheduledChecks
     private function fetchUpdate(): string
     {
         return $this->updates->getStatus(force: true)->checkFailed ? 'check failed' : 'checked';
+    }
+
+    /**
+     * The Wishlist Watcher's check, with this trigger's deadline and older-page limit.
+     * Its timer is already claimed, so the check never claims again; it can still say
+     * "still running" when an earlier check hasn't let go of the networks yet. The
+     * deadline starts now, not when the run began: once started, a job gets its time.
+     *
+     * A check that was to ask for page 1 and really ran moves wishlist_watch_page_one_at
+     * on, to $claimedAt: the time its claim wrote to the attempt timer, so both timers
+     * count from the same moment. The time it finished would be a few seconds later,
+     * and the next check, due an interval after the attempt, would then come a few
+     * seconds too early for page 1 and put it off a whole interval. One that read
+     * nothing ("still running", "off") or failed leaves it, so the next check asks for
+     * page 1 instead.
+     */
+    private function runWatch(bool $askPageOne, string $claimedAt): string
+    {
+        $visitor = $this->trigger === self::VISITOR;
+
+        $outcome = ($this->watch)(
+            $askPageOne,
+            $visitor ? self::WATCH_VISITOR_PAGES : self::WATCH_PAGES,
+            new Deadline($visitor ? self::WATCH_VISITOR_SECONDS : self::WATCH_SECONDS, $this->clock),
+        );
+        if ($askPageOne && $outcome !== 'still running' && $outcome !== 'off') {
+            // Only the claim holder gets here, so a plain write is enough.
+            $this->settings->setStrict('wishlist_watch_page_one_at', $claimedAt);
+        }
+
+        return $outcome;
     }
 
     /**
@@ -674,6 +762,18 @@ final class ScheduledChecks
     private static function time(array $setting): int
     {
         return $setting['value'] !== null && ctype_digit($setting['value']) ? (int) $setting['value'] : 0;
+    }
+
+    /** @param array{exists: bool, value: ?string} $setting the watcher's hours: one of the choices, or the default */
+    private static function watchHours(array $setting): int
+    {
+        foreach (self::WATCH_EVERY_CHOICES as $hours) {
+            if ($setting['value'] === (string) $hours) {
+                return $hours;
+            }
+        }
+
+        return self::WATCH_EVERY_DEFAULT;
     }
 
     /**

@@ -298,7 +298,7 @@ $matchRow = static function (array $row, bool $atRisk) use ($button, $networkBad
               <?php endforeach; ?>
             </select>
           </div>
-          <p class="form-hint">Automatic checks run the same way as the reminder emails: see <a href="<?= $b ?>/admin/settings#panel-notifications" class="link">Settings &rarr; Notifications</a>, &ldquo;How These Emails Get Sent&rdquo;. Check Now works any time.</p>
+          <p class="form-hint">Automatic checks start when someone visits your fanlistings, or from your checking link or scheduled task (see <a href="<?= $b ?>/admin/settings#panel-notifications" class="link">Settings &rarr; Notifications</a>), never while you're signed in here. With none of those, only Check Now checks. Check Now works any time.</p>
         </div>
       </div>
       <div class="field-row">

@@ -824,6 +824,9 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
             <div class="form-details-body">
 
             <p>Last checked: <strong><?= View::e($checks_last ?? 'Not yet') ?></strong>.</p>
+            <?php if (!empty($wishlist_watch_on)): ?>
+              <p>The Wishlist Watcher checks the same way, except when you're signed in here: it waits for a visit, your checking link or your scheduled task.</p>
+            <?php endif; ?>
 
             <div class="field-row">
               <label class="field-label" for="notif-visitor-checks">Visitors Check</label>

@@ -1965,6 +1965,7 @@ final class SettingsController extends AdminController
             'scheduled_checks_last_run',
             'scheduled_checks_last_trigger',
             'admin_default_theme',
+            'wishlist_watch_enabled',
         ]);
 
         // Notifications > How These Emails Get Sent: the checking link (its token is made
@@ -2014,6 +2015,8 @@ final class SettingsController extends AdminController
             'site_settings'        => $siteSettings,
             'checking_link'        => $checkingLink,
             'checks_last'          => $checksLast,
+            // The Wishlist Watcher runs with these checks, but never from an admin page.
+            'wishlist_watch_on'    => $this->app->isAddonInstalled('Wishlist') && ($siteSettings['wishlist_watch_enabled'] ?? null) === '1',
             // The scheduled task's command, with this install's real path.
             'cron_script'          => str_replace('\\', '/', LUSTER_BASE) . '/public/cron.php',
             'community_skins'      => $communitySkins,

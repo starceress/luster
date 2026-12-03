@@ -63,6 +63,9 @@ final class WatcherController extends AdminController
     public function checkNow(Request $request, array $params): Response
     {
         $run = $this->watcher()->checkNow();
+        // The check moved the watcher's timer, and maybe its catching up: the next
+        // automatic one is due at a new time, which visits go by.
+        $this->app->scheduledChecks()->writeNextDue();
 
         [$kind, $message] = match ($run->outcome) {
             WatchRun::DONE          => ['success', self::foundWords($run)],
@@ -90,6 +93,8 @@ final class WatcherController extends AdminController
             'email_open' => $request->post('email_open') === '1',
             'email_risk' => $request->post('email_risk') === '1',
         ]);
+        // Switched on or off, or a new interval: the next automatic check moves.
+        $this->app->scheduledChecks()->writeNextDue();
 
         if ($enabled !== $before) {
             (new ActivityRepo($this->app->getDatabase()))->log(
