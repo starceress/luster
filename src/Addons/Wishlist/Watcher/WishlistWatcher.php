@@ -68,9 +68,12 @@ final class WishlistWatcher
     /** @var \Closure(): float */
     private \Closure $clock;
 
+    private readonly WatchDelivery $delivery;
+
     /**
-     * @param (\Closure(): int)|null   $now   Unix time (tests move it).
-     * @param (\Closure(): float)|null $clock The deadline's clock (Deadline's own by default).
+     * @param (\Closure(): int)|null   $now      Unix time (tests move it).
+     * @param (\Closure(): float)|null $clock    The deadline's clock (Deadline's own by default).
+     * @param WatchDelivery|null       $delivery Which matches wait for an email (built from $db and $repo by default).
      */
     public function __construct(
         private readonly Database $db,
@@ -82,9 +85,11 @@ final class WishlistWatcher
         private readonly MatchingLock $matching,
         ?\Closure $now = null,
         ?\Closure $clock = null,
+        ?WatchDelivery $delivery = null,
     ) {
-        $this->now   = $now ?? static fn(): int => time();
-        $this->clock = $clock ?? static fn(): float => hrtime(true) / 1e9;
+        $this->now      = $now ?? static fn(): int => time();
+        $this->clock    = $clock ?? static fn(): float => hrtime(true) / 1e9;
+        $this->delivery = $delivery ?? new WatchDelivery($db, $repo);
     }
 
     /** The real thing, for this install. */
@@ -249,7 +254,7 @@ final class WishlistWatcher
             // It waits for the lock no longer than the run has left.
             try {
                 $matched = $this->matching->run(fn(): ?MatchOutcome => $this->lock->stillHeld()
-                    ? $this->matcher->match($now, $settings['days'], $foundBy)
+                    ? $this->matchLocked($now, $settings, $foundBy)
                     : null, $deadline->remaining());
             } catch (MatchingBusy) {
                 // What was read is stored and recorded; the next run matches it.
@@ -287,7 +292,7 @@ final class WishlistWatcher
         }
 
         try {
-            return $this->matching->run(fn(): MatchOutcome => $this->matcher->match(($this->now)(), $settings['days'], 'wish_saved', [$wishId]));
+            return $this->matching->run(fn(): MatchOutcome => $this->matchLocked(($this->now)(), $settings, 'wish_saved', [$wishId]));
         } catch (MatchingBusy) {
             return null;
         }
@@ -422,9 +427,26 @@ final class WishlistWatcher
         $now    = ($this->now)();
         $this->repo->addName($wishId, (string) $row['subject'], $kind, $now);
         // That match's own mention is judged again however old it is: the page shows it.
-        $this->matcher->match($now, $this->settings()['days'], 'wish_saved', [$wishId], [(int) $row['mention_id']]);
+        $this->matchLocked($now, $this->settings(), 'wish_saved', [$wishId], [(int) $row['mention_id']]);
 
         return true;
+    }
+
+    /**
+     * One matching pass, then delivery brought in line with it (WatchDelivery), so a
+     * pass never leaves an email waiting that its own findings rule out. Only ever
+     * called inside MatchingLock.
+     *
+     * @param array{days: int, email_open: bool, email_risk: bool} $settings
+     * @param list<int>|null $wishIds
+     * @param list<int>      $alsoMentions
+     */
+    private function matchLocked(int $now, array $settings, string $foundBy, ?array $wishIds = null, array $alsoMentions = []): MatchOutcome
+    {
+        $outcome = $this->matcher->match($now, $settings['days'], $foundBy, $wishIds, $alsoMentions);
+        $this->delivery->afterMatching($settings);
+
+        return $outcome;
     }
 
     private static function whole(?string $value): ?int

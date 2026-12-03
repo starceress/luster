@@ -108,7 +108,7 @@ final class WatchPage
     public function lists(): array
     {
         $rows   = $this->matchRows(false);
-        $newest = $this->newestByIdentity(array_column($rows, 'identity_key'));
+        $newest = (new WishlistWatchRepo($this->db))->newestMentions(array_column($rows, 'identity_key'));
 
         $open = $atRisk = $worth = [];
         $groups = [];
@@ -155,7 +155,7 @@ final class WatchPage
     public function badgeCount(): int
     {
         $rows   = $this->matchRows(true);
-        $newest = $this->newestByIdentity(array_column($rows, 'identity_key'));
+        $newest = (new WishlistWatchRepo($this->db))->newestMentions(array_column($rows, 'identity_key'));
 
         $count = 0;
         foreach ($rows as $row) {
@@ -222,38 +222,6 @@ final class WatchPage
         }
 
         return $rows;
-    }
-
-    /**
-     * Each listing's newest mention that isn't withdrawn.
-     *
-     * @param list<string> $identities
-     * @return array<string, int> identity_key => mention id
-     */
-    private function newestByIdentity(array $identities): array
-    {
-        $newest = [];
-        $best   = [];
-        foreach (array_chunk(array_values(array_unique($identities)), self::CHUNK) as $chunk) {
-            $marks = implode(', ', array_fill(0, count($chunk), '?'));
-            $stmt  = $this->db->prepare(
-                "SELECT m.id, m.identity_key, p.published_at
-                   FROM lstr_network_update_mentions m
-                   JOIN lstr_network_update_posts p ON p.id = m.post_ref
-                  WHERE m.withdrawn_at IS NULL AND m.identity_key IN ({$marks})"
-            );
-            $stmt->execute($chunk);
-            foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $row) {
-                $key  = (string) $row['identity_key'];
-                $rank = [(int) $row['published_at'], (int) $row['id']];
-                if (!isset($best[$key]) || $rank > $best[$key]) {
-                    $best[$key]   = $rank;
-                    $newest[$key] = (int) $row['id'];
-                }
-            }
-        }
-
-        return $newest;
     }
 
     /**

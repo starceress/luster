@@ -19,9 +19,10 @@ use Luster\Support\SettingClaim;
  * lstr_wishlist_watch_matches and lstr_wishlist_watch_names (Migration 120 /
  * WishlistAddon::install()).
  *
- * A match's delivery state (email_state) is only ever 'not_needed' here; W4's emails
- * decide when one waits. Cancelling sets 'cancelled' with a reason, and only ever
- * touches a match that's waiting.
+ * A match's delivery state (email_state) starts as 'undecided' for a sure match an
+ * automatic check found, and 'not_needed' for everything else; WatchDelivery decides an
+ * undecided one after the pass (or after a later one, when that pass failed). Cancelling
+ * sets 'cancelled' with a reason, and only ever touches a match that's waiting.
  */
 final class WishlistWatchRepo
 {
@@ -68,15 +69,18 @@ final class WishlistWatchRepo
 
     /**
      * A new match row, or null when the pair is already there: another matching pass
-     * (a check, or a wish being saved) got there first, and its row stands.
+     * (a check, or a wish being saved) got there first, and its row stands. A sure match
+     * an automatic check found is written 'undecided' in the same statement, so whether
+     * it waits for an email is never lost to a failure between the insert and deciding.
      */
     public function insertMatch(int $wishId, int $mentionId, string $kind, int $now, string $foundBy, bool $seen): ?int
     {
         try {
             $this->db->prepare(
                 'INSERT INTO ' . self::MATCHES . ' (wishlist_id, mention_id, kind, found_at, found_by, seen_at, email_state, cancel_reason)
-                 VALUES (:wish, :mention, :kind, :now, :by, :seen, \'not_needed\', \'\')'
+                 VALUES (:wish, :mention, :kind, :now, :by, :seen, :state, \'\')'
             )->execute([
+                'state'   => $foundBy === 'automatic' && in_array($kind, WatchMatchRules::SURE, true) ? 'undecided' : 'not_needed',
                 'wish'    => $wishId,
                 'mention' => $mentionId,
                 'kind'    => $kind,
@@ -108,9 +112,20 @@ final class WishlistWatchRepo
         return $stmt->rowCount() === 1;
     }
 
-    public function updateKind(int $matchId, string $kind): void
+    /**
+     * A match's new kind. With $reopen (an automatic check has just made it sure), it
+     * also goes back to 'undecided' for WatchDelivery, like a new match, in the same
+     * statement, so a failure can never leave it sure with nothing to decide it: unless
+     * it has been seen, dismissed or emailed, or was found while the owner was looking.
+     */
+    public function updateKind(int $matchId, string $kind, bool $reopen = false): void
     {
-        $this->db->prepare('UPDATE ' . self::MATCHES . ' SET kind = :kind WHERE id = :id')
+        $state = $reopen
+            ? ", email_state = CASE WHEN email_state = 'not_needed' AND found_by = 'automatic'
+                    AND seen_at IS NULL AND dismissed_at IS NULL AND emailed_at IS NULL
+                  THEN 'undecided' ELSE email_state END"
+            : '';
+        $this->db->prepare('UPDATE ' . self::MATCHES . " SET kind = :kind{$state} WHERE id = :id")
             ->execute(['kind' => $kind, 'id' => $matchId]);
     }
 
@@ -121,6 +136,39 @@ final class WishlistWatchRepo
             'UPDATE ' . self::MATCHES . " SET email_state = 'cancelled', cancel_reason = :reason
               WHERE id = :id AND email_state = 'waiting'"
         )->execute(['reason' => $reason, 'id' => $matchId]);
+    }
+
+    /**
+     * Each listing's newest mention that isn't withdrawn: its status now (newest post
+     * first, then the later mention). The Watcher page and the emails both go by it.
+     *
+     * @param list<string> $identities
+     * @return array<string, int> identity_key => mention id
+     */
+    public function newestMentions(array $identities): array
+    {
+        $newest = [];
+        $best   = [];
+        foreach (array_chunk(array_values(array_unique($identities)), self::CHUNK) as $chunk) {
+            $marks = implode(', ', array_fill(0, count($chunk), '?'));
+            $stmt  = $this->db->prepare(
+                "SELECT m.id, m.identity_key, p.published_at
+                   FROM lstr_network_update_mentions m
+                   JOIN lstr_network_update_posts p ON p.id = m.post_ref
+                  WHERE m.withdrawn_at IS NULL AND m.identity_key IN ({$marks})"
+            );
+            $stmt->execute($chunk);
+            foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+                $key  = (string) $row['identity_key'];
+                $rank = [(int) $row['published_at'], (int) $row['id']];
+                if (!isset($best[$key]) || $rank > $best[$key]) {
+                    $best[$key]   = $rank;
+                    $newest[$key] = (int) $row['id'];
+                }
+            }
+        }
+
+        return $newest;
     }
 
     /**

@@ -32,7 +32,10 @@ use Luster\Support\NetworkUpdates\SubjectName;
  *    only), and a waiting email is cancelled ('wish_changed'). If it matches again
  *    later, it gets its kind back;
  *  - a pair whose kind changed is updated, and a waiting email for one that's now
- *    only possible is cancelled ('weaker_match').
+ *    only possible is cancelled ('weaker_match'); one an automatic check has just made
+ *    sure goes back to 'undecided' (WishlistWatchRepo::updateKind()).
+ * A new sure match an automatic check found is written 'undecided' (insertMatch()), and
+ * WatchDelivery decides whether it waits for an email.
  * Rows for mentions outside that set (withdrawn, or older than the look-back) are
  * history and are left alone.
  */
@@ -131,7 +134,11 @@ final class WishlistWatchMatcher
                 }
 
                 if ($kind !== $row['kind']) {
-                    $this->repo->updateKind($row['id'], $kind);
+                    // Not sure before, sure now, in an automatic check: news like a new match.
+                    $reopen = $foundBy === 'automatic'
+                        && in_array($kind, WatchMatchRules::SURE, true)
+                        && !in_array($row['kind'], WatchMatchRules::SURE, true);
+                    $this->repo->updateKind($row['id'], $kind, $reopen);
                     if ($kind === WatchMatchRules::POSSIBLE) {
                         $this->repo->cancelWaiting($row['id'], 'weaker_match');
                     }
