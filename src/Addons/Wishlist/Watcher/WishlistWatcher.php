@@ -86,6 +86,7 @@ final class WishlistWatcher
         ?\Closure $now = null,
         ?\Closure $clock = null,
         ?WatchDelivery $delivery = null,
+        private readonly ?Config $config = null,
     ) {
         $this->now      = $now ?? static fn(): int => time();
         $this->clock    = $clock ?? static fn(): float => hrtime(true) / 1e9;
@@ -107,6 +108,7 @@ final class WishlistWatcher
             $repo,
             new WishlistWatchMatcher($db, $repo),
             new MatchingLock($db, $installId),
+            config: $config,
         );
     }
 
@@ -213,13 +215,15 @@ final class WishlistWatcher
      * 'done', 'out of time', 'still running', 'lock lost', or 'off' when the watcher was
      * switched off after the runner looked (nothing is read then).
      */
-    public function runAutomatic(bool $askPageOne, int $maxOlderPages, Deadline $deadline): string
+    public function runAutomatic(bool $askPageOne, int $maxOlderPages, Deadline $deadline, ?\Closure $send = null): string
     {
         if (!$this->settings()['enabled']) {
             return 'off';
         }
 
-        return str_replace('_', ' ', $this->runClaimed('automatic', $askPageOne, $maxOlderPages, $deadline)->outcome);
+        $run = $this->runClaimed('automatic', $askPageOne, $maxOlderPages, $deadline, $send);
+
+        return str_replace('_', ' ', $run->outcome) . ($run->email !== '' ? ', ' . $run->email : '');
     }
 
     /**
@@ -230,8 +234,12 @@ final class WishlistWatcher
      * @param bool   $askPageOne    Ask each network for its page 1 this run.
      * @param int    $maxOlderPages The most older pages this run may read.
      */
-    public function runClaimed(string $foundBy, bool $askPageOne, int $maxOlderPages, Deadline $deadline): WatchRun
+    public function runClaimed(string $foundBy, bool $askPageOne, int $maxOlderPages, Deadline $deadline, ?\Closure $send = null): WatchRun
     {
+        if ($foundBy !== 'automatic') {
+            // Check Now never emails: the owner is looking at the page.
+            $send = null;
+        }
         if ($foundBy !== 'check_now' && $foundBy !== 'automatic') {
             throw new \InvalidArgumentException('Unknown way of running: ' . $foundBy);
         }
@@ -263,7 +271,7 @@ final class WishlistWatcher
                 }
                 $this->recordReading($feeds, $now);
 
-                return new WatchRun(WatchRun::OUT_OF_TIME, $feeds);
+                return new WatchRun(WatchRun::OUT_OF_TIME, $feeds, email: $this->sendWaiting($send, $now));
             }
             if ($matched === null) {
                 return new WatchRun(WatchRun::LOCK_LOST, $feeds);
@@ -272,7 +280,12 @@ final class WishlistWatcher
             $this->updates->removeOld($now - NetworkUpdatesRepo::RETENTION_DAYS * 86400, [[WishlistWatchRepo::MATCHES, 'mention_id']]);
             $this->recordReading($feeds, $now);
 
-            return new WatchRun($feeds->outcome === FeedsRun::OUT_OF_TIME ? WatchRun::OUT_OF_TIME : WatchRun::DONE, $feeds, $matched);
+            return new WatchRun(
+                $feeds->outcome === FeedsRun::OUT_OF_TIME ? WatchRun::OUT_OF_TIME : WatchRun::DONE,
+                $feeds,
+                $matched,
+                email: $this->sendWaiting($send, $now),
+            );
         } finally {
             $this->lock->release();
         }
@@ -430,6 +443,35 @@ final class WishlistWatcher
         $this->matchLocked($now, $this->settings(), 'wish_saved', [$wishId], [(int) $row['mention_id']]);
 
         return true;
+    }
+
+    /**
+     * The automatic check's email (WatchDelivery::send()), only while this run still holds
+     * the run lock: one that has lost it sends nothing. Through $send, the scheduled-checks
+     * runner's own sendEmail(), so its one-email-per-visitor rule holds.
+     *
+     * @param (\Closure(string, string, string): void)|null $send
+     */
+    private function sendWaiting(?\Closure $send, int $now): string
+    {
+        if ($send === null || !$this->lock->stillHeld()) {
+            return '';
+        }
+        // The switches as they are now, not as the run found them: the owner may have
+        // turned a kind of news, or the whole watcher, off while it read the feeds.
+        $settings = $this->settings();
+        if (!$settings['enabled']) {
+            return '';
+        }
+
+        return $this->delivery->send(
+            $send,
+            $settings,
+            trim((string) ($this->config?->get('owner_email', '') ?? '')),
+            (string) ($this->config?->get('site_name', 'your collective') ?? ''),
+            rtrim((string) ($this->config?->get('app_url', '') ?? ''), '/') . '/admin/wishlist/watcher',
+            $now,
+        );
     }
 
     /**

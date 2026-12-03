@@ -1,0 +1,12 @@
+Hi there,
+
+The Wishlist Watcher found news about your wishes on {collective_name}:
+
+{matches}
+
+Everything it found is on the Watcher page:
+{admin_url}
+
+You can choose which news is emailed, or switch the watcher off, on that page.
+
+— Luster ✦

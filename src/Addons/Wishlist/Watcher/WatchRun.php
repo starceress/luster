@@ -33,12 +33,16 @@ final class WatchRun
     /** Check Now only: the watcher is switched off, so nothing was asked of anyone. */
     public const OFF = 'off';
 
-    /** @param int|null $startedAt For TOO_SOON: when the last check started. */
+    /**
+     * @param int|null $startedAt For TOO_SOON: when the last check started.
+     * @param string   $email     What the automatic check's email did (WatchDelivery::send()), '' for none.
+     */
     public function __construct(
         public readonly string $outcome,
         public readonly ?FeedsRun $feeds = null,
         public readonly ?MatchOutcome $matched = null,
         public readonly ?int $startedAt = null,
+        public readonly string $email = '',
     ) {}
 
     /** Whether it read and matched, all of it or as much as the deadline allowed. */

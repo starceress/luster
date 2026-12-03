@@ -12,9 +12,11 @@ declare(strict_types=1);
 namespace Luster\Addons\Wishlist\Controllers;
 
 use Luster\Addons\Wishlist\Watcher\MatchingBusy;
+use Luster\Addons\Wishlist\Watcher\WatchDelivery;
 use Luster\Addons\Wishlist\Watcher\WatchPage;
 use Luster\Addons\Wishlist\Watcher\WatchRun;
 use Luster\Addons\Wishlist\Watcher\WishlistWatcher;
+use Luster\Addons\Wishlist\Watcher\WishlistWatchRepo;
 use Luster\Controllers\Admin\AdminController;
 use Luster\Core\Request;
 use Luster\Core\Response;
@@ -52,6 +54,7 @@ final class WatcherController extends AdminController
             'watching'     => $page->watching(),
             'now'          => time(),
             'contact_email_blank' => trim((string) $this->app->getConfig()->get('owner_email', '')) === '',
+            'email_status' => $settings['enabled'] ? (new WatchDelivery($db, new WishlistWatchRepo($db)))->status() : ['waiting' => 0, 'failed_at' => null],
             'success'      => $success,
             'error'        => $error,
         ], '', [

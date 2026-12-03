@@ -501,8 +501,8 @@ final class Application
     public function scheduledChecks(): ScheduledChecks
     {
         $watch = $this->isAddonInstalled('Wishlist')
-            ? fn(bool $askPageOne, int $maxOlderPages, Deadline $deadline): string
-                => WishlistWatcher::for($this->database, $this->config)->runAutomatic($askPageOne, $maxOlderPages, $deadline)
+            ? fn(bool $askPageOne, int $maxOlderPages, Deadline $deadline, \Closure $send): string
+                => WishlistWatcher::for($this->database, $this->config)->runAutomatic($askPageOne, $maxOlderPages, $deadline, $send)
             : null;
 
         return new ScheduledChecks(

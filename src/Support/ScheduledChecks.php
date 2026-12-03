@@ -142,7 +142,8 @@ final class ScheduledChecks
      * null when the add-on isn't installed. Built by Application, so this class
      * never needs the add-on's.
      *
-     * @var (\Closure(bool, int, Deadline): string)|null ask for page 1, most older pages, deadline; says what happened
+     * @var (\Closure(bool, int, Deadline, \Closure): string)|null ask for page 1, most older pages, deadline,
+     *      and the runner's own send (to, subject, body: an email through it counts as this run's); says what happened
      */
     private readonly ?\Closure $watch;
 
@@ -163,7 +164,7 @@ final class ScheduledChecks
      * @param \Closure(): array<string, mixed>|null       $gather defaults to $digest->gather()
      * @param \Closure(): int|null                        $now    defaults to time()
      * @param \Closure(): float|null                      $clock  defaults to hrtime()
-     * @param (\Closure(bool, int, Deadline): string)|null $watch the Wishlist Watcher's check; null = no such job
+     * @param (\Closure(bool, int, Deadline, \Closure): string)|null $watch the Wishlist Watcher's check; null = no such job
      */
     public function __construct(
         private readonly Database $db,
@@ -585,6 +586,8 @@ final class ScheduledChecks
             $askPageOne,
             $visitor ? self::WATCH_VISITOR_PAGES : self::WATCH_PAGES,
             new Deadline($visitor ? self::WATCH_VISITOR_SECONDS : self::WATCH_SECONDS, $this->clock),
+            // Its email goes through sendEmail(), so a visitor's request still sends one at most.
+            fn(string $to, string $subject, string $body) => $this->sendEmail($to, $subject, $body),
         );
         if ($askPageOne && $outcome !== 'still running' && $outcome !== 'off') {
             // Only the claim holder gets here, so a plain write is enough.

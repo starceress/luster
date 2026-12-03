@@ -23,6 +23,7 @@ use Luster\Support\NetworkUpdates\UpdateMention;
 /** @var int $watching */
 /** @var int $now */
 /** @var bool $contact_email_blank */
+/** @var array{waiting: int, failed_at: ?int} $email_status */
 /** @var string $success */
 /** @var string $error */
 /** @var string $base_url */
@@ -146,6 +147,12 @@ $matchRow = static function (array $row, bool $atRisk) use ($button, $networkBad
             <p class="form-hint"><?= $networkBadge($network) ?> updates read only go back to <?= View::e($day((int) $state['reached'])) ?>, less than the <?= (int) $settings['days'] ?> days the watcher looks back.</p>
           <?php endif; ?>
         <?php endforeach; ?>
+      <?php endif; ?>
+      <?php $waitingEmails = (int) ($email_status['waiting'] ?? 0); ?>
+      <?php if ($waitingEmails > 0): ?>
+        <p class="form-hint">
+          <?= $waitingEmails ?> <?= $waitingEmails === 1 ? 'find is' : 'finds are' ?> waiting to be emailed, with the next automatic check<?php if (($email_status['failed_at'] ?? null) !== null): ?>: the last try failed on <?= View::e(date('M j \a\t g:i a', (int) $email_status['failed_at'])) ?> (the Error Log has the reason)<?php elseif ($contact_email_blank): ?>, once there's a Contact Email<?php endif; ?>.
+        </p>
       <?php endif; ?>
     <?php endif; ?>
   </div>
