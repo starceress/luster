@@ -501,7 +501,7 @@ $_colUploads        = $uploads_url ?? ($b . '/uploads/codes');
       <table class="data-table mem-table">
         <thead>
           <tr>
-            <th class="checkbox-col"><input type="checkbox" class="codes-cb-all"></th>
+            <th class="checkbox-col"><input type="checkbox" class="sel-all" data-fid="codes-p-<?= (int) $_flId ?>" aria-label="Select all"></th>
             <th>Image</th>
             <th>Size</th>
             <th>Donor</th>
@@ -513,7 +513,8 @@ $_colUploads        = $uploads_url ?? ($b . '/uploads/codes');
         <tbody>
           <?php foreach ($_flCodes as $code): ?>
           <tr>
-            <td class="checkbox-col"><input type="checkbox" name="code_ids[]" value="<?= (int) $code->id ?>"></td>
+            <td class="checkbox-col"><input type="checkbox" class="row-cb-codes-p-<?= (int) $_flId ?>" name="code_ids[]" value="<?= (int) $code->id ?>"
+                aria-label="Select <?= ($code->submitter_name ?? '') !== '' ? 'the code from ' . View::e($code->submitter_name) : 'code ' . (int) $code->id ?>"></td>
             <td data-label="Image">
               <img src="<?= $b ?>/uploads/codes/<?= View::e($code->filename) ?>"
                    alt="" style="max-width:200px;max-height:200px;display:block;border-radius:3px;object-fit:contain">

@@ -190,7 +190,7 @@ $catSortUrl = static function (string $col) use ($b, $sort, $dir, $source, $sear
     <table class="data-table mem-table">
       <thead>
         <tr>
-          <th class="checkbox-col"><input type="checkbox" id="sel-all" title="Select all"></th>
+          <th class="checkbox-col"><input type="checkbox" id="sel-all" title="Select all" aria-label="Select all"></th>
           <th><a href="<?= View::e($catSortUrl('source')) ?>" class="sort-th<?= $sort === 'source' ? ' sort-active' : '' ?>">Network <?= View::sortIcon('source', $sort, $dir) ?></a></th>
           <th><a href="<?= View::e($catSortUrl('name')) ?>" class="sort-th<?= $sort === 'name' ? ' sort-active' : '' ?>">Category Name <?= View::sortIcon('name', $sort, $dir) ?></a></th>
           <th class="actions-col">Actions</th>
@@ -200,7 +200,7 @@ $catSortUrl = static function (string $col) use ($b, $sort, $dir, $source, $sear
         <?php foreach ($items ?? [] as $cat): ?>
         <tr>
           <td class="checkbox-col" data-label=""><input type="checkbox" name="ids[]" value="<?= (int) $cat->id ?>"
-               data-name="<?= View::e($cat->name ?? '') ?>"></td>
+               data-name="<?= View::e($cat->name ?? '') ?>" aria-label="Select <?= View::e($cat->name ?? '') ?>"></td>
           <td data-label="Network"><?= $sourceBadge($cat->source ?? 'custom') ?></td>
           <td data-label="Name"><?= View::e($cat->name ?? '') ?></td>
           <td class="actions-col" data-label="">

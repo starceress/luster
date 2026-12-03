@@ -90,7 +90,7 @@ $fid = (int) $listing->id;
       <table class="data-table mem-table">
         <thead>
           <tr>
-            <th class="checkbox-col"><input type="checkbox" class="sel-all" data-fid="kim-p-<?= $fid ?>"></th>
+            <th class="checkbox-col"><input type="checkbox" class="sel-all" data-fid="kim-p-<?= $fid ?>" aria-label="Select all"></th>
             <th>Name</th>
             <th>Email</th>
             <th>URL</th>
@@ -102,7 +102,7 @@ $fid = (int) $listing->id;
           <?php foreach ($pending_members as $m): ?>
           <tr>
             <td class="checkbox-col">
-              <input type="checkbox" class="row-cb-kim-p-<?= $fid ?>" name="ids[]" value="<?= (int) $m->id ?>">
+              <input type="checkbox" class="row-cb-kim-p-<?= $fid ?>" name="ids[]" value="<?= (int) $m->id ?>" aria-label="Select <?= View::e($m->name) ?>">
             </td>
             <td class="text-strong" data-label="Name"><?= View::e($m->name) ?></td>
             <td class="text-muted" data-label="Email"><?= View::emailWrap($m->email) ?></td>
@@ -188,7 +188,7 @@ $fid = (int) $listing->id;
       <table class="data-table mem-table">
         <thead>
           <tr>
-            <th class="checkbox-col"><input type="checkbox" class="sel-all" data-fid="kim-a-<?= $fid ?>"></th>
+            <th class="checkbox-col"><input type="checkbox" class="sel-all" data-fid="kim-a-<?= $fid ?>" aria-label="Select all"></th>
             <th>Name</th>
             <th>Email</th>
             <th>URL</th>
@@ -200,7 +200,7 @@ $fid = (int) $listing->id;
           <?php foreach ($approved_members as $m): ?>
           <tr>
             <td class="checkbox-col">
-              <input type="checkbox" class="row-cb-kim-a-<?= $fid ?>" name="ids[]" value="<?= (int) $m->id ?>">
+              <input type="checkbox" class="row-cb-kim-a-<?= $fid ?>" name="ids[]" value="<?= (int) $m->id ?>" aria-label="Select <?= View::e($m->name) ?>">
             </td>
             <td class="text-strong" data-label="Name">
               <?= View::e($m->name) ?>

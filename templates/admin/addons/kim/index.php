@@ -238,7 +238,7 @@ $dateFmt    = $admin_date_format ?? 'm-d-Y';
     <thead>
       <tr>
         <th class="checkbox-col">
-          <input type="checkbox" class="sel-all" data-fid="kim-members">
+          <input type="checkbox" class="sel-all" data-fid="kim-members" aria-label="Select all">
         </th>
         <th>
           <a href="<?= View::e($sortUrl('name')) ?>"
@@ -283,7 +283,7 @@ $dateFmt    = $admin_date_format ?? 'm-d-Y';
         <td class="checkbox-col">
           <input type="checkbox" class="row-cb-kim-members"
                  name="ids[]" value="<?= (int) $m->id ?>"
-                 data-name="<?= View::e($m->name) ?>">
+                 data-name="<?= View::e($m->name) ?>" aria-label="Select <?= View::e($m->name) ?>">
         </td>
 
         <td data-label="Name">

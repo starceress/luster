@@ -263,7 +263,7 @@ $rangeEnd   = min($total, $page * $per_page);
       <thead>
         <tr>
           <?php if ($dragEnabled): ?><th class="table-col-xs"></th><?php endif; ?>
-          <th class="checkbox-col"><input type="checkbox" id="aff-select-all"></th>
+          <th class="checkbox-col"><input type="checkbox" id="aff-select-all" aria-label="Select all"></th>
           <th>Image</th>
           <th>
             <a href="<?= View::e($sortUrl('name')) ?>"
@@ -313,7 +313,7 @@ $rangeEnd   = min($total, $page * $per_page);
           <?php endif; ?>
           <td class="checkbox-col">
             <input type="checkbox" name="selected[]" value="<?= (int) $aff->id ?>"
-                   class="aff-row-cb" data-name="<?= View::e($aff->name) ?>">
+                   class="aff-row-cb" data-name="<?= View::e($aff->name) ?>" aria-label="Select <?= View::e($aff->name) ?>">
           </td>
 
           <!-- Image -->

@@ -218,7 +218,7 @@ $pendingNewCnt = count($pendingNew);
       <table class="data-table mem-table">
         <thead>
           <tr>
-            <th class="checkbox-col"><input type="checkbox" id="new-join-check-all"></th>
+            <th class="checkbox-col"><input type="checkbox" id="new-join-check-all" aria-label="Select all"></th>
             <th><a href="<?= View::e($sortUrl('name')) ?>" class="sort-th<?= $sort === 'name' ? ' sort-active' : '' ?>">Name <?= View::sortIcon('name', $sort, $dir) ?></a></th>
             <th><a href="<?= View::e($sortUrl('email')) ?>" class="sort-th<?= $sort === 'email' ? ' sort-active' : '' ?>">Email <?= View::sortIcon('email', $sort, $dir) ?></a></th>
             <th><a href="<?= View::e($sortUrl('country')) ?>" class="sort-th<?= $sort === 'country' ? ' sort-active' : '' ?>">Country <?= View::sortIcon('country', $sort, $dir) ?></a></th>
@@ -231,7 +231,7 @@ $pendingNewCnt = count($pendingNew);
         <tbody>
           <?php foreach ($pendingNew as $m): ?>
           <tr>
-            <td class="checkbox-col" data-label=""><input type="checkbox" name="emails[]" value="<?= View::e($m->email) ?>" data-name="<?= View::e($m->name) ?>"></td>
+            <td class="checkbox-col" data-label=""><input type="checkbox" name="emails[]" value="<?= View::e($m->email) ?>" data-name="<?= View::e($m->name) ?>" aria-label="Select <?= View::e($m->name) ?>"></td>
             <td data-label="Name">
               <div class="subject-title-stack">
                 <b><?= View::e($m->name) ?></b>
@@ -321,7 +321,7 @@ $pendingNewCnt = count($pendingNew);
       <table class="data-table mem-table">
         <thead>
           <tr>
-            <th class="checkbox-col"><input type="checkbox" class="sel-all" data-fid="pu" title="Select all"></th>
+            <th class="checkbox-col"><input type="checkbox" class="sel-all" data-fid="pu" title="Select all" aria-label="Select all"></th>
             <th>Member</th>
             <th>Changes</th>
             <th class="actions-col">Actions</th>
@@ -333,7 +333,7 @@ $pendingNewCnt = count($pendingNew);
             $puHold   = $puHolds[(int) $pu->id] ?? null;
           ?>
           <tr>
-            <td class="checkbox-col" data-label=""><input type="checkbox" name="ids[]" class="row-cb-pu" value="<?= (int) $pu->id ?>" data-name="<?= View::e($pu->member_email) ?>"></td>
+            <td class="checkbox-col" data-label=""><input type="checkbox" name="ids[]" class="row-cb-pu" value="<?= (int) $pu->id ?>" data-name="<?= View::e($pu->member_email) ?>" aria-label="Select <?= View::e($pu->member_email) ?>"></td>
             <td data-label="Member">
               <span class="text-strong"><?= View::e($puMember ? $puMember->name : $pu->member_email) ?></span>
               <?= View::emailWrap($pu->member_email) ?>
@@ -486,7 +486,7 @@ endif;
       <table class="data-table mem-table">
         <thead>
           <tr>
-            <th class="checkbox-col"><input type="checkbox" id="check-all"></th>
+            <th class="checkbox-col"><input type="checkbox" id="check-all" aria-label="Select all"></th>
             <th><a href="<?= View::e($sortUrl('name')) ?>" class="sort-th<?= $sort === 'name' ? ' sort-active' : '' ?>">Name <?= View::sortIcon('name', $sort, $dir) ?></a></th>
             <th><a href="<?= View::e($sortUrl('email')) ?>" class="sort-th<?= $sort === 'email' ? ' sort-active' : '' ?>">Email <?= View::sortIcon('email', $sort, $dir) ?></a></th>
             <th><a href="<?= View::e($sortUrl('country')) ?>" class="sort-th<?= $sort === 'country' ? ' sort-active' : '' ?>">Country <?= View::sortIcon('country', $sort, $dir) ?></a></th>
@@ -503,7 +503,7 @@ endif;
         <tbody>
           <?php foreach ($members as $m): ?>
           <tr class="<?= $m->rejected ? 'row-inactive' : '' ?>">
-            <td class="checkbox-col" data-label=""><input type="checkbox" name="emails[]" value="<?= View::e($m->email) ?>" data-name="<?= View::e($m->name) ?>"></td>
+            <td class="checkbox-col" data-label=""><input type="checkbox" name="emails[]" value="<?= View::e($m->email) ?>" data-name="<?= View::e($m->name) ?>" aria-label="Select <?= View::e($m->name) ?>"></td>
             <td data-label="Name">
               <div class="subject-title-stack">
                 <b><?= View::e($m->name) ?></b>
@@ -729,7 +729,7 @@ $_newTo         = min($_totalNew, $page * $per_page);
       <table class="data-table mem-table">
         <thead>
           <tr>
-            <th class="checkbox-col"><input type="checkbox" id="pending-check-all"></th>
+            <th class="checkbox-col"><input type="checkbox" id="pending-check-all" aria-label="Select all"></th>
             <th><a href="<?= View::e($sortUrl('name')) ?>"    class="sort-th<?= $sort === 'name'    ? ' sort-active' : '' ?>">Name <?= View::sortIcon('name', $sort, $dir) ?></a></th>
             <th><a href="<?= View::e($sortUrl('listing')) ?>" class="sort-th<?= $sort === 'listing' ? ' sort-active' : '' ?>">Listing <?= View::sortIcon('listing', $sort, $dir) ?></a></th>
             <th>Email</th>
@@ -748,7 +748,7 @@ $_newTo         = min($_totalNew, $page * $per_page);
             <td class="checkbox-col" data-label="">
               <input type="checkbox" name="items[]"
                      value="<?= $flId ?>:<?= View::e($m->email) ?>"
-                     data-name="<?= View::e($m->name) ?>">
+                     data-name="<?= View::e($m->name) ?>" aria-label="Select <?= View::e($m->name) ?>">
             </td>
             <td data-label="Name">
               <div class="subject-title-stack">
@@ -856,7 +856,7 @@ endif;
       <table class="data-table mem-table">
         <thead>
           <tr>
-            <th class="checkbox-col"><input type="checkbox" class="sel-all" data-fid="pu"></th>
+            <th class="checkbox-col"><input type="checkbox" class="sel-all" data-fid="pu" aria-label="Select all"></th>
             <th><a href="<?= View::e($sortUrl('name')) ?>"    class="sort-th<?= $sort === 'name'    ? ' sort-active' : '' ?>">Name <?= View::sortIcon('name', $sort, $dir) ?></a></th>
             <th><a href="<?= View::e($sortUrl('listing')) ?>" class="sort-th<?= $sort === 'listing' ? ' sort-active' : '' ?>">Listing <?= View::sortIcon('listing', $sort, $dir) ?></a></th>
             <th>Email</th>
@@ -889,7 +889,7 @@ endif;
             $puHold    = $puHolds[(int) $pu->id] ?? null;
           ?>
           <tr>
-            <td class="checkbox-col" data-label=""><input type="checkbox" name="ids[]" class="row-cb-pu" value="<?= (int) $pu->id ?>" data-name="<?= View::e($pu->member_email) ?>"></td>
+            <td class="checkbox-col" data-label=""><input type="checkbox" name="ids[]" class="row-cb-pu" value="<?= (int) $pu->id ?>" data-name="<?= View::e($pu->member_email) ?>" aria-label="Select <?= View::e($pu->member_email) ?>"></td>
             <td data-label="Name">
               <div class="subject-title-stack">
                 <b><?= View::e($puMember?->name ?? $pu->member_email) ?></b>

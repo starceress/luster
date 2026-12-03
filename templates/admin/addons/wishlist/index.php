@@ -315,7 +315,7 @@ $showDragHint = isset($typeTabs[$filter_type])
         <thead>
           <tr>
             <?php if ($dragEnabled): ?><th class="table-col-xs"></th><?php endif; ?>
-            <th class="checkbox-col"><input type="checkbox" id="wl-select-all" title="Select all"></th>
+            <th class="checkbox-col"><input type="checkbox" id="wl-select-all" title="Select all" aria-label="Select all"></th>
             <th>Image</th>
             <th>
               <a href="<?= View::e($sortUrl('subject')) ?>"
@@ -360,7 +360,7 @@ $showDragHint = isset($typeTabs[$filter_type])
             <td class="checkbox-col" data-label="">
               <input type="checkbox" name="ids[]"
                      value="<?= (int) $entry->id ?>"
-                     data-name="<?= View::e($entry->subject) ?>">
+                     data-name="<?= View::e($entry->subject) ?>" aria-label="Select <?= View::e($entry->subject) ?>">
             </td>
 
             <td data-label="">

@@ -327,7 +327,7 @@ $_flTabCounts = $tab_counts ?? [];
     <table class="data-table mem-table">
       <thead>
         <tr>
-          <th class="checkbox-col"><input type="checkbox" id="fl-select-all"></th>
+          <th class="checkbox-col"><input type="checkbox" id="fl-select-all" aria-label="Select all"></th>
           <th></th>
           <th><a href="<?= View::e($flSortUrl('id')) ?>" class="sort-th<?= $flSort === 'id' ? ' sort-active' : '' ?>"># <?= View::sortIcon('id', $flSort, $flDir) ?></a></th>
           <th><a href="<?= View::e($flSortUrl('subject')) ?>" class="sort-th<?= $flSort === 'subject' ? ' sort-active' : '' ?>">Subject / Title <?= View::sortIcon('subject', $flSort, $flDir) ?></a></th>
@@ -343,7 +343,7 @@ $_flTabCounts = $tab_counts ?? [];
 
           <!-- Checkbox -->
           <td class="checkbox-col" data-label="">
-            <input type="checkbox" name="selected[]" value="<?= (int) $fl->id ?>" class="fl-row-cb" data-name="<?= View::e($fl->title) ?>">
+            <input type="checkbox" name="selected[]" value="<?= (int) $fl->id ?>" class="fl-row-cb" data-name="<?= View::e($fl->title) ?>" aria-label="Select <?= View::e($fl->title) ?>">
           </td>
 
           <!-- Image -->

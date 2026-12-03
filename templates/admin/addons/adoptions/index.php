@@ -275,7 +275,7 @@ $sortUrl = static function (string $col) use ($buildUrl, $sort, $dir): string {
       <table class="data-table mem-table">
         <thead>
           <tr>
-            <th class="checkbox-col"><input type="checkbox" class="sel-all" data-fid="adopt-apps"></th>
+            <th class="checkbox-col"><input type="checkbox" class="sel-all" data-fid="adopt-apps" aria-label="Select all"></th>
             <th>
               <a href="<?= View::e($sortUrl('name')) ?>"
                  class="sort-th<?= $sort === 'name' ? ' sort-active' : '' ?>">
@@ -328,7 +328,7 @@ $sortUrl = static function (string $col) use ($buildUrl, $sort, $dir): string {
             <td class="checkbox-col">
               <input type="checkbox" class="row-cb-adopt-apps"
                      name="ids[]" value="<?= $appId ?>"
-                     data-name="<?= View::e($app['name']) ?>">
+                     data-name="<?= View::e($app['name']) ?>" aria-label="Select <?= View::e($app['name']) ?>">
             </td>
 
             <td data-label="Name">

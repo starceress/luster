@@ -93,7 +93,7 @@ $_grp = static fn(string $g) => ($activeGroup !== 'all' && $activeGroup !== $g) 
   <div class="filter-row" id="tpl-filter-row">
     <label for="tpl-group-select" class="tpl-filter-label">Select Template:</label>
     <div class="select-wrap">
-      <select id="tpl-group-select" class="form">
+      <select id="tpl-group-select">
         <option value="all"<?= $activeGroup === 'all' ? ' selected' : '' ?>>All Templates</option>
         <option value="affiliate-form"<?= $activeGroup === 'affiliate-form' ? ' selected' : '' ?>>Affiliate Application</option>
         <option value="affiliates"<?= $activeGroup === 'affiliates' ? ' selected' : '' ?>>Affiliates</option>

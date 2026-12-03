@@ -200,7 +200,7 @@ $returnUrl = $listBase . ($returnQuery !== [] ? '?' . http_build_query($returnQu
               <tr>
                 <td class="checkbox-col">
                   <input type="checkbox" class="row-cb-upd-list" name="ids[]"
-                         value="<?= (int) $u->id ?>" data-name="<?= View::e($u->title) ?>">
+                         value="<?= (int) $u->id ?>" data-name="<?= View::e($u->title) ?>" aria-label="Select <?= View::e($u->title) ?>">
                 </td>
                 <td class="update-date"><?= View::e($dateStr) ?> &mdash; <?= View::e($timeStr) ?></td>
                 <td>

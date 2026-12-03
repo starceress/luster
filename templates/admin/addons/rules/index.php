@@ -218,7 +218,7 @@ $_modeChoices  = [
         <thead>
           <tr>
             <th class="checkbox-col">
-              <input type="checkbox" id="rules-sel-all" title="Select all">
+              <input type="checkbox" id="rules-sel-all" title="Select all" aria-label="Select all">
             </th>
             <th style="width:3.5rem">
               <a href="<?= View::e($sortUrl('id')) ?>"
@@ -255,7 +255,7 @@ $_modeChoices  = [
             <td class="checkbox-col" data-label="">
               <?php // Every row: "Use global rules" works on a listing with no rules yet too. ?>
               <input type="checkbox" class="rules-row-cb" name="ids[]" value="<?= (int) $row['listing_id'] ?>"
-                     data-name="<?= View::e($row['listing_subject']) ?>">
+                     data-name="<?= View::e($row['listing_subject']) ?>" aria-label="Select <?= View::e($row['listing_subject']) ?>">
             </td>
 
             <td data-label="#" class="text-muted"><?= (int) $row['listing_id'] ?></td>

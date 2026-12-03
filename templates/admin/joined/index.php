@@ -245,7 +245,7 @@ $bulkOptions = match ($statusTab) {
     <table class="data-table mem-table">
       <thead>
         <tr>
-          <th class="checkbox-col"><input type="checkbox" id="sel-all" title="Select all"></th>
+          <th class="checkbox-col"><input type="checkbox" id="sel-all" title="Select all" aria-label="Select all"></th>
           <th class="table-col-image">Image</th>
           <th class="table-col-xs">#</th>
           <th><a href="<?= View::e($sortUrl('name')) ?>" class="sort-th<?= $sort === 'name' ? ' sort-active' : '' ?>">Subject / URL <?= View::sortIcon('name', $sort, $dir) ?></a></th>
@@ -261,7 +261,7 @@ $bulkOptions = match ($statusTab) {
         <?php foreach ($joined as $jf): ?>
         <tr>
           <td class="checkbox-col" data-label=""><input type="checkbox" name="ids[]" value="<?= (int) $jf->id ?>"
-               data-name="<?= View::e($jf->name) ?>"></td>
+               data-name="<?= View::e($jf->name) ?>" aria-label="Select <?= View::e($jf->name) ?>"></td>
           <td data-label="Image">
             <?php if ($jf->image !== null && $jf->image !== ''): ?>
               <img src="<?= $b ?>/uploads/joined/<?= View::e($jf->image) ?>"
