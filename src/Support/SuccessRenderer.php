@@ -40,7 +40,8 @@ use Luster\Core\TemplateEngine;
  * Conditions resolved from $action (key = action slug, '-' → '_'):
  *   joined_pending, updated, updated_pending, removed,
  *   reset_sent, reset_done, code_submitted,
- *   kim_signed_up, kim_updated, kim_reset_done, kim_removed,
+ *   kim_signed_up, kim_updated, kim_email_changed, kim_removed,
+ *   kim_reset_sent, kim_reset_done,
  *   adopt_submitted, contact_sent, affiliate_apply_sent
  *
  * Additional context-based conditions:
@@ -77,6 +78,7 @@ final class SuccessRenderer
         'kim-signed-up'        => '<div class="fl-success"><p>Thank you for signing up! Your entry is pending approval.</p></div>',
         'kim-updated'          => '<div class="fl-success"><p>Your KIM List entry has been updated successfully.</p></div>',
         'kim-email-changed'    => '<div class="fl-success"><p>Your entries were updated. Please sign in again with your new email address.</p></div>',
+        'kim-reset-sent'       => '<div class="fl-success"><p>If that email address is registered, you will receive a password reset link shortly. The link expires in 1 hour.</p></div>',
         'kim-reset-done'       => '<div class="fl-success"><p>Your KIM List password has been updated successfully.</p></div>',
         'kim-removed'          => '<div class="fl-success"><p>Your KIM List entries have been removed.</p></div>',
         'adopt-submitted'      => '<div class="fl-success"><p>Thank you for your interest in adopting this fanlisting. Your application has been received.</p></div>',
@@ -125,6 +127,46 @@ final class SuccessRenderer
     ];
 
     /**
+     * The moments the Collective Success Message covers (Collective Templates), in the
+     * order its forms come: the collective contact form, affiliate application and code
+     * donation, the Adoption add-on's collective form, and the KIM add-on's sign-up,
+     * signed-in save (updated, new address, everything removed) and password reset (link
+     * sent, password set). Each is a part of its default (defaultCollectiveTemplate()).
+     *
+     * @var list<string>
+     */
+    public const COLLECTIVE_ACTIONS = [
+        'contact-sent',
+        'affiliate-apply-sent',
+        'code-submitted',
+        'adopt-submitted',
+        'kim-signed-up',
+        'kim-updated',
+        'kim-email-changed',
+        'kim-removed',
+        'kim-reset-sent',
+        'kim-reset-done',
+    ];
+
+    /**
+     * What each of COLLECTIVE_ACTIONS is, in words. Same keys, same order.
+     *
+     * @var array<string, string>
+     */
+    public const COLLECTIVE_ACTION_LABELS = [
+        'contact-sent'         => 'After sending a contact message',
+        'affiliate-apply-sent' => 'After applying to be an affiliate',
+        'code-submitted'       => 'After donating a code',
+        'adopt-submitted'      => 'After applying to adopt (Adoption add-on)',
+        'kim-signed-up'        => 'After signing up to the KIM List (KIM add-on)',
+        'kim-updated'          => 'After saving changes to KIM entries (KIM add-on)',
+        'kim-email-changed'    => 'After a KIM save that changed the email address (KIM add-on)',
+        'kim-removed'          => 'After removing every KIM entry (KIM add-on)',
+        'kim-reset-sent'       => 'After asking for a new KIM password link (KIM add-on)',
+        'kim-reset-done'       => 'After setting a new KIM password (KIM add-on)',
+    ];
+
+    /**
      * Actions that no longer happen, mapped to the action used in their place.
      *
      * 'joined' was the "your membership is now live" message for auto-approved
@@ -160,6 +202,22 @@ final class SuccessRenderer
     {
         $parts = [];
         foreach (self::LISTING_ACTIONS as $action) {
+            $condition = str_replace('-', '_', $action);
+            $parts[]   = '{if_' . $condition . '}' . self::DEFAULTS[$action] . '{/if_' . $condition . '}';
+        }
+
+        return implode("\n", $parts);
+    }
+
+    /**
+     * The default Collective Success Message: one part for each moment in
+     * COLLECTIVE_ACTIONS, each holding that moment's built-in message, one part to a
+     * line, like defaultListingTemplate().
+     */
+    public static function defaultCollectiveTemplate(): string
+    {
+        $parts = [];
+        foreach (self::COLLECTIVE_ACTIONS as $action) {
             $condition = str_replace('-', '_', $action);
             $parts[]   = '{if_' . $condition . '}' . self::DEFAULTS[$action] . '{/if_' . $condition . '}';
         }

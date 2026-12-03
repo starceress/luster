@@ -27,6 +27,7 @@ use Luster\Repositories\ListingRepo;
 use Luster\Repositories\ListingSettingsRepo;
 use Luster\Repositories\SiteSettingsRepo;
 use Luster\Support\CollectiveFormUrlResolver;
+use Luster\Support\CollectiveSuccessMessage;
 use Luster\Support\FormGuard;
 use Luster\Support\FormTextRules;
 use Luster\Support\ListingSuccessMessage;
@@ -243,8 +244,7 @@ final class ContactController
         $guard = new FormGuard($this->app->getDatabase());
         if ($guard->isTrapped($request)) {
             $session->remove('lstr_embed_return_to');
-            $senderName = trim((string) $request->post('name', '')) ?: 'there';
-            $session->set('lstr_flash_success_html:' . $marker, self::contactSentHtml($senderName));
+            $session->set('lstr_flash_success_html:' . $marker, $this->collectiveContactSent($request));
             return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $fallbackUrl);
         }
 
@@ -337,7 +337,7 @@ final class ContactController
         }
 
         $session->remove('lstr_embed_return_to');
-        $session->set('lstr_flash_success_html:' . $marker, self::contactSentHtml($name));
+        $session->set('lstr_flash_success_html:' . $marker, $this->collectiveContactSent($request));
         return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $fallbackUrl);
     }
 
@@ -363,12 +363,18 @@ final class ContactController
     }
 
     /**
-     * Returns the inline HTML shown to the fan after a collective message is sent.
+     * The collective's "message sent" words: the Collective Success Message's contact
+     * moment (else Luster's sentence), with the trimmed name and email as sent, like
+     * listingContactSent(). The real send and the spam trap both use this.
      */
-    private static function contactSentHtml(string $senderName): string
+    private function collectiveContactSent(Request $request): string
     {
-        $escaped = htmlspecialchars($senderName, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-        return '<div class="fl-success"><p>Your message has been sent. Thank you for getting in touch, ' . $escaped . '!</p></div>';
+        $name = trim((string) $request->post('name', ''));
+
+        return (new CollectiveSuccessMessage(new SiteSettingsRepo($this->app->getDatabase())))->render('contact-sent', [
+            'sender_name'  => $name === '' ? 'there' : $name,
+            'sender_email' => trim((string) $request->post('email', '')),
+        ]);
     }
 
     /**

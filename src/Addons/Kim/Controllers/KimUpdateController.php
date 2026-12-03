@@ -27,10 +27,10 @@ use Luster\Repositories\EmailTemplateRepo;
 use Luster\Repositories\ListingRepo;
 use Luster\Repositories\ListingSettingsRepo;
 use Luster\Repositories\SiteSettingsRepo;
+use Luster\Support\CollectiveSuccessMessage;
 use Luster\Support\FormGuard;
 use Luster\Support\MemberChangeList;
 use Luster\Support\OwnerNotice;
-use Luster\Support\SuccessRenderer;
 
 /**
  * Public KIM update flow — sign in then manage all entries.
@@ -437,7 +437,7 @@ final class KimUpdateController
     private function afterSave(string $action, string $embedReturnTo, string $kimUpdateUrl, string $dashboardUrl): Response
     {
         $session = $this->app->getSession();
-        $session->set('lstr_flash_success_html:kim_update', SuccessRenderer::render('', $action));
+        $session->set('lstr_flash_success_html:kim_update', (new CollectiveSuccessMessage(new SiteSettingsRepo($this->app->getDatabase())))->render($action));
 
         if ($action === 'kim-updated') {
             return Response::redirect($dashboardUrl);

@@ -30,11 +30,11 @@ use Luster\Repositories\ListingRepo;
 use Luster\Repositories\ListingSettingsRepo;
 use Luster\Repositories\SiteSettingsRepo;
 use Luster\Support\CollectiveFormUrlResolver;
+use Luster\Support\CollectiveSuccessMessage;
 use Luster\Support\FormGuard;
 use Luster\Support\FormTextRules;
 use Luster\Support\ListingSuccessMessage;
 use Luster\Support\OwnerNotice;
-use Luster\Support\SuccessRenderer;
 
 /**
  * Public affiliate application form (POST-only).
@@ -249,8 +249,7 @@ final class AffiliateApplyController
         $guard = new FormGuard($this->app->getDatabase());
         if ($guard->isTrapped($request)) {
             $session->remove('lstr_embed_return_to');
-            $collectiveAffApplySentTpl = $siteRepo->get('collective_affiliate_apply_sent_template') ?? '';
-            $session->set('lstr_flash_success_html:' . $marker, SuccessRenderer::render($collectiveAffApplySentTpl, 'affiliate-apply-sent'));
+            $session->set('lstr_flash_success_html:' . $marker, $this->collectiveApplySent($request));
             return Response::redirect($formUrl);
         }
 
@@ -335,12 +334,7 @@ final class AffiliateApplyController
         $this->sendAdminNotification(null, $name, $url, $email, $message, $this->resolveImagePath($imagePath));
 
         $session->remove('lstr_embed_return_to');
-        $collectiveAffApplySentTpl = $siteRepo->get('collective_affiliate_apply_sent_template') ?? '';
-        $session->set('lstr_flash_success_html:' . $marker, SuccessRenderer::render($collectiveAffApplySentTpl, 'affiliate-apply-sent', [
-            'aff_name'  => $name,
-            'aff_url'   => $url,
-            'aff_email' => $email,
-        ]));
+        $session->set('lstr_flash_success_html:' . $marker, $this->collectiveApplySent($request));
         return Response::redirect($formUrl);
     }
 
@@ -375,6 +369,20 @@ final class AffiliateApplyController
         $db = $this->app->getDatabase();
 
         return (new ListingSuccessMessage(new ListingSettingsRepo($db), new SiteSettingsRepo($db)))->render($listing, 'affiliate-apply-sent', [
+            'aff_name'  => trim((string) $request->post('name', '')),
+            'aff_url'   => trim((string) $request->post('url', '')),
+            'aff_email' => trim((string) $request->post('email', '')),
+        ]);
+    }
+
+    /**
+     * The collective's "application received" words: the Collective Success Message's
+     * affiliate moment (else Luster's sentence), with the trimmed name, site and email
+     * as sent, like listingApplySent(). The real application and the spam trap both use it.
+     */
+    private function collectiveApplySent(Request $request): string
+    {
+        return (new CollectiveSuccessMessage(new SiteSettingsRepo($this->app->getDatabase())))->render('affiliate-apply-sent', [
             'aff_name'  => trim((string) $request->post('name', '')),
             'aff_url'   => trim((string) $request->post('url', '')),
             'aff_email' => trim((string) $request->post('email', '')),

@@ -17,6 +17,7 @@ namespace Luster\Repositories;
 
 use Luster\Addons\Kim\KimFormLinks;
 use Luster\Core\Database;
+use Luster\Support\SuccessRenderer;
 
 /**
  * Key/value store for site-wide (non-per-listing) settings.
@@ -124,7 +125,7 @@ class SiteSettingsRepo
      * Shared by the admin collective page and the embed files so
      * both always show the same fallback markup.
      *
-     * @return array{owned_template: string, past_owned_template: string, joined_template: string, collective_stats_template: string, collective_affiliates_section_template: string, random_listing_template: string, latest_listing_template: string, random_joined_listing_template: string, latest_joined_listing_template: string, collective_affiliate_apply_form_template: string, kim_signup_form_template: string, wishlist_template: string, collective_newsfeed_template: string, collective_codes_template: string, collective_codes_submit_form_template: string, collective_contact_sent_template: string, collective_adoption_form_template: string, collective_kim_list_overview_template: string, collective_kim_list_subject_template: string, collective_kim_list_grouped_template: string, kim_update_form_template: string, kim_reset_form_template: string, collective_contact_form_template: string, collective_update_form_template: string}
+     * @return array{owned_template: string, past_owned_template: string, joined_template: string, collective_stats_template: string, collective_affiliates_section_template: string, random_listing_template: string, latest_listing_template: string, random_joined_listing_template: string, latest_joined_listing_template: string, collective_affiliate_apply_form_template: string, kim_signup_form_template: string, wishlist_template: string, collective_newsfeed_template: string, collective_codes_template: string, collective_codes_submit_form_template: string, collective_success_template: string, collective_adoption_form_template: string, collective_kim_list_overview_template: string, collective_kim_list_subject_template: string, collective_kim_list_grouped_template: string, kim_update_form_template: string, kim_reset_form_template: string, collective_contact_form_template: string, collective_update_form_template: string}
      */
     public static function collectiveDefaults(): array
     {
@@ -296,7 +297,7 @@ class SiteSettingsRepo
             'collective_newsfeed_template'                => self::defaultCollectiveNewsfeedTemplate(),
             'collective_codes_template'                  => self::defaultCollectiveCodesTemplate(),
             'collective_codes_submit_form_template'      => self::defaultCollectiveCodesSubmitFormTemplate(),
-            'collective_contact_sent_template'           => '<div class="fl-success"><p>Your message has been sent. Thank you for getting in touch, {sender_name}!</p></div>',
+            'collective_success_template'                => SuccessRenderer::defaultCollectiveTemplate(),
             'collective_adoption_form_template'          => self::defaultCollectiveAdoptionFormTemplate(),
             'collective_kim_list_overview_template'      => self::defaultCollectiveKimListOverviewTemplate(),
             'collective_kim_list_subject_template'       => self::defaultCollectiveKimListSubjectTemplate(),

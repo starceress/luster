@@ -28,11 +28,11 @@ use Luster\Repositories\ListingRepo;
 use Luster\Repositories\ListingSettingsRepo;
 use Luster\Repositories\SiteSettingsRepo;
 use Luster\Support\CollectiveFormUrlResolver;
+use Luster\Support\CollectiveSuccessMessage;
 use Luster\Support\FormGuard;
 use Luster\Support\FormTextRules;
 use Luster\Support\ListingSuccessMessage;
 use Luster\Support\OwnerNotice;
-use Luster\Support\SuccessRenderer;
 
 /**
  * Public fan code submission — allows fans to submit code images for review.
@@ -352,15 +352,15 @@ final class CodesSubmitController
 
     /**
      * What the donor sees, after a real donation and the trap's fake one alike: the
-     * listing's Success Message, or, on the collective's form (no listing), Luster's
-     * own message.
+     * listing's Success Message, or, on the collective's form (no listing), the
+     * Collective Success Message.
      */
     private function successHtml(?Listing $listing): string
     {
-        if ($listing === null) {
-            return SuccessRenderer::render('', 'code-submitted');
-        }
         $db = $this->app->getDatabase();
+        if ($listing === null) {
+            return (new CollectiveSuccessMessage(new SiteSettingsRepo($db)))->render('code-submitted');
+        }
 
         return (new ListingSuccessMessage(new ListingSettingsRepo($db), new SiteSettingsRepo($db)))->render($listing, 'code-submitted');
     }

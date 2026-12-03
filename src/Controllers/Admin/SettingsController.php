@@ -48,6 +48,7 @@ use Luster\Repositories\CodeDonorsRepo;
 use Luster\Repositories\CodesRepo;
 use Luster\Support\CodesTemplateRenderer;
 use Luster\Support\SuccessRenderer;
+use Luster\Support\CollectiveSuccessMessage;
 use Luster\Repositories\ErrorLogRepo;
 use Luster\Repositories\FormQuestionRepo;
 use Luster\Repositories\JoinedListingRepo;
@@ -362,6 +363,7 @@ final class SettingsController extends AdminController
             'wishlist',
             'newsfeed',
             'collective-update-form',
+            'success',
         ];
         $activeGroup = (string) $request->query('group', 'all');
         if (!in_array($activeGroup, $groupWhitelist, true)) {
@@ -393,10 +395,20 @@ final class SettingsController extends AdminController
             'collective_contact_form_template',
             'collective_adoption_form_template',
             'collective_update_form_template',
+            CollectiveSuccessMessage::KEY,
         ]);
+
+        // Messages saved from before the collective's contact form and affiliate
+        // application used the Success Message: nothing reads them, so they're shown
+        // under its box with how to keep using them.
+        $oldSuccess = $siteRepo->getMany(['collective_contact_sent_template', 'collective_affiliate_apply_sent_template']);
 
         return $this->adminLayout('admin/collective/templates.php', 'Collective Templates', 'collective', [
             'collective_templates' => $collectiveTemplates,
+            'old_success_messages' => array_filter([
+                'contact'   => trim((string) ($oldSuccess['collective_contact_sent_template'] ?? '')),
+                'affiliate' => trim((string) ($oldSuccess['collective_affiliate_apply_sent_template'] ?? '')),
+            ], static fn(string $text): bool => $text !== ''),
             'activeGroup'          => $activeGroup,
             'success'              => $success,
             'error'                => $error,
@@ -442,6 +454,7 @@ final class SettingsController extends AdminController
             'collective_codes', 'collective_codes_submit_form',
             'collective_contact_form',
             'collective_update_form',
+            'collective_success',
         ];
 
         if (!in_array($type, $allowed, true)) {
@@ -451,7 +464,8 @@ final class SettingsController extends AdminController
             ));
         }
 
-        if ($tpl === '') {
+        // A blank Success Message is Luster's own, so its Preview shows those words.
+        if ($tpl === '' && $type !== 'collective_success') {
             return Response::html($this->coltplPreviewWrap(
                 '<p style="color:#777;font-style:italic">The template is empty. Enter tokens and HTML in the textarea, then click Preview.</p>',
                 $appUrl,
@@ -480,6 +494,7 @@ final class SettingsController extends AdminController
                 'collective_codes_submit_form'        => $this->coltplPreviewCodesSubmitForm($tpl, $config),
                 'collective_contact_form'             => $this->coltplPreviewContactForm($tpl, $config),
                 'collective_update_form'              => $this->coltplPreviewCollectiveUpdateForm($tpl, $config),
+                'collective_success'                  => self::coltplPreviewSuccess($tpl),
             };
         } catch (\Throwable $e) {
             $html = '<p style="color:#c00;font-family:monospace">Preview error: '
@@ -487,6 +502,44 @@ final class SettingsController extends AdminController
         }
 
         return Response::html($this->coltplPreviewWrap($html, $appUrl));
+    }
+
+    /**
+     * Every moment of the Collective Success Message as the box holds it now, each
+     * under its name, with sample values for the tokens that moment fills; the
+     * affiliate moment twice, with an email and without, so both sides of
+     * {if_aff_email} show.
+     */
+    private static function coltplPreviewSuccess(string $tpl): string
+    {
+        $samples = [
+            'contact-sent'         => [['sender_name' => 'Usagi', 'sender_email' => 'usagi@example.com']],
+            'affiliate-apply-sent' => [
+                ['aff_name' => 'Moonlit Fans', 'aff_url' => 'https://example.com/moonlit/', 'aff_email' => 'owner@example.com'],
+                ['aff_name' => 'Moonlit Fans', 'aff_url' => 'https://example.com/moonlit/', 'aff_email' => ''],
+            ],
+            'adopt-submitted'      => [['listing_title' => 'Moonlit Harbor', 'listing_url' => 'https://example.com/moonlit-harbor/']],
+            'kim-signed-up'        => [['fan_name' => 'Usagi']],
+        ];
+
+        $html = '';
+        foreach (SuccessRenderer::COLLECTIVE_ACTION_LABELS as $action => $label) {
+            foreach ($samples[$action] ?? [[]] as $sample) {
+                $shown = $label;
+                if ($action === 'affiliate-apply-sent') {
+                    $shown .= $sample['aff_email'] !== '' ? ' (with an email)' : ' (without an email)';
+                }
+                // The same label as the listing Success Message's Preview.
+                $html .= '<div style="margin:1.5rem 0 .5rem;padding:.35rem .6rem;background:#eef1f8;'
+                    . 'border-left:3px solid #889bd6;font:600 .75rem sans-serif;color:#445;'
+                    . 'text-transform:uppercase;letter-spacing:.04em">'
+                    . htmlspecialchars($shown, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')
+                    . '</div>'
+                    . SuccessRenderer::render($tpl, $action, $sample);
+            }
+        }
+
+        return $html;
     }
 
     private function coltplPreviewWrap(string $content, string $appUrl): string
@@ -1693,17 +1746,6 @@ final class SettingsController extends AdminController
              . self::previewSectionLabel('Step 2 — Update Form (after link is clicked)') . $step2Html;
     }
 
-    private function coltplPreviewContactSent(string $tpl): string
-    {
-        return SuccessRenderer::render($tpl, 'contact-sent', [
-            'sender_name'  => 'Alice',
-            'sender_email' => 'alice@example.com',
-            'site_name'    => 'My Collective',
-            'owner_name'   => 'Site Owner',
-            'owner_email'  => 'owner@example.com',
-        ]);
-    }
-
     // -----------------------------------------------------------------------
     // GET /admin/collective/snippets
     // -----------------------------------------------------------------------
@@ -2476,6 +2518,7 @@ final class SettingsController extends AdminController
             'wishlist',
             'newsfeed',
             'collective-update-form',
+            'success',
         ];
         $returnGroup = (string) $request->post('return_group', 'all');
         if (!in_array($returnGroup, $groupWhitelist, true)) {
@@ -2505,6 +2548,14 @@ final class SettingsController extends AdminController
         $kimResetFormTpl                     = (string) $request->post('kim_reset_form_template',                    '');
         $contactFormTpl                      = (string) $request->post('collective_contact_form_template',           '');
         $collectiveUpdateFormTpl             = (string) $request->post('collective_update_form_template',             '');
+        // The Success Message box shows Luster's default when nothing's saved. Sent back
+        // as that default (or blank), it saves nothing, so fans keep getting Luster's
+        // sentences, new ones included, the way the listing Success Message does.
+        $successTpl = (string) $request->post(CollectiveSuccessMessage::KEY, '');
+        $normalize  = static fn(string $v): string => trim(str_replace("\r\n", "\n", $v));
+        if (in_array($normalize($successTpl), ['', $normalize(SuccessRenderer::defaultCollectiveTemplate())], true)) {
+            $successTpl = '';
+        }
 
         $db = $this->app->getDatabase();
 
@@ -2536,6 +2587,7 @@ final class SettingsController extends AdminController
             'kim_reset_form_template'                 => $kimResetFormTpl                  !== '' ? $kimResetFormTpl                  : null,
             'collective_contact_form_template'        => $contactFormTpl                   !== '' ? $contactFormTpl                   : null,
             'collective_update_form_template'         => $collectiveUpdateFormTpl           !== '' ? $collectiveUpdateFormTpl           : null,
+            CollectiveSuccessMessage::KEY             => $successTpl                        !== '' ? $successTpl                        : null,
         ];
         (new TemplateRevisionRepo($db))->recordChanged(TemplateRevisionRepo::COLLECTIVE_ID, $oldValues, $incomingRev, $adminId);
 
@@ -2563,6 +2615,7 @@ final class SettingsController extends AdminController
         $siteRepo->set('kim_reset_form_template',   $kimResetFormTpl  !== '' ? $kimResetFormTpl  : null);
         $siteRepo->set('collective_contact_form_template', $contactFormTpl !== '' ? $contactFormTpl : null);
         $siteRepo->set('collective_update_form_template', $collectiveUpdateFormTpl !== '' ? $collectiveUpdateFormTpl : null);
+        $siteRepo->set(CollectiveSuccessMessage::KEY, $successTpl !== '' ? $successTpl : null);
 
         $collAffStyle = (string) $request->post('collective_affiliate_apply_style', 'button');
         $siteRepo->set('collective_affiliate_apply_style', in_array($collAffStyle, ['link', 'button'], true) ? $collAffStyle : 'button');
@@ -2617,8 +2670,8 @@ final class SettingsController extends AdminController
             'collective_kim_list_grouped_template',
             'kim_update_form_template', 'kim_reset_form_template',
             'collective_contact_form_template',
-            'collective_contact_sent_template',
             'collective_update_form_template',
+            CollectiveSuccessMessage::KEY,
         ];
         foreach ($keys as $key) {
             $siteRepo->set($key, null);

@@ -4864,7 +4864,8 @@ function adminWireFilterPanel(btnId, panelId, htmlClass) {
     collective_kim_list_subject: 'KIM Subject View Preview',
     collective_kim_list_grouped: 'KIM Grouped View Preview',
     kim_update_form: 'KIM Update Form Preview',
-    kim_reset_form: 'KIM Reset Form Preview'
+    kim_reset_form: 'KIM Reset Form Preview',
+    collective_success: 'Success Message Preview'
   };
 
   function closeColtplModal() {
@@ -4911,8 +4912,8 @@ function adminWireFilterPanel(btnId, panelId, htmlClass) {
     var tplHtml  = ta ? ta.value : '';
     if (!type) return;
     // An empty Success Message still means something (the Global message, or Luster's
-    // own sentences), so the server draws that instead.
-    if (!tplHtml.trim() && type !== 'success') {
+    // own sentences), so the server draws that instead. The collective one too.
+    if (!tplHtml.trim() && type !== 'success' && type !== 'collective_success') {
       if (!coltplModal || !coltplIframe) return;
       if (coltplTitle) coltplTitle.textContent = COLTPL_LABELS[type] || 'Preview';
       if (coltplSpinner) coltplSpinner.style.display = 'none';

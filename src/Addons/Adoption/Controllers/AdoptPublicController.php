@@ -26,11 +26,11 @@ use Luster\Repositories\ListingRepo;
 use Luster\Repositories\ListingSettingsRepo;
 use Luster\Repositories\SiteSettingsRepo;
 use Luster\Support\CollectiveFormUrlResolver;
+use Luster\Support\CollectiveSuccessMessage;
 use Luster\Support\FormGuard;
 use Luster\Support\FormTextRules;
 use Luster\Support\ListingSuccessMessage;
 use Luster\Support\OwnerNotice;
-use Luster\Support\SuccessRenderer;
 
 /**
  * Public adoption application form.
@@ -262,7 +262,7 @@ final class AdoptPublicController
         $guard = new FormGuard($this->app->getDatabase());
         if ($guard->isTrapped($request)) {
             $session->remove('lstr_embed_return_to');
-            $session->set('lstr_flash_success_html:' . $marker, SuccessRenderer::render('', 'adopt-submitted'));
+            $session->set('lstr_flash_success_html:' . $marker, $this->collectiveSubmitted((int) $request->post('listing_id', 0)));
             return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $fallbackUrl);
         }
 
@@ -390,11 +390,27 @@ final class AdoptPublicController
         }
 
         $session->remove('lstr_embed_return_to');
-        $session->set('lstr_flash_success_html:' . $marker, SuccessRenderer::render('', 'adopt-submitted', [
-            'listing_title' => $listing?->title ?? '',
-            'listing_url'   => $listing?->url   ?? '',
-        ]));
+        $session->set('lstr_flash_success_html:' . $marker, $this->collectiveSubmitted($listingId));
         return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $fallbackUrl);
+    }
+
+    /**
+     * The collective form's "application received" words: the Collective Success
+     * Message's adoption moment, naming the chosen listing when it's one open for
+     * adoption (a real application only gets here with one). The real application and
+     * the spam trap both use this, so they read the same.
+     */
+    private function collectiveSubmitted(int $listingId): string
+    {
+        $db          = $this->app->getDatabase();
+        $listingRepo = new ListingRepo($db, $this->app->getConfig());
+        $adoptable   = array_column((new ListingSettingsRepo($db))->getAdoptableListings($listingRepo), 'id');
+        $listing     = in_array($listingId, $adoptable, true) ? $listingRepo->getById($listingId) : null;
+
+        return (new CollectiveSuccessMessage(new SiteSettingsRepo($db)))->render('adopt-submitted', [
+            'listing_title' => $listing?->title ?? '',
+            'listing_url'   => $listing?->url ?? '',
+        ]);
     }
 
     // -----------------------------------------------------------------------

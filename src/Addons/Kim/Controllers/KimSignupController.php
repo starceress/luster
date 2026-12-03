@@ -26,10 +26,10 @@ use Luster\Repositories\EmailTemplateRepo;
 use Luster\Repositories\ListingRepo;
 use Luster\Repositories\ListingSettingsRepo;
 use Luster\Repositories\SiteSettingsRepo;
+use Luster\Support\CollectiveSuccessMessage;
 use Luster\Support\FormGuard;
 use Luster\Support\FormTextRules;
 use Luster\Support\OwnerNotice;
-use Luster\Support\SuccessRenderer;
 
 /**
  * Public KIM sign-up form.
@@ -94,7 +94,7 @@ final class KimSignupController
         $guard = new FormGuard($this->app->getDatabase());
         if ($guard->isTrapped($request)) {
             $session->remove('lstr_embed_return_to');
-            $session->set('lstr_flash_success_html:kim_signup', SuccessRenderer::render('', 'kim-signed-up'));
+            $session->set('lstr_flash_success_html:kim_signup', $this->signedUp($request));
             return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $fallbackUrl);
         }
 
@@ -308,8 +308,20 @@ final class KimSignupController
         }
 
         $session->remove('lstr_embed_return_to');
-        $session->set('lstr_flash_success_html:kim_signup', SuccessRenderer::render('', 'kim-signed-up'));
+        $session->set('lstr_flash_success_html:kim_signup', $this->signedUp($request));
         return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $fallbackUrl);
+    }
+
+    /**
+     * The "signed up" words: the Collective Success Message's KIM sign-up moment, with
+     * the trimmed name as sent ({fan_name}). The real sign-up and the spam trap both use
+     * this, so they read the same.
+     */
+    private function signedUp(Request $request): string
+    {
+        return (new CollectiveSuccessMessage(new SiteSettingsRepo($this->app->getDatabase())))->render('kim-signed-up', [
+            'fan_name' => trim((string) $request->post('name', '')),
+        ]);
     }
 
     // -----------------------------------------------------------------------

@@ -40,6 +40,7 @@ $kimUpdateFormVal         = $ct['kim_update_form_template']                    ?
 $kimResetFormVal          = $ct['kim_reset_form_template']                     ?: ($d['kim_reset_form_template'] ?? '');
 $contactFormVal           = $ct['collective_contact_form_template']            ?: ($d['collective_contact_form_template'] ?? '');
 $collectiveUpdateFormVal  = $ct['collective_update_form_template']             ?: ($d['collective_update_form_template'] ?? '');
+$successVal               = $ct['collective_success_template']                 ?: ($d['collective_success_template'] ?? '');
 
 // Renders one clickable token row for the sidebar reference panel.
 $tok = static function (string $ta, string $token, string $label, string $desc): string {
@@ -112,6 +113,7 @@ $srcBadge = static function (string $key) use ($ct): string {
         <option value="random-joined"<?= $activeGroup === 'random-joined' ? ' selected' : '' ?>>Random Joined</option>
         <option value="random-owned"<?= $activeGroup === 'random-owned' ? ' selected' : '' ?>>Random Owned</option>
         <option value="stats"<?= $activeGroup === 'stats' ? ' selected' : '' ?>>Statistics</option>
+        <option value="success"<?= $activeGroup === 'success' ? ' selected' : '' ?>>Success Message</option>
         <option value="wishlist"<?= $activeGroup === 'wishlist' ? ' selected' : '' ?>>Wishlist</option>
       </select>
     </div>
@@ -393,6 +395,23 @@ $srcBadge = static function (string $key) use ($ct): string {
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="collective_contact_form" data-textarea="collective_contact_form_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
             <button type="button" class="btn btn-quaternary btn-xs" data-textarea="collective_contact_form_template">Reset to Luster Default</button>
           </div>
+        </div>
+
+        <!-- ── Success Message ── -->
+        <div class="tpl-group-section" data-tpl-group="success" <?= $_grp('success') ?>>
+          <div class="section-label">Success Message <?= $srcBadge('collective_success_template') ?></div>
+          <p class="form-hint mb-md">What fans see after one of the collective&rsquo;s own forms worked: the contact form, affiliate application, code donation, adoption form and the KIM List&rsquo;s forms. One part per moment, each inside its <code>{if_...}</code> condition; a part you leave out shows Luster&rsquo;s own sentence. A listing&rsquo;s forms use that listing&rsquo;s Success Message instead.</p>
+          <div class="field-group">
+            <textarea name="collective_success_template" id="collective_success_template" class="form form-mono" spellcheck="false"><?= View::e($successVal) ?></textarea>
+          </div>
+          <div class="tpl-reset-row">
+            <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="collective_success" data-textarea="collective_success_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
+            <button type="button" class="btn btn-quaternary btn-xs" data-textarea="collective_success_template">Reset to Luster Default</button>
+          </div>
+          <?php
+            $old_success_owner = 'Your collective';
+            include __DIR__ . '/../listings/_old-success-messages.php';
+          ?>
         </div>
 
         <!-- ── KIM List ── -->
@@ -1015,6 +1034,36 @@ $srcBadge = static function (string $key) use ($ct): string {
             <?= $tok('collective_contact_form_template', '{captcha_question}',    '{captcha_question}',    'The captcha question text on its own.') ?>
             <?= $tok('collective_contact_form_template', '{submit_button}',       '{submit_button}',       'The &ldquo;Send Message&rdquo; submit button.') ?>
             <?= $tok('collective_contact_form_template', '{clear_button}',        '{clear_button}',        'A reset button that clears the form.') ?>
+          </tbody></table>
+        </div>
+      </details>
+
+      <!-- ── Success Message ─────────────────────── -->
+      <details class="card chevron" data-token-card data-tpl-group="success" <?= $_grp('success') ?>>
+        <summary class="chevron-head">Success Message Tokens</summary>
+        <div class="chevron-body">
+          <p class="form-hint mb-md" data-token-search-help>Each condition holds the part shown at that moment. Value tokens are filled only at the moments named.</p>
+          <table class="et-token-table et-token-table--compact"><tbody>
+            <?= $tok('collective_success_template', '{if_contact_sent}{/if_contact_sent}',                 '{if_contact_sent}...{/if_contact_sent}',                 'Shows after someone sends a message with the collective contact form.') ?>
+            <?= $tok('collective_success_template', '{if_affiliate_apply_sent}{/if_affiliate_apply_sent}', '{if_affiliate_apply_sent}...{/if_affiliate_apply_sent}', 'Shows after someone applies to be a collective affiliate.') ?>
+            <?= $tok('collective_success_template', '{if_code_submitted}{/if_code_submitted}',             '{if_code_submitted}...{/if_code_submitted}',             'Shows after someone donates a code with the collective form.') ?>
+            <?= $tok('collective_success_template', '{if_adopt_submitted}{/if_adopt_submitted}',           '{if_adopt_submitted}...{/if_adopt_submitted}',           'Shows after someone applies to adopt with the collective form. Only with the Adoption add-on.') ?>
+            <?= $tok('collective_success_template', '{if_kim_signed_up}{/if_kim_signed_up}',               '{if_kim_signed_up}...{/if_kim_signed_up}',               'Shows after someone signs up to the KIM List. Only with the KIM add-on.') ?>
+            <?= $tok('collective_success_template', '{if_kim_updated}{/if_kim_updated}',                   '{if_kim_updated}...{/if_kim_updated}',                   'Shows after a signed-in fan saves changes to their KIM entries. Only with the KIM add-on.') ?>
+            <?= $tok('collective_success_template', '{if_kim_email_changed}{/if_kim_email_changed}',       '{if_kim_email_changed}...{/if_kim_email_changed}',       'Shows after a KIM save that changed the email address; the fan signs in again with it. Only with the KIM add-on.') ?>
+            <?= $tok('collective_success_template', '{if_kim_removed}{/if_kim_removed}',                   '{if_kim_removed}...{/if_kim_removed}',                   'Shows after a fan removes every one of their KIM entries. Only with the KIM add-on.') ?>
+            <?= $tok('collective_success_template', '{if_kim_reset_sent}{/if_kim_reset_sent}',             '{if_kim_reset_sent}...{/if_kim_reset_sent}',             'Shows after someone asks for a new KIM password link. It shows whether or not the address was found, so it never says which. Only with the KIM add-on.') ?>
+            <?= $tok('collective_success_template', '{if_kim_reset_done}{/if_kim_reset_done}',             '{if_kim_reset_done}...{/if_kim_reset_done}',             'Shows after a fan sets a new KIM password with the emailed link. Only with the KIM add-on.') ?>
+            <?= $tok('collective_success_template', '{sender_name}',  '{sender_name}',  'The name typed in the contact form ("there" if it was left blank). Only after a contact message.') ?>
+            <?= $tok('collective_success_template', '{sender_email}', '{sender_email}', 'The email typed in the contact form. Only after a contact message.') ?>
+            <?= $tok('collective_success_template', '{aff_name}',     '{aff_name}',     'The applicant\'s name or site name. Only after an affiliate application.') ?>
+            <?= $tok('collective_success_template', '{aff_url}',      '{aff_url}',      'The applicant\'s site address. Only after an affiliate application.') ?>
+            <?= $tok('collective_success_template', '{aff_email}',    '{aff_email}',    'The applicant\'s email, if they gave one. Only after an affiliate application.') ?>
+            <?= $tok('collective_success_template', '{if_aff_email}{/if_aff_email}', '{if_aff_email}...{/if_aff_email}', 'Shows only when the applicant gave an email ({if_no_aff_email} for when they didn\'t).') ?>
+            <?= $tok('collective_success_template', '{listing_title}', '{listing_title}', 'The listing chosen on the adoption form. Only after an adoption application.') ?>
+            <?= $tok('collective_success_template', '{listing_url}',   '{listing_url}',   'The link to the listing chosen on the adoption form. Only after an adoption application.') ?>
+            <?= $tok('collective_success_template', '{fan_name}',      '{fan_name}',      'The name typed on the KIM sign-up form. Only after a KIM sign-up.') ?>
+            <?= $tok('collective_success_template', '{action}',        '{action}',        'Which moment it is: contact-sent, affiliate-apply-sent, code-submitted, adopt-submitted, kim-signed-up, kim-updated, kim-email-changed, kim-removed, kim-reset-sent or kim-reset-done.') ?>
           </tbody></table>
         </div>
       </details>

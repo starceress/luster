@@ -1193,7 +1193,7 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
                     if (isset($step['return_to'])) {
                         $session->set('lstr_embed_return_to', (string) $step['return_to']);
                     }
-                    (new KimResetController($app))->submit($post(['email' => $email]), []);
+                    (new KimResetController($app))->submit($post(['email' => $email] + $body), []);
                     break;
                 // ---- Approvals ----
                 case 'member_approve':

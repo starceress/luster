@@ -117,6 +117,7 @@ final class TemplatePackController
         'collective_contact_form_template',
         'collective_adoption_form_template',
         'collective_update_form_template',
+        'collective_success_template',
     ];
 
     /** Human-readable labels for collective template keys. */
@@ -144,6 +145,7 @@ final class TemplatePackController
         'collective_contact_form_template'         => 'Contact Form',
         'collective_adoption_form_template'        => 'Adoption Form',
         'collective_update_form_template'          => 'Collective Update Membership Form',
+        'collective_success_template'              => 'Success Message',
     ];
 
     /** Token substrings that indicate a required add-on. */

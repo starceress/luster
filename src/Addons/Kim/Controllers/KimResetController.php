@@ -23,8 +23,8 @@ use Luster\Core\Response;
 use Luster\Core\Validator;
 use Luster\Repositories\EmailTemplateRepo;
 use Luster\Repositories\SiteSettingsRepo;
+use Luster\Support\CollectiveSuccessMessage;
 use Luster\Support\FormGuard;
-use Luster\Support\SuccessRenderer;
 
 /**
  * KIM password reset flow.
@@ -50,6 +50,16 @@ final class KimResetController
     private function switchedOff(): bool
     {
         return !$this->app->isAddonInstalled('Kim');
+    }
+
+    /**
+     * The Collective Success Message's words for a reset moment. A link request says the
+     * same whether the address was found, unknown, rate-limited or trapped, so nobody can
+     * tell which.
+     */
+    private function collectiveMessage(string $action): string
+    {
+        return (new CollectiveSuccessMessage(new SiteSettingsRepo($this->app->getDatabase())))->render($action);
     }
 
     // -----------------------------------------------------------------------
@@ -83,7 +93,7 @@ final class KimResetController
         // Never reveal blocked status
         if ($rateLimit->isBlocked($ip, 'kim_reset')) {
             $session->remove('lstr_embed_return_to');
-            $session->set('lstr_flash_success_html:kim_reset', SuccessRenderer::render('', 'reset-sent'));
+            $session->set('lstr_flash_success_html:kim_reset', $this->collectiveMessage('kim-reset-sent'));
             return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $fallbackUrl);
         }
 
@@ -91,7 +101,7 @@ final class KimResetController
         $guard = new FormGuard($this->app->getDatabase());
         if ($guard->isTrapped($request)) {
             $session->remove('lstr_embed_return_to');
-            $session->set('lstr_flash_success_html:kim_reset', SuccessRenderer::render('', 'reset-sent'));
+            $session->set('lstr_flash_success_html:kim_reset', $this->collectiveMessage('kim-reset-sent'));
             return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $fallbackUrl);
         }
 
@@ -189,7 +199,7 @@ final class KimResetController
 
         // Always flash the same neutral message — never enumerate
         $session->remove('lstr_embed_return_to');
-        $session->set('lstr_flash_success_html:kim_reset', SuccessRenderer::render('', 'reset-sent'));
+        $session->set('lstr_flash_success_html:kim_reset', $this->collectiveMessage('kim-reset-sent'));
         return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $fallbackUrl);
     }
 
@@ -300,7 +310,7 @@ final class KimResetController
         $rateLimit->clear($ip, 'kim_reset');
 
         $session->remove('lstr_embed_return_to');
-        $session->set('lstr_flash_success_html:kim_reset', SuccessRenderer::render('', 'kim-reset-done'));
+        $session->set('lstr_flash_success_html:kim_reset', $this->collectiveMessage('kim-reset-done'));
         return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $fallbackUrl);
     }
 
