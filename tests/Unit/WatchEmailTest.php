@@ -110,6 +110,7 @@ final class WatchEmailTest extends TestCase
         self::assertStringContainsString("\n  https://thefanlistings.org/updates/2026/11/5000/", $this->sent[0]['body']);
         self::assertStringContainsString('news about your wishes on Test Site:', $this->sent[0]['body'], 'the template, filled in');
         self::assertStringContainsString("https://example.com/luster/admin/wishlist/watcher\n", $this->sent[0]['body']);
+        self::assertStringNotContainsString("\r", $this->sent[0]['body'], 'one kind of line break, whatever the template file has');
         self::assertSame([['sent', '']], $this->states());
         self::assertSame(['wishlist.watcher_email'], $this->activity());
 

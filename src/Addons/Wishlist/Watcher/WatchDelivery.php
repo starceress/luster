@@ -258,7 +258,10 @@ final class WatchDelivery
 
         $file = (defined('LUSTER_BASE') ? LUSTER_BASE : dirname(__DIR__, 4)) . '/templates/email/admin-wishlist-watch.txt';
         if (is_file($file)) {
-            return str_replace(['{matches}', '{collective_name}', '{admin_url}'], [$matches, $siteName, $adminUrl], (string) file_get_contents($file));
+            // One kind of line break, whatever the file has (a Windows checkout gives it \r\n).
+            $template = str_replace(["\r\n", "\r"], "\n", (string) file_get_contents($file));
+
+            return str_replace(['{matches}', '{collective_name}', '{admin_url}'], [$matches, $siteName, $adminUrl], $template);
         }
 
         return "The Wishlist Watcher found news about your wishes on {$siteName}:\n\n{$matches}\n\nEverything it found is on the Watcher page:\n{$adminUrl}";
