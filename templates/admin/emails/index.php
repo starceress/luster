@@ -464,7 +464,20 @@ $oldBodyE    = htmlspecialchars($old_body ?? '', ENT_QUOTES, 'UTF-8');
       <nav class="card">
         <div class="card-head">Template Name</div>
         <div class="panel-body">
-          <div class="search-field-wrap m-0 mt-xs mb-sm">
+          <!-- On narrow screens the buttons below are hidden and this dropdown picks the template instead. -->
+          <div class="mini-nav-select-wrap">
+            <div class="et-nav-select-row">
+              <span class="overview-section-title" id="et-nav-select-label">Template</span>
+              <div class="select-wrap flex-fill">
+                <select id="et-nav-select" aria-labelledby="et-nav-select-label">
+                  <?php foreach ($visibleTypes as $type): ?>
+                    <option value="<?= View::e($type) ?>"<?= $type === $openType ? ' selected' : '' ?>><?= View::e($navLabels[$type]) ?><?= (!$isGlobal && isset($cards[$type]) && $cards[$type]['isCustomised']) ? ' &#x2726;' : '' ?></option>
+                  <?php endforeach; ?>
+                </select>
+              </div>
+            </div>
+          </div>
+          <div class="search-field-wrap mini-nav-filter m-0 mt-xs mb-sm">
             <?= View::icon('search', ['class' => 'search-field-icon', 'aria-hidden' => 'true']) ?>
             <input type="search" id="et-nav-search" class="form"
                    placeholder="Filter templates..." autocomplete="off"

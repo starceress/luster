@@ -4114,6 +4114,8 @@ function adminWireFilterPanel(btnId, panelId, htmlClass) {
 
   var tokenSearch = document.getElementById('et-token-search');
   var tokenEmpty  = document.getElementById('et-token-empty');
+  // The dropdown that replaces the buttons on narrow screens.
+  var navSelect   = document.getElementById('et-nav-select');
 
   // Filters the rows of the currently-visible token group by the search box text.
   function filterTokenGroup(group) {
@@ -4136,6 +4138,7 @@ function adminWireFilterPanel(btnId, panelId, htmlClass) {
     var panel = document.getElementById('et-tab-' + tabId);
     if (item)  item.classList.add('active');
     if (panel) panel.classList.add('active');
+    if (navSelect && navSelect.value !== tabId) navSelect.value = tabId;
 
     var activeGroup = null;
     document.querySelectorAll('.et-token-group').forEach(function (el) {
@@ -4149,6 +4152,10 @@ function adminWireFilterPanel(btnId, panelId, htmlClass) {
   items.forEach(function (item) {
     item.addEventListener('click', function () { activate(item.dataset.etTab); });
   });
+
+  if (navSelect) {
+    navSelect.addEventListener('change', function () { activate(navSelect.value); });
+  }
 
   if (tokenSearch) {
     tokenSearch.addEventListener('input', function () {

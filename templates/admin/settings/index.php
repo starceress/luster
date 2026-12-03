@@ -44,7 +44,7 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
       <a href="#panel-smtp" class="mini-nav-item"><?= View::icon('email') ?> SMTP & Email</a>
       <a href="#panel-blacklist" class="mini-nav-item"><?= View::icon('spam') ?> Spam Filtering</a>
       <a href="#panel-system" class="mini-nav-item"><?= View::icon('wrench') ?> System & Updates</a>
-      <div class="select-wrap settings-nav-select-wrap">
+      <div class="select-wrap mini-nav-select-wrap">
         <select id="settings-nav-select">
           <option value="panel-general">General</option>
           <option value="panel-appearance">Appearance</option>
