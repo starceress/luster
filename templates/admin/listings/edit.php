@@ -719,14 +719,19 @@ $srcBadge = static function (string $key) use ($tplSrc): string {
 };
 
 // tok() helper — matches the collective templates page pattern
-$ltok = static fn(string $ta, string $token, string $label, string $desc): string =>
-    '<tr class="tok-row" tabindex="0" role="button"'
-    . ' title="'          . View::e($desc)  . '"'
-    . ' aria-label="Insert ' . View::e($label) . '. ' . View::e($desc) . '"'
-    . ' data-textarea="'  . View::e($ta)    . '"'
-    . ' data-token="'     . View::e($token) . '">'
-    . '<td class="token-cell" data-desc="' . View::e($desc) . '"><code>' . View::e($label) . '</code></td>'
-    . '</tr>' . "\n";
+$ltok = static function (string $ta, string $token, string $label, string $desc): string {
+    // The descriptions below are written with HTML entities (&rsquo;, &mdash;). Turn them
+    // into the real characters first, or the tooltip shows "&rsquo;" as text.
+    $desc = html_entity_decode($desc, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+
+    return '<tr class="tok-row" tabindex="0" role="button"'
+        . ' title="'          . View::e($desc)  . '"'
+        . ' aria-label="Insert ' . View::e($label) . '. ' . View::e($desc) . '"'
+        . ' data-textarea="'  . View::e($ta)    . '"'
+        . ' data-token="'     . View::e($token) . '">'
+        . '<td class="token-cell" data-desc="' . View::e($desc) . '"><code>' . View::e($label) . '</code></td>'
+        . '</tr>' . "\n";
+};
 ?>
 <?php
 $_tplBaseEndpoint = $b . '/admin/listings/' . (int) $listing->id;

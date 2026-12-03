@@ -45,14 +45,19 @@ $val = static function (string $key) use ($g, $d): string {
 };
 
 // Renders one clickable token row for the sidebar reference panel.
-$tok = static fn(string $ta, string $token, string $label, string $desc): string =>
-    '<tr class="tok-row" tabindex="0" role="button"'
-    . ' title="'          . View::e($desc)  . '"'
-    . ' aria-label="Insert ' . View::e($label) . '. ' . View::e($desc) . '"'
-    . ' data-textarea="'  . View::e($ta)    . '"'
-    . ' data-token="'     . View::e($token) . '">'
-    . '<td class="token-cell" data-desc="' . View::e($desc) . '"><code>' . View::e($label) . '</code></td>'
-    . '</tr>' . "\n";
+$tok = static function (string $ta, string $token, string $label, string $desc): string {
+    // The descriptions below are written with HTML entities (&rsquo;, &mdash;). Turn them
+    // into the real characters first, or the tooltip shows "&rsquo;" as text.
+    $desc = html_entity_decode($desc, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+
+    return '<tr class="tok-row" tabindex="0" role="button"'
+        . ' title="'          . View::e($desc)  . '"'
+        . ' aria-label="Insert ' . View::e($label) . '. ' . View::e($desc) . '"'
+        . ' data-textarea="'  . View::e($ta)    . '"'
+        . ' data-token="'     . View::e($token) . '">'
+        . '<td class="token-cell" data-desc="' . View::e($desc) . '"><code>' . View::e($label) . '</code></td>'
+        . '</tr>' . "\n";
+};
 
 // Source badge helper — Custom when this global default has been edited away
 // from Luster's built-in default, Built-in otherwise.

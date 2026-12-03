@@ -42,14 +42,19 @@ $contactFormVal           = $ct['collective_contact_form_template']            ?
 $collectiveUpdateFormVal  = $ct['collective_update_form_template']             ?: ($d['collective_update_form_template'] ?? '');
 
 // Renders one clickable token row for the sidebar reference panel.
-$tok = static fn(string $ta, string $token, string $label, string $desc): string =>
-    '<tr class="tok-row" tabindex="0" role="button"'
-    . ' title="'          . View::e($desc)  . '"'
-    . ' aria-label="Insert ' . View::e($label) . '. ' . View::e($desc) . '"'
-    . ' data-textarea="'  . View::e($ta)    . '"'
-    . ' data-token="'     . View::e($token) . '">'
-    . '<td class="token-cell" data-desc="' . View::e($desc) . '"><code>' . View::e($label) . '</code></td>'
-    . '</tr>' . "\n";
+$tok = static function (string $ta, string $token, string $label, string $desc): string {
+    // The descriptions below are written with HTML entities (&rsquo;, &mdash;). Turn them
+    // into the real characters first, or the tooltip shows "&rsquo;" as text.
+    $desc = html_entity_decode($desc, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+
+    return '<tr class="tok-row" tabindex="0" role="button"'
+        . ' title="'          . View::e($desc)  . '"'
+        . ' aria-label="Insert ' . View::e($label) . '. ' . View::e($desc) . '"'
+        . ' data-textarea="'  . View::e($ta)    . '"'
+        . ' data-token="'     . View::e($token) . '">'
+        . '<td class="token-cell" data-desc="' . View::e($desc) . '"><code>' . View::e($label) . '</code></td>'
+        . '</tr>' . "\n";
+};
 
 // Helper: returns 'hidden' when the active group does not match $g.
 $_grp = static fn(string $g): string => ($activeGroup !== 'all' && $activeGroup !== $g) ? 'hidden' : '';
