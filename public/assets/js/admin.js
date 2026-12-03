@@ -1645,7 +1645,15 @@ function lstrTodayIso() {
 // ── Toast notifications ───────────────────────────────────────────────────────
 
 (function () {
-  var DURATION = 4000;
+  // A toast stays long enough to read: at least 8 seconds, more for a longer
+  // message, never more than 20. Hovering over it or tabbing to it pauses it.
+  var MIN_DURATION = 8000;
+  var MAX_DURATION = 20000;
+
+  function durationFor(title, message) {
+    var length = String(title).length + String(message).length;
+    return Math.min(MAX_DURATION, Math.max(MIN_DURATION, 3000 + length * 60));
+  }
 
   var ICONS = {
     success: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="8"/><path d="M6.5 10l2.5 2.5 4.5-4.5"/></svg>',
@@ -1701,21 +1709,58 @@ function lstrTodayIso() {
     close.setAttribute('aria-label', 'Dismiss');
     close.innerHTML = '&times;';
 
+    var remaining = durationFor(title, message);
+
     var progress = document.createElement('div');
     progress.className = 'toast-progress';
-    progress.style.animation = 'toastDrain ' + (DURATION / 1000) + 's linear forwards';
+    progress.style.animation = 'toastDrain ' + (remaining / 1000) + 's linear forwards';
 
     toast.appendChild(iconWrap);
     toast.appendChild(body);
     toast.appendChild(close);
     toast.appendChild(progress);
 
-    var timer = setTimeout(function () { dismiss(toast); }, DURATION);
+    var timer = null;
+    var startedAt = 0;
+    var hovered = false;
+    var focused = false;
+    var gone = false;
 
-    close.addEventListener('click', function () {
+    function run() {
+      if (gone || timer !== null || hovered || focused) return;
+      startedAt = Date.now();
+      timer = setTimeout(function () { finish(); }, remaining);
+      progress.style.animationPlayState = 'running';
+    }
+
+    function pause() {
+      if (timer === null) return;
       clearTimeout(timer);
+      timer = null;
+      remaining = Math.max(0, remaining - (Date.now() - startedAt));
+      progress.style.animationPlayState = 'paused';
+    }
+
+    function finish() {
+      if (gone) return;
+      gone = true;
+      clearTimeout(timer);
+      timer = null;
       dismiss(toast);
+    }
+
+    toast.addEventListener('mouseenter', function () { hovered = true; pause(); });
+    toast.addEventListener('mouseleave', function () { hovered = false; run(); });
+    toast.addEventListener('focusin', function () { focused = true; pause(); });
+    toast.addEventListener('focusout', function (e) {
+      if (e.relatedTarget && toast.contains(e.relatedTarget)) return;
+      focused = false;
+      run();
     });
+
+    close.addEventListener('click', finish);
+
+    run();
 
     return toast;
   }
