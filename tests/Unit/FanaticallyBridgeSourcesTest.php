@@ -135,29 +135,40 @@ final class FanaticallyBridgeSourcesTest extends TestCase
         $enth        = ['name' => 'Enthusiast', 'set' => 'enthusiast', 'param' => 'via'];
         $cs          = ['name' => 'CodeSort', 'set' => 'codesort', 'param' => 'via'];
 
-        self::assertSame([$fanatically], FanaticallyBridgeSources::downloadsFor(self::site('a', 3, 0, 0)));
-        self::assertSame([$fanatically, $la, $cs], FanaticallyBridgeSources::downloadsFor(self::site('a', 3, 1, 0)));
+        // Fanatically's own numbers: every old-script bridge reads them when there are no old
+        // ones, as Fanatically's own files did.
+        self::assertSame([$fanatically, $la, $enth, $cs], FanaticallyBridgeSources::downloadsFor(self::site('a', 3, 0, 0)));
+        self::assertSame([$fanatically, $la, $enth, $cs], FanaticallyBridgeSources::downloadsFor(self::site('a', 3, 1, 0)));
+        // Only old numbers: just the bridges that read that script's (CodeSort reads both scripts'),
+        // so the page never offers a download that would be refused (bridge page review, round 1).
         self::assertSame([$enth, $cs], FanaticallyBridgeSources::downloadsFor(self::site('a', 0, 0, 2)));
-        self::assertSame([$fanatically, $la, $enth, $cs], FanaticallyBridgeSources::downloadsFor(self::site('a', 1, 1, 1)));
+        self::assertSame([$la, $cs], FanaticallyBridgeSources::downloadsFor(self::site('a', 0, 1, 0)));
         self::assertSame([$fanatically], FanaticallyBridgeSources::downloadsFor(self::site('a', 0, 0, 0, 2)), 'only import records: the Fanatically bridge');
         self::assertSame([], FanaticallyBridgeSources::downloadsFor(self::site('a', 0, 0, 0)));
     }
 
-    /** One Fanatically site: the plain Fanatically bridge (LUSTER_FN_SOURCE stays blank), and its old pages' bridges. */
-    public function testThePageForOneSiteOffersThePlainBridgeAndItsOldPagesBridges(): void
+    /**
+     * One Fanatically site: a row for every bridge, the plain Fanatically bridge (LUSTER_FN_SOURCE
+     * stays blank), and the others with its Source ID in the link (not shown, as there's only one).
+     */
+    public function testThePageForOneSiteOffersEveryBridge(): void
     {
         $html = self::renderPage([self::site('site-a', 2, 1, 0)]);
 
-        self::assertStringContainsString('A bridge is a set of stand-in files with the same names.', $html);
-        self::assertStringContainsString('<a href="https://luster.test/sub/admin/compat-bridge/fanatically" class="btn btn-primary btn-sm">', $html);
-        self::assertStringContainsString('Download the Fanatically bridge</a>', $html);
-        self::assertStringContainsString('<a href="https://luster.test/sub/admin/compat-bridge/listing-admin?via=site-a" class="btn btn-secondary btn-sm">', $html);
-        self::assertStringContainsString('Download the Listing Admin bridge</a>', $html);
-        self::assertStringContainsString('<a href="https://luster.test/sub/admin/compat-bridge/codesort?via=site-a"', $html);
-        self::assertStringNotContainsString('enthusiast?via=', $html, 'no listings came from Enthusiast');
-        self::assertStringNotContainsString('?source=', $html);
-        self::assertStringNotContainsString('Source ID <code>', $html, 'with one site, no Source IDs to tell apart');
+        self::assertStringContainsString('A bridge keeps your old pages working.', $html);
+        foreach (['Fanatically', 'Listing Admin', 'Enthusiast', 'CodeSort'] as $name) {
+            self::assertStringContainsString('<span class="es-item-label">' . $name . '</span>', $html);
+        }
+        self::assertStringContainsString('Replaces the <code>show-codes.php</code> and <code>show-donate.php</code> files.', $html);
+        self::assertStringContainsString('<a href="https://luster.test/sub/admin/compat-bridge/fanatically" class="btn btn-primary btn-xs"', $html);
+        foreach (['listing-admin', 'enthusiast', 'codesort'] as $set) {
+            self::assertStringContainsString('<a href="https://luster.test/sub/admin/compat-bridge/' . $set . '?via=site-a" class="btn btn-primary btn-xs"', $html, $set);
+        }
+        self::assertSame(4, substr_count($html, '>Download</a>'));
+        self::assertStringNotContainsString(' disabled>Download</button>', $html);
+        self::assertStringNotContainsString('?source=', $html, 'one site: the plain Fanatically bridge');
         self::assertStringNotContainsString('Import your Fanatically site first', $html);
+        self::assertStringNotContainsString("Source ID filled in", $html, 'one copy of each: no folder note');
         // Luster's setup line, with this Luster's embed folder.
         self::assertStringContainsString(htmlspecialchars("define('LUSTER_EMBED', '/srv/luster/public/embed');", ENT_QUOTES, 'UTF-8'), $html);
         self::assertStringContainsString('class="btn btn-primary btn-xs es-copy ml-auto" data-snippet="', $html);
@@ -167,16 +178,29 @@ final class FanaticallyBridgeSourcesTest extends TestCase
     {
         $html = self::renderPage([self::site('site-a', 2, 1, 0), self::site('site-b', 1, 0, 1), self::site('site-c', 0, 0, 1)]);
 
-        foreach ([
-            'fanatically?source=site-a', 'fanatically?source=site-b', 'listing-admin?via=site-a', 'codesort?via=site-a',
-            'enthusiast?via=site-b', 'codesort?via=site-b', 'enthusiast?via=site-c', 'codesort?via=site-c',
-        ] as $link) {
-            self::assertStringContainsString('href="https://luster.test/sub/admin/compat-bridge/' . $link . '"', $html);
+        foreach (['site-a', 'site-b'] as $key) {
+            self::assertStringContainsString('href="https://luster.test/sub/admin/compat-bridge/fanatically?source=' . $key . '"', $html);
         }
-        self::assertStringContainsString('Download for site-a</a>', $html);
+        // site-c has only Enthusiast's old numbers: no Listing Admin download for it.
+        $offered = [
+            'listing-admin' => ['site-a', 'site-b'],
+            'enthusiast'    => ['site-a', 'site-b', 'site-c'],
+            'codesort'      => ['site-a', 'site-b', 'site-c'],
+        ];
+        foreach ($offered as $set => $keys) {
+            foreach ($keys as $key) {
+                self::assertStringContainsString('href="https://luster.test/sub/admin/compat-bridge/' . $set . '?via=' . $key . '"', $html, "{$set} {$key}");
+            }
+        }
+        self::assertStringNotContainsString('listing-admin?via=site-c"', $html);
+        // Each row names its site, on screen and for a screen reader.
+        // (link-break lets a long Source ID wrap instead of pushing the Download button off screen.)
+        self::assertStringContainsString('<span class="es-item-label">Fanatically <code class="link-break">site-a</code></span>', $html);
+        self::assertStringContainsString('<span class="es-item-label">CodeSort <code class="link-break">site-c</code></span>', $html);
+        self::assertStringContainsString('aria-label="Download the Fanatically bridge for site-a">Download</a>', $html);
+        self::assertStringContainsString("Each download has its site's Source ID filled in, so put each one in that site's own folder.", $html);
         self::assertStringNotContainsString('fanatically?source=site-c', $html, 'site-c has no Fanatically listing links');
         self::assertStringNotContainsString('href="https://luster.test/sub/admin/compat-bridge/fanatically"', $html, 'no copy without a Source ID');
-        self::assertStringContainsString('Source ID <code>site-b</code>:', $html);
     }
 
     /**
@@ -196,23 +220,57 @@ final class FanaticallyBridgeSourcesTest extends TestCase
         self::assertStringContainsString('href="https://luster.test/sub/admin/compat-bridge/fanatically?source=site-b"', $html);
         self::assertStringNotContainsString('href="https://luster.test/sub/admin/compat-bridge/fanatically"', $html, 'no copy without a Source ID');
         self::assertStringContainsString('listing-admin?via=site-a"', $html);
-        self::assertStringNotContainsString('?via=site-b"', $html, 'site-b has no old numbers');
+        self::assertStringNotContainsString('?via=site-b"', $html, 'site-b has no listings for those bridges to read');
     }
 
-    public function testThePageSaysWhatToDoWithNothingImportedNothingFromBeforeOrAFailedRead(): void
+    /**
+     * Bridge page review, round 1: every download the page offers is one the download
+     * itself accepts (linksFor() > 0), and every bridge that has links is offered. Read
+     * from a real table of links: Fanatically's own, only Listing Admin's, only Enthusiast's.
+     */
+    public function testEveryOfferedDownloadHasLinksToRead(): void
     {
-        $none = self::renderPage([]);
-        self::assertStringContainsString('Import your Fanatically site first.', $none);
-        self::assertStringContainsString('Once you\'ve imported your Fanatically site, this shows whether you need any of these.', $none);
-        self::assertStringContainsString('href="https://luster.test/sub/admin/compat-bridge/fanatically"', $none, 'the files are still there to take');
+        $this->links([
+            [1, 'fanatically:site-f', '1'],
+            [2, 'fn-la:site-l', '7'],
+            [3, 'fn-enth:site-e', '8'],
+            [4, 'fanatically:site-m', '2'], [4, 'fn-enth:site-m', '9'],
+        ]);
 
-        $native = self::renderPage([self::site('site-a', 3, 0, 0)]);
-        self::assertStringContainsString('Nothing to do here: none of the listings you imported came into Fanatically from Listing Admin or Enthusiast.', $native);
-        self::assertStringNotContainsString('?via=', $native);
+        $sites = FanaticallyBridgeSources::all($this->pdo);
+        self::assertCount(4, $sites);
+        foreach ($sites as $site) {
+            $offered = array_column(FanaticallyBridgeSources::downloadsFor($site), 'set');
+            foreach (['fanatically', 'listing-admin', 'enthusiast', 'codesort'] as $set) {
+                $links = FanaticallyBridgeSources::linksFor($this->pdo, $set, $site['key']);
+                self::assertSame($links > 0, in_array($set, $offered, true), "{$site['key']}: {$set} has {$links} link(s)");
+            }
+        }
+    }
+
+    public function testThePageSaysWhatToDoWithNothingImportedOrAFailedRead(): void
+    {
+        // The old pages' bridges have nothing to read: their buttons are off, and the callout says why.
+        $off = '<button type="button" class="btn btn-primary btn-xs" disabled>Download</button>';
+
+        $none = self::renderPage([]);
+        self::assertStringContainsString('<strong>Import your Fanatically site first,</strong>', $none);
+        self::assertSame(3, substr_count($none, $off), "the old pages' bridges need it");
+        self::assertStringContainsString('href="https://luster.test/sub/admin/compat-bridge/fanatically"', $none, 'the Fanatically files are still there to take');
+        self::assertStringNotContainsString('?via=', $none);
+        self::assertStringNotContainsString('No listings imported', $none, 'one callout at a time');
+
+        $onlyRecords = self::renderPage([self::site('site-a', 0, 0, 0, 2)]);
+        self::assertSame(3, substr_count($onlyRecords, $off));
+        self::assertStringContainsString('<div class="callout callout-info">', $onlyRecords);
+        self::assertStringContainsString('No listings imported from your Fanatically site yet, so the bridges for pages from before Fanatically have nothing to read.', $onlyRecords);
+        self::assertStringNotContainsString('Import your Fanatically site first', $onlyRecords);
 
         $failed = self::renderPage([], false);
         self::assertStringContainsString("Luster couldn't read which Fanatically sites you've imported", $failed);
         self::assertStringNotContainsString('Import your Fanatically site first', $failed);
+        self::assertStringNotContainsString('No listings imported', $failed);
+        self::assertSame(3, substr_count($failed, $off));
 
         $refused = self::renderPage([self::site('site-a', 1, 0, 0)], true, 'That isn\'t a valid Source ID <b>');
         self::assertStringContainsString('<div class="alert alert-error">That isn&#039;t a valid Source ID &lt;b&gt;</div>', $refused);

@@ -141,11 +141,15 @@ final class FanaticallyBridgeSources
     }
 
     /**
-     * The bridge downloads one Fanatically site's links call for, as the
-     * bridge's name, its set and the query parameter that fills in the site's
-     * Source ID: the Fanatically bridge for its own listing numbers or import
-     * records, and each old-script bridge whose scripts have origin links there.
-     * The Fanatically Bridge page (templates/admin/collective/fanatically-bridges.php)
+     * The bridge downloads one Fanatically site can use, as the bridge's name, its
+     * set and the query parameter that fills in the site's Source ID: the
+     * Fanatically bridge for its own listing numbers or import records, and each
+     * old-script bridge with a listing link it reads. Those bridges read the old
+     * numbers Fanatically kept from their own scripts (VIA_SCRIPTS), and
+     * Fanatically's own numbers when there aren't any, as Fanatically's own files
+     * did. So a bridge is offered when the site has either, the same links
+     * linksFor() counts, and never one that the download would then refuse. The
+     * Fanatically Bridge page (templates/admin/collective/fanatically-bridges.php)
      * shows them.
      *
      * @param array{key: string, fanatically: int, listing_admin: int, enthusiast: int, records: int} $site
@@ -159,11 +163,11 @@ final class FanaticallyBridgeSources
         }
         $names = ['listing-admin' => 'Listing Admin', 'enthusiast' => 'Enthusiast', 'codesort' => 'CodeSort'];
         foreach (self::VIA_SCRIPTS as $set => $scripts) {
-            $origins = 0;
+            $links = $site['fanatically'];
             foreach ($scripts as $script) {
-                $origins += $site[$script];
+                $links += $site[$script];
             }
-            if ($origins > 0) {
+            if ($links > 0) {
                 $downloads[] = ['name' => $names[$set], 'set' => $set, 'param' => 'via'];
             }
         }

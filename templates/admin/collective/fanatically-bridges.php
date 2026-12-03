@@ -4,12 +4,12 @@
  Copyright (c) 2026 Star (https://dreamesque.net)
 
  Admin Fanatically Bridge page, opened from the Fanatically Bridge tile on
- Collective's Migration & Bridges card. Says in plain words what a bridge is and
- walks a Fanatically user through what they need: the Fanatically bridge for
- their Fanatically pages (one copy per site, with its Source ID filled in, when
- more than one site was imported), the Listing Admin, Enthusiast and CodeSort
- bridges in "moved through Fanatically" mode for pages from before Fanatically
- (only for the scripts the import found listings from), and Luster's setup line.
+ Collective's Migration & Bridges card. Two download lists (the Fanatically
+ bridge everyone needs, then the optional bridges for pages from before
+ Fanatically), with a row for each bridge, or for each imported site when a
+ Source ID is needed, and then the setup steps. It uses only shared admin
+ classes: the download rows are the Code Snippets list (es-list), and the steps
+ are the Embed Wizard's setup card (ec-wizard-card with wizard-step-node).
 */
 
 declare(strict_types=1);
@@ -24,23 +24,35 @@ $ep        = rtrim(str_replace('\\', '/', (string) ($embed_path ?? '/path/to/lus
 $setupLine = "<?php defined('LUSTER_EMBED') || define('LUSTER_EMBED', '" . str_replace(["\\", "'"], ["\\\\", "\\'"], $ep)
     . "'); require_once dirname(LUSTER_EMBED) . '/../vendor/autoload.php'; Luster\\Core\\View::serveEmbedAsset(); ?>";
 
-// Step 1: one Fanatically bridge, or one per site when there's more than one.
-// Step 2: each site's "moved through Fanatically" downloads.
-$fanaticallySites = [];
-$oldPageSites     = [];
+// Each bridge, and the sites with something it reads (FanaticallyBridgeSources::downloadsFor()).
+$bridges = [
+    'fanatically'   => ['name' => 'Fanatically',   'replaces' => ['show-fanatically-*.php']],
+    'listing-admin' => ['name' => 'Listing Admin', 'replaces' => ['show-*.php']],
+    'enthusiast'    => ['name' => 'Enthusiast',    'replaces' => ['show_*.php']],
+    'codesort'      => ['name' => 'CodeSort',      'replaces' => ['show-codes.php', 'show-donate.php']],
+];
+$keysFor = array_fill_keys(array_keys($bridges), []);
 foreach ($sites as $site) {
-    $downloads = FanaticallyBridgeSources::downloadsFor($site);
-    if (array_filter($downloads, static fn(array $download): bool => $download['param'] === 'source') !== []) {
-        $fanaticallySites[] = $site;
-    }
-    $via = array_values(array_filter($downloads, static fn(array $download): bool => $download['param'] === 'via'));
-    if ($via !== []) {
-        $oldPageSites[] = [(string) $site['key'], $via];
+    foreach (FanaticallyBridgeSources::downloadsFor($site) as $download) {
+        $keysFor[$download['set']][] = (string) $site['key'];
     }
 }
+// The Fanatically bridge needs no Source ID while there's one site (or none yet).
+if (count($keysFor['fanatically']) <= 1) {
+    $keysFor['fanatically'] = [''];
+}
+// A row names its site's Source ID only when there's more than one site to tell apart.
+$showKeys = count($sites) > 1;
 
-$downloadUrl = static fn(string $set, string $param = '', string $key = ''): string => $b . '/admin/compat-bridge/' . View::e($set)
-    . ($key !== '' ? '?' . View::e($param) . '=' . View::e(rawurlencode($key)) : '');
+$sections = [
+    ['title' => 'Your Fanatically pages', 'sub' => '', 'sets' => ['fanatically']],
+    ['title' => 'Pages from before Fanatically', 'sub' => 'Only if you still have them', 'sets' => ['listing-admin', 'enthusiast', 'codesort']],
+];
+
+$downloadUrl = static fn(string $set, string $key = ''): string => $b . '/admin/compat-bridge/' . View::e($set)
+    . ($key !== '' ? '?' . ($set === 'fanatically' ? 'source' : 'via') . '=' . View::e(rawurlencode($key)) : '');
+$replaces = static fn(array $files): string => 'Replaces the '
+    . implode(' and ', array_map(static fn(string $file): string => '<code>' . View::e($file) . '</code>', $files)) . ' files.';
 ?>
 
 <div class="toolbar">
@@ -51,71 +63,94 @@ $downloadUrl = static fn(string $set, string $param = '', string $key = ''): str
   <div class="alert alert-error"><?= View::e($error) ?></div>
 <?php endif; ?>
 
-<p>Your old fanlisting pages load Fanatically's files with lines like <code>require 'show-fanatically-join.php';</code>. A bridge is a set of stand-in files with the same names. They ask Luster for everything instead, so your old pages keep working and you don't have to rewrite them.</p>
+<p>A bridge keeps your old pages working. Swap in its files, and your pages ask Luster for everything instead.</p>
 
 <?php if (!$readable): ?>
   <div class="callout callout-warn">
     <?= View::icon('alert') ?>
-    <div>Luster couldn't read which Fanatically sites you've imported, so this page can't tell which downloads you need. Try reloading it.</div>
+    <div>Luster couldn't read which Fanatically sites you've imported. Try reloading this page.</div>
   </div>
 <?php elseif ($sites === []): ?>
   <div class="callout callout-warn">
     <?= View::icon('alert') ?>
-    <div><strong>Import your Fanatically site first.</strong> The bridge finds each listing through what the import saves, so run the Fanatically import in <a href="<?= $b ?>/admin/import" class="link">Import Data</a>, then come back here.</div>
+    <div><strong>Import your Fanatically site first,</strong> in <a href="<?= $b ?>/admin/import" class="link">Import Data</a>. Then come back here.</div>
+  </div>
+<?php elseif ($keysFor['listing-admin'] === [] && $keysFor['enthusiast'] === [] && $keysFor['codesort'] === []): ?>
+  <div class="callout callout-info">
+    <?= View::icon('notes') ?>
+    <div>No listings imported from your Fanatically site yet, so the bridges for pages from before Fanatically have nothing to read.</div>
   </div>
 <?php endif; ?>
 
-<div class="card card--gradient">
-  <div class="card-head">1. Your Fanatically pages</div>
-  <div class="card-body">
-    <p class="mt-0 mb-md">Everyone coming from Fanatically needs this one. Download it, unzip it into the folder where your old <code>show-fanatically-*.php</code> files are, and let it replace them.</p>
-    <?php if (count($fanaticallySites) > 1): ?>
-      <p class="mt-0 mb-md">You imported more than one Fanatically site, so each site gets its own copy with its Source ID filled in. Put each one in that site's folder.</p>
-      <div class="actions-row actions-row--wrap">
-        <?php foreach ($fanaticallySites as $site): ?>
-          <a href="<?= $downloadUrl('fanatically', 'source', (string) $site['key']) ?>" class="btn btn-primary btn-sm"><?= View::icon('download') ?> Download for <?= View::e((string) $site['key']) ?></a>
-        <?php endforeach; ?>
-      </div>
-    <?php else: ?>
-      <a href="<?= $downloadUrl('fanatically') ?>" class="btn btn-primary btn-sm"><?= View::icon('download') ?> Download the Fanatically bridge</a>
-    <?php endif; ?>
-  </div>
-</div>
-
-<div class="card card--gradient">
-  <div class="card-head">2. Pages from before Fanatically <span class="card-head-sub">Only if you have them</span></div>
-  <div class="card-body">
-    <p class="mt-0 mb-md">Did some of your listings come into Fanatically from Listing Admin or Enthusiast? If you still have their old Listing Admin or Enthusiast pages (or CodeSort pages that showed their codes), those need a bridge of their own. These ones look the old numbers up through what Fanatically kept. Unzip each one into that old folder, the same way.</p>
-    <?php if ($oldPageSites !== []): ?>
-      <?php foreach ($oldPageSites as $i => [$key, $downloads]): ?>
-        <?php if (count($sites) > 1): ?>
-          <p class="<?= $i > 0 ? 'mt-lg' : 'mt-0' ?> mb-sm">Source ID <code><?= View::e($key) ?></code>:</p>
-        <?php endif; ?>
-        <div class="actions-row actions-row--wrap">
-          <?php foreach ($downloads as $download): ?>
-            <a href="<?= $downloadUrl($download['set'], $download['param'], $key) ?>" class="btn btn-secondary btn-sm"><?= View::icon('download') ?> Download the <?= View::e($download['name']) ?> bridge</a>
-          <?php endforeach; ?>
+<div class="collective-columns">
+  <section class="card ec-wizard-card" aria-label="Set up your pages">
+    <div class="ec-setup-top">
+      <div class="ec-setup-head">
+        <div class="wizard-step-node wizard-step-node--active ec-setup-step">
+          <div class="wizard-step-bubble">1</div>
+          <span class="wizard-step-label" data-step-sub="Unzip each download into the folder with its old files">Replace the old files</span>
         </div>
-      <?php endforeach; ?>
-    <?php elseif ($sites !== []): ?>
-      <p class="m-0">Nothing to do here: none of the listings you imported came into Fanatically from Listing Admin or Enthusiast.</p>
-    <?php else: ?>
-      <p class="m-0">Once you've imported your Fanatically site, this shows whether you need any of these.</p>
-    <?php endif; ?>
+      </div>
+      <p class="m-0 text-muted">Let the files in the download replace the old ones with the same names.<?php if (max(array_map('count', $keysFor)) > 1): ?> Each download has its site's Source ID filled in, so put each one in that site's own folder.<?php endif; ?></p>
+    </div>
+
+    <div class="ec-setup-top">
+      <div class="ec-setup-head">
+        <div class="wizard-step-node wizard-step-node--active ec-setup-step">
+          <div class="wizard-step-bubble">2</div>
+          <span class="wizard-step-label" data-step-sub="Once, in your header file">Add the setup line</span>
+        </div>
+      </div>
+      <div class="ec-setup-head">
+        <p class="m-0 text-muted">Paste this at the very top of your header file, before any HTML (even before <code>&lt;!doctype html&gt;</code>):</p>
+        <button type="button" class="btn btn-primary btn-xs es-copy ml-auto" data-snippet="<?= View::e($setupLine) ?>">Copy</button>
+      </div>
+      <div class="ec-setup-snip mb-0">
+        <div class="ec-setup-snip-line"><code><?= View::e($setupLine) ?></code></div>
+      </div>
+    </div>
+
+    <div class="ec-setup-top">
+      <div class="ec-setup-head">
+        <div class="wizard-step-node wizard-step-node--active ec-setup-step">
+          <div class="wizard-step-bubble">3</div>
+          <span class="wizard-step-label" data-step-sub="They should show your listings from Luster">Check your pages</span>
+        </div>
+      </div>
+      <p class="m-0 text-muted">If part of a page says "Luster embed error", your browser's View Source says why, in a comment right after it.</p>
+    </div>
+  </section>
+
+  <div>
+    <?php foreach ($sections as $i => $section): ?>
+      <section class="card card--gradient<?= $i > 0 ? ' mt-lg' : '' ?>">
+        <div class="card-head"><?= View::e($section['title']) ?><?php if ($section['sub'] !== ''): ?> <span class="card-head-sub"><?= View::e($section['sub']) ?></span><?php endif; ?></div>
+        <ul class="es-list" role="list">
+          <?php foreach ($section['sets'] as $set):
+            $bridge = $bridges[$set];
+            // One row per Source ID when the download needs one; a single row otherwise.
+            $rows = $keysFor[$set] !== [] ? $keysFor[$set] : [null];
+          ?>
+            <?php foreach ($rows as $key): ?>
+              <li class="es-item">
+                <div class="es-item-row">
+                  <span class="es-item-icon"><?= View::icon('bridge', ['width' => 15, 'height' => 15]) ?></span>
+                  <div class="es-item-meta">
+                    <span class="es-item-label"><?= View::e($bridge['name']) ?><?php if ($showKeys && $key !== null && $key !== ''): ?> <code class="link-break"><?= View::e($key) ?></code><?php endif; ?></span>
+                    <p class="form-hint"><?= $replaces($bridge['replaces']) ?></p>
+                  </div>
+                  <?php if ($key === null): ?>
+                    <button type="button" class="btn btn-primary btn-xs" disabled>Download</button>
+                  <?php else: ?>
+                    <a href="<?= $downloadUrl($set, $key) ?>" class="btn btn-primary btn-xs"
+                       aria-label="Download the <?= View::e($bridge['name']) ?> bridge<?= $key !== '' ? ' for ' . View::e($key) : '' ?>">Download</a>
+                  <?php endif; ?>
+                </div>
+              </li>
+            <?php endforeach; ?>
+          <?php endforeach; ?>
+        </ul>
+      </section>
+    <?php endforeach; ?>
   </div>
 </div>
-
-<div class="card card--gradient">
-  <div class="card-head">3. Luster's setup line</div>
-  <div class="card-body">
-    <div class="ec-setup-head">
-      <p class="m-0">Paste this at the very top of your header file, before any HTML (even before <code>&lt;!doctype html&gt;</code>). Luster's forms need it to start before your page sends anything.</p>
-      <button type="button" class="btn btn-primary btn-xs es-copy ml-auto" data-snippet="<?= View::e($setupLine) ?>">Copy</button>
-    </div>
-    <div class="ec-setup-snip mb-0">
-      <div class="ec-setup-snip-line"><code><?= View::e($setupLine) ?></code></div>
-    </div>
-  </div>
-</div>
-
-<p>That's it! Your old pages show your listings from Luster now. If part of a page says "Luster embed error", your browser's View Source has the reason in a comment right after it.</p>

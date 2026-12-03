@@ -725,7 +725,8 @@ final class CompatBridgesCheck
                     && $page->contains('/admin/compat-bridge/listing-admin?via=bridge-chain"')
                     && $page->contains('/admin/compat-bridge/enthusiast?via=bridge-chain"')
                     && $page->contains('/admin/compat-bridge/codesort?via=bridge-chain"')
-                    && !$page->contains('?via=bridge-check"') && !$page->contains('?via=bridge-records"')
+                    && $page->contains('/admin/compat-bridge/listing-admin?via=bridge-check"')
+                    && !$page->contains('?via=bridge-records"')
                     && $page->contains('/public/embed&#039;); require_once dirname(LUSTER_EMBED)'),
                 $page->excerpt(600),
             );
