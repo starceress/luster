@@ -9,6 +9,7 @@ use Luster\Core\FieldRenderer;
 use Luster\Core\FieldWrapper;
 use Luster\Models\AdditionalField;
 use Luster\Support\FormFieldBuilder;
+use Luster\Support\FormIds;
 use PHPUnit\Framework\TestCase;
 
 final class FormFieldBuilderTest extends TestCase
@@ -17,6 +18,8 @@ final class FormFieldBuilderTest extends TestCase
 
     protected function setUp(): void
     {
+        // Each test is a page of its own; ids are only unique within a page.
+        FormIds::forget();
         $this->fb = new FormFieldBuilder(new FieldRenderer(), new FieldWrapper());
     }
 

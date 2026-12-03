@@ -204,6 +204,28 @@ final class CollectiveUpdateController
         $selectedIds  = array_values(array_filter($requestedIds, fn(int $id) => isset($validMap[$id])));
         $unavailable  = $this->unavailableListings(array_values(array_diff($requestedIds, $selectedIds)));
 
+        $newName            = trim((string) $request->post('name', ''));
+        $newEmail           = trim((string) $request->post('new_email', ''));
+        $newUrl             = trim((string) $request->post('url', ''));
+        $deleteUrl          = ((string) $request->post('delete_url', '') === '1');
+        $newCountry         = trim((string) $request->post('country', ''));
+        $newPassword        = (string) $request->post('new_password', '');
+        $newPasswordConfirm = (string) $request->post('new_password_confirm', '');
+        $deleteMembership   = ((string) $request->post('delete_membership', '') === '1');
+
+        // What the fan typed and which listings they picked, so a form sent back with
+        // an error shows them again instead of blank boxes and every listing ticked.
+        // Never the passwords, and never "delete my memberships". The form only ticks
+        // listings this link can still reach (templates/default/collective-update.php).
+        $session->set('lstr_flash_old:' . $marker, [
+            'name'        => $newName,
+            'new_email'   => $newEmail,
+            'url'         => $newUrl,
+            'delete_url'  => $deleteUrl,
+            'country'     => $newCountry,
+            'listing_ids' => $requestedIds,
+        ]);
+
         // Nothing chosen can be done. The link isn't used, so it still works later.
         if ($selectedIds === [] && $unavailable !== []) {
             $session->set('lstr_flash_error:' . $marker, self::unavailableMessage($unavailable));
@@ -214,15 +236,6 @@ final class CollectiveUpdateController
             $session->set('lstr_flash_error:' . $marker, 'No active memberships were found for your email address.');
             return Response::redirect($tokenUrl);
         }
-
-        $newName            = trim((string) $request->post('name', ''));
-        $newEmail           = trim((string) $request->post('new_email', ''));
-        $newUrl             = trim((string) $request->post('url', ''));
-        $deleteUrl          = ((string) $request->post('delete_url', '') === '1');
-        $newCountry         = trim((string) $request->post('country', ''));
-        $newPassword        = (string) $request->post('new_password', '');
-        $newPasswordConfirm = (string) $request->post('new_password_confirm', '');
-        $deleteMembership   = ((string) $request->post('delete_membership', '') === '1');
 
         if ($selectedIds === []) {
             $session->set('lstr_flash_error:' . $marker, 'Please select at least one fanlisting to update.');

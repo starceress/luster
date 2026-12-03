@@ -22,6 +22,7 @@ use Luster\Repositories\ListingSettingsRepo;
 use Luster\Repositories\MemberRepo;
 use Luster\Repositories\SiteSettingsRepo;
 use Luster\Support\FormFieldBuilder;
+use Luster\Support\FormIds;
 use Luster\Support\FormTemplateRenderer;
 use Luster\Support\ListingTemplateResolver;
 use Luster\Support\MemberSignIn;
@@ -303,7 +304,15 @@ if (!$_lusterSignedIn) {
     // --- Step 2: update form (authenticated)
     $_lusterFieldRepo    = new FieldRepo($_lusterApp->getDatabase(), $_lusterApp->getConfig());
     $_lusterFields       = $_lusterFieldRepo->getFieldsForListing($_lusterListingId);
-    $_lusterCountrySel   = Countries::buildSelect((string) (($_lusterOld['country'] ?? '') !== '' ? $_lusterOld['country'] : $_lusterMember->country));
+    // Ready-made HTML (the country list, the URL box, the delete box) claims its own
+    // ids, unique on the page, and the labels point at them.
+    $_lusterCountryId    = FormIds::claim('country');
+    $_lusterUrlId        = FormIds::claim('upd-url');
+    $_lusterDeleteId     = FormIds::claim('upd-delete-membership');
+    $_lusterCountrySel   = Countries::buildSelect(
+        (string) (($_lusterOld['country'] ?? '') !== '' ? $_lusterOld['country'] : $_lusterMember->country),
+        $_lusterCountryId,
+    );
     $_lusterFormAction2  = $_lusterRedirectTo;
     $_lusterSignOutUrl   = $_lusterRedirectTo
         . (str_contains($_lusterRedirectTo, '?') ? '&' : '?')
@@ -319,7 +328,7 @@ if (!$_lusterSignedIn) {
         ENT_QUOTES | ENT_SUBSTITUTE,
         'UTF-8',
     );
-    $_lusterUrlRaw = '<input class="fl-input" type="url" id="upd-url" name="url" value="' . $_lusterUrlVal . '" maxlength="500" placeholder="https://">'
+    $_lusterUrlRaw = '<input class="fl-input" type="url" id="' . htmlspecialchars($_lusterUrlId, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '" name="url" value="' . $_lusterUrlVal . '" maxlength="500" placeholder="https://">'
                    . '<div class="fl-field-hint"><label><input type="checkbox" name="delete_url" value="1"> Remove my website URL</label></div>';
 
     $_lusterUpdOld     = [];
@@ -334,8 +343,8 @@ if (!$_lusterSignedIn) {
     $_lusterDescriptors = [
         ['type' => 'text',     'name' => 'new_name',            'id' => 'upd-name',         'label' => 'New Name',             'required' => false, 'value' => (string) ($_lusterOld['new_name']  ?? ''), 'attrs' => ['maxlength' => '100', 'autocomplete' => 'name',         'placeholder' => $_lusterMember->name]],
         ['type' => 'email',    'name' => 'new_email',           'id' => 'upd-new-email',    'label' => 'New Email',            'required' => false, 'value' => (string) ($_lusterOld['new_email'] ?? ''), 'attrs' => ['maxlength' => '255',                                    'placeholder' => $_lusterMember->email]],
-        ['type' => 'url',      'name' => 'url',                 'id' => 'upd-url',          'label' => 'New Website URL',      'required' => false, 'raw_input' => $_lusterUrlRaw],
-        ['type' => 'text',     'name' => 'country',             'id' => '',                 'label' => 'New Country',          'required' => false, 'raw_input' => $_lusterCountrySel],
+        ['type' => 'url',      'name' => 'url',                 'id' => $_lusterUrlId,      'label' => 'New Website URL',      'required' => false, 'raw_input' => $_lusterUrlRaw],
+        ['type' => 'text',     'name' => 'country',             'id' => $_lusterCountryId,  'label' => 'New Country',          'required' => false, 'raw_input' => $_lusterCountrySel],
         ...$_lusterFb->descriptorsFromAdditionalFields($_lusterFields, $_lusterUpdOld, $_lusterAnswersNow),
         ['type' => 'password', 'name' => 'new_password',        'id' => 'upd-new-pass',     'label' => 'New Password',         'required' => false, 'attrs' => ['maxlength' => '255', 'autocomplete' => 'new-password'], 'hint' => 'Minimum 12 characters. Leave blank to keep current.'],
         ['type' => 'password', 'name' => 'new_password_confirm', 'id' => 'upd-confirm-pass', 'label' => 'Confirm New Password', 'required' => false, 'attrs' => ['maxlength' => '255', 'autocomplete' => 'new-password', 'placeholder' => 'Repeat new password']],
@@ -369,6 +378,7 @@ if (!$_lusterSignedIn) {
         'form_marker'   => $_lusterMarker,
         'form_token_update' => $_lusterFormTokenUpdate,
         'form_token_delete' => $_lusterFormTokenDelete,
+        'delete_box_id' => $_lusterDeleteId,
         'base_url'      => $_lusterApp->getBaseUrl(),
         'theme_path'    => $_lusterApp->getBaseUrl() . '/assets/default/',
     ]);

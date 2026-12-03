@@ -143,6 +143,10 @@ $_lusterSuccess = (string) $_lusterSession->get('lstr_flash_success_html:' . $_l
 $_lusterError   = (string) $_lusterSession->get('lstr_flash_error:' . $_lusterFlashMarker,        '');
 $_lusterSession->remove('lstr_flash_success_html:' . $_lusterFlashMarker);
 $_lusterSession->remove('lstr_flash_error:' . $_lusterFlashMarker);
+// What the fan typed and picked before an error sent the form back (never passwords).
+$_lusterOld = $_lusterSession->get('lstr_flash_old:' . $_lusterFlashMarker);
+$_lusterOld = is_array($_lusterOld) ? $_lusterOld : [];
+$_lusterSession->remove('lstr_flash_old:' . $_lusterFlashMarker);
 
 // ---------------------------------------------------------------------------
 // 3. Load common settings
@@ -193,9 +197,9 @@ if ($_lusterAuthedEmail !== '') {
         }
 
         $_lusterF = $_lusterApp->getFormFieldBuilder()->build([
-            ['type' => 'text',     'name' => 'new_name',             'id' => 'kim-new-name',             'label' => 'New Name',             'required' => false, 'attrs' => ['maxlength' => '100'], 'hint' => 'Leave blank to keep current'],
-            ['type' => 'email',    'name' => 'new_email',            'id' => 'kim-new-email',            'label' => 'New Email',            'required' => false, 'attrs' => ['maxlength' => '255'], 'hint' => 'Leave blank to keep current'],
-            ['type' => 'url',      'name' => 'new_url',              'id' => 'kim-new-url',              'label' => 'New Website URL',      'required' => false, 'attrs' => ['maxlength' => '500', 'placeholder' => 'https://'], 'hint' => 'Leave blank to keep current'],
+            ['type' => 'text',     'name' => 'new_name',             'id' => 'kim-new-name',             'label' => 'New Name',             'required' => false, 'value' => (string) ($_lusterOld['new_name'] ?? ''), 'attrs' => ['maxlength' => '100'], 'hint' => 'Leave blank to keep current'],
+            ['type' => 'email',    'name' => 'new_email',            'id' => 'kim-new-email',            'label' => 'New Email',            'required' => false, 'value' => (string) ($_lusterOld['new_email'] ?? ''), 'attrs' => ['maxlength' => '255'], 'hint' => 'Leave blank to keep current'],
+            ['type' => 'url',      'name' => 'new_url',              'id' => 'kim-new-url',              'label' => 'New Website URL',      'required' => false, 'value' => (string) ($_lusterOld['new_url'] ?? ''), 'attrs' => ['maxlength' => '500', 'placeholder' => 'https://'], 'hint' => 'Leave blank to keep current'],
             ['type' => 'password', 'name' => 'new_password',         'id' => 'kim-new-password',         'label' => 'New Password',         'required' => false, 'attrs' => ['maxlength' => '255', 'autocomplete' => 'new-password'], 'hint' => 'Minimum 12 characters. Leave blank to keep current.'],
             ['type' => 'password', 'name' => 'new_password_confirm', 'id' => 'kim-new-password-confirm', 'label' => 'Confirm New Password', 'required' => false, 'attrs' => ['maxlength' => '255', 'autocomplete' => 'new-password']],
         ], '');
@@ -206,6 +210,8 @@ if ($_lusterAuthedEmail !== '') {
         $_lusterHtml = $_lusterApp->getView()->render('default/addons/kim/update-dashboard.php', [
             'auth_email'         => $_lusterAuthedEmail,
             'entries'            => $_lusterEntries,
+            // The entries picked before an error sent the form back; null = tick them all.
+            'kept_entry_ids'     => array_key_exists('entry_ids', $_lusterOld) ? array_map('intval', (array) $_lusterOld['entry_ids']) : null,
             'save_action'        => $_lusterRedirectTo,
             'sign_out_url'       => $_lusterSignOutUrl,
             'csrf_token'         => $_lusterApp->getCSRF()->token(),

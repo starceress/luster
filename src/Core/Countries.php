@@ -231,20 +231,38 @@ final class Countries
     /**
      * Builds a <select> element pre-populated with all country names.
      *
+     * A saved country that isn't on the list (an older spelling such as "UK", or
+     * one an import brought in) is kept as a choice of its own and picked. Without
+     * it nothing was picked, the browser showed the first country, and saving the
+     * form changed the member's country to Afghanistan.
+     *
      * @param string $selected  Currently selected country name (for pre-selecting on edit/repopulate).
      * @param string $id        The HTML id attribute. Defaults to 'country'.
      * @param string $name      The form field name. Defaults to 'country'.
+     * @param string $keepLabel When set, the first choice is this text with an empty
+     *                          value that can be sent, picked while $selected is ''
+     *                          (for "keep each membership's own country" on a form
+     *                          that changes several at once). When '', the first
+     *                          choice is the "Select a Country" prompt, which can't
+     *                          be sent.
      */
     public static function buildSelect(
         string $selected = '',
         string $id = 'country',
         string $name = 'country',
+        string $keepLabel = '',
     ): string {
         $e = static fn(string $v): string =>
             htmlspecialchars($v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 
         $html  = '<select class="fl-select" id="' . $e($id) . '" name="' . $e($name) . '">';
-        $html .= '<option value="" disabled' . ($selected === '' ? ' selected' : '') . '>&mdash; Select a Country &mdash;</option>';
+        $html .= $keepLabel !== ''
+            ? '<option value=""' . ($selected === '' ? ' selected' : '') . '>' . $e($keepLabel) . '</option>'
+            : '<option value="" disabled' . ($selected === '' ? ' selected' : '') . '>&mdash; Select a Country &mdash;</option>';
+
+        if ($selected !== '' && !in_array($selected, self::list(), true)) {
+            $html .= '<option value="' . $e($selected) . '" selected>' . $e($selected) . '</option>';
+        }
 
         foreach (self::list() as $country) {
             $sel   = ($country === $selected) ? ' selected' : '';

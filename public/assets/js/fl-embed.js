@@ -7,10 +7,20 @@
   }
 
   function wireDeleteMembershipConfirm() {
-    document.querySelectorAll('form.fl-form-update:not([data-fl-delete-wired])').forEach(function (form) {
-      var box = form.querySelector('#upd-delete-membership');
+    document.querySelectorAll('form.fl-form-update:not([data-fl-delete-wired]), form.fl-collective-update-form:not([data-fl-delete-wired])').forEach(function (form) {
+      var box = form.querySelector('input[name="delete_membership"]');
       if (!box) { return; }
       form.setAttribute('data-fl-delete-wired', '1');
+
+      // Deleting a membership ignores every other box on the form, so the browser's
+      // own checks on those boxes (a half-typed URL, a required answer) mustn't
+      // stop it. Unticking puts the checks back, and so does the Clear button.
+      var matchDeleteBox = function () { form.noValidate = box.checked; };
+      matchDeleteBox();
+      box.addEventListener('change', matchDeleteBox);
+      form.addEventListener('reset', function () { window.setTimeout(matchDeleteBox, 0); });
+
+      if (!form.classList.contains('fl-form-update')) { return; }
       form.addEventListener('submit', function (e) {
         if (box.checked && !window.confirm('Are you sure you want to permanently delete your membership? This cannot be undone.')) {
           e.preventDefault();

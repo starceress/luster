@@ -657,6 +657,7 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
         if (empty($step['same_page'])) {
             forgetVisitorTag();
             forgetRulesGates();
+            \Luster\Support\FormIds::forget();
         }
         try {
             switch ($step['do']) {

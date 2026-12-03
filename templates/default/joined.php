@@ -35,7 +35,7 @@ $_renderItem = static function ($fl) use ($uploads_url): void {
 <?php endif; ?>
 
 <?php if ($current_category === 'all' && !empty($categories)): ?>
-  <form method="GET" action="<?= View::e($form_action) ?>" class="fl-category-nav fl-category-dropdown">
+  <form method="GET" action="<?= View::e($form_action) ?>" class="fl-category-nav fl-category-dropdown"><?= $form_fields ?? '' ?>
     <label class="fl-label" for="fl-joined-cat"><b>Choose Category:</b></label>
     <select class="fl-select" id="fl-joined-cat" name="cat">
       <option value="all" selected>All Listings (<?= (int) $total_count ?>)</option>
@@ -57,7 +57,7 @@ $_browseCategory = $_byIds ? (string) $category_by_ids : ($current_category !== 
 $_browseCount    = $_byIds ? (int) ($category_by_ids_count ?? 0) : (int) ($category_counts[$current_category] ?? 0);
 ?>
 <?php if (($browse_by_category ?? false) && $_browseCategory !== '' && !empty($categories)): ?>
-  <form method="GET" action="<?= View::e($form_action) ?>" class="fl-category-nav fl-category-dropdown">
+  <form method="GET" action="<?= View::e($form_action) ?>" class="fl-category-nav fl-category-dropdown"><?= $form_fields ?? '' ?>
     <label class="fl-label" for="fl-joined-cat"><b>Choose Category:</b></label>
     <select class="fl-select" id="fl-joined-cat" name="cat">
       <?php if ($_byIds && !in_array($_browseCategory, $categories, true)): ?>

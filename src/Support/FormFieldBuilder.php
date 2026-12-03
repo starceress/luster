@@ -50,7 +50,10 @@ final class FormFieldBuilder
      * Each descriptor shape (all keys optional except name, label, type):
      *   type       string   text|email|url|password|textarea|select|file|checkboxGroup|radioGroup
      *   name       string   form field name; also the returned-map key
-     *   id         string   input id; empty string for checkbox/radio groups (no single id)
+     *   id         string   input id; empty string for checkbox/radio groups (no single id).
+     *                       Claimed through FormIds, so a second form on the page gets
+     *                       "-2" and so on. With raw_input, the id is used as given:
+     *                       claim it with FormIds::claim() before making the HTML.
      *   label      string   visible label text
      *   required   bool     default false
      *   value      string   repopulation value (ignored for password/file/checkboxGroup)
@@ -91,6 +94,12 @@ final class FormFieldBuilder
             $selected  = (array)  ($d['selected']  ?? []);
             $rawInput  = isset($d['raw_input']) && $d['raw_input'] !== null
                             ? (string) $d['raw_input'] : null;
+
+            // Ids are unique on the page, so a second form's labels point at its own
+            // boxes. Ready-made HTML (raw_input) already claimed the id it uses.
+            if ($rawInput === null) {
+                $id = FormIds::claim($id);
+            }
 
             // Per-descriptor lost_password_url wins; fall back to build()-level param for password fields
             $fieldLostUrl = (string) ($d['lost_password_url'] ?? '');

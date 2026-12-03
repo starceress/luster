@@ -18,6 +18,7 @@ use Luster\Repositories\ListingSettingsRepo;
 use Luster\Repositories\SiteSettingsRepo;
 use Luster\Support\ListingRowRenderer;
 use Luster\Support\MemberStatsService;
+use Luster\Support\HostPageUrl;
 use Luster\Support\PublicCategoryPresenter;
 
 // ---------------------------------------------------------------------------
@@ -177,11 +178,13 @@ $_lusterListings = $_lusterListingRepo->getFiltered(
 // 3b. Build form action URL (needed both for the presenter and renderFragment)
 // ---------------------------------------------------------------------------
 
-$_lusterFormAction = htmlspecialchars(
-    strtok($_SERVER['REQUEST_URI'] ?? '', '?') ?: '/',
-    ENT_QUOTES | ENT_SUBSTITUTE,
-    'UTF-8'
-);
+// The page's own query (a site that picks the page with ?view=...) stays on the
+// category links and dropdowns; only ?cat= is this embed's (HostPageUrl). Escaped
+// where it's printed. A GET form drops its action's query, so the dropdowns get
+// the path and the query as hidden fields.
+$_lusterRequestUri = (string) ($_SERVER['REQUEST_URI'] ?? '');
+$_lusterFormAction = HostPageUrl::to($_lusterRequestUri, ['cat']);
+[$_lusterFormPath, $_lusterFormFields] = HostPageUrl::forForm($_lusterRequestUri, ['cat']);
 
 // ---------------------------------------------------------------------------
 // 3c. Build the category navigator HTML via PublicCategoryPresenter
@@ -365,7 +368,8 @@ $_lusterHtml = $_lusterApp->getView()->renderFragment('owned.php', [
     'view'                => $_lusterPseudoView,
     'uploads_url'         => '?luster_img=listings',
     'base_url'            => $_lusterApp->getBaseUrl(),
-    'form_action'         => $_lusterFormAction,
+    'form_action'         => $_lusterFormPath,
+    'form_fields'         => $_lusterFormFields,
     'theme_path'          => $_lusterApp->getBaseUrl() . '/assets/default/',
 ]);
 

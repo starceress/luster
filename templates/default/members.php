@@ -29,9 +29,10 @@ use Luster\Support\DateFormatter;
     <p class="fl-member-sort">
       Sort by:
       <?php
-        $allUrl     = View::e($members_base . '?sort=added');
-        $nameUrl    = View::e($members_base . '?sort=name');
-        $countryUrl = View::e($members_base . '?sort=country');
+        // Built by the embed so the page's own query stays on them (HostPageUrl).
+        $allUrl     = View::e($sort_urls['added']   ?? $members_base . '?sort=added');
+        $nameUrl    = View::e($sort_urls['name']    ?? $members_base . '?sort=name');
+        $countryUrl = View::e($sort_urls['country'] ?? $members_base . '?sort=country');
       ?>
       <?= $sort === 'added'   ? '<strong aria-current="page" class="fl-member-sort-link">Date Joined</strong>' : '<a class="fl-member-sort-link" href="' . $allUrl    . '">Date Joined</a>' ?> |
       <?= $sort === 'name'    ? '<strong aria-current="page" class="fl-member-sort-link">Name</strong>'     : '<a class="fl-member-sort-link" href="' . $nameUrl   . '">Name</a>'    ?> |
@@ -39,7 +40,7 @@ use Luster\Support\DateFormatter;
     </p>
 
     <?php if ($country !== ''): ?>
-      <p class="fl-member-back"><a href="<?= View::e($members_base . '?sort=country') ?>">&larr; Back to countries</a></p>
+      <p class="fl-member-back"><a href="<?= View::e($sort_urls['country'] ?? $members_base . '?sort=country') ?>">&larr; Back to countries</a></p>
     <?php endif; ?>
   </div>
   <?php endif; ?>

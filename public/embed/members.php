@@ -19,6 +19,7 @@ use Luster\Repositories\ListingRepo;
 use Luster\Repositories\ListingSettingsRepo;
 use Luster\Repositories\MemberRepo;
 use Luster\Repositories\SiteSettingsRepo;
+use Luster\Support\HostPageUrl;
 use Luster\Support\ListingTemplateResolver;
 use Luster\Support\MemberStorageUnavailable;
 use Luster\Support\MembersTemplateRenderer;
@@ -94,6 +95,17 @@ $_lusterBaseUrl     = $_lusterApp->getBaseUrl();
 // Sort and pagination links always point back to the host page that
 // includes this embed, so visitors never leave it when paging or sorting.
 $_lusterMembersBase = strtok($_SERVER['REQUEST_URI'] ?? '', '?') ?: '/';
+// The page's own query (a site that picks the page with ?view=members&listing=moon)
+// stays on every link; only these, the list's own, are replaced (HostPageUrl).
+$_lusterRequestUri  = (string) ($_SERVER['REQUEST_URI'] ?? '');
+$_lusterMembersOwn  = ['sort', 'country', 'nocountry', 'page'];
+$_lusterMembersLink = static fn(array $set): string => HostPageUrl::to($_lusterRequestUri, $_lusterMembersOwn, $set);
+$_lusterPagesBase   = HostPageUrl::to($_lusterRequestUri, $_lusterMembersOwn);
+$_lusterSortUrls    = [
+    'added'   => $_lusterMembersLink(['sort' => 'added']),
+    'name'    => $_lusterMembersLink(['sort' => 'name']),
+    'country' => $_lusterMembersLink(['sort' => 'country']),
+];
 
 // $luster_per_page — resolved after settings repo is available (see below)
 $_lusterPerPageOverride = (isset($luster_per_page) && (int) $luster_per_page > 0)
@@ -119,9 +131,9 @@ $_lusterNoCountry = $_lusterCountry === '' && (string) ($_GET['nocountry'] ?? ''
 
 // Build pre-rendered sort link tokens for the members template
 $_lusterEscape          = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-$_lusterSortLinkDate    = $_lusterSort === 'added'   ? '<strong aria-current="page" class="fl-member-sort-link">Date Joined</strong>'  : '<a class="fl-member-sort-link" href="' . $_lusterEscape($_lusterMembersBase . '?sort=added')   . '">Date Joined</a>';
-$_lusterSortLinkName    = $_lusterSort === 'name'    ? '<strong aria-current="page" class="fl-member-sort-link">Name</strong>'      : '<a class="fl-member-sort-link" href="' . $_lusterEscape($_lusterMembersBase . '?sort=name')    . '">Name</a>';
-$_lusterSortLinkCountry = $_lusterSort === 'country' ? '<strong aria-current="page" class="fl-member-sort-link">Country</strong>'   : '<a class="fl-member-sort-link" href="' . $_lusterEscape($_lusterMembersBase . '?sort=country') . '">Country</a>';
+$_lusterSortLinkDate    = $_lusterSort === 'added'   ? '<strong aria-current="page" class="fl-member-sort-link">Date Joined</strong>'  : '<a class="fl-member-sort-link" href="' . $_lusterEscape($_lusterSortUrls['added'])   . '">Date Joined</a>';
+$_lusterSortLinkName    = $_lusterSort === 'name'    ? '<strong aria-current="page" class="fl-member-sort-link">Name</strong>'      : '<a class="fl-member-sort-link" href="' . $_lusterEscape($_lusterSortUrls['name'])    . '">Name</a>';
+$_lusterSortLinkCountry = $_lusterSort === 'country' ? '<strong aria-current="page" class="fl-member-sort-link">Country</strong>'   : '<a class="fl-member-sort-link" href="' . $_lusterEscape($_lusterSortUrls['country']) . '">Country</a>';
 
 // $luster_show_search — whether to render sort/filter controls in the template
 $_lusterShowSearch = (bool) ($luster_show_search ?? true);
@@ -214,6 +226,7 @@ $_lusterCommonData = [
     'page_title'      => 'Members',
     'join_url'        => $_lusterJoinUrl,
     'members_base'    => $_lusterMembersBase,
+    'sort_urls'       => $_lusterSortUrls,
     'sort'            => $_lusterSort,
     'show_search'     => $_lusterShowSearch,
     'date_format'     => $_lusterDateFormat,
@@ -248,7 +261,7 @@ if ($_lusterCountry !== '' || $_lusterNoCountry) {
         $_lusterStatsLine = 'Showing ' . $_lusterStart . '–' . $_lusterEnd . ' of ' . $_lusterResult['total'] . ' members';
     }
     $_lusterPagination = Pagination::render(
-        $_lusterPage, $_lusterResult['pages'], $_lusterMembersBase, $_lusterPaginationTemplate,
+        $_lusterPage, $_lusterResult['pages'], $_lusterPagesBase, $_lusterPaginationTemplate,
         $_lusterNoCountry ? ['sort' => 'country', 'nocountry' => '1'] : ['sort' => 'country', 'country' => $_lusterCountry],
     );
 
@@ -276,7 +289,7 @@ if ($_lusterCountry !== '' || $_lusterNoCountry) {
         $_lusterCountrySummary[] = [
             'country'   => $_lusterRow['country'],
             'fan_count' => (int) $_lusterRow['fan_count'],
-            'url'       => $_lusterMembersBase . '?sort=country&country=' . urlencode($_lusterRow['country']),
+            'url'       => $_lusterMembersLink(['sort' => 'country', 'country' => (string) $_lusterRow['country']]),
         ];
     }
     // Members who left Country blank get an entry of their own at the end, so the
@@ -286,7 +299,7 @@ if ($_lusterCountry !== '' || $_lusterNoCountry) {
         $_lusterCountrySummary[] = [
             'country'   => 'No country given',
             'fan_count' => $_lusterNoCountryCount,
-            'url'       => $_lusterMembersBase . '?sort=country&nocountry=1',
+            'url'       => $_lusterMembersLink(['sort' => 'country', 'nocountry' => '1']),
         ];
     }
     $_lusterTotal     = count($_lusterCountries);
@@ -334,7 +347,7 @@ if ($_lusterCountry !== '' || $_lusterNoCountry) {
         $_lusterStatsLine = 'Showing ' . $_lusterStart . '–' . $_lusterEnd . ' of ' . $_lusterResult['total'] . ' members';
     }
     $_lusterPagination = Pagination::render(
-        $_lusterPage, $_lusterResult['pages'], $_lusterMembersBase, $_lusterPaginationTemplate,
+        $_lusterPage, $_lusterResult['pages'], $_lusterPagesBase, $_lusterPaginationTemplate,
         ['sort' => $_lusterSort],
     );
 

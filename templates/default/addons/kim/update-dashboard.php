@@ -61,7 +61,7 @@ if (($success_html ?? '') !== '') {
       <table class="fl-kim-table">
         <thead>
           <tr>
-            <th></th>
+            <th><span class="fl-sr-only">Update</span></th>
             <th>Listing</th>
             <th>Name</th>
             <th>Email</th>
@@ -70,9 +70,12 @@ if (($success_html ?? '') !== '') {
           </tr>
         </thead>
         <tbody>
-          <?php foreach ($entries as $_e): ?>
+          <?php foreach ($entries as $_e):
+            // Ticked again only if it was picked before an error sent the form back.
+            $_picked = ($kept_entry_ids ?? null) === null || in_array((int) $_e['id'], $kept_entry_ids, true);
+          ?>
           <tr>
-            <td><input type="checkbox" name="entry_ids[]" value="<?= View::e((string) $_e['id']) ?>" checked></td>
+            <td><input type="checkbox" name="entry_ids[]" value="<?= View::e((string) $_e['id']) ?>" aria-label="Update <?= View::e($_e['listing_title']) ?>"<?= $_picked ? ' checked' : '' ?>></td>
             <td><?= View::e($_e['listing_title']) ?></td>
             <td>
               <?= View::e($_e['name']) ?>
@@ -80,7 +83,7 @@ if (($success_html ?? '') !== '') {
             </td>
             <td><?= View::e($_e['email']) ?></td>
             <td><?= $_e['url'] !== '' ? '<a href="' . View::e($_e['url']) . '">' . View::e($_e['url']) . '</a>' : '' ?></td>
-            <td style="text-align:center"><input type="checkbox" name="remove_ids[]" value="<?= View::e((string) $_e['id']) ?>"></td>
+            <td style="text-align:center"><input type="checkbox" name="remove_ids[]" value="<?= View::e((string) $_e['id']) ?>" aria-label="Remove <?= View::e($_e['listing_title']) ?>"></td>
           </tr>
           <?php endforeach; ?>
         </tbody>

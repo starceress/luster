@@ -94,7 +94,7 @@ if (isset($form_html)) {
 
     <div class="fl-field fl-field--danger">
       <label class="fl-label fl-label-danger">
-        <input type="checkbox" class="fl-checkbox" id="upd-delete-membership" name="delete_membership" value="1">
+        <input type="checkbox" class="fl-checkbox" id="<?= View::e($delete_box_id ?? 'upd-delete-membership') ?>" name="delete_membership" value="1">
         Permanently delete my membership instead of updating it.
       </label>
       <p class="fl-field-hint">

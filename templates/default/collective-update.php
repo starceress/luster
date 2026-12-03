@@ -29,6 +29,10 @@ use Luster\Support\DateFormatter;
 <?php
   // Pre-fill from first membership's member data
   $firstMember = $memberships[0]['member'];
+  // What the fan typed and picked before an error sent the form back. Only listings
+  // still on this page can be ticked again; with nothing kept, every listing is.
+  $old        = is_array($old ?? null) ? $old : [];
+  $keptIds    = array_key_exists('listing_ids', $old) ? array_map('intval', (array) $old['listing_ids']) : null;
 ?>
 <form class="fl-form fl-collective-update-form" method="post" action="<?= View::e($form_action) ?>">
   <input type="hidden" name="_csrf" value="<?= View::e($csrf_token) ?>">
@@ -56,7 +60,7 @@ use Luster\Support\DateFormatter;
           $checkboxId = 'fl-cu-listing-' . (int) $listing->id;
         ?>
         <tr>
-          <td><input type="checkbox" class="fl-checkbox" id="<?= View::e($checkboxId) ?>" name="listing_ids[]" value="<?= (int) $listing->id ?>" checked></td>
+          <td><input type="checkbox" class="fl-checkbox" id="<?= View::e($checkboxId) ?>" name="listing_ids[]" value="<?= (int) $listing->id ?>"<?= $keptIds === null || in_array((int) $listing->id, $keptIds, true) ? ' checked' : '' ?>></td>
           <td><label for="<?= View::e($checkboxId) ?>"><?= View::e($listing->title) ?></label></td>
           <td><?= View::e($listing->subject) ?></td>
           <td><?= $listing->url !== '' ? '<a href="' . View::e($listing->url) . '" rel="nofollow noreferrer" target="_blank">' . View::e($listing->url) . '</a>' : '' ?></td>
@@ -82,23 +86,24 @@ use Luster\Support\DateFormatter;
     <legend class="fl-label">Changes to apply to selected fanlistings</legend>
     <div class="fl-field">
       <label class="fl-label" for="fl-cu-name">New Name</label>
-      <input class="fl-input" type="text" id="fl-cu-name" name="name" value="" maxlength="100" placeholder="<?= View::e($firstMember->name) ?>">
+      <input class="fl-input" type="text" id="fl-cu-name" name="name" value="<?= View::e((string) ($old['name'] ?? '')) ?>" maxlength="100" placeholder="<?= View::e($firstMember->name) ?>">
     </div>
     <div class="fl-field">
       <label class="fl-label" for="fl-cu-email">New Email</label>
-      <input class="fl-input" type="email" id="fl-cu-email" name="new_email" value="" maxlength="255" autocomplete="email" placeholder="<?= $token_email ?>">
+      <input class="fl-input" type="email" id="fl-cu-email" name="new_email" value="<?= View::e((string) ($old['new_email'] ?? '')) ?>" maxlength="255" autocomplete="email" placeholder="<?= $token_email ?>">
       <p class="fl-hint">Changes the email on every fanlisting you select above.</p>
     </div>
     <div class="fl-field">
       <label class="fl-label" for="fl-cu-url">New Website URL</label>
-      <input class="fl-input" type="url" id="fl-cu-url" name="url" value="" placeholder="<?= View::e($firstMember->url) ?>" maxlength="500">
+      <input class="fl-input" type="url" id="fl-cu-url" name="url" value="<?= View::e((string) ($old['url'] ?? '')) ?>" placeholder="<?= View::e($firstMember->url) ?>" maxlength="500">
       <label class="fl-check-label">
-        <input type="checkbox" class="fl-checkbox" name="delete_url" value="1"> Remove my website URL
+        <input type="checkbox" class="fl-checkbox" name="delete_url" value="1"<?= !empty($old['delete_url']) ? ' checked' : '' ?>> Remove my website URL
       </label>
     </div>
     <div class="fl-field">
       <label class="fl-label" for="fl-cu-country">Country</label>
-      <?= Countries::buildSelect($firstMember->country, 'fl-cu-country', 'country') ?>
+      <?php /* Starts on "keep": memberships can have different countries, and this form only changes the ones a fan picks. */ ?>
+      <?= Countries::buildSelect((string) ($old['country'] ?? ''), 'fl-cu-country', 'country', "Keep each membership's current country") ?>
     </div>
     <div class="fl-field">
       <label class="fl-label" for="fl-cu-password">New password (optional)</label>
@@ -116,5 +121,8 @@ use Luster\Support\DateFormatter;
     <button type="reset" class="fl-btn-secondary">Clear</button>
   </div>
 </form>
+<?php if (!defined('FL_EMBED_JS_LOADED')): define('FL_EMBED_JS_LOADED', true); ?>
+<script src="<?= View::e($base_url) ?>/assets/js/fl-embed.js"></script>
+<?php endif; ?>
 <?php endif; ?>
 </div>

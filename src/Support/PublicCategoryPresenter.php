@@ -90,7 +90,7 @@ final class PublicCategoryPresenter
         // same category instead of the browse index.
         if ($browseMode && ($currentId !== 0 || $browseShowAll || $view !== '')) {
             $html  = '<div class="fl-category-nav">';
-            $html .= '<a class="fl-category-back" href="' . $e($formAction . '?cat=') . '">&larr; Back</a>';
+            $html .= '<a class="fl-category-back" href="' . $e(self::withCat($formAction, '')) . '">&larr; Back</a>';
             $html .= '</div>';
             return ['html' => $html, 'show_listings' => true];
         }
@@ -192,12 +192,32 @@ final class PublicCategoryPresenter
         return [];
     }
 
+    /**
+     * $formAction (the host page, with its own query kept: HostPageUrl) with ?cat= set
+     * to $value, which is already URL-encoded.
+     */
+    private static function withCat(string $formAction, string $value): string
+    {
+        return $formAction . (str_contains($formAction, '?') ? '&' : '?') . 'cat=' . $value;
+    }
+
+    /**
+     * A category dropdown's <form> tag, plus hidden fields carrying the host page's own
+     * query, which a GET form would otherwise drop.
+     */
+    private static function dropdownFormOpen(string $formAction, callable $e): string
+    {
+        [$path, $fields] = HostPageUrl::forForm($formAction, ['cat']);
+
+        return '<form method="GET" action="' . $e($path) . '" class="fl-category-dropdown">' . $fields;
+    }
+
     private static function categoryUrl(array $cat, string $formAction): string
     {
         if (($cat['slug'] ?? '') !== '') {
-            return $formAction . '?cat=' . rawurlencode($cat['slug']);
+            return self::withCat($formAction, rawurlencode($cat['slug']));
         }
-        return $formAction . '?cat=' . $cat['id'];
+        return self::withCat($formAction, (string) $cat['id']);
     }
 
     /**
@@ -219,12 +239,12 @@ final class PublicCategoryPresenter
 
         $html  = '<div class="fl-category-nav">';
         $html .= '<ul class="fl-category-list">';
-        $html .= '<li><a href="' . $e($formAction . '?cat=all') . '">All Listings</a>' . $countHtml . '</li>';
+        $html .= '<li><a href="' . $e(self::withCat($formAction, 'all')) . '">All Listings</a>' . $countHtml . '</li>';
 
         foreach ($pseudoEntries as $entry) {
             $active = $entry['active'] ? ' aria-current="page"' : '';
             $html  .= '<li>';
-            $html  .= '<a' . $active . ' href="' . $e($formAction . '?cat=' . $entry['value']) . '">' . $e($entry['label']) . '</a>';
+            $html  .= '<a' . $active . ' href="' . $e(self::withCat($formAction, (string) $entry['value'])) . '">' . $e($entry['label']) . '</a>';
             $html  .= ' <span class="fl-category-count">(' . $entry['count'] . ')</span>';
             $html  .= '</li>';
         }
@@ -275,7 +295,7 @@ final class PublicCategoryPresenter
         foreach ($pseudoEntries as $entry) {
             $active = $entry['active'] ? ' aria-current="page"' : '';
             $html  .= '<li>';
-            $html  .= '<a' . $active . ' href="' . $e($formAction . '?cat=' . $entry['value']) . '">' . $e($entry['label']) . '</a>';
+            $html  .= '<a' . $active . ' href="' . $e(self::withCat($formAction, (string) $entry['value'])) . '">' . $e($entry['label']) . '</a>';
             $html  .= ' <span class="fl-category-count">(' . $entry['count'] . ')</span>';
             $html  .= '</li>';
         }
@@ -340,7 +360,7 @@ final class PublicCategoryPresenter
         }
 
         $html  = '<div class="fl-category-nav">';
-        $html .= '<form method="GET" action="' . $e($formAction) . '" class="fl-category-dropdown">';
+        $html .= self::dropdownFormOpen($formAction, $e);
         $html .= '<label class="fl-label" for="fl-owned-cat">Category:</label> ';
         $html .= '<select class="fl-select" id="fl-owned-cat" name="cat">';
         $html .= '<option value="0"' . ($currentId === 0 && $view === '' ? ' selected' : '') . '>All</option>';
@@ -438,7 +458,7 @@ final class PublicCategoryPresenter
         // same category instead of the browse index.
         if ($browseMode && ($picked || $view !== '')) {
             $html  = '<div class="fl-category-nav">';
-            $html .= '<a class="fl-category-back" href="' . $e($formAction . '?cat=') . '">&larr; Back</a>';
+            $html .= '<a class="fl-category-back" href="' . $e(self::withCat($formAction, '')) . '">&larr; Back</a>';
             $html .= '</div>';
             return ['html' => $html, 'show_listings' => true];
         }
@@ -482,13 +502,13 @@ final class PublicCategoryPresenter
 
         $html  = '<div class="fl-category-nav">';
         $html .= '<ul class="fl-category-list">';
-        $html .= '<li><a href="' . $e($formAction . '?cat=all') . '">All Listings</a>';
+        $html .= '<li><a href="' . $e(self::withCat($formAction, 'all')) . '">All Listings</a>';
         $html .= ' <span class="fl-category-count">(' . $totalCount . ')</span></li>';
 
         foreach ($pseudoEntries as $entry) {
             $active = $entry['active'] ? ' aria-current="page"' : '';
             $html  .= '<li>';
-            $html  .= '<a' . $active . ' href="' . $e($formAction . '?cat=' . $entry['value']) . '">' . $e($entry['label']) . '</a>';
+            $html  .= '<a' . $active . ' href="' . $e(self::withCat($formAction, (string) $entry['value'])) . '">' . $e($entry['label']) . '</a>';
             $html  .= ' <span class="fl-category-count">(' . $entry['count'] . ')</span>';
             $html  .= '</li>';
         }
@@ -496,7 +516,7 @@ final class PublicCategoryPresenter
         foreach ($categories as $catName) {
             $count = (int) ($counts[$catName] ?? 0);
             $html .= '<li>';
-            $html .= '<a href="' . $e($formAction . '?cat=' . urlencode($catName)) . '">' . $e($catName) . '</a>';
+            $html .= '<a href="' . $e(self::withCat($formAction, urlencode($catName))) . '">' . $e($catName) . '</a>';
             $html .= ' <span class="fl-category-count">(' . $count . ')</span>';
             $html .= '</li>';
         }
@@ -524,13 +544,13 @@ final class PublicCategoryPresenter
 
         // "All Listings (N)" — first entry, links to ?cat=all
         $allActive = ($currentCategory === 'all' && $view === '') ? ' aria-current="page"' : '';
-        $html .= '<li><a' . $allActive . ' href="' . $e($formAction . '?cat=all') . '">All Listings</a>';
+        $html .= '<li><a' . $allActive . ' href="' . $e(self::withCat($formAction, 'all')) . '">All Listings</a>';
         $html .= ' <span class="fl-category-count">(' . $totalCount . ')</span></li>';
 
         foreach ($pseudoEntries as $entry) {
             $active = $entry['active'] ? ' aria-current="page"' : '';
             $html  .= '<li>';
-            $html  .= '<a' . $active . ' href="' . $e($formAction . '?cat=' . $entry['value']) . '">' . $e($entry['label']) . '</a>';
+            $html  .= '<a' . $active . ' href="' . $e(self::withCat($formAction, (string) $entry['value'])) . '">' . $e($entry['label']) . '</a>';
             $html  .= ' <span class="fl-category-count">(' . $entry['count'] . ')</span>';
             $html  .= '</li>';
         }
@@ -538,7 +558,7 @@ final class PublicCategoryPresenter
         foreach ($categories as $catName) {
             $active = $currentCategory === $catName ? ' aria-current="page"' : '';
             $html  .= '<li>';
-            $html  .= '<a' . $active . ' href="' . $e($formAction . '?cat=' . urlencode($catName)) . '">' . $e($catName) . '</a>';
+            $html  .= '<a' . $active . ' href="' . $e(self::withCat($formAction, urlencode($catName))) . '">' . $e($catName) . '</a>';
             $html  .= '</li>';
         }
 
@@ -562,7 +582,7 @@ final class PublicCategoryPresenter
         bool     $nameOnly = false,
     ): string {
         $html  = '<div class="fl-category-nav">';
-        $html .= '<form method="GET" action="' . $e($formAction) . '" class="fl-category-dropdown">';
+        $html .= self::dropdownFormOpen($formAction, $e);
         $html .= '<label class="fl-label" for="fl-joined-cat">Category:</label> ';
         $html .= '<select class="fl-select" id="fl-joined-cat" name="cat">';
 

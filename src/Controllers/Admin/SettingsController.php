@@ -959,14 +959,15 @@ final class SettingsController extends AdminController
         $fb = $this->app->getFormFieldBuilder();
         $siteName = (string) $config->get('site_name', 'Collective');
 
-        $listingSelectHtml = '<select class="fl-select" id="adopt-listing" name="listing_id" required>'
+        $listingSelectId = \Luster\Support\FormIds::claim('adopt-listing');
+        $listingSelectHtml = '<select class="fl-select" id="' . htmlspecialchars($listingSelectId, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '" name="listing_id" required>'
                            . '<option value="">&#8212; Select a Listing &#8212;</option>'
                            . '<option value="1">' . SampleTemplateData::LISTING_TITLE_A . '</option>'
                            . '<option value="2">' . SampleTemplateData::LISTING_TITLE_B . '</option>'
                            . '</select>';
 
         $descriptors = [
-            ['type' => 'select',   'name' => 'listing_id',    'id' => 'adopt-listing', 'label' => 'Listing',     'required' => true,  'raw_input' => $listingSelectHtml],
+            ['type' => 'select',   'name' => 'listing_id',    'id' => $listingSelectId, 'label' => 'Listing',     'required' => true,  'raw_input' => $listingSelectHtml],
             ['type' => 'text',     'name' => 'name',          'id' => 'adopt-name',    'label' => 'Name',        'required' => true,  'value' => '', 'attrs' => ['maxlength' => '100', 'autocomplete' => 'name']],
             ['type' => 'email',    'name' => 'email',         'id' => 'adopt-email',   'label' => 'Email',       'required' => true,  'value' => '', 'attrs' => ['maxlength' => '255', 'autocomplete' => 'email']],
             ['type' => 'url',      'name' => 'url',           'id' => 'adopt-url',     'label' => 'Website URL', 'required' => false, 'value' => '', 'attrs' => ['maxlength' => '500', 'placeholder' => 'https://', 'autocomplete' => 'url'], 'hint' => 'Optional'],
@@ -1003,7 +1004,8 @@ final class SettingsController extends AdminController
         $fb       = $this->app->getFormFieldBuilder();
         $siteName = (string) $config->get('site_name', 'Collective');
 
-        $flSelectHtml = '<select class="fl-select" id="kim-fanlisting" name="fanlisting_id" required>'
+        $flSelectId = \Luster\Support\FormIds::claim('kim-fanlisting');
+        $flSelectHtml = '<select class="fl-select" id="' . htmlspecialchars($flSelectId, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '" name="fanlisting_id" required>'
                       . '<option value="">&#8212; Select a Listing &#8212;</option>'
                       . '<option value="1">' . SampleTemplateData::LISTING_TITLE . '</option>'
                       . '</select>';
@@ -1013,7 +1015,7 @@ final class SettingsController extends AdminController
             ['type' => 'text',     'name' => 'name',             'id' => 'kim-name',             'label' => 'Name',                    'required' => true,  'value' => '', 'attrs' => ['maxlength' => '100', 'autocomplete' => 'name']],
             ['type' => 'url',      'name' => 'url',              'id' => 'kim-url',              'label' => 'Website URL (optional)',   'required' => false, 'value' => '', 'attrs' => ['maxlength' => '500', 'placeholder' => 'https://', 'autocomplete' => 'url']],
             ['type' => 'email',    'name' => 'email',            'id' => 'kim-email',            'label' => 'Email',                   'required' => true,  'value' => '', 'attrs' => ['maxlength' => '255', 'autocomplete' => 'email']],
-            ['type' => 'select',   'name' => 'fanlisting_id',    'id' => 'kim-fanlisting',       'label' => 'Fanlisting Interested In','required' => true,  'raw_input' => $flSelectHtml],
+            ['type' => 'select',   'name' => 'fanlisting_id',    'id' => $flSelectId,       'label' => 'Fanlisting Interested In','required' => true,  'raw_input' => $flSelectHtml],
             ['type' => 'password', 'name' => 'password',         'id' => 'kim-password',         'label' => 'Password',                'required' => true,  'attrs' => ['maxlength' => '255', 'autocomplete' => 'new-password'], 'hint' => 'Minimum 12 characters.'],
             ['type' => 'password', 'name' => 'password_confirm', 'id' => 'kim-password-confirm', 'label' => 'Confirm Password',        'required' => true,  'attrs' => ['maxlength' => '255', 'autocomplete' => 'new-password']],
             ['type' => 'text',     'name' => 'captcha_answer',   'id' => 'kim-captcha',          'label' => 'Captcha: ' . $captchaQuestion, 'required' => true, 'attrs' => ['maxlength' => '100', 'autocomplete' => 'off']],
@@ -1566,7 +1568,8 @@ final class SettingsController extends AdminController
         [$captchaQuestion, $guardFields] = $this->previewForm('contact_collective');
         $fb = $this->app->getFormFieldBuilder();
 
-        $subjectHtml = '<select id="contact-subject" name="subject" required>'
+        $subjectId = \Luster\Support\FormIds::claim('contact-subject');
+        $subjectHtml = '<select id="' . htmlspecialchars($subjectId, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '" name="subject" required>'
                      . '<option value="" disabled selected>Choose &mdash;</option>'
                      . '<option value="Comments">Comments</option>'
                      . '<option value="Questions/Concerns">Questions/Concerns</option>'
@@ -1577,7 +1580,7 @@ final class SettingsController extends AdminController
             ['type' => 'text',     'name' => 'name',           'id' => 'contact-name',    'label' => 'Name',        'required' => true,  'value' => '', 'attrs' => ['maxlength' => '100', 'autocomplete' => 'name']],
             ['type' => 'email',    'name' => 'email',          'id' => 'contact-email',   'label' => 'Email',       'required' => true,  'value' => '', 'attrs' => ['maxlength' => '255', 'autocomplete' => 'email']],
             ['type' => 'url',      'name' => 'url',            'id' => 'contact-url',     'label' => 'Website URL', 'required' => false, 'value' => '', 'attrs' => ['maxlength' => '255', 'autocomplete' => 'url']],
-            ['type' => 'select',   'name' => 'subject',        'id' => 'contact-subject', 'label' => 'Subject',     'required' => true,  'raw_input' => $subjectHtml],
+            ['type' => 'select',   'name' => 'subject',        'id' => $subjectId, 'label' => 'Subject',     'required' => true,  'raw_input' => $subjectHtml],
             ['type' => 'textarea', 'name' => 'message',        'id' => 'contact-message', 'label' => 'Message',     'required' => true,  'value' => '', 'attrs' => ['maxlength' => '5000', 'rows' => '6']],
             ['type' => 'text',     'name' => 'captcha_answer', 'id' => 'contact-captcha', 'label' => 'Captcha: ' . $captchaQuestion, 'required' => true, 'attrs' => ['maxlength' => '100', 'autocomplete' => 'off']],
         ];
@@ -1632,14 +1635,16 @@ final class SettingsController extends AdminController
 
         // Step 2: update form (hardcoded — listing checkboxes are dynamic, not template-controlled)
         $_e = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $cuUrlId = \Luster\Support\FormIds::claim('cu-url');
+        $cuCountryId = \Luster\Support\FormIds::claim('cu-country');
         $f2 = $fb->build([
             ['type' => 'text',     'name' => 'name',                'id' => 'cu-name',            'label' => 'New Name',             'required' => false, 'attrs' => ['maxlength' => '100', 'placeholder' => 'Usagi']],
             ['type' => 'email',    'name' => 'new_email',           'id' => 'cu-email',           'label' => 'New Email',            'required' => false, 'attrs' => ['maxlength' => '255', 'autocomplete' => 'email', 'placeholder' => 'fan@example.com'], 'hint' => 'Changes the email on every fanlisting you select below.'],
-            ['type' => 'url',      'name' => 'url',                 'id' => 'cu-url',             'label' => 'New Website URL',      'required' => false,
-                'raw_input' => '<input class="fl-input" type="url" id="cu-url" name="url" value="" placeholder="https://example.com" maxlength="500">'
+            ['type' => 'url',      'name' => 'url',                 'id' => $cuUrlId,             'label' => 'New Website URL',      'required' => false,
+                'raw_input' => '<input class="fl-input" type="url" id="' . htmlspecialchars($cuUrlId, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '" name="url" value="" placeholder="https://example.com" maxlength="500">'
                     . '<label class="fl-check-label"><input type="checkbox" class="fl-checkbox" name="delete_url" value="1"> Remove my website URL</label>'],
-            ['type' => 'select',   'name' => 'country',             'id' => 'cu-country',         'label' => 'Country',              'required' => false,
-                'raw_input' => '<select class="fl-select" id="cu-country" name="country"><option value="US" selected>United States</option></select>'],
+            ['type' => 'select',   'name' => 'country',             'id' => $cuCountryId,         'label' => 'Country',              'required' => false,
+                'raw_input' => '<select class="fl-select" id="' . htmlspecialchars($cuCountryId, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '" name="country"><option value="US" selected>United States</option></select>'],
             ['type' => 'password', 'name' => 'new_password',        'id' => 'cu-password',        'label' => 'New password',         'required' => false, 'attrs' => ['maxlength' => '255', 'autocomplete' => 'new-password'], 'hint' => 'Minimum 12 characters. Leave blank to keep your current password.'],
             ['type' => 'password', 'name' => 'new_password_confirm', 'id' => 'cu-password-confirm', 'label' => 'Confirm new password', 'required' => false, 'attrs' => ['maxlength' => '255', 'autocomplete' => 'new-password']],
         ], '');

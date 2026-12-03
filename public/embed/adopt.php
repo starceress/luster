@@ -159,10 +159,12 @@ if ($_lusterAdoptable === []) {
         $_lusterSelected        = $_lusterValue === $_lusterOldListingId ? ' selected' : '';
         $_lusterListingOptions .= '<option value="' . View::e($_lusterValue) . '"' . $_lusterSelected . '>' . View::e($_lusterRow['title']) . '</option>';
     }
-    $_lusterListingSelectHtml = '<select class="fl-select" id="adopt-listing" name="listing_id" required>' . $_lusterListingOptions . '</select>';
+    // Ready-made HTML claims its own id, unique on the page (FormIds).
+    $_lusterListingSelectId = \Luster\Support\FormIds::claim('adopt-listing');
+    $_lusterListingSelectHtml = '<select class="fl-select" id="' . htmlspecialchars($_lusterListingSelectId, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '" name="listing_id" required>' . $_lusterListingOptions . '</select>';
 
     $_lusterDescriptors = [
-        ['type' => 'select',   'name' => 'listing_id',     'id' => 'adopt-listing', 'label' => 'Listing', 'required' => true, 'raw_input' => $_lusterListingSelectHtml],
+        ['type' => 'select',   'name' => 'listing_id',     'id' => $_lusterListingSelectId, 'label' => 'Listing', 'required' => true, 'raw_input' => $_lusterListingSelectHtml],
         ['type' => 'text',     'name' => 'name',           'id' => 'adopt-name',    'label' => 'Name',    'required' => true,  'value' => (string) ($_lusterOld['name']    ?? ''), 'attrs' => ['maxlength' => '100', 'autocomplete' => 'name']],
         ['type' => 'email',    'name' => 'email',          'id' => 'adopt-email',   'label' => 'Email',   'required' => true,  'value' => (string) ($_lusterOld['email']   ?? ''), 'attrs' => ['maxlength' => '255', 'autocomplete' => 'email']],
         ['type' => 'url',      'name' => 'url',            'id' => 'adopt-url',     'label' => 'Website URL', 'required' => false, 'value' => (string) ($_lusterOld['url']  ?? ''), 'attrs' => ['maxlength' => '500', 'placeholder' => 'https://', 'autocomplete' => 'url'], 'hint' => 'Optional'],

@@ -108,10 +108,14 @@ $_lusterSession = $_lusterApp->getSession();
 $_lusterSuccess = (string) $_lusterSession->get('lstr_flash_success_html:' . $_lusterMarker, '');
 $_lusterError   = (string) $_lusterSession->get('lstr_flash_error:' . $_lusterMarker, '');
 $_lusterOldEmail = (string) $_lusterSession->get('lstr_flash_old_email:' . $_lusterMarker, '');
+// What the fan typed and picked before an error sent the form back (never passwords).
+$_lusterOld      = $_lusterSession->get('lstr_flash_old:' . $_lusterMarker);
+$_lusterOld      = is_array($_lusterOld) ? $_lusterOld : [];
 
 $_lusterSession->remove('lstr_flash_success_html:' . $_lusterMarker);
 $_lusterSession->remove('lstr_flash_error:' . $_lusterMarker);
 $_lusterSession->remove('lstr_flash_old_email:' . $_lusterMarker);
+$_lusterSession->remove('lstr_flash_old:' . $_lusterMarker);
 
 $_lusterCsrfToken = $_lusterApp->getCSRF()->token();
 
@@ -195,6 +199,7 @@ $_lusterHtml = $_lusterApp->getView()->renderFragment('collective-update.php', [
     'raw_token'         => $_lusterRawToken,
     'token_email'       => htmlspecialchars($_lusterTokenEmail, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
     'memberships'       => $_lusterMemberships,
+    'old'               => $_lusterOld,
 ]);
 
 // The check for due emails, when one is due (VisitorChecks): only ever on a page's

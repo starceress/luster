@@ -24,6 +24,7 @@ use Luster\Repositories\FieldRepo;
 use Luster\Repositories\ListingRepo;
 use Luster\Repositories\ListingSettingsRepo;
 use Luster\Support\FormGuard;
+use Luster\Support\FormIds;
 use Luster\Support\SampleTemplateData;
 
 /**
@@ -475,10 +476,12 @@ final class EmbedCodesController
             ]);
 
             $fb         = $this->app->getFormFieldBuilder();
-            $countrySel = Countries::buildSelect($member->country);
+            $countryId  = FormIds::claim('country');
+            $urlId      = FormIds::claim('upd-url');
+            $countrySel = Countries::buildSelect($member->country, $countryId);
 
             $urlVal = htmlspecialchars($member->url, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-            $urlRaw = '<input class="fl-input" type="url" id="upd-url" name="url" value="' . $urlVal . '" maxlength="500" placeholder="https://">'
+            $urlRaw = '<input class="fl-input" type="url" id="' . htmlspecialchars($urlId, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '" name="url" value="' . $urlVal . '" maxlength="500" placeholder="https://">'
                     . '<div class="fl-field-hint"><label><input type="checkbox" name="delete_url" value="1"> Remove my website URL</label></div>';
 
             $oldFields = [];
@@ -489,8 +492,8 @@ final class EmbedCodesController
             $descriptors = [
                 ['type' => 'text',     'name' => 'new_name',            'id' => 'upd-name',         'label' => 'New Name',             'required' => false, 'attrs' => ['maxlength' => '100', 'autocomplete' => 'name',         'placeholder' => $member->name]],
                 ['type' => 'email',    'name' => 'new_email',           'id' => 'upd-new-email',    'label' => 'New Email',            'required' => false, 'attrs' => ['maxlength' => '255',                                    'placeholder' => $member->email]],
-                ['type' => 'url',      'name' => 'url',                 'id' => 'upd-url',          'label' => 'New Website URL',      'required' => false, 'raw_input' => $urlRaw],
-                ['type' => 'text',     'name' => 'country',             'id' => '',                 'label' => 'New Country',          'required' => false, 'raw_input' => $countrySel],
+                ['type' => 'url',      'name' => 'url',                 'id' => $urlId,             'label' => 'New Website URL',      'required' => false, 'raw_input' => $urlRaw],
+                ['type' => 'text',     'name' => 'country',             'id' => $countryId,         'label' => 'New Country',          'required' => false, 'raw_input' => $countrySel],
                 ...$fb->descriptorsFromAdditionalFields($fields, $oldFields),
                 ['type' => 'password', 'name' => 'new_password',        'id' => 'upd-new-pass',     'label' => 'New Password',         'required' => false, 'attrs' => ['maxlength' => '255', 'autocomplete' => 'new-password'], 'hint' => 'Minimum 12 characters. Leave blank to keep current.'],
                 ['type' => 'password', 'name' => 'new_password_confirm', 'id' => 'upd-confirm-pass', 'label' => 'Confirm New Password', 'required' => false, 'attrs' => ['maxlength' => '255', 'autocomplete' => 'new-password', 'placeholder' => 'Repeat new password']],

@@ -29,6 +29,7 @@ use Luster\Repositories\ListingSettingsRepo;
 use Luster\Repositories\SiteSettingsRepo;
 use Luster\Support\FormFieldBuilder;
 use Luster\Support\FormGuard;
+use Luster\Support\FormIds;
 use Luster\Support\FormTemplateRenderer;
 use Luster\Support\ListingTemplateResolver;
 
@@ -221,14 +222,17 @@ $_lusterGuard       = new FormGuard($_lusterApp->getDatabase());
 $_lusterFormId      = $_lusterGuard->open('join', $_lusterListingId);
 $_lusterGuardFields = $_lusterGuard->fields($_lusterFormId);
 $_lusterCaptchaQ      = Captcha::getQuestion($_lusterFormId, $_lusterListingId, new \Luster\Support\FormQuestions($_lusterApp->getDatabase()));
-$_lusterCountrySel    = Countries::buildSelect((string) ($_lusterOld['country'] ?? ''));
+// The country list is ready-made HTML, so it claims its own id (unique on the page)
+// and the Country label points at it.
+$_lusterCountryId     = FormIds::claim('country');
+$_lusterCountrySel    = Countries::buildSelect((string) ($_lusterOld['country'] ?? ''), $_lusterCountryId);
 $_lusterCountryEnabled = (bool) ($_lusterEmbedSettings['country_field_enabled'] ?? true);
 $_lusterFb         = $_lusterApp->getFormFieldBuilder();
 $_lusterDescriptors = [
     ['type' => 'text',     'name' => 'name',             'id' => 'join-name',             'label' => 'Name',             'required' => true,  'value' => (string) ($_lusterOld['name']  ?? ''), 'attrs' => ['maxlength' => '100', 'autocomplete' => 'name']],
     ['type' => 'email',    'name' => 'email',            'id' => 'join-email',            'label' => 'Email',            'required' => true,  'value' => (string) ($_lusterOld['email'] ?? ''), 'attrs' => ['maxlength' => '255', 'autocomplete' => 'email']],
     ['type' => 'url',      'name' => 'url',              'id' => 'join-url',              'label' => 'Website URL',      'required' => false, 'value' => (string) ($_lusterOld['url']   ?? ''), 'attrs' => ['maxlength' => '500', 'placeholder' => 'https://', 'autocomplete' => 'url']],
-    ['type' => 'text',     'name' => 'country',          'id' => '',                      'label' => 'Country',          'required' => $_lusterCountryEnabled, 'raw_input' => $_lusterCountrySel],
+    ['type' => 'text',     'name' => 'country',          'id' => $_lusterCountryId,       'label' => 'Country',          'required' => $_lusterCountryEnabled, 'raw_input' => $_lusterCountrySel],
     ...$_lusterFb->descriptorsFromAdditionalFields($_lusterFields, $_lusterOld),
     ['type' => 'password', 'name' => 'password',         'id' => 'join-password',         'label' => 'Password',         'required' => false, 'attrs' => ['maxlength' => '255', 'autocomplete' => 'new-password'], 'hint' => 'Minimum 12 characters. If left blank, one will be generated for you.'],
     ['type' => 'password', 'name' => 'password_confirm', 'id' => 'join-password-confirm', 'label' => 'Confirm Password', 'required' => false, 'attrs' => ['maxlength' => '255', 'autocomplete' => 'new-password']],

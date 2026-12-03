@@ -156,7 +156,9 @@ $_lusterGuardFields = $_lusterGuard->fields($_lusterFormId);
 $_lusterCaptchaQ     = Captcha::getQuestion($_lusterFormId, $_lusterListingId, new \Luster\Support\FormQuestions($_lusterApp->getDatabase()));
 
 $_lusterSubjOld  = (string) ($_lusterOld['subject'] ?? '');
-$_lusterSubjHtml = '<select class="fl-select" id="contact-subject" name="subject" required>'
+// Ready-made HTML claims its own id, unique on the page (FormIds).
+$_lusterSubjId = \Luster\Support\FormIds::claim('contact-subject');
+$_lusterSubjHtml = '<select class="fl-select" id="' . htmlspecialchars($_lusterSubjId, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '" name="subject" required>'
                  . '<option value="" disabled' . ($_lusterSubjOld === '' ? ' selected' : '') . '>Choose &mdash;</option>';
 foreach (['Comments', 'Questions/Concerns', 'Contact/Other'] as $_lusterSubjOpt) {
     $_lusterOptEsc    = htmlspecialchars($_lusterSubjOpt, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
@@ -168,7 +170,7 @@ $_lusterF = $_lusterApp->getFormFieldBuilder()->build([
     ['type' => 'text',     'name' => 'name',           'id' => 'contact-name',    'label' => 'Name',        'required' => true,  'value' => (string) ($_lusterOld['name']    ?? ''), 'attrs' => ['maxlength' => '100', 'autocomplete' => 'name']],
     ['type' => 'email',    'name' => 'email',          'id' => 'contact-email',   'label' => 'Email',       'required' => true,  'value' => (string) ($_lusterOld['email']   ?? ''), 'attrs' => ['maxlength' => '255', 'autocomplete' => 'email']],
     ['type' => 'url',      'name' => 'url',            'id' => 'contact-url',     'label' => 'Website URL', 'required' => false, 'value' => (string) ($_lusterOld['url']     ?? ''), 'attrs' => ['maxlength' => '255', 'autocomplete' => 'url']],
-    ['type' => 'select',   'name' => 'subject',        'id' => 'contact-subject', 'label' => 'Subject',     'required' => true,  'raw_input' => $_lusterSubjHtml],
+    ['type' => 'select',   'name' => 'subject',        'id' => $_lusterSubjId, 'label' => 'Subject',     'required' => true,  'raw_input' => $_lusterSubjHtml],
     ['type' => 'textarea', 'name' => 'message',        'id' => 'contact-message', 'label' => 'Message',     'required' => true,  'value' => (string) ($_lusterOld['message'] ?? ''), 'attrs' => ['maxlength' => '5000', 'rows' => '6']],
     ['type' => 'text',     'name' => 'captcha_answer', 'id' => 'contact-captcha', 'label' => 'Captcha: ' . $_lusterCaptchaQ, 'required' => true, 'attrs' => ['maxlength' => '100', 'autocomplete' => 'off']],
 ], '');

@@ -197,13 +197,6 @@ final class KimUpdateController
         $submittedIds = array_values(array_unique(array_map('intval', (array) $request->post('entry_ids', []))));
         $targetIds    = array_values(array_diff($submittedIds, $deleteIds));
 
-        // The ids as submitted. One that can't be reached refuses the whole save,
-        // rather than quietly saving the rest.
-        if (array_diff(array_merge($deleteIds, $submittedIds), $reachableIds) !== []) {
-            $session->set('lstr_flash_error:kim_update', self::CHANGED_MESSAGE);
-            return Response::redirect($dashboardUrl);
-        }
-
         $newName            = trim((string) $request->post('new_name',             ''));
         $newUrl             = trim((string) $request->post('new_url',              ''));
         $newEmail           = trim((string) $request->post('new_email',            ''));
@@ -211,6 +204,25 @@ final class KimUpdateController
         $newPasswordConfirm = (string)      $request->post('new_password_confirm', '');
 
         $hasFieldChanges = $newName !== '' || $newUrl !== '' || $newEmail !== '' || $newPassword !== '';
+
+        // What the fan typed and which entries they picked, so a form sent back with an
+        // error shows them again instead of blank boxes and every entry ticked. Never
+        // the passwords, and never the Remove? ticks. The kept entries are the ones being
+        // updated ($targetIds): one ticked for removal too isn't ticked for an update
+        // again, since its Remove? tick comes back blank. Taken back out once it's saved.
+        $session->set('lstr_flash_old:kim_update', [
+            'new_name'  => $newName,
+            'new_url'   => $newUrl,
+            'new_email' => $newEmail,
+            'entry_ids' => $targetIds,
+        ]);
+
+        // The ids as submitted. One that can't be reached refuses the whole save,
+        // rather than quietly saving the rest.
+        if (array_diff(array_merge($deleteIds, $submittedIds), $reachableIds) !== []) {
+            $session->set('lstr_flash_error:kim_update', self::CHANGED_MESSAGE);
+            return Response::redirect($dashboardUrl);
+        }
 
         if ($deleteIds === [] && ($targetIds === [] || !$hasFieldChanges)) {
             $session->set('lstr_flash_error:kim_update', ($targetIds === [] && $deleteIds === []) ? 'No entries selected.' : 'No changes were submitted.');
@@ -313,6 +325,7 @@ final class KimUpdateController
             return Response::redirect($dashboardUrl);
         }
 
+        $session->remove('lstr_flash_old:kim_update');
         $stillReaches = KimSignIn::afterSave($session, $deleteIds, $updateTargets, $newHash);
 
         // Send the confirmation emails now the changes are saved

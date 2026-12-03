@@ -171,7 +171,9 @@ $_lusterPreselect = is_int($_lusterPreselect) || (is_string($_lusterPreselect) &
 $_lusterChosen = (string) ($_lusterOld['fanlisting_id'] ?? '');
 $_lusterChosen = $_lusterChosen !== '' ? $_lusterChosen : $_lusterPreselect;
 
-$_lusterFlSelectHtml = '<select class="fl-select" id="kim-fanlisting" name="fanlisting_id" required>'
+// Ready-made HTML claims its own id, unique on the page (FormIds).
+$_lusterFlSelectId = \Luster\Support\FormIds::claim('kim-fanlisting');
+$_lusterFlSelectHtml = '<select class="fl-select" id="' . htmlspecialchars($_lusterFlSelectId, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '" name="fanlisting_id" required>'
                      . '<option value="">&#8212; Select a Listing &#8212;</option>';
 foreach ($_lusterFanlistings as $_lusterFl) {
     $_lusterFlId       = htmlspecialchars((string) $_lusterFl->id, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
@@ -192,7 +194,7 @@ $_lusterF = $_lusterApp->getFormFieldBuilder()->build([
     ['type' => 'text',     'name' => 'name',             'id' => 'kim-name',             'label' => 'Name',                     'required' => true,  'value' => (string) ($_lusterOld['name']  ?? ''), 'attrs' => ['maxlength' => '100', 'autocomplete' => 'name']],
     ['type' => 'url',      'name' => 'url',              'id' => 'kim-url',              'label' => 'Website URL (optional)',  'required' => false, 'value' => (string) ($_lusterOld['url']   ?? ''), 'attrs' => ['maxlength' => '500', 'placeholder' => 'https://', 'autocomplete' => 'url']],
     ['type' => 'email',    'name' => 'email',            'id' => 'kim-email',            'label' => 'Email',                    'required' => true,  'value' => (string) ($_lusterOld['email'] ?? ''), 'attrs' => ['maxlength' => '255', 'autocomplete' => 'email']],
-    ['type' => 'select',   'name' => 'fanlisting_id',   'id' => 'kim-fanlisting',       'label' => 'Fanlisting Interested In', 'required' => true,  'raw_input' => $_lusterFlSelectHtml],
+    ['type' => 'select',   'name' => 'fanlisting_id',   'id' => $_lusterFlSelectId,       'label' => 'Fanlisting Interested In', 'required' => true,  'raw_input' => $_lusterFlSelectHtml],
     ['type' => 'password', 'name' => 'password',         'id' => 'kim-password',         'label' => 'Password (optional)',       'required' => false, 'attrs' => ['maxlength' => '255', 'autocomplete' => 'new-password'], 'hint' => 'Leave blank to auto-generate. Minimum 12 characters if choosing your own.'],
     ['type' => 'password', 'name' => 'password_confirm', 'id' => 'kim-password-confirm', 'label' => 'Confirm Password',         'required' => false, 'attrs' => ['maxlength' => '255', 'autocomplete' => 'new-password']],
     ['type' => 'text',     'name' => 'captcha_answer',   'id' => 'kim-captcha',          'label' => 'Captcha: ' . $_lusterCaptchaQ, 'required' => true, 'attrs' => ['maxlength' => '100', 'autocomplete' => 'off']],

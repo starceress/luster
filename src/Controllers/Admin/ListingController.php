@@ -3290,14 +3290,15 @@ final class ListingController extends AdminController
     private function renderJoinFormPreview(string $tpl, string $listingTitle, string $listingUrl, string $listingSubject, bool $countryFieldEnabled, array $fields): string
     {
         [$captchaQuestion, $guardFields] = $this->previewForm('join');
-        $countrySelect   = Countries::buildSelect('');
+        $countryId       = \Luster\Support\FormIds::claim('country');
+        $countrySelect   = Countries::buildSelect('', $countryId);
         $fb = $this->app->getFormFieldBuilder();
 
         $descriptors = [
             ['type' => 'text',     'name' => 'name',             'id' => 'join-name',             'label' => 'Name',             'required' => true,  'value' => '', 'attrs' => ['maxlength' => '100', 'autocomplete' => 'name']],
             ['type' => 'email',    'name' => 'email',            'id' => 'join-email',            'label' => 'Email',            'required' => true,  'value' => '', 'attrs' => ['maxlength' => '255', 'autocomplete' => 'email']],
             ['type' => 'url',      'name' => 'url',              'id' => 'join-url',              'label' => 'Website URL',      'required' => false, 'value' => '', 'attrs' => ['maxlength' => '500', 'placeholder' => 'https://', 'autocomplete' => 'url'], 'hint' => 'Optional'],
-            ['type' => 'text',     'name' => 'country',          'id' => '',                      'label' => 'Country',          'required' => $countryFieldEnabled, 'raw_input' => $countrySelect],
+            ['type' => 'text',     'name' => 'country',          'id' => $countryId,              'label' => 'Country',          'required' => $countryFieldEnabled, 'raw_input' => $countrySelect],
             ...$fb->descriptorsFromAdditionalFields($fields, []),
             ['type' => 'password', 'name' => 'password',         'id' => 'join-password',         'label' => 'Password',         'required' => false, 'attrs' => ['maxlength' => '255', 'autocomplete' => 'new-password'], 'hint' => 'Minimum 12 characters. If left blank, one will be generated for you.'],
             ['type' => 'password', 'name' => 'password_confirm', 'id' => 'join-password-confirm', 'label' => 'Confirm Password', 'required' => false, 'attrs' => ['maxlength' => '255', 'autocomplete' => 'new-password']],
@@ -4423,7 +4424,8 @@ final class ListingController extends AdminController
         [$captchaQuestion, $guardFields] = $this->previewForm('contact_listing');
         $fb = $this->app->getFormFieldBuilder();
 
-        $subjectHtml = '<select id="contact-subject" name="subject" required>'
+        $subjectId = \Luster\Support\FormIds::claim('contact-subject');
+        $subjectHtml = '<select id="' . htmlspecialchars($subjectId, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '" name="subject" required>'
                      . '<option value="" disabled selected>Choose &mdash;</option>'
                      . '<option value="Comments">Comments</option>'
                      . '<option value="Questions/Concerns">Questions/Concerns</option>'
@@ -4434,7 +4436,7 @@ final class ListingController extends AdminController
             ['type' => 'text',     'name' => 'name',           'id' => 'contact-name',    'label' => 'Name',        'required' => true,  'value' => '', 'attrs' => ['maxlength' => '100', 'autocomplete' => 'name']],
             ['type' => 'email',    'name' => 'email',          'id' => 'contact-email',   'label' => 'Email',       'required' => true,  'value' => '', 'attrs' => ['maxlength' => '255', 'autocomplete' => 'email']],
             ['type' => 'url',      'name' => 'url',            'id' => 'contact-url',     'label' => 'Website URL', 'required' => false, 'value' => '', 'attrs' => ['maxlength' => '255', 'autocomplete' => 'url']],
-            ['type' => 'select',   'name' => 'subject',        'id' => 'contact-subject', 'label' => 'Subject',     'required' => true,  'raw_input' => $subjectHtml],
+            ['type' => 'select',   'name' => 'subject',        'id' => $subjectId, 'label' => 'Subject',     'required' => true,  'raw_input' => $subjectHtml],
             ['type' => 'textarea', 'name' => 'message',        'id' => 'contact-message', 'label' => 'Message',     'required' => true,  'value' => '', 'attrs' => ['maxlength' => '5000', 'rows' => '6']],
             ['type' => 'text',     'name' => 'captcha_answer', 'id' => 'contact-captcha', 'label' => 'Captcha: ' . $captchaQuestion, 'required' => true, 'attrs' => ['maxlength' => '100', 'autocomplete' => 'off']],
         ];
