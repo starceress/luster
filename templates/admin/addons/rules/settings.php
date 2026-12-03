@@ -58,8 +58,7 @@ $b = rtrim(View::e($base_url), '/');
               data-set-field="rules-settings-action" data-set-value="">Save Settings</button>
       <button type="submit" class="btn btn-quaternary"
               data-set-field="rules-settings-action" data-set-value="reset">Reset to Default</button>
-      <button type="submit" class="btn btn-ghost"
-              data-set-field="rules-settings-action" data-set-value="clear">Clear</button>
+      <button type="reset" class="btn btn-ghost">Clear</button>
     </div>
   </div>
 </form>

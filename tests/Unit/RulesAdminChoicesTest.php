@@ -411,4 +411,65 @@ final class RulesAdminChoicesTest extends TestCase
         // Listings 4 (off), 5 (custom, no text), 9 and 10 (no row) use the global rules.
         self::assertStringContainsString('the 4 listings set to use it show no rules until it does', $this->flash('success'));
     }
+
+    // -----------------------------------------------------------------------
+    // Join Rules Settings: Save, Reset to Default, and Clear (admin design audit AD-08)
+    // -----------------------------------------------------------------------
+
+    public function testSettingsSaveKeepsTheNumberWithinItsLimits(): void
+    {
+        $this->controller()->settingsSave(self::post(['settings_action' => '', 'rules_per_page' => '25']), []);
+        self::assertSame('25', $this->setting('rules_index_per_page'));
+        self::assertSame('Settings saved.', $this->flash('success'));
+
+        $this->controller()->settingsSave(self::post(['settings_action' => '', 'rules_per_page' => '500']), []);
+        self::assertSame('100', $this->setting('rules_index_per_page'));
+    }
+
+    public function testResetToDefaultSavesTen(): void
+    {
+        $this->set('rules_index_per_page', '25');
+
+        $this->controller()->settingsSave(self::post(['settings_action' => 'reset', 'rules_per_page' => '40']), []);
+
+        self::assertSame('10', $this->setting('rules_index_per_page'));
+        self::assertStringContainsString('reset to default', $this->flash('success'));
+    }
+
+    /**
+     * Clear used to save an empty setting straight away, while Clear on KIM Settings only
+     * undoes unsaved typing. Now it's a reset button like KIM's: nothing is sent. A page
+     * opened before the update can still send "clear"; that saves what its form shows.
+     */
+    public function testClearNoLongerSavesAnything(): void
+    {
+        $page = (string) file_get_contents(dirname(__DIR__, 2) . '/templates/admin/addons/rules/settings.php');
+        self::assertStringContainsString('<button type="reset" class="btn btn-ghost">Clear</button>', $page);
+        self::assertStringNotContainsString('data-set-value="clear"', $page);
+
+        $this->set('rules_index_per_page', '25');
+        $this->controller()->settingsSave(self::post(['settings_action' => 'clear', 'rules_per_page' => '30']), []);
+
+        self::assertSame('30', $this->setting('rules_index_per_page'), 'saved as shown, not blanked');
+        self::assertSame('Settings saved.', $this->flash('success'));
+    }
+
+    /**
+     * Review round 1: an empty value the old Clear saved means "the default" on both pages.
+     * The Settings page used to show 5 for it (0, clamped), so saving it unchanged stored 5.
+     */
+    public function testAnEmptySavedValueShowsAndSavesTheDefaultTen(): void
+    {
+        $this->set('rules_index_per_page', '');
+        // The admin layout includes its parts through LUSTER_BASE.
+        defined('LUSTER_BASE') || define('LUSTER_BASE', dirname(__DIR__, 2));
+
+        $response = $this->controller()->settingsForm(new Request([], [], ['REQUEST_METHOD' => 'GET', 'REMOTE_ADDR' => '127.0.0.1']), []);
+        self::assertSame(200, $response->getStatus());
+        self::assertMatchesRegularExpression('/name="rules_per_page"[^>]*value="10"|value="10"[^>]*name="rules_per_page"/s', $response->getBody());
+
+        // Saving the page as shown keeps the default.
+        $this->controller()->settingsSave(self::post(['settings_action' => '', 'rules_per_page' => '10']), []);
+        self::assertSame('10', $this->setting('rules_index_per_page'));
+    }
 }

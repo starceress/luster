@@ -87,8 +87,7 @@ final class RulesAdminController extends AdminController
         }
 
         $siteRepo    = new SiteSettingsRepo($this->app->getDatabase());
-        $storedPer   = (string) ($siteRepo->get('rules_index_per_page') ?? '');
-        $perPage     = $storedPer !== '' ? max(5, min(100, (int) $storedPer)) : 10;
+        $perPage     = self::perPageFrom($siteRepo);
         $page     = max(1, (int) $request->query('page', 1));
 
         $repo     = new RulesRepo($this->app->getDatabase());
@@ -664,7 +663,7 @@ final class RulesAdminController extends AdminController
         $session->remove('lstr_flash_error');
 
         $siteRepo = new SiteSettingsRepo($this->app->getDatabase());
-        $perPage  = max(5, min(100, (int) ($siteRepo->get('rules_index_per_page') ?? 10)));
+        $perPage  = self::perPageFrom($siteRepo);
 
         return $this->adminLayout('admin/addons/rules/settings.php', 'Join Rules Settings', 'rules', [
             'rules_per_page' => $perPage,
@@ -676,7 +675,24 @@ final class RulesAdminController extends AdminController
         ]);
     }
 
-    /** Saves rules display settings. Accepts a "reset" or "clear" action to restore defaults. */
+    /**
+     * How many listings a page of the Join Rules index shows: the saved number kept within
+     * 5-100, or the default 10 when nothing is saved. An empty saved value (the old Clear
+     * button stored one) is "nothing saved" too, so the index and the Settings page agree.
+     */
+    private static function perPageFrom(SiteSettingsRepo $siteRepo): int
+    {
+        $stored = trim((string) ($siteRepo->get('rules_index_per_page') ?? ''));
+
+        return $stored !== '' ? max(5, min(100, (int) $stored)) : 10;
+    }
+
+    /**
+     * Saves rules display settings, or the "reset" action puts them back to the default.
+     * The page's Clear button only undoes unsaved typing in the browser (a reset button,
+     * like KIM Settings'), so it never reaches here; an older page that still sends
+     * "clear" just saves what its form shows.
+     */
     public function settingsSave(Request $request, array $params): Response
     {
         $siteRepo = new SiteSettingsRepo($this->app->getDatabase());
@@ -685,9 +701,6 @@ final class RulesAdminController extends AdminController
         if ($action === 'reset') {
             $siteRepo->set('rules_index_per_page', '10');
             $this->app->getSession()->set('lstr_flash_success', 'Settings reset to default (10 entries per page).');
-        } elseif ($action === 'clear') {
-            $siteRepo->set('rules_index_per_page', '');
-            $this->app->getSession()->set('lstr_flash_success', 'Settings cleared (will use default of 10 entries per page).');
         } else {
             $perPage = max(5, min(100, (int) $request->post('rules_per_page', 10)));
             $siteRepo->set('rules_index_per_page', (string) $perPage);
