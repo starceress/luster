@@ -153,14 +153,131 @@ final class AffiliatePictureDeleteTest extends TestCase
     {
         // A real upload can't be made from a test (move_uploaded_file()), so this
         // checks the replace path goes through the same helper the tests above cover.
+        // The old file only goes once the row is saved with the new one; a save that
+        // fails takes the new file away again instead.
         $source = (string) file_get_contents(dirname(__DIR__, 2) . '/src/Controllers/Admin/AffiliateController.php');
         self::assertMatchesRegularExpression(
-            '/move_uploaded_file\(\$pendingMove\[\'tmp\'\], \$dir \. \$pendingMove\[\'filename\'\]\).*?\$this->deleteImageFileUnlessShared\(\$image, \$id\);\s+\$image = \$pendingMove\[\'filename\'\];/s',
+            '/move_uploaded_file\(\$pendingMove\[\'tmp\'\], \$dir \. \$pendingMove\[\'filename\'\]\).*?'
+            . '\$image = \$pendingMove\[\'filename\'\];.*?'
+            . '\$affiliateRepo->update\(\$id,.*?'
+            . 'catch \(\\\\Throwable \$e\) \{.*?\$this->deleteImageFileUnlessShared\(\$pendingMove\[\'filename\'\], \$id\);.*?throw \$e;.*?'
+            . 'if \(\$oldImage !== \'\' && \$oldImage !== \$image\) \{\s+\$this->deleteImageFileUnlessShared\(\$oldImage, \$id\);/s',
             $source
         );
         // The helper's is the only delete in the controller, so none skips the check.
         self::assertSame(1, preg_match_all('/\bunlink\(/', $source));
         self::assertMatchesRegularExpression('/function deleteImageFileUnlessShared\(.*?imageUsedByAnother.*?unlink\(\$path\);\s+\}/s', $source);
+    }
+
+    // --- Edit form's new picture, which replaces the old one
+    //
+    // PHP only lets real form uploads through is_uploaded_file() and
+    // move_uploaded_file(), so these run in a process of their own with stand-ins
+    // for both in the controller's namespace.
+
+    private static function standInUploads(): void
+    {
+        if (!function_exists('Luster\Controllers\Admin\move_uploaded_file')) {
+            eval(<<<'PHP'
+                namespace Luster\Controllers\Admin;
+                function is_uploaded_file(string $f): bool { return is_file($f); }
+                function move_uploaded_file(string $from, string $to): bool { return copy($from, $to); }
+                PHP);
+        }
+    }
+
+    private function editWithNewPicture(int $id, string $name, string $url): void
+    {
+        // A real 1x1 PNG, because its type and size are both checked.
+        $file = $this->root . '/upload.png';
+        file_put_contents($file, base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='));
+
+        $request = new Request([], ['_csrf' => $this->app->getCSRF()->token(), 'name' => $name, 'url' => $url, 'sort_order' => '1'], [
+            'REQUEST_METHOD' => 'POST', 'REMOTE_ADDR' => '127.0.0.1',
+        ], ['image' => ['name' => 'button.png', 'type' => 'image/png', 'tmp_name' => $file, 'error' => UPLOAD_ERR_OK, 'size' => (int) filesize($file)]], []);
+
+        $this->controller()->editAffiliate($request, ['id' => (string) $id]);
+    }
+
+    /** The picture files in the affiliates folder, without the guard's .htaccess. @return list<string> */
+    private function pictureFiles(): array
+    {
+        $files = array_map('basename', glob($this->folder . '*') ?: []);
+        sort($files);
+
+        return $files;
+    }
+
+    /** @runInSeparateProcess */
+    public function testANewPictureReplacesTheOldFileOnceSaved(): void
+    {
+        self::standInUploads();
+
+        $this->editWithNewPicture(4, 'Moon', 'https://moon.test/');
+
+        $saved = (string) $this->image(4);
+        self::assertMatchesRegularExpression('/^af_[0-9a-f]{16}\.png$/', $saved);
+        self::assertFileExists($this->folder . $saved);
+        self::assertFileDoesNotExist($this->folder . 'af_own.png', 'the old picture goes once the row has the new one');
+        self::assertFileExists($this->folder . '.htaccess', 'the folder has the shared guard');
+    }
+
+    /** @runInSeparateProcess */
+    public function testANewPictureKeepsAnOldFileTheOthersStillUse(): void
+    {
+        self::standInUploads();
+
+        $this->editWithNewPicture(2, 'Sun', 'https://sun.test/');
+
+        self::assertNotSame('af_shared.png', $this->image(2));
+        self::assertSame('af_shared.png', $this->image(1));
+        self::assertFileExists($this->folder . 'af_shared.png');
+    }
+
+    /** @runInSeparateProcess */
+    public function testANewPictureThatCantBeSavedKeepsTheOldOneAndDropsTheNewFile(): void
+    {
+        self::standInUploads();
+        $before = $this->pictureFiles();
+        $this->pdo->failOn = '/^\s*UPDATE lstr_affiliates/';
+
+        try {
+            $this->editWithNewPicture(4, 'Moon', 'https://moon.test/');
+            self::fail('The failed save should reach the error handler');
+        } catch (\PDOException) {
+        }
+
+        self::assertSame('af_own.png', $this->image(4));
+        self::assertFileExists($this->folder . 'af_own.png');
+        self::assertSame($before, $this->pictureFiles(), 'the new file was taken away again');
+    }
+
+    public function testARemoveThatCantBeSavedKeepsTheFile(): void
+    {
+        $this->pdo->failOn = '/UPDATE lstr_affiliates SET image/';
+
+        $response = $this->controller()->deleteImage($this->post(), ['id' => '4']);
+
+        self::assertStringContainsString('"ok":false', (string) $response->getBody());
+        self::assertSame('af_own.png', $this->image(4), 'The row still has it');
+        self::assertFileExists($this->folder . 'af_own.png', 'So the file stays');
+    }
+
+    public function testTheEditFormsRemoveThatCantBeSavedKeepsTheFile(): void
+    {
+        $this->pdo->failOn = '/^\s*UPDATE lstr_affiliates/';
+
+        try {
+            $this->controller()->editAffiliate(
+                $this->post(['name' => 'Moon', 'url' => 'https://moon.test/', 'delete_image' => '1', 'sort_order' => '1']),
+                ['id' => '4']
+            );
+            self::fail('The failed save should reach the error handler');
+        } catch (\PDOException) {
+        }
+
+        self::assertSame('af_own.png', $this->image(4));
+        self::assertFileExists($this->folder . 'af_own.png');
     }
 
     public function testWhenLusterCantCheckTheFileStays(): void

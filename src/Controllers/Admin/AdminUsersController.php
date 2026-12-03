@@ -155,8 +155,11 @@ final class AdminUsersController extends AdminController
      *
      * Always updates username, email, and display name. If the new_password field is
      * non-empty, validates it (min 12 chars, confirmed) and re-hashes with Argon2id,
-     * then rotates the CSRF token as a privilege-change signal. If the edited account
-     * belongs to the currently logged-in admin, the session identity is updated in-place.
+     * then rotates the CSRF token as a privilege-change signal. A new password or email
+     * cancels the account's open reset links, and a new password signs out its
+     * remembered devices, all in the same save (AdminUserRepo::saveAccount()). If the
+     * edited account belongs to the currently logged-in admin, the session identity is
+     * updated in-place.
      */
     public function edit(Request $request, array $params): Response
     {
@@ -176,7 +179,12 @@ final class AdminUsersController extends AdminController
         $password  = (string) $request->post('new_password',         '');
         $confirm   = (string) $request->post('new_password_confirm', '');
 
-        $v = new Validator(['username' => $username, 'email' => $email, 'display_name' => $displayName]);
+        $v = new Validator([
+            'username'     => $username,
+            'email'        => $email,
+            'display_name' => $displayName,
+            'new_password' => $password,
+        ]);
         $v->field('username')->required()->maxLength(50);
         $v->field('email')->required()->email()->maxLength(255);
         $v->field('display_name')->required()->maxLength(100);
@@ -196,15 +204,30 @@ final class AdminUsersController extends AdminController
             return Response::redirect($baseUrl . '/admin/admin-users/' . $id . '/edit');
         }
 
-        try {
-            $repo->updateProfile($id, $username, $email, $displayName ?: null);
-        } catch (\PDOException) {
+        $takenByUsername = $repo->findByUsername($username);
+        $takenByEmail    = $repo->findByEmail($email);
+        if (($takenByUsername !== null && $takenByUsername->id !== $id)
+            || ($takenByEmail !== null && $takenByEmail->id !== $id)) {
             $session->set('lstr_flash_error', 'That username or email address is already in use.');
             return Response::redirect($baseUrl . '/admin/admin-users/' . $id . '/edit');
         }
 
+        // A new password or email cancels the account's open reset links, and a new
+        // password signs out its remembered devices (see AdminUserRepo::saveAccount()).
+        try {
+            $repo->saveAccount(
+                $id,
+                $username,
+                $email,
+                $displayName ?: null,
+                $password !== '' ? password_hash($password, PASSWORD_ARGON2ID) : null,
+            );
+        } catch (\PDOException) {
+            $session->set('lstr_flash_error', "The account couldn't be saved, so nothing was changed. Please try again.");
+            return Response::redirect($baseUrl . '/admin/admin-users/' . $id . '/edit');
+        }
+
         if ($password !== '') {
-            $repo->updatePassword($id, password_hash($password, PASSWORD_ARGON2ID));
             // Rotate CSRF token — password changed, treat as privilege change
             $this->app->getCSRF()->regenerate();
         }
@@ -223,7 +246,8 @@ final class AdminUsersController extends AdminController
             $request->ip(),
         );
 
-        $session->set('lstr_flash_success', "Account \"{$username}\" updated.");
+        $session->set('lstr_flash_success', "Account \"{$username}\" updated."
+            . ($password !== '' ? ' Its remembered devices will need to sign in again.' : ''));
         return Response::redirect($baseUrl . '/admin/settings#panel-accounts');
     }
 

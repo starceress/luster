@@ -70,11 +70,28 @@ RemoveType  .php .php3 .php4 .php5 .php7 .php8 .phtml .pht
 HTACCESS;
 
     /**
+     * The .htaccess the affiliate upload forms used to write when they made
+     * uploads/affiliates/ themselves. Apache applies its two sections in order and
+     * the second ("deny everything") wins, so every picture in the folder answered
+     * 403. ensure() swaps exactly this file for the guard; any other file stays.
+     */
+    private const BROKEN_AFFILIATE_RULES = "<FilesMatch \"\\.(?i:jpg|jpeg|png|gif|webp)$\">\n"
+        . "    Require all granted\n"
+        . "</FilesMatch>\n"
+        . "<FilesMatch \".\">\n"
+        . "    Require all denied\n"
+        . "</FilesMatch>\n";
+
+    /**
      * Creates $absoluteDir if it doesn't exist and writes the guard .htaccess
      * if one isn't already there, then returns $absoluteDir unchanged. Never
      * overwrites an existing .htaccess — if some other, weaker guard already
      * exists there, replace it manually; this only ever fills a gap, never
      * clobbers a file (including one an admin may have hand-customized).
+     *
+     * The one exception is the broken affiliate rules above (BROKEN_AFFILIATE_RULES),
+     * word for word: that file only ever blocked pictures, so it's replaced with
+     * the guard.
      */
     public static function ensure(string $absoluteDir): string
     {
@@ -85,12 +102,23 @@ HTACCESS;
         }
 
         $htaccess = $absoluteDir . '/.htaccess';
-        if (!is_file($htaccess)) {
+        if (!is_file($htaccess) || self::isBrokenAffiliateRules($htaccess)) {
             if (file_put_contents($htaccess, self::HTACCESS_CONTENT) === false) {
                 throw new \RuntimeException("Failed to write .htaccess in {$absoluteDir}");
             }
         }
 
         return $absoluteDir;
+    }
+
+    /**
+     * True when $htaccess holds exactly the broken affiliate rules. Line endings
+     * don't count, since an FTP upload can change them.
+     */
+    private static function isBrokenAffiliateRules(string $htaccess): bool
+    {
+        $contents = file_get_contents($htaccess);
+
+        return $contents !== false && str_replace("\r\n", "\n", $contents) === self::BROKEN_AFFILIATE_RULES;
     }
 }

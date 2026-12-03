@@ -21,6 +21,7 @@ use Luster\Core\Captcha;
 use Luster\Core\RateLimit;
 use Luster\Core\Request;
 use Luster\Core\Response;
+use Luster\Core\UploadDirectoryGuard;
 use Luster\Core\Validator;
 use Luster\Repositories\AffiliateRepo;
 use Luster\Repositories\BlacklistRepo;
@@ -404,13 +405,17 @@ final class AffiliateApplyController
     private function handleImageUpload(Request $request, ?string &$imagePath): ?string
     {
         $file = $request->file('image') ?? [];
-        if (empty($file['tmp_name'])) {
-            return null;
-        }
 
+        // The error is read first. A picture PHP turned away for its size has no
+        // temporary file either, and was taken for "no picture chosen", so the
+        // application went in without it and nobody was told.
         $uploadError = $file['error'] ?? UPLOAD_ERR_NO_FILE;
         if ($uploadError === UPLOAD_ERR_NO_FILE) {
             return null;
+        }
+
+        if ($uploadError === UPLOAD_ERR_INI_SIZE || $uploadError === UPLOAD_ERR_FORM_SIZE) {
+            return 'That image is too big to upload. Please choose a smaller one.';
         }
 
         if ($uploadError !== UPLOAD_ERR_OK) {
@@ -438,14 +443,13 @@ final class AffiliateApplyController
             return 'The uploaded file is not a valid image.';
         }
 
-        $ext  = self::ALLOWED_MIME[$mime];
-        $dest = dirname(__DIR__, 3) . '/public/uploads/affiliates/';
+        $ext = self::ALLOWED_MIME[$mime];
 
-        if (!is_dir($dest)) {
-            mkdir($dest, 0755, true);
-            file_put_contents($dest . '.htaccess',
-                "<FilesMatch \"\\.(?i:jpg|jpeg|png|gif|webp)$\">\n    Require all granted\n</FilesMatch>\n<FilesMatch \".\">\n    Require all denied\n</FilesMatch>\n"
-            );
+        // The shared guard: pictures stay readable, scripts can't run.
+        try {
+            $dest = UploadDirectoryGuard::ensure(dirname(__DIR__, 3) . '/public/uploads/affiliates') . '/';
+        } catch (\RuntimeException) {
+            return 'Could not save the uploaded image.';
         }
 
         $filename = 'aapp_' . bin2hex(random_bytes(8)) . '.' . $ext;

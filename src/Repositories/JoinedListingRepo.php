@@ -768,6 +768,18 @@ final class JoinedListingRepo
     }
 
     /**
+     * True when a joined listing other than $exceptId uses the picture file $image.
+     * An import can give several rows one file, so it's only deleted when this is false.
+     */
+    public function imageUsedByAnother(string $image, int $exceptId): bool
+    {
+        $stmt = $this->db->prepare('SELECT 1 FROM lstr_joined WHERE image = :image AND id <> :id LIMIT 1');
+        $stmt->execute(['image' => $image, 'id' => $exceptId]);
+
+        return $stmt->fetchColumn() !== false;
+    }
+
+    /**
      * Deletes a joined listing by primary key. Its import records go with it, so a
      * new joined listing given the same ID can't be taken for an imported one; a
      * delete that fails keeps them.

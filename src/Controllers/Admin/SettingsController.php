@@ -2244,8 +2244,10 @@ final class SettingsController extends AdminController
 
     /**
      * Saves the Admin Profile panel: username, email, display name, and optional
-     * password change (requires current-password confirmation). Reflects updated
-     * identity into the session immediately so the topbar updates.
+     * password change (requires current-password confirmation). A new password or
+     * email cancels open reset links, and a new password signs out remembered devices,
+     * in the same save (AdminUserRepo::saveAccount()). Reflects updated identity into
+     * the session immediately so the topbar updates.
      */
     public function updateProfile(Request $request, array $params): Response
     {
@@ -2311,16 +2313,25 @@ final class SettingsController extends AdminController
             return Response::redirect($baseUrl . '/admin/settings#panel-admin');
         }
 
-        $adminRepo->updateProfile($adminId, $username, $email, $displayName ?: null);
+        // A new password or email cancels open reset links, and a new password signs
+        // out remembered devices (see AdminUserRepo::saveAccount()).
+        try {
+            $adminRepo->saveAccount(
+                $adminId,
+                $username,
+                $email,
+                $displayName ?: null,
+                $newPassword !== '' ? password_hash($newPassword, PASSWORD_ARGON2ID) : null,
+            );
+        } catch (\PDOException) {
+            $session->set('lstr_flash_error', "Your profile couldn't be saved, so nothing was changed. Please try again.");
+            return Response::redirect($baseUrl . '/admin/settings#panel-admin');
+        }
 
         // Reflect changes in session so the topbar updates immediately
         $session->set('lstr_admin_username',     $username);
         $session->set('lstr_admin_email',        $email);
         $session->set('lstr_admin_display_name', $displayName);
-
-        if ($newPassword !== '') {
-            $adminRepo->updatePassword($adminId, password_hash($newPassword, PASSWORD_ARGON2ID));
-        }
 
         $activityRepo->log(
             $adminId,
@@ -2329,7 +2340,8 @@ final class SettingsController extends AdminController
             $request->ip(),
         );
 
-        $session->set('lstr_flash_success', 'Profile updated successfully.');
+        $session->set('lstr_flash_success', 'Profile updated successfully.'
+            . ($newPassword !== '' ? ' Your remembered devices will need to sign in again.' : ''));
         return Response::redirect($baseUrl . '/admin/settings');
     }
 

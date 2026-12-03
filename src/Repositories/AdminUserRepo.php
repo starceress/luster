@@ -168,6 +168,106 @@ final class AdminUserRepo
     }
 
     /**
+     * Saves an admin's account details from the Admin Profile panel or the Admin
+     * Accounts editor, and a new password when there is one, as one change.
+     *
+     * What the old details let in stops working with it:
+     *  - A new password or a new email address cancels any reset link that's
+     *    still open. A reset link is tied to the account, not to the address it
+     *    went to, so an old one could otherwise set a password over the new one.
+     *  - A new password signs out every remembered device, this one included, so
+     *    a remember-me cookie from before the change can't sign in again. A browser
+     *    that's signed in right now stays signed in until its session ends.
+     *
+     * Everything is saved, or nothing is. Leaving the email and password as they
+     * were cancels nothing.
+     *
+     * The reset links are held first, then the account row: the same order the reset
+     * page takes them in (AuthController::reset(), the link's row, then the account's),
+     * so neither waits on the other forever. A reset in progress holds its link's row
+     * until it's done, so this save waits for it and its password wins; a reset that
+     * comes after finds no link left to use. The email is compared with the account
+     * row read inside the transaction, while it's held: compared before, another save
+     * could change it in between, and a link sent to that new address would survive
+     * this one putting the old address back.
+     *
+     * $newPasswordHash must already be hashed with password_hash(..., PASSWORD_ARGON2ID),
+     * or be null to keep the current password.
+     *
+     * @throws \PDOException on a duplicate username or email, or when any part of
+     *                       the save fails; nothing is changed then.
+     */
+    public function saveAccount(
+        int $id,
+        string $username,
+        string $email,
+        ?string $displayName,
+        ?string $newPasswordHash = null,
+    ): void {
+        $passwordChanged = $newPasswordHash !== null;
+
+        $this->db->beginTransaction();
+        try {
+            // Held to the end of the transaction (a locking read on MySQL; SQLite, in
+            // the tests, has none): the account's reset links, then the account itself.
+            $lock = $this->db->forUpdate();
+            $links = $this->db->prepare('SELECT id FROM lstr_password_resets WHERE admin_user_id = :uid' . $lock);
+            $links->execute(['uid' => $id]);
+            $links->fetchAll();
+            $read = $this->db->prepare('SELECT email FROM lstr_admin_users WHERE id = :id' . $lock);
+            $read->execute(['id' => $id]);
+            $savedEmail   = $read->fetchColumn();
+            $emailChanged = $savedEmail === false || (string) $savedEmail !== $email;
+
+            if ($passwordChanged || $emailChanged) {
+                $this->db->prepare('DELETE FROM lstr_password_resets WHERE admin_user_id = :uid')
+                    ->execute(['uid' => $id]);
+            }
+
+            $this->updateProfile($id, $username, $email, $displayName);
+
+            if ($passwordChanged) {
+                $this->updatePassword($id, $newPasswordHash);
+                $this->db->prepare('DELETE FROM lstr_admin_remember_tokens WHERE admin_user_id = :uid')
+                    ->execute(['uid' => $id]);
+            }
+
+            $this->db->commit();
+        } catch (\Throwable $e) {
+            if ($this->db->pdo()->inTransaction()) {
+                $this->db->rollBack();
+            }
+            throw $e;
+        }
+    }
+
+    /**
+     * Sets the password a reset link asked for, only while that link is still there.
+     * Returns false, changing nothing, when it's gone.
+     *
+     * The reset page uses its link (AdminPasswordResetRepo::verifyAndConsume()) and
+     * saves the password in one transaction, which is what keeps a change made by
+     * saveAccount() at the same moment from being overwritten. This check, in the
+     * same statement as the save, is a second guard: an old link that's gone never
+     * sets a password.
+     *
+     * $passwordHash must already be hashed with password_hash(..., PASSWORD_ARGON2ID);
+     * $tokenHash is the SHA-256 of the link's token, as lstr_password_resets stores it.
+     */
+    public function resetPassword(int $id, string $passwordHash, string $tokenHash): bool
+    {
+        $stmt = $this->db->prepare(
+            'UPDATE lstr_admin_users SET password = :password
+             WHERE id = :id
+               AND EXISTS (SELECT 1 FROM lstr_password_resets
+                           WHERE token_hash = :token_hash AND admin_user_id = :uid)'
+        );
+        $stmt->execute(['password' => $passwordHash, 'id' => $id, 'token_hash' => $tokenHash, 'uid' => $id]);
+
+        return $stmt->rowCount() === 1;
+    }
+
+    /**
      * Replaces the stored password hash for an admin user.
      *
      * $passwordHash must already be hashed with password_hash(..., PASSWORD_ARGON2ID).

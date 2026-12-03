@@ -17,6 +17,7 @@ namespace Luster\Controllers\Admin;
 use Luster\Core\Mailer;
 use Luster\Core\Request;
 use Luster\Core\Response;
+use Luster\Core\UploadDirectoryGuard;
 use Luster\Core\Validator;
 use Luster\Repositories\ActivityRepo;
 use Luster\Repositories\AffiliateRepo;
@@ -300,14 +301,8 @@ final class AffiliateController extends AdminController
 
             // All validation passed — now commit the image to disk
             if ($pendingMove !== null) {
-                $dir = $this->uploadsDir();
-                if (!is_dir($dir)) {
-                    mkdir($dir, 0755, true);
-                    file_put_contents($dir . '.htaccess',
-                        "<FilesMatch \"\\.(?i:jpg|jpeg|png|gif|webp)$\">\n    Require all granted\n</FilesMatch>\n<FilesMatch \".\">\n    Require all denied\n</FilesMatch>\n"
-                    );
-                }
-                if (!move_uploaded_file($pendingMove['tmp'], $dir . $pendingMove['filename'])) {
+                $dir = $this->guardedUploadsDir();
+                if ($dir === null || !move_uploaded_file($pendingMove['tmp'], $dir . $pendingMove['filename'])) {
                     $session->set('lstr_flash_error', 'Could not save the uploaded image. Please try again.');
                     if ($routeFid > 0) {
                         return Response::redirect($baseUrl . '/admin/listings/' . $routeFid . '/edit?tab=affiliates');
@@ -460,38 +455,44 @@ final class AffiliateController extends AdminController
                 ], '', $editBreadcrumbs);
             }
 
-            // All validation passed — now commit image changes to disk
-            $dir = $this->uploadsDir();
+            // All validation passed. A new picture goes on disk first, then the row
+            // is saved, and only after that is the old picture let go of, so a save
+            // that fails never costs the affiliate the picture it has.
+            $oldImage = $image;
             if ($pendingMove !== null) {
-                if (!is_dir($dir)) {
-                    mkdir($dir, 0755, true);
-                    file_put_contents($dir . '.htaccess',
-                        "<FilesMatch \"\\.(?i:jpg|jpeg|png|gif|webp)$\">\n    Require all granted\n</FilesMatch>\n<FilesMatch \".\">\n    Require all denied\n</FilesMatch>\n"
-                    );
-                }
-                if (!move_uploaded_file($pendingMove['tmp'], $dir . $pendingMove['filename'])) {
+                $dir = $this->guardedUploadsDir();
+                if ($dir === null || !move_uploaded_file($pendingMove['tmp'], $dir . $pendingMove['filename'])) {
                     $session->set('lstr_flash_error', 'Could not save the uploaded image. Please try again.');
                     $editQs = $fromFl > 0 ? '?from_listing=' . $fromFl : '';
                     return Response::redirect($baseUrl . '/admin/affiliates/' . $id . '/edit' . $editQs);
                 }
-                // New file is on disk — now safe to delete the old one, unless
-                // another affiliate still uses it.
-                $this->deleteImageFileUnlessShared($image, $id);
                 $image = $pendingMove['filename'];
             } elseif ($deleteImage && $image !== '') {
-                $this->deleteImageFileUnlessShared($image, $id);
                 $image = '';
             }
 
-            $affiliateRepo->update($id, [
-                'name'       => $name,
-                'url'        => $url,
-                'email'      => $email !== '' ? $email : null,
-                'image'      => $image !== '' ? $image : null,
-                'sort_order' => $sortOrder,
-                'status'     => in_array($statusVal, ['pending', 'approved', 'rejected'], true) ? $statusVal : null,
-                'active'     => $activeVal !== null ? (int) $activeVal : null,
-            ]);
+            try {
+                $affiliateRepo->update($id, [
+                    'name'       => $name,
+                    'url'        => $url,
+                    'email'      => $email !== '' ? $email : null,
+                    'image'      => $image !== '' ? $image : null,
+                    'sort_order' => $sortOrder,
+                    'status'     => in_array($statusVal, ['pending', 'approved', 'rejected'], true) ? $statusVal : null,
+                    'active'     => $activeVal !== null ? (int) $activeVal : null,
+                ]);
+            } catch (\Throwable $e) {
+                // The new picture was never saved to the row, so it goes again.
+                if ($pendingMove !== null) {
+                    $this->deleteImageFileUnlessShared($pendingMove['filename'], $id);
+                }
+                throw $e;
+            }
+
+            // Saved: the old picture can go now, unless another affiliate still uses it.
+            if ($oldImage !== '' && $oldImage !== $image) {
+                $this->deleteImageFileUnlessShared($oldImage, $id);
+            }
 
             if ($fromFl > 0) {
                 (new ListingSettingsRepo($db))->touchLastUpdated($fromFl);
@@ -527,9 +528,9 @@ final class AffiliateController extends AdminController
     // -----------------------------------------------------------------------
 
     /**
-     * Immediately deletes the affiliate's image from disk (unless another affiliate
-     * still uses the file) and clears the DB reference. Returns JSON {ok:true} on
-     * success or {ok:false,error:...}.
+     * Immediately clears the affiliate's image in the DB, then deletes the file from
+     * disk (unless another affiliate still uses it). Returns JSON {ok:true} on
+     * success or {ok:false,error:...}; a failed DB change leaves the file alone.
      */
     public function deleteImage(Request $request, array $params): Response
     {
@@ -550,9 +551,15 @@ final class AffiliateController extends AdminController
             return Response::json(['ok' => false, 'error' => 'No image to delete.']);
         }
 
-        $this->deleteImageFileUnlessShared($filename, $id);
+        // The row lets go of the picture first. If that fails, the file stays, so
+        // the affiliate never points at a picture that's gone.
+        try {
+            $affiliateRepo->updateImage($id, null);
+        } catch (\Throwable) {
+            return Response::json(['ok' => false, 'error' => "The image couldn't be removed, so nothing was changed."]);
+        }
 
-        $affiliateRepo->updateImage($id, null);
+        $this->deleteImageFileUnlessShared($filename, $id);
 
         $activityRepo->log(
             (int) $session->get('lstr_admin_id'),
@@ -1107,6 +1114,19 @@ final class AffiliateController extends AdminController
     private function uploadsDir(): string
     {
         return $this->app->getBasePath() . '/public/uploads/affiliates/';
+    }
+
+    /**
+     * uploadsDir(), made if it isn't there yet, with the shared upload guard in it
+     * (pictures readable, scripts blocked), or null when it can't be made.
+     */
+    private function guardedUploadsDir(): ?string
+    {
+        try {
+            return UploadDirectoryGuard::ensure(rtrim($this->uploadsDir(), '/')) . '/';
+        } catch (\RuntimeException) {
+            return null;
+        }
     }
 
     /**

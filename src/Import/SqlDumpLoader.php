@@ -36,6 +36,17 @@ final class SqlDumpLoader
 
     private const ALLOWED_MIME = ['text/plain', 'text/x-sql', 'application/sql', 'application/x-sql'];
 
+    /**
+     * The start of a CREATE TABLE: the words before the table's name (group 1), then
+     * the name (group 2), with its quotes if it has them. The same pattern finds the
+     * table and puts the temp prefix on it (prefixTargetTable()), so the two can't
+     * disagree.
+     */
+    private const CREATE_HEADER = '/^(CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?)[`"]?([a-zA-Z0-9_]+)[`"]?/i';
+
+    /** The start of an INSERT [IGNORE] INTO or REPLACE INTO, the same way. */
+    private const INSERT_HEADER = '/^((?:INSERT\s+(?:IGNORE\s+)?|REPLACE\s+)INTO\s+)[`"]?([a-zA-Z0-9_]+)[`"]?/i';
+
     /** Rows the last load() couldn't put in. See refusedRows(). */
     private int $refusedRows = 0;
 
@@ -102,8 +113,8 @@ final class SqlDumpLoader
                 continue;
             }
 
-            if (preg_match('/^CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?[`"]?([a-zA-Z0-9_]+)[`"]?/i', $stmt, $m)) {
-                $origName = $m[1];
+            if (preg_match(self::CREATE_HEADER, $stmt, $m)) {
+                $origName = $m[2];
 
                 // Only allow CREATE TABLE name (...) — the column definition must
                 // start with an opening paren. Reject AS SELECT, LIKE, SELECT, and
@@ -112,7 +123,7 @@ final class SqlDumpLoader
                     throw new ImportFailure("Rejected unsafe CREATE TABLE for `{$origName}`: only CREATE TABLE name (...) is allowed.");
                 }
 
-                $prefixedSql = $this->rewriteTableName($stmt, $origName, $tempPrefix . $origName);
+                $prefixedSql = $this->prefixTargetTable($stmt, self::CREATE_HEADER, $tempPrefix);
                 try {
                     $pdo->exec($prefixedSql);
                     $createdTables[] = $origName;
@@ -127,8 +138,8 @@ final class SqlDumpLoader
             // REPLACE INTO is what mysqldump --replace writes for every row. In a table
             // this load just made it adds rows exactly as INSERT does, and it can only
             // ever touch these temp tables.
-            if (preg_match('/^(?:INSERT\s+(?:IGNORE\s+)?|REPLACE\s+)INTO\s+[`"]?([a-zA-Z0-9_]+)[`"]?/i', $stmt, $m)) {
-                $origName = $m[1];
+            if (preg_match(self::INSERT_HEADER, $stmt, $m)) {
+                $origName = $m[2];
                 // Every way out below without the rows going in adds them here.
                 $rows = self::rowsIn($stmt);
 
@@ -164,7 +175,7 @@ final class SqlDumpLoader
                     continue;
                 }
 
-                $prefixedSql = $this->rewriteTableName($stmt, $origName, $tempPrefix . $origName);
+                $prefixedSql = $this->prefixTargetTable($stmt, self::INSERT_HEADER, $tempPrefix);
                 try {
                     $added = $pdo->exec($prefixedSql);
                 } catch (\PDOException) {
@@ -551,27 +562,34 @@ final class SqlDumpLoader
     }
 
     /**
-     * Rewrites all occurrences of $original (bare or backtick-quoted) to $replacement
-     * in positions where a table name is expected (after TABLE [IF NOT EXISTS], INTO,
-     * FROM, JOIN, UPDATE). Column names that happen to share the table name are left alone.
+     * Puts the temp prefix on the one table a CREATE TABLE or INSERT is about, in the
+     * statement's header ($header is the pattern that found it), and leaves the rest
+     * of the statement exactly as the file has it.
+     *
+     * The whole statement used to be searched for the table's name, so a fan's
+     * answer that mentioned it (`members`, or "FROM members") came out with the
+     * prefix in it, and a column named like its table was renamed. The statements
+     * this runs name their table once, at the start, so that's the only place
+     * changed now. Nothing in the supported scripts' tables points at another table.
+     *
+     * @throws ImportFailure if the header can't be found, so the statement is never
+     *                       run against an unprefixed table.
      */
-    private function rewriteTableName(string $sql, string $original, string $replacement): string
+    private function prefixTargetTable(string $stmt, string $header, string $tempPrefix): string
     {
-        // Match backtick-quoted or bare table name after the keywords we care about.
-        $orig = preg_quote($original, '/');
-        $repl = '`' . $replacement . '`';
-
-        // Replace `original` anywhere it appears as a quoted identifier.
-        $sql = preg_replace('/`' . $orig . '`/', $repl, $sql);
-
-        // Replace unquoted occurrence right after TABLE [IF NOT EXISTS], INTO, FROM, JOIN, UPDATE
-        // followed by whitespace — avoids replacing column names.
-        $sql = preg_replace(
-            '/\b(TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?|INTO\s+|FROM\s+|JOIN\s+|UPDATE\s+)' . $orig . '\b/i',
-            '$1' . $repl,
-            $sql
+        $count    = 0;
+        $prefixed = preg_replace_callback(
+            $header,
+            static fn(array $m): string => $m[1] . '`' . $tempPrefix . $m[2] . '`',
+            $stmt,
+            1,
+            $count,
         );
 
-        return $sql;
+        if ($prefixed === null || $count !== 1) {
+            throw new ImportFailure('Luster could not read a table name in the SQL file.');
+        }
+
+        return $prefixed;
     }
 }

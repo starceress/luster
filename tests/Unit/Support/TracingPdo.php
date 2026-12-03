@@ -98,6 +98,12 @@ final class TracingPdo extends PDO
      */
     public ?\Closure $beforeStatement = null;
 
+    /**
+     * Called once, just before the next beginTransaction() starts its transaction, to make
+     * something happen at that exact point (another request finishing first). Then cleared.
+     */
+    public ?\Closure $beforeBegin = null;
+
     public static function memory(): self
     {
         $pdo = new self('sqlite::memory:');
@@ -143,6 +149,11 @@ final class TracingPdo extends PDO
 
     public function beginTransaction(): bool
     {
+        if ($this->beforeBegin !== null) {
+            $hook = $this->beforeBegin;
+            $this->beforeBegin = null;
+            $hook();
+        }
         $this->statements[] = 'BEGIN';
         return $this->noTransactions ? true : parent::beginTransaction();
     }

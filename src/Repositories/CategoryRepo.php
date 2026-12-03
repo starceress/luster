@@ -228,12 +228,26 @@ final class CategoryRepo
      * explicit slug is passed in.
      *
      * To set a parent or change the slug, pass the optional parameters.
-     * Max depth is 1: parentId must itself have parent_id = NULL.
+     * Max depth is 1: parentId must itself have parent_id = NULL, can't be the
+     * category itself, and a category with subcategories of its own can't be put
+     * under another one (that would make a third level, which the pickers and
+     * buildIndentedList() don't show, so its subcategories would disappear).
      *
-     * @throws \InvalidArgumentException when parentId would exceed max depth
+     * @throws \InvalidArgumentException when parentId would exceed max depth; nothing
+     *                                   is changed then
      */
     public function update(int $id, string $name, string $source = 'custom', ?string $slug = null, ?int $parentId = null): void
     {
+        if ($parentId !== null && $parentId === $id) {
+            throw new \InvalidArgumentException("A category can't be its own parent.");
+        }
+
+        if ($parentId !== null && $this->hasChildren($id)) {
+            throw new \InvalidArgumentException(
+                "This category has subcategories of its own, so it can't go under another category. Move its subcategories out first."
+            );
+        }
+
         if ($parentId !== null && !$this->isValidParent($parentId)) {
             throw new \InvalidArgumentException('Parent category must be a top-level category (max depth 1).');
         }
@@ -612,6 +626,23 @@ final class CategoryRepo
         } catch (\Throwable) {
             // slug column may not exist pre-migration-55; return base as best-effort
             return $base;
+        }
+    }
+
+    /**
+     * True when another category has $id as its parent. Before the parent_id column
+     * exists (pre-migration) nothing can have one, so that's false.
+     */
+    private function hasChildren(int $id): bool
+    {
+        try {
+            $stmt = $this->db->prepare(
+                'SELECT 1 FROM lstr_categories WHERE parent_id = :id AND id <> :self LIMIT 1'
+            );
+            $stmt->execute(['id' => $id, 'self' => $id]);
+            return $stmt->fetch() !== false;
+        } catch (\PDOException) {
+            return false;  // column absent pre-migration; no children possible
         }
     }
 

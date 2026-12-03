@@ -445,8 +445,11 @@ final class AuthController
     // -----------------------------------------------------------------------
 
     /**
-     * Processes the new-password form: validates, hashes with Argon2id, invalidates
-     * all remember-me tokens for the account, and marks the reset token as used.
+     * Processes the new-password form: validates, hashes with Argon2id, then, in one
+     * transaction, marks the reset token as used, saves the password and invalidates
+     * all remember-me tokens for the account. An email or password
+     * change made at the same moment (AdminUserRepo::saveAccount()) can't be
+     * overwritten by it.
      */
     public function reset(Request $request, array $params): Response
     {
@@ -483,22 +486,54 @@ final class AuthController
             return Response::redirect($baseUrl . '/admin/reset/' . $rawToken);
         }
 
-        // Atomically claim the token right before applying the password
-        // change - closes the race where two concurrent requests with the
-        // same raw token both pass the findValidByToken() check above before
-        // either has consumed it.
-        $tokenRow = $resetRepo->verifyAndConsume($tokenHash);
-        if ($tokenRow === null) {
+        // Hashed before the link is used: hashing takes about a second, and it
+        // shouldn't happen while the link's row is held below.
+        $hash = password_hash($newPassword, PASSWORD_ARGON2ID);
+
+        // Using the link, saving the password and clearing the link happen in one
+        // transaction. Using it (verifyAndConsume(), an UPDATE) holds the link's row
+        // until the end, so an email or password change for the account at the same
+        // moment (AdminUserRepo::saveAccount(), which deletes the account's links
+        // first) either waits and then wins, or went first and leaves no link to
+        // use. That holds whatever isolation level the database runs with. Both take
+        // the link's row before the account's, so neither waits on the other forever.
+        // It also keeps two requests with the same link from both getting through.
+        $refused = static function () use ($session, $baseUrl): Response {
             $session->set('lstr_flash_error', 'This reset link has expired or already been used. Please request a new one.');
             return Response::redirect($baseUrl . '/admin/forgot');
+        };
+
+        $db->beginTransaction();
+        try {
+            $tokenRow = $resetRepo->verifyAndConsume($tokenHash);
+            if ($tokenRow === null) {
+                $db->rollBack();
+                return $refused();
+            }
+
+            // Only while the link is still there (always, inside this transaction;
+            // the check stays as a second guard).
+            $adminId = (int) $tokenRow['admin_user_id'];
+            if (!(new AdminUserRepo($db))->resetPassword($adminId, $hash, $tokenHash)) {
+                $db->rollBack();
+                return $refused();
+            }
+
+            // Invalidate any remember-me tokens for this user. The used link stays,
+            // marked used, until the next cleanup (deleteExpired()); deleting the
+            // account's links here would take them by another index than an email or
+            // password change does at the same moment, and the two would deadlock.
+            // An admin has only one link at a time (create() replaces the old one).
+            $db->prepare('DELETE FROM lstr_admin_remember_tokens WHERE admin_user_id = :uid')
+               ->execute(['uid' => $adminId]);
+
+            $db->commit();
+        } catch (\Throwable $e) {
+            if ($db->pdo()->inTransaction()) {
+                $db->rollBack();
+            }
+            throw $e;
         }
-
-        $hash = password_hash($newPassword, PASSWORD_ARGON2ID);
-        (new AdminUserRepo($db))->updatePassword((int) $tokenRow['admin_user_id'], $hash);
-
-        // Invalidate any remember-me tokens for this user
-        $db->prepare('DELETE FROM lstr_admin_remember_tokens WHERE admin_user_id = :uid')
-           ->execute(['uid' => (int) $tokenRow['admin_user_id']]);
 
         // Rotate CSRF token — password changed, treat as privilege change
         $this->app->getCSRF()->regenerate();

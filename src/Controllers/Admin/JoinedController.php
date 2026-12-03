@@ -401,13 +401,11 @@ final class JoinedController extends AdminController
             }
 
             // --- All valid: handle image, persist ---
+            // A new picture goes on disk first, then the row is saved, and only after
+            // that is the old picture let go of, so a save that fails never costs the
+            // listing the picture it has.
+            $oldImage = $joined->image;
             if ($deleteImage) {
-                if ($joined->image !== null && $joined->image !== '') {
-                    $oldPath = $this->ensureUploadDirectory() . '/' . $joined->image;
-                    if (is_file($oldPath)) {
-                        unlink($oldPath);
-                    }
-                }
                 $image = null;
             } elseif ($newFilename !== null) {
                 $uploadDir = $this->ensureUploadDirectory();
@@ -417,28 +415,34 @@ final class JoinedController extends AdminController
                     throw new \RuntimeException("Failed to move uploaded image to {$destPath}.");
                 }
 
-                if ($joined->image !== null && $joined->image !== '') {
-                    $oldPath = $uploadDir . '/' . $joined->image;
-                    if (is_file($oldPath)) {
-                        unlink($oldPath);
-                    }
-                }
-
                 $image = $newFilename;
             }
 
-            $repo->update($id, [
-                'name'            => $name,
-                'url'             => $url,
-                'image'           => $image,
-                'category'        => $category,
-                'date_joined'     => $dateJoined !== '' ? $dateJoined : null,
-                'active'          => $active,
-                'status'          => $status,
-                'categories_json' => $categoriesJson,
-                'description'     => $description !== '' ? $description : null,
-                'comments'        => $comments    !== '' ? $comments    : null,
-            ]);
+            try {
+                $repo->update($id, [
+                    'name'            => $name,
+                    'url'             => $url,
+                    'image'           => $image,
+                    'category'        => $category,
+                    'date_joined'     => $dateJoined !== '' ? $dateJoined : null,
+                    'active'          => $active,
+                    'status'          => $status,
+                    'categories_json' => $categoriesJson,
+                    'description'     => $description !== '' ? $description : null,
+                    'comments'        => $comments    !== '' ? $comments    : null,
+                ]);
+            } catch (\Throwable $e) {
+                // The new picture was never saved to the row, so it goes again.
+                if ($newFilename !== null) {
+                    $this->deleteImageFileUnlessShared($newFilename, $id);
+                }
+                throw $e;
+            }
+
+            // Saved: the old picture can go now, unless another joined listing uses it.
+            if ($oldImage !== null && $oldImage !== '' && $oldImage !== $image) {
+                $this->deleteImageFileUnlessShared($oldImage, $id);
+            }
             self::saveTypedCategories($categoryRepo, $categoryRows);
 
             $session->set('lstr_flash_success', 'Joined listing updated.');
@@ -470,8 +474,9 @@ final class JoinedController extends AdminController
     // -----------------------------------------------------------------------
 
     /**
-     * Immediately deletes the joined listing's image from disk and clears the
-     * DB reference. Returns JSON {ok:true} on success or {ok:false,error:...}.
+     * Immediately clears the joined listing's image in the DB, then deletes the file
+     * from disk (unless another joined listing still uses it). Returns JSON {ok:true}
+     * on success or {ok:false,error:...}; a failed DB change leaves the file alone.
      */
     public function deleteImage(Request $request, array $params): Response
     {
@@ -488,13 +493,15 @@ final class JoinedController extends AdminController
             return Response::json(['ok' => false, 'error' => 'No image to delete.']);
         }
 
-        $uploadDir = dirname(__DIR__, 3) . '/public/uploads/joined';
-        $path      = $uploadDir . '/' . $filename;
-        if (is_file($path)) {
-            unlink($path);
+        // The row lets go of the picture first. If that fails, the file stays, so
+        // the listing never points at a picture that's gone.
+        try {
+            $repo->updateImage($id, null);
+        } catch (\Throwable) {
+            return Response::json(['ok' => false, 'error' => "The image couldn't be removed, so nothing was changed."]);
         }
 
-        $repo->updateImage($id, null);
+        $this->deleteImageFileUnlessShared($filename, $id);
 
         $session = $this->app->getSession();
         (new ActivityRepo($this->app->getDatabase()))->log(
@@ -512,7 +519,8 @@ final class JoinedController extends AdminController
     // -----------------------------------------------------------------------
 
     /**
-     * Deletes a joined listing and removes its image file from disk if present.
+     * Deletes a joined listing, then removes its image file from disk if present and
+     * no other joined listing uses it. A delete that fails keeps the image.
      */
     public function delete(Request $request, array $params): Response
     {
@@ -525,18 +533,15 @@ final class JoinedController extends AdminController
             return Response::notFound('Joined listing not found.');
         }
 
-        // Remove image file if present
-        if ($joined->image !== null && $joined->image !== '') {
-            $uploadDir = dirname(__DIR__, 3) . '/public/uploads/joined';
-            $oldPath   = $uploadDir . '/' . $joined->image;
-            if (is_file($oldPath)) {
-                unlink($oldPath);
-            }
+        $session = $this->app->getSession();
+
+        if ($repo->delete($id) === false) {
+            $session->set('lstr_flash_error', "The joined listing couldn't be deleted, so nothing was changed.");
+            return Response::redirect($this->app->getBaseUrl() . '/admin/joined');
         }
 
-        $repo->delete($id);
+        $this->deleteImageFileUnlessShared($joined->image, $id);
 
-        $session = $this->app->getSession();
         $session->set('lstr_flash_success', 'Joined listing deleted.');
 
         return Response::redirect($this->app->getBaseUrl() . '/admin/joined');
@@ -643,7 +648,6 @@ final class JoinedController extends AdminController
             }
         } else {
             // delete
-            $uploadDir     = dirname(__DIR__, 3) . '/public/uploads/joined';
             $delStmt       = $db->prepare('DELETE FROM lstr_joined WHERE id = :id');
             $importRecords = ImportRecordRepo::for($db);
             foreach ($ids as $id) {
@@ -659,12 +663,7 @@ final class JoinedController extends AdminController
                 if ($deleted === false) {
                     continue;
                 }
-                if ($joined->image !== null && $joined->image !== '') {
-                    $oldPath = $uploadDir . '/' . $joined->image;
-                    if (is_file($oldPath)) {
-                        unlink($oldPath);
-                    }
-                }
+                $this->deleteImageFileUnlessShared($joined->image, (int) $id);
                 ++$count;
             }
         }
@@ -795,6 +794,34 @@ final class JoinedController extends AdminController
     private function ensureUploadDirectory(): string
     {
         return $this->ensureUploadSubdirectory('joined');
+    }
+
+    /**
+     * Deletes a joined listing's picture file once its row has let go of it, unless
+     * another joined listing still uses it (an import can give rows one shared
+     * file). When Luster can't check, the file stays too: an unused file is
+     * harmless, a missing one isn't. Only a plain file name in the joined folder
+     * is ever deleted.
+     */
+    private function deleteImageFileUnlessShared(?string $image, int $id): void
+    {
+        if ($image === null || $image === '' || $image !== basename($image) || str_starts_with($image, '.')) {
+            return;
+        }
+        $path = $this->app->getBasePath() . '/public/uploads/joined/' . $image;
+        if (!is_file($path)) {
+            return;
+        }
+
+        try {
+            if ((new JoinedListingRepo($this->app->getDatabase()))->imageUsedByAnother($image, $id)) {
+                return;
+            }
+        } catch (\Throwable) {
+            return;
+        }
+
+        unlink($path);
     }
 
     // -----------------------------------------------------------------------

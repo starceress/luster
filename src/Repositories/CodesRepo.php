@@ -637,6 +637,18 @@ final class CodesRepo
     }
 
     /**
+     * True when a code other than $exceptId uses the image file $filename. An
+     * import can give several codes one file, so it's only deleted when this is false.
+     */
+    public function filenameUsedByAnother(string $filename, int $exceptId): bool
+    {
+        $stmt = $this->db->prepare('SELECT 1 FROM lstr_codes WHERE filename = :filename AND id <> :id LIMIT 1');
+        $stmt->execute(['filename' => $filename, 'id' => $exceptId]);
+
+        return $stmt->fetchColumn() !== false;
+    }
+
+    /**
      * Bulk-updates sort_order for codes belonging to a listing.
      * Only codes that actually belong to $listingId are updated (ownership guard).
      *

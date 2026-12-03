@@ -48,6 +48,33 @@ final class CodesController extends AdminController
         return Response::redirect($baseUrl . '/admin/listings/' . $listingId . '/edit?tab=codes' . $editSuffix);
     }
 
+    /**
+     * Deletes a code's image file once its row is gone, unless another code still
+     * uses it (an import can give codes one shared file). When Luster can't check,
+     * the file stays too: an unused file is harmless, a missing one isn't. Only a
+     * plain file name in the codes folder is ever deleted.
+     */
+    private function deleteCodeFileUnlessShared(CodesRepo $codesRepo, string $filename, int $codeId): void
+    {
+        if ($filename === '' || $filename !== basename($filename) || str_starts_with($filename, '.')) {
+            return;
+        }
+        $path = $this->app->getBasePath() . '/public/uploads/codes/' . $filename;
+        if (!is_file($path)) {
+            return;
+        }
+
+        try {
+            if ($codesRepo->filenameUsedByAnother($filename, $codeId)) {
+                return;
+            }
+        } catch (\Throwable) {
+            return;
+        }
+
+        unlink($path);
+    }
+
     // -----------------------------------------------------------------------
     // POST /admin/listings/{fid}/codes/upload
     // -----------------------------------------------------------------------
@@ -893,15 +920,9 @@ final class CodesController extends AdminController
             return $this->afterActionRedirect($request, $baseUrl, $listingId);
         }
 
-        $uploadDir = realpath(__DIR__ . '/../../../public/uploads/codes');
-        if ($uploadDir !== false) {
-            $filePath = $uploadDir . DIRECTORY_SEPARATOR . $code->filename;
-            if (is_file($filePath)) {
-                unlink($filePath);
-            }
-        }
-
+        // The row goes first; a delete that fails keeps the image file.
         $codesRepo->delete($codeId);
+        $this->deleteCodeFileUnlessShared($codesRepo, $code->filename, $codeId);
 
         $activityRepo->log(
             (int) $session->get('lstr_admin_id'),
@@ -995,7 +1016,6 @@ final class CodesController extends AdminController
 
         $codesRepo    = new CodesRepo($db);
         $activityRepo = new ActivityRepo($db);
-        $uploadDir    = realpath(__DIR__ . '/../../../public/uploads/codes');
 
         if ($action === 'delete') {
             $deleted = 0;
@@ -1006,14 +1026,9 @@ final class CodesController extends AdminController
                     continue;
                 }
 
-                if ($uploadDir !== false) {
-                    $filePath = $uploadDir . DIRECTORY_SEPARATOR . $code->filename;
-                    if (is_file($filePath)) {
-                        unlink($filePath);
-                    }
-                }
-
+                // The row goes first; a delete that fails keeps the image file.
                 $codesRepo->delete($codeId);
+                $this->deleteCodeFileUnlessShared($codesRepo, $code->filename, $codeId);
                 $deleted++;
             }
 

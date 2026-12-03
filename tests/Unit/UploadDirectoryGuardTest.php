@@ -76,4 +76,59 @@ final class UploadDirectoryGuardTest extends TestCase
 
         self::assertFileExists($dir . '/.htaccess');
     }
+
+    /**
+     * Exactly what the affiliate upload forms used to write when they made the
+     * folder themselves, copied from their old code. Apache let the second
+     * section win, so every picture in the folder answered 403.
+     */
+    private const BROKEN_AFFILIATE_RULES =
+        "<FilesMatch \"\\.(?i:jpg|jpeg|png|gif|webp)$\">\n    Require all granted\n</FilesMatch>\n<FilesMatch \".\">\n    Require all denied\n</FilesMatch>\n";
+
+    /** @return array<string, array{string}> */
+    public static function brokenAffiliateRules(): array
+    {
+        return [
+            'as written'          => [self::BROKEN_AFFILIATE_RULES],
+            'with Windows lines'  => [str_replace("\n", "\r\n", self::BROKEN_AFFILIATE_RULES)],
+        ];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('brokenAffiliateRules')]
+    public function testReplacesTheBrokenAffiliateRulesWithTheGuard(string $broken): void
+    {
+        mkdir($this->base . '/sub', 0777, true);
+        file_put_contents($this->base . '/sub/.htaccess', $broken);
+
+        $dir = UploadDirectoryGuard::ensure($this->base . '/sub');
+
+        $repaired = str_replace("\r\n", "\n", (string) file_get_contents($dir . '/.htaccess'));
+        $topLevel = str_replace("\r\n", "\n", (string) file_get_contents(dirname(__DIR__, 2) . '/public/uploads/.htaccess'));
+        self::assertSame($topLevel, $repaired);
+        self::assertStringNotContainsString('<FilesMatch ".">', $repaired, 'nothing blocks every file any more');
+    }
+
+    public function testLeavesAFileThatOnlyLooksLikeTheBrokenRules(): void
+    {
+        mkdir($this->base . '/sub', 0777, true);
+        $edited = self::BROKEN_AFFILIATE_RULES . "# my own line\n";
+        file_put_contents($this->base . '/sub/.htaccess', $edited);
+
+        UploadDirectoryGuard::ensure($this->base . '/sub');
+
+        self::assertSame($edited, file_get_contents($this->base . '/sub/.htaccess'));
+    }
+
+    public function testNoUploadFormWritesItsOwnHtaccessAnyMore(): void
+    {
+        $controllers = [
+            'src/Controllers/Admin/AffiliateController.php',
+            'src/Controllers/Public/AffiliateApplyController.php',
+        ];
+        foreach ($controllers as $file) {
+            $source = (string) file_get_contents(dirname(__DIR__, 2) . '/' . $file);
+            self::assertStringNotContainsString('.htaccess', $source, $file);
+            self::assertStringContainsString('UploadDirectoryGuard::ensure(', $source, $file);
+        }
+    }
 }
