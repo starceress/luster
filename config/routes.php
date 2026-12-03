@@ -37,6 +37,7 @@ use Luster\Controllers\Admin\SysInfoController;
 use Luster\Controllers\Admin\AuthController;
 use Luster\Controllers\Admin\CategoryController;
 use Luster\Controllers\Admin\DashboardController;
+use Luster\Controllers\Admin\StatisticsController;
 use Luster\Controllers\Admin\ListingController;
 use Luster\Controllers\Admin\FieldController;
 use Luster\Controllers\Admin\JoinedController;
@@ -94,6 +95,7 @@ return [
 
         // --- Authentication
         $router->get('/admin',         DashboardController::class, 'index');
+        $router->get('/admin/statistics', StatisticsController::class, 'index');
         $router->get('/admin/login',   AuthController::class,      'loginForm');
         $router->post('/admin/login',  AuthController::class,      'login');
         $router->post('/admin/logout', AuthController::class,      'logout');

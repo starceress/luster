@@ -341,6 +341,9 @@ final class PagesCheck
             '/admin/listings?tab=current',
             '/admin/link-checker/all-ids?panel=joined',
             "/admin/link-checker/all-ids?panel=members&listing_id={$listing}",
+            "/admin/statistics?listing_id={$listing}",
+            '/admin/statistics?months=24',
+            "/admin/statistics?listing_id={$listing}&months=all",
         ];
 
         $oneListing = "/admin/members?listing_id={$listing}";

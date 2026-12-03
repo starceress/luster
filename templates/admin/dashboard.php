@@ -431,7 +431,7 @@ $growthDiff          = $growth_this_month - $growth_last_month;
 <!-- ──── AT A GLANCE ─────────────────────────────────────────────────── -->
   <?php if ($total_listings > 0 || $total_joined > 0 || $total_members > 0 || $total_affiliates > 0): ?>
   <div class="card dash-glance<?= $hasTodo ? '' : ' summary-span-full' ?>">
-    <div class="card-head"><?= View::icon('sparkles') ?> At a Glance</div>
+    <div class="card-head"><?= View::icon('sparkles') ?> At a Glance <a href="<?= $b ?>/admin/statistics" class="btn btn-preview btn-xs actions-row--right">More statistics</a></div>
 
     <div class="card-body">
       <div class="section-label">Listings</div>

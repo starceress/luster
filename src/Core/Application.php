@@ -247,22 +247,33 @@ final class Application
         $listingRepo = new ListingRepo($this->database, $this->config);
         $memberRepo  = new MemberRepo($this->database, $this->config);
 
-        foreach ($listingRepo->getAll() as $fl) {
-            if (!$memberRepo->hasTable($fl->dbprefix)) {
-                continue;
+        // These counts are only the sidebar's badges, like the ones below: a member table
+        // that can't be read (a column missing, say), or a registry that can't, counts
+        // nothing here instead of taking the whole page down with it. The page itself
+        // says what's wrong (Statistics names a table it couldn't read).
+        try {
+            foreach ($listingRepo->getAll() as $fl) {
+                try {
+                    if ($memberRepo->hasTable($fl->dbprefix)) {
+                        $pending += $memberRepo->countPending($fl->dbprefix);
+                    }
+                } catch (\Throwable) {}
             }
-            $pending += $memberRepo->countPending($fl->dbprefix);
-        }
+        } catch (\Throwable) {}
 
         $pendingKim = 0;
         if (in_array('Kim', $this->installedAddonKeys, true)) {
-            $kimRepo    = new \Luster\Addons\Kim\KimMemberRepo($this->database);
-            $pendingKim = array_sum($kimRepo->getPendingCounts());
+            try {
+                $kimRepo    = new \Luster\Addons\Kim\KimMemberRepo($this->database);
+                $pendingKim = array_sum($kimRepo->getPendingCounts());
+            } catch (\Throwable) {}
         }
 
         $pendingAdoptions = 0;
         if (in_array('Adoption', $this->installedAddonKeys, true)) {
-            $pendingAdoptions = (new \Luster\Addons\Adoption\AdoptionRepo($this->database))->countNew();
+            try {
+                $pendingAdoptions = (new \Luster\Addons\Adoption\AdoptionRepo($this->database))->countNew();
+            } catch (\Throwable) {}
         }
 
         // Wishlist Watcher: sure matches open now that the owner hasn't seen (0 while it's off).

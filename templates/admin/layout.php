@@ -112,6 +112,7 @@ $htmlClassAttr = $htmlClasses === [] ? '' : ' class="' . View::e(implode(' ', $h
 
     <div class="sidebar-section">
       <a href="<?= $b ?>/admin" class="nav-item<?= navActive('dashboard', $s) ?>"><span class="nav-icon"><?= View::icon('home') ?></span> Dashboard</a>
+      <a href="<?= $b ?>/admin/statistics" class="nav-item<?= navActive('statistics', $s) ?>"><span class="nav-icon"><?= View::icon('chart') ?></span> Statistics</a>
     </div>
 
     <div class="sidebar-section">
