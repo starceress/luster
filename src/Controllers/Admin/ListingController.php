@@ -481,14 +481,14 @@ final class ListingController extends AdminController
         if ($title === '') {
             $title = $subject;
         }
-        $url      = self::httpsify(trim((string) $request->post('url', '')));
+        $url      = trim((string) $request->post('url', ''));
         $email    = trim((string) $request->post('email', ''));
         $statusRaw = (string) $request->post('status', 'current');
         $allowedStatuses = ['current', 'upcoming', 'pending', 'closed', 'adopted_out'];
         $status = in_array($statusRaw, $allowedStatuses, true) ? $statusRaw : 'current';
         $isArchiving   = ListingLifecycleService::isLifecycleStatus($status);
         $adoptedToName = $status === 'adopted_out' ? trim((string) $request->post('adopted_to_name', '')) : null;
-        $adoptedToUrl  = $status === 'adopted_out' ? self::httpsify(trim((string) $request->post('adopted_to_url', ''))) : null;
+        $adoptedToUrl  = $status === 'adopted_out' ? trim((string) $request->post('adopted_to_url', '')) : null;
         $archiveNote   = $isArchiving ? trim((string) $request->post('archive_note', '')) : null;
         $archivedAtUnknown = $request->post('archived_at_unknown') === '1';
         [$archivedAtValue, $archivedAtError] = $isArchiving
@@ -1053,7 +1053,7 @@ final class ListingController extends AdminController
         // ---- POST: save ----
         if ($request->isPost()) {
             $title       = trim((string) $request->post('title', ''));
-            $url         = self::httpsify(trim((string) $request->post('url', '')));
+            $url         = trim((string) $request->post('url', ''));
             $email       = trim((string) $request->post('email', ''));
             $status      = (string) $request->post('status', 'current');
             $allowedStatuses = ['current', 'upcoming', 'pending', 'closed', 'adopted_out'];
@@ -1062,7 +1062,7 @@ final class ListingController extends AdminController
             }
             $isArchiving = ListingLifecycleService::isLifecycleStatus($status);
             $adoptedToName = $status === 'adopted_out' ? trim((string) $request->post('adopted_to_name', '')) : null;
-            $adoptedToUrl  = $status === 'adopted_out' ? self::httpsify(trim((string) $request->post('adopted_to_url', ''))) : null;
+            $adoptedToUrl  = $status === 'adopted_out' ? trim((string) $request->post('adopted_to_url', '')) : null;
             $archiveNote   = $isArchiving ? trim((string) $request->post('archive_note', '')) : null;
             $archivedAtInput   = $isArchiving ? trim((string) $request->post('archived_at', '')) : null;
             $archivedAtUnknown = $request->post('archived_at_unknown') === '1';
@@ -3029,8 +3029,6 @@ final class ListingController extends AdminController
             }
 
             if ($url !== '') {
-                $url = self::httpsify($url);
-
                 if (mb_strlen($url) > 500) {
                     $error = 'A previous owner URL is too long (500 characters max).';
                     break;

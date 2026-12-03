@@ -149,7 +149,7 @@ final class JoinedController extends AdminController
 
         if ($request->isPost()) {
             $name        = trim((string) $request->post('name', ''));
-            $url         = self::httpsify(trim((string) $request->post('url', '')));
+            $url         = trim((string) $request->post('url', ''));
             $dateJoined  = trim((string) $request->post('date_joined', ''));
             $active      = $request->post('active') === '1';
             $status      = trim((string) $request->post('status', 'approved'));
@@ -309,7 +309,7 @@ final class JoinedController extends AdminController
 
         if ($request->isPost()) {
             $name        = trim((string) $request->post('name', ''));
-            $url         = self::httpsify(trim((string) $request->post('url', '')));
+            $url         = trim((string) $request->post('url', ''));
             $dateJoined  = trim((string) $request->post('date_joined', ''));
             $active      = $request->post('active') === '1';
             $deleteImage = $request->post('delete_image') === '1';

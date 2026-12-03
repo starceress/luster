@@ -2049,10 +2049,10 @@ final class SettingsController extends AdminController
         $activityRepo = new ActivityRepo($this->app->getDatabase());
 
         $siteName    = trim((string) $request->post('site_name', ''));
-        $siteUrl     = self::httpsify(rtrim(trim((string) $request->post('site_url', '')), '/'));
+        $siteUrl     = rtrim(trim((string) $request->post('site_url', '')), '/');
         $timezone    = trim((string) $request->post('timezone', 'UTC'));
         $ownerEmail  = trim((string) $request->post('owner_email', ''));
-        $embedBaseUrl = self::httpsify(rtrim(trim((string) $request->post('embed_base_url', '')), '/'));
+        $embedBaseUrl = rtrim(trim((string) $request->post('embed_base_url', '')), '/');
 
         $v = new Validator([
             'site_name'      => $siteName,

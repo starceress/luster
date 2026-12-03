@@ -238,7 +238,7 @@ final class AffiliateController extends AdminController
             // comes from the route param; for global add it comes from the form field.
             $fanlistingId   = $contextFid > 0 ? $contextFid : (int) $request->post('fanlisting_id', 0);
             $name           = trim((string) $request->post('name', ''));
-            $url            = self::httpsify(trim((string) $request->post('url', '')));
+            $url            = trim((string) $request->post('url', ''));
             $email          = trim((string) $request->post('email', ''));
             $sortOrder      = (int) $request->post('sort_order', 0);
 
@@ -392,7 +392,7 @@ final class AffiliateController extends AdminController
 
         if ($request->isPost()) {
             $name      = trim((string) $request->post('name', ''));
-            $url       = self::httpsify(trim((string) $request->post('url', '')));
+            $url       = trim((string) $request->post('url', ''));
             $email     = trim((string) $request->post('email', ''));
             $sortOrder = (int) $request->post('sort_order', 0);
             $fromFl    = (int) $request->post('from_listing', 0);

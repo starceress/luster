@@ -44,9 +44,7 @@ final class ReciprocalUrl
     /**
      * What the Link Checker Settings box saves: blank while it still shows fallback(),
      * so it keeps following the Website Public URL if that changes, otherwise what
-     * was typed. Compared as posted, before the controller turns http:// into
-     * https://: an http:// Website Public URL (the installer allows one) would
-     * otherwise never match, and saving the page unchanged would freeze it.
+     * was typed, http:// or https:// as it was typed.
      */
     public static function toSave(mixed $posted, Config $config): string
     {

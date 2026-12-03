@@ -17,7 +17,6 @@ namespace Luster\Controllers\Admin;
 use Luster\Core\Application;
 use Luster\Core\Captcha;
 use Luster\Core\Response;
-use Luster\Core\UrlNormalizer;
 use Luster\Support\FormGuard;
 use Luster\Support\FormQuestions;
 
@@ -96,14 +95,6 @@ abstract class AdminController
         }
 
         return $crumb;
-    }
-
-    /**
-     * Prepends "http://" when the URL has no scheme — delegates to UrlNormalizer.
-     */
-    protected static function httpsify(string $url): string
-    {
-        return UrlNormalizer::httpsify($url);
     }
 
     /**

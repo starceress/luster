@@ -348,9 +348,7 @@ final class LinkCheckerController extends AdminController
             $updated['lc_per_page']     = $perPage;
             // The box shows the Website Public URL until something else is saved. Saving
             // it unchanged stores nothing, so it keeps following that URL if it changes.
-            // toSave() compares before httpsify(), so an http:// site still counts as unchanged.
-            $reciprocal = ReciprocalUrl::toSave($request->post('reciprocal_url', ''), $config);
-            $updated['reciprocal_url']  = $reciprocal === '' ? '' : self::httpsify($reciprocal);
+            $updated['reciprocal_url']  = ReciprocalUrl::toSave($request->post('reciprocal_url', ''), $config);
             $this->writeConfig($updated);
 
             $msg = $request->post('reset_defaults') === '1' ? 'Settings reset to defaults.' : 'Link Checker settings saved.';

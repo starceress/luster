@@ -131,15 +131,14 @@ final class ListingControllerValidatePreviousOwnerRowsTest extends TestCase
         self::assertSame([['owner_name' => '', 'owner_url' => 'https://example.com']], $rows);
     }
 
-    public function testHttpUrlIsUpgradedToHttps(): void
+    public function testHttpUrlIsKeptAsTyped(): void
     {
-        // Matches ListingController::edit()'s existing url/adopted_to_url
-        // handling: self::httpsify() only upgrades an explicit http:// scheme,
-        // it does not add a scheme to a bare domain (see next test).
+        // Some sites have no SSL certificate, so an http:// address must not be
+        // turned into https://. A bare domain is still refused (see next test).
         [$rows, $error] = $this->invoke(['Alice'], ['http://example.com']);
 
         self::assertSame('', $error);
-        self::assertSame('https://example.com', $rows[0]['owner_url']);
+        self::assertSame('http://example.com', $rows[0]['owner_url']);
     }
 
     public function testBareDomainWithoutSchemeIsRejected(): void
