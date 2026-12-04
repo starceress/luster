@@ -449,7 +449,7 @@ final class WishlistWatchJobTest extends TestCase
         $run = $this->runner()->run('task');
 
         self::assertSame(['wishlist_watch' => 'failed'], $run['ran']);
-        self::assertSame(['Wishlist Watcher failed: the networks are gone'], $this->errors());
+        self::assertSame(['TFL/TAFL updates failed: the networks are gone'], $this->errors());
         self::assertSame([], $this->runner()->run('task')['ran'], 'its timer moved on');
         self::assertSame($this->now + 12 * self::HOUR, $this->nextDue());
     }

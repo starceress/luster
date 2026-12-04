@@ -4,8 +4,9 @@
  Copyright (c) 2026 Star (https://dreamesque.net)
 
  The one runner for the emails Luster sends its owner by itself: the overdue
- reminder, the weekly pending digest and the update notice, plus the Wishlist
- Watcher's automatic check. Every way of starting the checks goes through run():
+ reminder, the weekly pending digest and the update notice, plus the automatic
+ check of the TFL/TAFL update feeds (the Wishlist Watcher's, and any other feature
+ that reads them). Every way of starting the checks goes through run():
  an admin page, the scheduled task (public/cron.php), a visitor or a checking
  link. Each email is claimed before it's sent, so two requests at the same moment
  can never send the same one twice.
@@ -42,13 +43,15 @@ use Luster\Repositories\SiteSettingsRepo;
  *   update_email  claims update_notify_claim ("<version> <time>") and emails a new
  *                 version once. The release is read fresh for every decision, and
  *                 again after the claim, never kept from earlier in the run
- *   wishlist_watch  claims wishlist_watch_last_attempt (every 6 to 48 hours, or 10
- *                 minutes while older pages are still owed) and runs the Wishlist
- *                 Watcher's check through $watch, asking for page 1 once an interval
- *                 (wishlist_watch_page_one_at). Only there while the Wishlist add-on
- *                 is installed ($watch isn't null) and the watcher is switched on
- *                 (exactly '1': it makes outside requests). Never from an admin page,
- *                 which mustn't wait on the networks
+ *   wishlist_watch  "TFL/TAFL updates": claims wishlist_watch_last_attempt (the
+ *                 Wishlist Watcher's 6 to 48 hours while it's on, else 12; 10 minutes
+ *                 while older pages are still owed) and runs the check of the feeds
+ *                 through $watch (Support\NetworkUpdates\UpdatesCheck), asking for page
+ *                 1 once an interval (wishlist_watch_page_one_at). Only there while a
+ *                 feature that reads the feeds is installed ($watch isn't null) and
+ *                 one of their switches ($watchSwitches) is on (exactly '1': they make
+ *                 outside requests). Never from an admin page, which mustn't wait on
+ *                 the networks
  *
  * A claim moves one timer from the value this request read to a new one, in a single
  * statement only one request can win (claim()). Timers only ever move forward:
@@ -74,7 +77,7 @@ final class ScheduledChecks
     public const UPDATE_FETCH_EVERY = 86400;   // a day
     public const UPDATE_RETRY_AFTER = 86400;   // a day after an update email that didn't go
 
-    /** The Wishlist Watcher's hours between checks (wishlist_watch_every), the default for anything else. */
+    /** The Wishlist Watcher's hours between checks (wishlist_watch_every); the default for anything else, and while it's off. */
     public const WATCH_EVERY_CHOICES = [6, 12, 24, 48];
     public const WATCH_EVERY_DEFAULT = 12;
 
@@ -99,8 +102,11 @@ final class ScheduledChecks
         'digest'         => 'Pending items digest',
         'update_fetch'   => 'Update check',
         'update_email'   => 'Update notification',
-        'wishlist_watch' => 'Wishlist Watcher',
+        'wishlist_watch' => 'TFL/TAFL updates',
     ];
+
+    /** The Wishlist Watcher's switch: while it's on, the feed check goes by its interval. */
+    private const WATCHER_SWITCH = 'wishlist_watch_enabled';
 
     /** Every setting a run reads, in one query. */
     private const KEYS = [
@@ -138,14 +144,22 @@ final class ScheduledChecks
     private readonly \Closure $clock;
 
     /**
-     * The Wishlist Watcher's check, for a runner that has already claimed its timer;
-     * null when the add-on isn't installed. Built by Application, so this class
-     * never needs the add-on's.
+     * The check of the TFL/TAFL update feeds, for a runner that has already claimed its
+     * timer; null when no feature that reads them is installed. Built by Application,
+     * so this class never needs a feature's own.
      *
      * @var (\Closure(bool, int, Deadline, \Closure): string)|null ask for page 1, most older pages, deadline,
      *      and the runner's own send (to, subject, body: an email through it counts as this run's); says what happened
      */
     private readonly ?\Closure $watch;
+
+    /**
+     * The switches of the installed features that read the feeds: the check is a job
+     * while any of them is exactly '1'.
+     *
+     * @var list<string>
+     */
+    private readonly array $watchSwitches;
 
     /** What started this run; null outside run(). */
     private ?string $trigger = null;
@@ -164,7 +178,8 @@ final class ScheduledChecks
      * @param \Closure(): array<string, mixed>|null       $gather defaults to $digest->gather()
      * @param \Closure(): int|null                        $now    defaults to time()
      * @param \Closure(): float|null                      $clock  defaults to hrtime()
-     * @param (\Closure(bool, int, Deadline, \Closure): string)|null $watch the Wishlist Watcher's check; null = no such job
+     * @param (\Closure(bool, int, Deadline, \Closure): string)|null $watch the check of the feeds; null = no such job
+     * @param list<string>                                          $watchSwitches the switches of the features it reads them for
      */
     public function __construct(
         private readonly Database $db,
@@ -177,6 +192,7 @@ final class ScheduledChecks
         ?\Closure $now = null,
         ?\Closure $clock = null,
         ?\Closure $watch = null,
+        array $watchSwitches = [self::WATCHER_SWITCH],
     ) {
         $this->watch    = $watch;
         $this->settings = new SiteSettingsRepo($db);
@@ -186,6 +202,8 @@ final class ScheduledChecks
         $this->gather   = $gather ?? fn(): array => $this->digest->gather();
         $this->now      = $now ?? static fn(): int => time();
         $this->clock    = $clock ?? static fn(): float => hrtime(true) / 1e9;
+
+        $this->watchSwitches = array_values(array_filter($watchSwitches, 'is_string'));
     }
 
     /**
@@ -325,13 +343,15 @@ final class ScheduledChecks
             }
         }
 
-        if ($this->watch !== null && $s['wishlist_watch_enabled']['value'] === '1') {
+        if ($this->watch !== null && $this->anyWatchOn($s)) {
             // The networks' first page is asked for once an interval, timed from the
             // last check that asked for it (wishlist_watch_page_one_at), never from the
             // last attempt: the 10-minute runs while catching up move that on every time,
             // and an older page that keeps failing would then keep page 1 waiting forever.
             $last  = self::time($s['wishlist_watch_last_attempt']);
-            $every = self::watchHours($s['wishlist_watch_every']) * 3600;
+            $every = (in_array(self::WATCHER_SWITCH, $this->watchSwitches, true) && $s[self::WATCHER_SWITCH]['value'] === '1'
+                ? self::watchHours($s['wishlist_watch_every'])
+                : self::WATCH_EVERY_DEFAULT) * 3600;
             $plans['wishlist_watch'] = [
                 'since'    => $last + ($s['wishlist_watch_catching_up']['value'] === '1' ? min($every, self::WATCH_CATCH_UP_EVERY) : $every),
                 'key'      => 'wishlist_watch_last_attempt',
@@ -381,7 +401,7 @@ final class ScheduledChecks
     /**
      * The jobs this run can start now, oldest first (equally old: in JOBS order). An
      * admin page never asks GitHub itself here; it has UpdateChecker's own check. Nor
-     * does it run the Wishlist Watcher, which waits for a visit, the checking link or
+     * does it check the TFL/TAFL feeds, which waits for a visit, the checking link or
      * the scheduled task.
      *
      * @param array<string, array<string, mixed>> $schedule
@@ -565,7 +585,7 @@ final class ScheduledChecks
     }
 
     /**
-     * The Wishlist Watcher's check, with this trigger's deadline and older-page limit.
+     * The check of the TFL/TAFL feeds, with this trigger's deadline and older-page limit.
      * Its timer is already claimed, so the check never claims again; it can still say
      * "still running" when an earlier check hasn't let go of the networks yet. The
      * deadline starts now, not when the run began: once started, a job gets its time.
@@ -676,9 +696,10 @@ final class ScheduledChecks
      */
     private function readSettings(): array
     {
-        $marks = implode(', ', array_fill(0, count(self::KEYS), '?'));
+        $keys  = array_values(array_unique([...self::KEYS, ...$this->watchSwitches]));
+        $marks = implode(', ', array_fill(0, count($keys), '?'));
         $stmt  = $this->db->prepare("SELECT setting_key, setting_value FROM lstr_site_settings WHERE setting_key IN ({$marks})");
-        $stmt->execute(self::KEYS);
+        $stmt->execute($keys);
 
         $found = [];
         foreach ($stmt->fetchAll() as $row) {
@@ -686,7 +707,7 @@ final class ScheduledChecks
         }
 
         $settings = [];
-        foreach (self::KEYS as $key) {
+        foreach ($keys as $key) {
             $settings[$key] = ['exists' => array_key_exists($key, $found), 'value' => $found[$key] ?? null];
         }
 
@@ -753,6 +774,23 @@ final class ScheduledChecks
     private function ip(): string
     {
         return $this->trigger === self::ADMIN ? (string) ($_SERVER['REMOTE_ADDR'] ?? '') : '';
+    }
+
+    /**
+     * Whether any feature that reads the feeds is switched on: exactly '1', since they
+     * make outside requests.
+     *
+     * @param array<string, array{exists: bool, value: ?string}> $s
+     */
+    private function anyWatchOn(array $s): bool
+    {
+        foreach ($this->watchSwitches as $key) {
+            if (($s[$key]['value'] ?? null) === '1') {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** @param array{exists: bool, value: ?string} $setting a switch: on unless it's saved as something other than '1' */

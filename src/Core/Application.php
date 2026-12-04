@@ -28,6 +28,7 @@ use Luster\Repositories\SiteSettingsRepo;
 use Luster\Support\Deadline;
 use Luster\Support\FormFieldBuilder;
 use Luster\Support\MemberAddressLock;
+use Luster\Support\NetworkUpdates\UpdatesCheck;
 use Luster\Support\ScheduledChecks;
 use Throwable;
 
@@ -495,14 +496,21 @@ final class Application
     }
 
     /**
-     * The runner for the owner's own emails, wired to this install. With the Wishlist
-     * add-on installed it also runs the Wishlist Watcher's automatic check.
+     * The runner for the owner's own emails, wired to this install. It also runs the
+     * automatic check of the TFL/TAFL update feeds for the features that read them:
+     * the Wishlist Watcher, while the Wishlist add-on is installed.
      */
     public function scheduledChecks(): ScheduledChecks
     {
-        $watch = $this->isAddonInstalled('Wishlist')
+        $wishlist = $this->isAddonInstalled('Wishlist');
+        $switches = $wishlist ? [WishlistWatcher::ENABLED] : [];
+        $watch    = $switches !== []
             ? fn(bool $askPageOne, int $maxOlderPages, Deadline $deadline, \Closure $send): string
-                => WishlistWatcher::for($this->database, $this->config)->runAutomatic($askPageOne, $maxOlderPages, $deadline, $send)
+                => UpdatesCheck::for(
+                    $this->database,
+                    $this->config,
+                    $wishlist ? [WishlistWatcher::for($this->database, $this->config)] : [],
+                )->runAutomatic($askPageOne, $maxOlderPages, $deadline, $send)
             : null;
 
         return new ScheduledChecks(
@@ -517,6 +525,7 @@ final class Application
             ),
             new UpdateChecker(new SiteSettingsRepo($this->database)),
             watch: $watch,
+            watchSwitches: $switches,
         );
     }
 

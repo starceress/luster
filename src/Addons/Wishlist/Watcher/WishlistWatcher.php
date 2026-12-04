@@ -3,8 +3,9 @@
  Luster — https://luster.nu | https://github.com/starceress/luster
  Copyright (c) 2026 Star (https://dreamesque.net)
 
- The Wishlist Watcher: its settings, Check Now, one run (read the networks'
- update feeds, then match the Wishlist), and what the owner does with a match.
+ The Wishlist Watcher: its settings, Check Now, its turn in a check of the
+ networks' update feeds (match the Wishlist, then its email), and what the owner
+ does with a match.
 */
 
 declare(strict_types=1);
@@ -16,36 +17,34 @@ use Luster\Core\Database;
 use Luster\Core\GuardedFetch;
 use Luster\Support\Deadline;
 use Luster\Support\NetworkUpdates\FeedRunLock;
-use Luster\Support\NetworkUpdates\FeedsRun;
 use Luster\Support\NetworkUpdates\NetworkUpdatesRepo;
 use Luster\Support\NetworkUpdates\UpdateFeeds;
+use Luster\Support\NetworkUpdates\UpdatesCheck;
+use Luster\Support\NetworkUpdates\UpdatesListener;
+use Luster\Support\NetworkUpdates\UpdatesRun;
+use Luster\Support\NetworkUpdates\UpdatesTurn;
 use Luster\Support\ScheduledChecks;
-use Luster\Support\SettingClaim;
 
 /**
- * Who claims and one run at a time (Wishlist Watcher plan, "How a check works"):
- *
- *  - Check Now claims `wishlist_watch_last_attempt` (SettingClaim), only when the last
- *    attempt is over 2 minutes old, then calls runClaimed(). Two at once run once.
- *  - The automatic job is claimed by the scheduled-checks runner, which then calls
- *    runAutomatic(), and that runClaimed() straight away. runClaimed() never claims.
- *  - runClaimed() takes the run lock (FeedRunLock) first and lets go in a finally:
- *    without it nothing is read, stored or matched ("still running"). A run that loses
- *    it partway stops writing (UpdateFeeds asks before each page; matching asks first).
+ * Reading the feeds is core (UpdatesCheck: the claim, the run lock, the reading, the
+ * clean-up); the watcher is one of the features it reads them for (UpdatesListener),
+ * and its turn matches the Wishlist and sends its email (WatchTurn). Check Now,
+ * runAutomatic() and runClaimed() here run that same check, with every other
+ * switched-on feature having its turn too.
  *
  * The watcher is off unless `wishlist_watch_enabled` is '1': it makes outside requests,
  * so a missing or unreadable setting is off, and Check Now does nothing while it's off.
  */
-final class WishlistWatcher
+final class WishlistWatcher implements UpdatesListener
 {
     public const ENABLED      = 'wishlist_watch_enabled';
     public const EVERY        = 'wishlist_watch_every';
     public const DAYS         = 'wishlist_watch_days';
     public const EMAIL_OPEN   = 'wishlist_watch_email_open';
     public const EMAIL_RISK   = 'wishlist_watch_email_risk';
-    public const LAST_ATTEMPT = 'wishlist_watch_last_attempt';
-    public const LAST_SUCCESS = 'wishlist_watch_last_success';
-    public const CATCHING_UP  = 'wishlist_watch_catching_up';
+    public const LAST_ATTEMPT = UpdatesCheck::LAST_ATTEMPT;
+    public const LAST_SUCCESS = UpdatesCheck::LAST_SUCCESS;
+    public const CATCHING_UP  = UpdatesCheck::CATCHING_UP;
 
     /** Hours between automatic checks (the scheduled-checks runner's, which times them)... */
     public const EVERY_CHOICES = ScheduledChecks::WATCH_EVERY_CHOICES;
@@ -56,29 +55,30 @@ final class WishlistWatcher
     public const DAYS_DEFAULT = 30;
 
     /** Check Now is refused while the last check started this recently. */
-    public const CHECK_NOW_GAP = 120;
+    public const CHECK_NOW_GAP = UpdatesCheck::CHECK_NOW_GAP;
 
     /** How long Check Now may take, and how many older pages it may read. */
-    public const CHECK_NOW_SECONDS = 20.0;
-    public const MAX_OLDER_PAGES   = 24;
+    public const CHECK_NOW_SECONDS = UpdatesCheck::CHECK_NOW_SECONDS;
+    public const MAX_OLDER_PAGES   = UpdatesCheck::MAX_OLDER_PAGES;
 
     /** @var \Closure(): int */
     private \Closure $now;
 
-    /** @var \Closure(): float */
-    private \Closure $clock;
-
     private readonly WatchDelivery $delivery;
+
+    /** The check of the feeds, with this watcher's turn first. */
+    private readonly UpdatesCheck $check;
 
     /**
      * @param (\Closure(): int)|null   $now      Unix time (tests move it).
      * @param (\Closure(): float)|null $clock    The deadline's clock (Deadline's own by default).
      * @param WatchDelivery|null       $delivery Which matches wait for an email (built from $db and $repo by default).
+     * @param list<UpdatesListener>    $others   The other features a check reads the feeds for, after this one.
      */
     public function __construct(
         private readonly Database $db,
-        private readonly FeedRunLock $lock,
-        private readonly UpdateFeeds $feeds,
+        FeedRunLock $lock,
+        UpdateFeeds $feeds,
         private readonly NetworkUpdatesRepo $updates,
         private readonly WishlistWatchRepo $repo,
         private readonly WishlistWatchMatcher $matcher,
@@ -87,14 +87,19 @@ final class WishlistWatcher
         ?\Closure $clock = null,
         ?WatchDelivery $delivery = null,
         private readonly ?Config $config = null,
+        array $others = [],
     ) {
         $this->now      = $now ?? static fn(): int => time();
-        $this->clock    = $clock ?? static fn(): float => hrtime(true) / 1e9;
         $this->delivery = $delivery ?? new WatchDelivery($db, $repo);
+        $this->check    = new UpdatesCheck($db, $lock, $feeds, $updates, [$this, ...$others], $now, $clock);
     }
 
-    /** The real thing, for this install. */
-    public static function for(Database $db, Config $config): self
+    /**
+     * The real thing, for this install.
+     *
+     * @param list<UpdatesListener> $others The other features a check reads the feeds for.
+     */
+    public static function for(Database $db, Config $config, array $others = []): self
     {
         $updates   = new NetworkUpdatesRepo($db);
         $repo      = new WishlistWatchRepo($db);
@@ -109,6 +114,7 @@ final class WishlistWatcher
             new WishlistWatchMatcher($db, $repo),
             new MatchingLock($db, $installId),
             config: $config,
+            others: $others,
         );
     }
 
@@ -185,9 +191,10 @@ final class WishlistWatcher
     // -----------------------------------------------------------------------
 
     /**
-     * The Check Now button: claims the attempt timer, then runs with Check Now's own
-     * deadline. Refused (TOO_SOON, with when the last one started) while the last
-     * attempt is under 2 minutes old or another request claimed it first.
+     * The Check Now button (UpdatesCheck::checkNow()): claims the attempt timer, then
+     * runs with Check Now's own deadline. OFF while the watcher is off; TOO_SOON (with
+     * when the last one started) while the last attempt is under 2 minutes old or
+     * another request claimed it first.
      */
     public function checkNow(): WatchRun
     {
@@ -195,25 +202,13 @@ final class WishlistWatcher
             return new WatchRun(WatchRun::OFF);
         }
 
-        $now  = ($this->now)();
-        $seen = SettingClaim::read($this->db, self::LAST_ATTEMPT);
-        $last = self::whole($seen['value']);
-        if ($last !== null && $now - $last < self::CHECK_NOW_GAP) {
-            return new WatchRun(WatchRun::TOO_SOON, startedAt: $last);
-        }
-        if (!SettingClaim::take($this->db, self::LAST_ATTEMPT, $seen, (string) $now)) {
-            return new WatchRun(WatchRun::TOO_SOON, startedAt: self::whole(SettingClaim::read($this->db, self::LAST_ATTEMPT)['value']) ?? $now);
-        }
-
-        return $this->runClaimed('check_now', true, self::MAX_OLDER_PAGES, new Deadline(self::CHECK_NOW_SECONDS, $this->clock));
+        return $this->watchRun($this->check->checkNow());
     }
 
     /**
-     * The scheduled-checks runner's job (Support\ScheduledChecks, 'wishlist_watch'): the
-     * runner has already claimed the attempt timer and picked the deadline and older-page
-     * limit for what started it. Says what happened for the checking link's report:
-     * 'done', 'out of time', 'still running', 'lock lost', or 'off' when the watcher was
-     * switched off after the runner looked (nothing is read then).
+     * The automatic check (UpdatesCheck::runAutomatic()), for a runner that has already
+     * claimed the attempt timer: 'off' when the watcher was switched off after the
+     * runner looked (nothing is read then).
      */
     public function runAutomatic(bool $askPageOne, int $maxOlderPages, Deadline $deadline, ?\Closure $send = null): string
     {
@@ -221,14 +216,12 @@ final class WishlistWatcher
             return 'off';
         }
 
-        $run = $this->runClaimed('automatic', $askPageOne, $maxOlderPages, $deadline, $send);
-
-        return str_replace('_', ' ', $run->outcome) . ($run->email !== '' ? ', ' . $run->email : '');
+        return $this->check->runAutomatic($askPageOne, $maxOlderPages, $deadline, $send);
     }
 
     /**
-     * One run, for whoever already holds the attempt claim (Check Now, or the
-     * scheduled-checks runner). Never claims.
+     * One run (UpdatesCheck::run()), for whoever already holds the attempt claim (Check
+     * Now, or the scheduled-checks runner). Never claims.
      *
      * @param string $foundBy       'check_now' or 'automatic' (how new matches are marked).
      * @param bool   $askPageOne    Ask each network for its page 1 this run.
@@ -236,59 +229,32 @@ final class WishlistWatcher
      */
     public function runClaimed(string $foundBy, bool $askPageOne, int $maxOlderPages, Deadline $deadline, ?\Closure $send = null): WatchRun
     {
-        if ($foundBy !== 'automatic') {
-            // Check Now never emails: the owner is looking at the page.
-            $send = null;
+        return $this->watchRun($this->check->run($foundBy, $askPageOne, $maxOlderPages, $deadline, $send));
+    }
+
+    // -----------------------------------------------------------------------
+    // Its turn in a check of the feeds
+    // -----------------------------------------------------------------------
+
+    /** @return list<array{0: string, 1: string}> */
+    public function references(): array
+    {
+        return [[WishlistWatchRepo::MATCHES, 'mention_id']];
+    }
+
+    public function begin(): ?UpdatesTurn
+    {
+        $settings = $this->settings();
+        if (!$settings['enabled']) {
+            return null;
         }
-        if ($foundBy !== 'check_now' && $foundBy !== 'automatic') {
-            throw new \InvalidArgumentException('Unknown way of running: ' . $foundBy);
-        }
-        if (!$this->lock->take()) {
-            return new WatchRun(WatchRun::STILL_RUNNING, startedAt: $this->settings()['last_attempt']);
-        }
 
-        try {
-            $settings = $this->settings();
-            $now      = ($this->now)();
-            $feeds    = $this->feeds->run($askPageOne, $settings['days'], $maxOlderPages, $deadline, fn(): bool => $this->lock->stillHeld(), $now);
-
-            if ($feeds->outcome === FeedsRun::LOCK_LOST || !$this->lock->stillHeld()) {
-                return new WatchRun(WatchRun::LOCK_LOST, $feeds);
-            }
-
-            // Matching under MatchingLock, so it never writes what it judged from a wish
-            // saved meanwhile. The run lock is asked about again once that lock is held:
-            // older MySQL drops a connection's first named lock when it takes a second.
-            // It waits for the lock no longer than the run has left.
-            try {
-                $matched = $this->matching->run(fn(): ?MatchOutcome => $this->lock->stillHeld()
-                    ? $this->matchLocked($now, $settings, $foundBy)
-                    : null, $deadline->remaining());
-            } catch (MatchingBusy) {
-                // What was read is stored and recorded; the next run matches it.
-                if (!$this->lock->stillHeld()) {
-                    return new WatchRun(WatchRun::LOCK_LOST, $feeds);
-                }
-                $this->recordReading($feeds, $now);
-
-                return new WatchRun(WatchRun::OUT_OF_TIME, $feeds, email: $this->sendWaiting($send, $now));
-            }
-            if ($matched === null) {
-                return new WatchRun(WatchRun::LOCK_LOST, $feeds);
-            }
-
-            $this->updates->removeOld($now - NetworkUpdatesRepo::RETENTION_DAYS * 86400, [[WishlistWatchRepo::MATCHES, 'mention_id']]);
-            $this->recordReading($feeds, $now);
-
-            return new WatchRun(
-                $feeds->outcome === FeedsRun::OUT_OF_TIME ? WatchRun::OUT_OF_TIME : WatchRun::DONE,
-                $feeds,
-                $matched,
-                email: $this->sendWaiting($send, $now),
-            );
-        } finally {
-            $this->lock->release();
-        }
+        return new WatchTurn(
+            $settings,
+            $this->matching,
+            fn(int $now, array $settings, string $foundBy): MatchOutcome => $this->matchLocked($now, $settings, $foundBy),
+            fn(\Closure $send, int $now): string => $this->sendWaiting($send, $now),
+        );
     }
 
     /**
@@ -402,17 +368,17 @@ final class WishlistWatcher
         return $changed;
     }
 
-    /**
-     * What the run's reading means for the next one: whether older pages are still owed
-     * (the automatic job comes back sooner while they are), and when both networks were
-     * last read fine.
-     */
-    private function recordReading(FeedsRun $feeds, int $now): void
+    /** A check's run, as the watcher's page and tests read it: with what its own turn matched. */
+    private function watchRun(UpdatesRun $run): WatchRun
     {
-        $this->updates->saveSetting(self::CATCHING_UP, $feeds->catchingUp ? '1' : '0');
-        if ($feeds->allRead()) {
-            $this->updates->saveSetting(self::LAST_SUCCESS, (string) $now);
+        $matched = null;
+        foreach ($run->turns as $turn) {
+            if ($turn instanceof WatchTurn) {
+                $matched = $turn->matched;
+            }
         }
+
+        return new WatchRun($run->outcome, $run->feeds, $matched, $run->startedAt, $run->email);
     }
 
     /** Reads the match, saves the name and matches the wish again, all under MatchingLock. */
@@ -446,17 +412,15 @@ final class WishlistWatcher
     }
 
     /**
-     * The automatic check's email (WatchDelivery::send()), only while this run still holds
-     * the run lock: one that has lost it sends nothing. Through $send, the scheduled-checks
-     * runner's own sendEmail(), so its one-email-per-visitor rule holds.
+     * The automatic check's email (WatchDelivery::send()). UpdatesCheck only asks while
+     * the run still holds the run lock: one that has lost it sends nothing. Through
+     * $send, the scheduled-checks runner's own sendEmail(), so its
+     * one-email-per-visitor rule holds.
      *
-     * @param (\Closure(string, string, string): void)|null $send
+     * @param \Closure(string, string, string): void $send
      */
-    private function sendWaiting(?\Closure $send, int $now): string
+    private function sendWaiting(\Closure $send, int $now): string
     {
-        if ($send === null || !$this->lock->stillHeld()) {
-            return '';
-        }
         // The switches as they are now, not as the run found them: the owner may have
         // turned a kind of news, or the whole watcher, off while it read the feeds.
         $settings = $this->settings();
