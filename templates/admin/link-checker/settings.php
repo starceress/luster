@@ -103,7 +103,7 @@ $b = rtrim(View::e($base_url), '/');
   <summary class="card-head">Auto Link Check
     <div class="card-head-sub">For technical users: set up a server cron job to run link checks automatically once per month.</div>
   </summary>
-  <form method="POST" action="<?= $b ?>/admin/link-checker/save-cron-settings">
+  <form method="POST" action="<?= $b ?>/admin/link-checker/save-cron-settings" class="js-warn-unsaved">
     <input type="hidden" name="_csrf" value="<?= View::e($csrf_token) ?>">
       <?php
         /** @var \Luster\Support\AutoLinkCheckState|null $cron_run */

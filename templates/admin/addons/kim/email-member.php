@@ -182,7 +182,7 @@ $backUrl    = $listing !== null
         <button type="button" class="btn btn-preview" id="preview-email-btn"><?= View::icon('eye-on') ?> Preview</button>
         <button type="button" class="btn btn-ghost js-form-reset">Clear</button>
         <div class="flex-fill"></div>
-        <a href="<?= View::e($referer) ?>" class="btn btn-danger">Cancel</a>
+        <a href="<?= View::e($referer) ?>" class="btn btn-ghost">Cancel</a>
       </div>
     </form>
   </div><!-- /.card--gradient -->

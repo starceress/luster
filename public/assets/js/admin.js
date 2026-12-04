@@ -1815,11 +1815,13 @@ function lstrTodayIso() {
 
     btn.classList.add('btn-loading');
     btn.setAttribute('aria-disabled', 'true');
+    btn.setAttribute('aria-busy', 'true');
 
     /* Restore after 5s as a safety net (e.g. server error, back-navigation) */
     setTimeout(function () {
       btn.classList.remove('btn-loading');
       btn.removeAttribute('aria-disabled');
+      btn.removeAttribute('aria-busy');
     }, 5000);
   });
 }());
@@ -3400,16 +3402,31 @@ function lstrTodayIso() {
 (function () {
   var guards = [];
 
-  function snapshotForm(form) {
+  // A hidden field counts only when a tag widget (data-tag-hidden, e.g. News Feed's
+  // categories) keeps the owner's choices in it; other hidden fields are set by scripts.
+  function heldByTagWidget(form, el) {
+    return !!el.id && !!form.querySelector('[data-tag-hidden="' + CSS.escape(el.id) + '"]');
+  }
+
+  // passwordFields: the form's password boxes as they were at load, so one a "show
+  // password" button has turned into type="text" still counts as a password box.
+  function snapshotForm(form, passwordFields) {
     var parts = [];
     var els   = form.elements;
     for (var i = 0; i < els.length; i++) {
       var el = els[i];
-      if (!el.name || el.disabled) continue;
-      if (el.type === 'submit' || el.type === 'button' || el.type === 'hidden') continue;
+      if (el.disabled) continue;
+      if (!el.name) {
+        // A tag widget's text box has no name, but a category typed there and not yet
+        // turned into a chip counts (it becomes one on blur, which a reload skips).
+        if (el.type === 'text' && el.closest('[data-tag-hidden]')) parts.push('tag-text:' + el.value.trim());
+        continue;
+      }
+      if (el.type === 'submit' || el.type === 'button') continue;
+      if (el.type === 'hidden' && !heldByTagWidget(form, el)) continue;
       // Browsers/password managers can populate password fields asynchronously
       // after this snapshot is taken, producing a false "unsaved changes" prompt.
-      if (el.type === 'password') continue;
+      if (el.type === 'password' || passwordFields.indexOf(el) !== -1) continue;
       if (el.type === 'checkbox' || el.type === 'radio') {
         parts.push(el.name + ':' + (el.checked ? '1' : '0'));
       } else {
@@ -3422,17 +3439,18 @@ function lstrTodayIso() {
   document.querySelectorAll('form.js-warn-unsaved').forEach(function (form) {
     var initial   = null;
     var submitted = false;
+    var passwordFields = Array.prototype.slice.call(form.querySelectorAll('input[type="password"]'));
     // Snapshot after autofill has settled. Guard is clean (initial === null)
     // until the snapshot fires so we never block legitimate navigation.
     // readyState check handles async/dynamic script loads gracefully.
-    function takeSnapshot() { initial = snapshotForm(form); }
+    function takeSnapshot() { initial = snapshotForm(form, passwordFields); }
     if (document.readyState === 'loading') {
       document.addEventListener('DOMContentLoaded', takeSnapshot);
     } else {
       takeSnapshot();
     }
     form.addEventListener('submit', function () { submitted = true; });
-    guards.push(function () { return submitted || initial === null || snapshotForm(form) === initial; });
+    guards.push(function () { return submitted || initial === null || snapshotForm(form, passwordFields) === initial; });
   });
 
   if (!guards.length) return;

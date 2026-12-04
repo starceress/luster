@@ -29,6 +29,13 @@ $fe = $field_errors ?? [];
   <input type="hidden" name="_csrf" value="<?= View::e($csrf_token ?? '') ?>">
 
   <div class="card card--gradient">
+    <div class="panel-header">
+      <div class="panel-header-icon"><?= View::icon('tag') ?></div>
+      <div class="panel-header-meta">
+        <div class="panel-header-title">Add Category</div>
+      </div>
+    </div>
+
     <div class="card-body">
 
       <div class="field-row<?= !empty($fe['name']) ? ' has-error' : '' ?>">

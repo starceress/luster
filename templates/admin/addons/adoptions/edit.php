@@ -51,7 +51,7 @@ $statusLabels = [
 <?php endif; ?>
 
 <form method="POST" action="<?= $b ?>/admin/adoptions/<?= (int) $application['id'] ?>/edit"
-      id="adopt-edit-form">
+      id="adopt-edit-form" class="js-warn-unsaved">
   <input type="hidden" name="_csrf" value="<?= View::e($csrf_token) ?>">
 
   <div class="card card--gradient">

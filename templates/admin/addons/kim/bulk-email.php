@@ -221,7 +221,7 @@ $oldBody    = htmlspecialchars($old['body'] ?? '', ENT_QUOTES, 'UTF-8');
         <button type="button" class="btn btn-preview" id="es-preview-btn"><?= View::icon('eye-on') ?> Preview</button>
         <button type="button" class="btn btn-ghost js-form-reset">Clear</button>
         <div class="flex-fill"></div>
-        <a href="<?= $b ?>/admin/kim/<?= $fid ?>/show" class="btn btn-danger">Cancel</a>
+        <a href="<?= $b ?>/admin/kim/<?= $fid ?>/show" class="btn btn-ghost">Cancel</a>
       </div>
     </form>
   </div><!-- /.card--gradient -->

@@ -21,7 +21,7 @@ $b = rtrim(View::e($base_url ?? ''), '/');
   <div class="alert alert-error"><?= View::e($error) ?></div>
 <?php endif; ?>
 
-<form method="POST" action="<?= $b ?>/admin/kim/add">
+<form method="POST" action="<?= $b ?>/admin/kim/add" class="js-warn-unsaved">
   <input type="hidden" name="_csrf" value="<?= View::e($csrf_token ?? '') ?>">
 
   <div class="card card--gradient">

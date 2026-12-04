@@ -154,7 +154,7 @@ $listingId  = (int) ($listing->id ?? 0);
         <button type="button" class="btn btn-ghost js-form-reset">Clear</button>
         <div class="flex-fill"></div>
         <a href="<?= View::e($referer ?? $b . '/admin/members?listing_id=' . (int) ($listingId ?? 0) . '&status=all') ?>"
-           class="btn btn-danger">Cancel</a>
+           class="btn btn-ghost">Cancel</a>
       </div>
     </form>
   </div>

@@ -45,6 +45,13 @@ $currentParent = isset($cat->parent_id) && $cat->parent_id !== null ? (int) $cat
   <input type="hidden" name="current_source" value="<?= View::e($currentSource) ?>">
 
   <div class="card card--gradient">
+    <div class="panel-header">
+      <div class="panel-header-icon"><?= View::icon('tag') ?></div>
+      <div class="panel-header-meta">
+        <div class="panel-header-title">Edit Category</div>
+      </div>
+    </div>
+
     <div class="card-body">
 
       <div class="field-row<?= !empty($fe['name']) ? ' has-error' : '' ?>">

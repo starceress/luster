@@ -33,7 +33,7 @@ $b = rtrim(View::e($base_url), '/');
       <div class="panel-header-sub">Configure the default view and pagination for the Adoptions admin panel.</div>
     </div>
   </div>
-  <form method="POST" action="<?= $b ?>/admin/adoptions/settings">
+  <form method="POST" action="<?= $b ?>/admin/adoptions/settings" class="js-warn-unsaved">
     <input type="hidden" name="_csrf" value="<?= View::e($csrf_token) ?>">
     <div class="card-body">
       <div class="field-row">

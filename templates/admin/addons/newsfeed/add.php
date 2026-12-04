@@ -60,7 +60,7 @@ $backLabel  = trim((string) ($back_label ?? $ctxDisplay)) ?: 'Collective';
   <a href="<?= View::e($back_url) ?>" class="link">&larr; Back to <?= View::e($backLabel) ?> News Feed</a>
 </div>
 
-<form method="POST" action="<?= View::e($formAction) ?>">
+<form method="POST" action="<?= View::e($formAction) ?>" class="js-warn-unsaved">
   <input type="hidden" name="_csrf" value="<?= View::e($csrf_token) ?>">
 
 <!-- ──── MAIN CARD ────────────────────────────────────────────────────── -->

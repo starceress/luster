@@ -109,7 +109,7 @@ $_rulesOwnPage = $b . '/admin/rules/' . (int) $listing_id . '/edit';
   <div class="composer-grid">
 
     <!-- ── Main form ──────────────────────────────────────────────────── -->
-    <form method="POST" action="<?= $b ?>/admin/rules/<?= (int) $listing_id ?>/edit">
+    <form method="POST" action="<?= $b ?>/admin/rules/<?= (int) $listing_id ?>/edit" class="js-warn-unsaved">
       <input type="hidden" name="_csrf" value="<?= View::e($csrf_token) ?>">
       <?php if ($_rules_embedded ?? false): ?>
       <input type="hidden" name="_redirect_to_listing" value="<?= (int) $listing_id ?>">
