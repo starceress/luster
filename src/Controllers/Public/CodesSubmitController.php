@@ -20,6 +20,7 @@ use Luster\Core\Captcha;
 use Luster\Core\RateLimit;
 use Luster\Core\Request;
 use Luster\Core\Response;
+use Luster\Core\UploadDirectoryGuard;
 use Luster\Models\Listing;
 use Luster\Repositories\BlacklistRepo;
 use Luster\Repositories\CodesRepo;
@@ -304,9 +305,17 @@ final class CodesSubmitController
             ]);
             return Response::redirect($formUrl);
         }
-        $uploadDir = $uploadsBase . DIRECTORY_SEPARATOR . 'codes';
-        if (!is_dir($uploadDir)) {
-            mkdir($uploadDir, 0755, true);
+        // The shared upload guard: pictures stay readable, scripts can't run.
+        try {
+            $uploadDir = UploadDirectoryGuard::ensure($uploadsBase . DIRECTORY_SEPARATOR . 'codes');
+        } catch (\RuntimeException) {
+            $session->set('lstr_flash_error:' . $marker, 'Could not save the uploaded file. Please try again.');
+            $session->set('lstr_flash_old:' . $marker, [
+                'submitter_name'  => $submitterName  ?? '',
+                'submitter_email' => $submitterEmail ?? '',
+                'submitter_url'   => $submitterUrl   ?? '',
+            ]);
+            return Response::redirect($formUrl);
         }
 
         $newFilename = 'c_' . uniqid('', true) . bin2hex(random_bytes(4)) . '.' . $ext;

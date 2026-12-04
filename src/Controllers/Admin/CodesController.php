@@ -16,6 +16,7 @@ namespace Luster\Controllers\Admin;
 
 use Luster\Core\Request;
 use Luster\Core\Response;
+use Luster\Core\UploadDirectoryGuard;
 use Luster\Repositories\ActivityRepo;
 use Luster\Repositories\CodeCategoriesRepo;
 use Luster\Repositories\CodeDonorsRepo;
@@ -193,10 +194,18 @@ final class CodesController extends AdminController
             }
         }
 
-        // Ensure upload directory exists
-        $uploadDir = realpath(__DIR__ . '/../../../public/uploads') . DIRECTORY_SEPARATOR . 'codes';
-        if (!is_dir($uploadDir)) {
-            mkdir($uploadDir, 0755, true);
+        $uploadsBase = realpath(__DIR__ . '/../../../public/uploads');
+        if ($uploadsBase === false) {
+            $session->set('lstr_flash_error', 'Uploads directory not found.');
+            return $this->afterActionRedirect($request, $baseUrl, $listingId);
+        }
+
+        // The shared upload guard: pictures stay readable, scripts can't run.
+        try {
+            $uploadDir = UploadDirectoryGuard::ensure($uploadsBase . DIRECTORY_SEPARATOR . 'codes');
+        } catch (\RuntimeException) {
+            $session->set('lstr_flash_error', 'Could not make the folder for uploaded codes.');
+            return $this->afterActionRedirect($request, $baseUrl, $listingId);
         }
 
         // Retrieve $_FILES['codes'] — supports both single and multiple files

@@ -17,6 +17,7 @@ namespace Luster\Controllers\Admin;
 use Luster\Core\Mailer;
 use Luster\Core\Request;
 use Luster\Core\Response;
+use Luster\Core\UploadDirectoryGuard;
 use Luster\Repositories\ActivityRepo;
 use Luster\Repositories\CodeCategoriesRepo;
 use Luster\Repositories\CodeDonorsRepo;
@@ -602,9 +603,12 @@ final class GlobalCodesController extends AdminController
             return Response::redirect($baseUrl . '/admin/codes?collective=1');
         }
 
-        $uploadDir = $uploadsBase . DIRECTORY_SEPARATOR . 'codes';
-        if (!is_dir($uploadDir)) {
-            mkdir($uploadDir, 0755, true);
+        // The shared upload guard: pictures stay readable, scripts can't run.
+        try {
+            $uploadDir = UploadDirectoryGuard::ensure($uploadsBase . DIRECTORY_SEPARATOR . 'codes');
+        } catch (\RuntimeException) {
+            $session->set('lstr_flash_error', 'Could not make the folder for uploaded codes.');
+            return Response::redirect($baseUrl . '/admin/codes?collective=1');
         }
 
         $fileData = $request->file('codes');
