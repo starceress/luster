@@ -86,11 +86,11 @@ $returnUrl = $listBase . ($returnQuery !== [] ? '?' . http_build_query($returnQu
 
 <!-- ──── FILTER PANEL ────────────────────────────────────────────────── -->
 <div class="filter-panel" id="upd-filter-panel">
-  <form method="GET" action="<?= View::e($listBase) ?>" class="filter-row filter-row--compact">
+  <form method="GET" action="<?= View::e($listBase) ?>" class="filter-row">
 
     <?php if (!empty($known_categories)): ?>
     <div class="select-wrap">
-      <select name="category">
+      <select name="category" aria-label="Filter by category">
         <option value="">All Categories</option>
         <?php foreach ($known_categories as $cat): ?>
           <option value="<?= View::e($cat) ?>"<?= $filter_category === $cat ? ' selected' : '' ?>>
