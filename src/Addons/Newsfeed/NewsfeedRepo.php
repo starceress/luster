@@ -352,8 +352,10 @@ final class NewsfeedRepo
         }
 
         if ($search !== '') {
-            $conds[]            = '(`title` LIKE :search OR `body` LIKE :search)';
-            $params[':search']  = '%' . $search . '%';
+            // Each placeholder once: with real prepared statements MySQL refuses a name used twice.
+            $conds[]                  = '(`title` LIKE :search_title OR `body` LIKE :search_body)';
+            $params[':search_title']  = '%' . $search . '%';
+            $params[':search_body']   = $params[':search_title'];
         }
 
         if ($category !== '') {

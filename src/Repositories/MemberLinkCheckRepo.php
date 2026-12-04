@@ -261,8 +261,11 @@ final class MemberLinkCheckRepo
             $params['status'] = $statusFilter;
         }
         if ($search !== '') {
-            $where[]          = '(member_name LIKE :search OR member_url LIKE :search OR member_email LIKE :search)';
-            $params['search'] = '%' . $search . '%';
+            // Each placeholder once: with real prepared statements MySQL refuses a name used twice.
+            $where[]                = '(member_name LIKE :search_name OR member_url LIKE :search_url OR member_email LIKE :search_email)';
+            $params['search_name']  = '%' . $search . '%';
+            $params['search_url']   = $params['search_name'];
+            $params['search_email'] = $params['search_name'];
         }
 
         $whereClause = implode(' AND ', $where);
@@ -501,8 +504,11 @@ final class MemberLinkCheckRepo
             $params['status'] = $statusFilter;
         }
         if ($search !== '') {
-            $where[]          = '(member_name LIKE :search OR member_url LIKE :search OR member_email LIKE :search)';
-            $params['search'] = '%' . $search . '%';
+            // Each placeholder once: with real prepared statements MySQL refuses a name used twice.
+            $where[]                = '(member_name LIKE :search_name OR member_url LIKE :search_url OR member_email LIKE :search_email)';
+            $params['search_name']  = '%' . $search . '%';
+            $params['search_url']   = $params['search_name'];
+            $params['search_email'] = $params['search_name'];
         }
 
         $whereClause = $where !== [] ? 'WHERE ' . implode(' AND ', $where) : '';
