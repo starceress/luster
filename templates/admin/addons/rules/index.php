@@ -136,7 +136,7 @@ $_modeChoices  = [
   <div class="actions-row">
     <button type="button" class="btn btn-preview btn-sm filter-toggle"
             id="rules-filter-toggle"
-            aria-expanded="<?= $filtersActive ? 'true' : 'false' ?>"
+            aria-expanded="true"
             aria-controls="rules-filter-panel">
       <?= View::icon('filter') ?>
       Filter<?php if ($filtersActive): ?><span class="filter-dot" aria-hidden="true"></span><?php endif; ?>
@@ -149,7 +149,7 @@ $_modeChoices  = [
 </div>
 
 <!-- ──── FILTER PANEL ────────────────────────────────────────────────── -->
-<div class="filter-panel<?= $filtersActive ? '' : ' is-hidden' ?>" id="rules-filter-panel">
+<div class="filter-panel" id="rules-filter-panel">
   <form method="GET" action="<?= $b ?>/admin/rules" class="filter-row">
     <?php if ($sort !== 'id'): ?><input type="hidden" name="sort" value="<?= View::e($sort) ?>"><?php endif; ?>
     <?php if ($dir !== 'asc'): ?><input type="hidden" name="dir"  value="<?= View::e($dir)  ?>"><?php endif; ?>

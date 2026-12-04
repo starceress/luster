@@ -647,7 +647,9 @@ html.fp-mem   #mem-filter-panel,
 html.fp-lc    #lc-filter-panel,
 html.fp-wl    #wl-filter-panel,
 html.fp-kim   #kim-filter-panel,
+html.fp-adopt #adopt-filter-panel,
 html.fp-upd   #upd-filter-panel,
+html.fp-rules #rules-filter-panel,
 html.fp-codes #codes-filter-panel { display: block; }
 
 .filter-panel select,
