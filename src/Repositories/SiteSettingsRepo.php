@@ -229,7 +229,8 @@ class SiteSettingsRepo
                                                     . '{affiliate_apply_form}',
             // Single-listing embeds — each has its own separate template so site
             // owners can style them independently from the full owned-listings list.
-            'random_listing_template' => '<div class="fl-random-listing">' . "\n"
+            'random_listing_template' => '<h2 class="fl-heading">Random Listing</h2>' . "\n"
+                                      . '<div class="fl-random-listing">' . "\n"
                                       . '{each_listing}' . "\n"
                                       . "\n"
                                       . '<div class="fl-random-listing-item">' . "\n"
@@ -244,7 +245,8 @@ class SiteSettingsRepo
                                       . '</div>' . "\n"
                                       . '{/each_listing}' . "\n"
                                       . '</div>',
-            'latest_listing_template' => '<div class="fl-latest-listing">' . "\n"
+            'latest_listing_template' => '<h2 class="fl-heading">Latest Listing</h2>' . "\n"
+                                      . '<div class="fl-latest-listing">' . "\n"
                                       . '{each_listing}' . "\n"
                                       . "\n"
                                       . '<div class="fl-latest-listing-item">' . "\n"
@@ -262,7 +264,8 @@ class SiteSettingsRepo
             // Single-listing joined embeds — mirror random_listing_template /
             // latest_listing_template above, but for lstr_joined rows via
             // JoinedListingRowRenderer.
-            'random_joined_listing_template' => '<div class="fl-random-joined-listing">' . "\n"
+            'random_joined_listing_template' => '<h2 class="fl-heading">Random Joined Listing</h2>' . "\n"
+                                              . '<div class="fl-random-joined-listing">' . "\n"
                                               . '{each_joined}' . "\n"
                                               . "\n"
                                               . '<div class="fl-random-joined-listing-item">' . "\n"
@@ -277,7 +280,8 @@ class SiteSettingsRepo
                                               . '</div>' . "\n"
                                               . '{/each_joined}' . "\n"
                                               . '</div>',
-            'latest_joined_listing_template' => '<div class="fl-latest-joined-listing">' . "\n"
+            'latest_joined_listing_template' => '<h2 class="fl-heading">Latest Joined Listing</h2>' . "\n"
+                                              . '<div class="fl-latest-joined-listing">' . "\n"
                                               . '{each_joined}' . "\n"
                                               . "\n"
                                               . '<div class="fl-latest-joined-listing-item">' . "\n"

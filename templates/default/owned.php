@@ -14,7 +14,19 @@ declare(strict_types=1);
 
 use Luster\Core\View;
 ?>
+<?php
+// The page's heading names the listings this page is for ($luster_status), and a
+// status picked from the menu on the current page gets its own sub-heading below.
+$_ownedStatusNames = [
+    'upcoming'    => 'Upcoming Listings',
+    'pending'     => 'Pending Listings',
+    'closed'      => 'Closed Listings',
+    'adopted_out' => 'Adopted Out Listings',
+    'past'        => 'Past Listings',
+];
+?>
 <div class="fl-embed fl-embed--owned">
+<h2 class="fl-heading"><?= View::e($_ownedStatusNames[$status ?? 'current'] ?? 'Owned Listings') ?></h2>
 <?= $category_html ?? '' ?>
 
 <?php if ((int) ($current_category ?? 0) > 0 && !empty($categories)):
@@ -41,14 +53,11 @@ use Luster\Core\View;
     <noscript><button type="submit" class="fl-btn">Go</button></noscript>
   </form>
   <?php endif; ?>
-  <h2 class="fl-cat-heading"><?= View::e($_ownedCurrentCat['name']) ?> (<?= count($listings) ?>)</h2>
+  <h3 class="fl-cat-heading"><?= View::e($_ownedCurrentCat['name']) ?> (<?= count($listings) ?>)</h3>
 <?php endif; endif; ?>
 
-<?php if (($view ?? '') === 'pending' || ($view ?? '') === 'upcoming'): ?>
-  <h2 class="fl-cat-heading">
-    <?= ($view ?? '') === 'pending' ? 'Pending Listings' : 'Upcoming Listings' ?>
-    (<?= count($listings) ?>)
-  </h2>
+<?php if (isset($_ownedStatusNames[$view ?? ''])): ?>
+  <h3 class="fl-cat-heading"><?= View::e($_ownedStatusNames[$view]) ?> (<?= count($listings) ?>)</h3>
 <?php endif; ?>
 
 <?php if (($browse_show_all ?? false) && !empty($categories)):
@@ -66,7 +75,7 @@ use Luster\Core\View;
     </select>
     <noscript><button type="submit" class="fl-btn">Go</button></noscript>
   </form>
-  <h2 class="fl-cat-heading">All Listings (<?= $_tcOwned ?>)</h2>
+  <h3 class="fl-cat-heading">All Listings (<?= $_tcOwned ?>)</h3>
 <?php endif; ?>
 
 <?php if ($show_listings ?? true): ?>

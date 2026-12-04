@@ -28,10 +28,11 @@ $_renderItem = static function ($fl) use ($uploads_url): void {
 };
 ?>
 <div class="fl-embed fl-embed--joined">
+<h2 class="fl-heading">Joined Listings</h2>
 <?= $category_html ?? '' ?>
 
 <?php if (($view ?? '') === 'pending'): ?>
-  <h2 class="fl-cat-heading">Pending Listings (<?= count($listings) ?>)</h2>
+  <h3 class="fl-cat-heading">Pending Listings (<?= count($listings) ?>)</h3>
 <?php endif; ?>
 
 <?php if ($current_category === 'all' && !empty($categories)): ?>
@@ -48,7 +49,7 @@ $_renderItem = static function ($fl) use ($uploads_url): void {
     <noscript><button type="submit" class="fl-btn">Go</button></noscript>
   </form>
   <?php endif; ?>
-  <h2 class="fl-cat-heading">All Listings (<?= (int) $total_count ?>)</h2>
+  <h3 class="fl-cat-heading">All Listings (<?= (int) $total_count ?>)</h3>
 <?php endif; ?>
 
 <?php
@@ -73,7 +74,7 @@ $_browseCount    = $_byIds ? (int) ($category_by_ids_count ?? 0) : (int) ($categ
     </select>
     <noscript><button type="submit" class="fl-btn">Go</button></noscript>
   </form>
-  <h2 class="fl-cat-heading"><?= View::e($_browseCategory) ?> (<?= $_browseCount ?>)</h2>
+  <h3 class="fl-cat-heading"><?= View::e($_browseCategory) ?> (<?= $_browseCount ?>)</h3>
 <?php endif; ?>
 
 <?php if ($show_listings ?? true): ?>
@@ -103,7 +104,7 @@ $_browseCount    = $_byIds ? (int) ($category_by_ids_count ?? 0) : (int) ($categ
       <p class="fl-empty">No listings to display.</p>
     <?php else: ?>
       <?php foreach ($grouped as $catName => $items): ?>
-        <h3 class="fl-cat-heading"><?= View::e($catName) ?></h3>
+        <h4 class="fl-cat-heading"><?= View::e($catName) ?></h4>
         <ul class="fl-joined-list">
           <?php foreach ($items as $fl): ?>
             <li class="fl-joined-item"><?php $_renderItem($fl); ?></li>
