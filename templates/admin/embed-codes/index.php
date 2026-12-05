@@ -514,7 +514,7 @@ $epSafe = View::e($ep);
                             <tr><td class="actions-col"><code>$luster_stats_template</code></td><td>A custom stats layout for this one snippet. Leave this out to use the stats layout saved in Luster.</td></tr>
                           </tbody>
                         </table>
-                        <p class="text-muted mt-sm">Variables you can print on your page after the stats embed runs. Every stats token has one: <code class="link-break">$luster_</code> and the token&rsquo;s name, so <code>{stat_approved}</code> is <code>&lt;?= $luster_stat_approved ?&gt;</code>. They&rsquo;re already made safe for the page, so print them as they are, without <code>htmlspecialchars()</code>. For a header that comes before the stats box, use the Page Data snippet: <a href="#ec-ref-page-data" data-ref-jump="ec-ref-page-data">Page data for your header</a>.</p>
+                        <p class="text-muted mt-sm">Variables you can print on your page after the stats embed runs. Every stats token has one: <code class="link-break">$luster_</code> and the token&rsquo;s name, so <code>{stat_approved}</code> is <code>&lt;?= $luster_stat_approved ?&gt;</code>. They&rsquo;re already made safe for the page, so print them as they are, without <code>htmlspecialchars()</code>. For a header that comes before the stats box, use the Page Data snippet: <a href="#ec-ref-page-data" class="link" data-ref-jump="ec-ref-page-data">Page data for your header</a>.</p>
                         <div class="table-wrap">
                         <table class="data-table">
                           <thead><tr><th class="actions-col">Variable</th><th>What it contains</th></tr></thead>
@@ -656,7 +656,7 @@ $epSafe = View::e($ep);
                           </tbody>
                         </table>
                         </div>
-                      <p class="text-muted mt-sm">For your site&rsquo;s name, address and display name in a collective page&rsquo;s own header, use the Page Data snippet with Collective chosen: <a href="#ec-ref-page-data" data-ref-jump="ec-ref-page-data">Page data for your header</a>.</p>
+                      <p class="text-muted mt-sm">For your site&rsquo;s name, address and display name in a collective page&rsquo;s own header, use the Page Data snippet with Collective chosen: <a href="#ec-ref-page-data" class="link" data-ref-jump="ec-ref-page-data">Page data for your header</a>.</p>
                       <details class="form-details">
                         <summary>Advanced stats setting</summary>
                         <div class="form-details-body table-wrap">

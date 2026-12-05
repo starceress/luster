@@ -93,7 +93,7 @@
   --nav-hover-icon-color: var(--brand-tertiary);
   --nav-hover-icon-glow: drop-shadow(0 0 5px rgb(79 201 240 / 0.55));
   --sidebar-active-rail: linear-gradient(180deg, #f7d440 0%, #ee5e9e 100%);
-  --link-hover-color: #1ba6d8;
+  --link-hover-color: #046687; /* the brand cyan #1ba6d8 was 2.8:1 on white */
   --card-head-sub-color: #a60053;
   --btn-primary-bg: var(--accent);
   --btn-secondary-bg: var(--accent2);
@@ -282,6 +282,7 @@
   background: linear-gradient(172deg, #8e1843 0%, #571026 100%);
 }
 [data-skin="prism-power"][data-theme="dark"] .mig-topbar { background: linear-gradient(172deg, #8e1843 0%, #571026 100%); }
+[data-skin="prism-power"][data-theme="dark"] .login-brand-sub { color: rgb(from var(--brand-muted) r g b / 0.78); } /* the login page's "Admin Panel": 0.66 was 3.9:1 on the dark login card */
 
 
 
@@ -578,6 +579,7 @@
   --accent2: #7b5519; /* #9a6a1f was 3.8:1 on the page background */
   --accent3: #8f5f1a;
   --section-label-color: #8f5f1a;
+  --link-hover-color: #88580f; /* accent3 was 4.2:1 on links inside callouts */
   --success: #1b6f2d; /* #228c39 was 3.8:1 on its own tint, #1e7a32 4.4:1 on the page */
   --success-bg: rgb(34 140 57 / 0.08);
   --danger: #b32c2c; /* #c43030 was 4.0:1 on error callouts */
@@ -856,7 +858,7 @@
   --welcome-border: #e8c8da;
   --welcome-blush: radial-gradient(circle at top right, rgb(252 163 17 / 0.15) 0%, rgb(214 71 138 / 0.1) 45%, rgb(138 59 158 / 0.05) 75%, transparent 90%);
   --brand-gradient: linear-gradient(135deg, #f6c95c 0%, #ff9abc 50%, #e0c2ff 100%);
-  --link-hover-color: #2e8b3a;
+  --link-hover-color: #147827; /* #2e8b3a was 4.3:1 on white */
   --text-muted: #8155a6; /* #9060b8 was 4.1:1 on the pink outline buttons, pills, panels and code boxes */
   --filter-input-bg: #fffafd;    /* a lighter blush for search and filter boxes */
   --filter-input-color: #8e5fb6; /* close to the original #9060b8, just enough to pass on the lighter box */

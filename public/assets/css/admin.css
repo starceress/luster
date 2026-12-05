@@ -247,7 +247,7 @@ main { margin-left: 232px; flex: 1; min-width: 0; display: flex; flex-direction:
 
 .login-wordmark { font-size: 2.25rem; letter-spacing: -0.01em; }
 
-.login-brand-sub { font-size: var(--fs-sm); color: rgb(from var(--brand-muted) r g b / 0.45); letter-spacing: 0.22em; text-transform: uppercase; }
+.login-brand-sub { font-size: var(--fs-sm); color: rgb(from var(--brand-muted) r g b / 0.66); letter-spacing: 0.22em; text-transform: uppercase; }
 [data-theme="light"] .login-brand-sub { color: var(--text-dim); }
 
 .login-footer { text-align: center; font-size: var(--fs-base); color: var(--text-muted); margin-top: 1.5rem; }
