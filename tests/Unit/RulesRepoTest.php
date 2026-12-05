@@ -186,6 +186,38 @@ SQL;
         self::assertSame(1, $updated?->version);
     }
 
+    public function testUpsertDoesNotBumpVersionWhenOnlyTheLineEndingsDiffer(): void
+    {
+        // Stored with LF (an import or a template pack), then saved untouched from the
+        // browser, which always posts CRLF.
+        $this->save(1, "Be nice.\nNo direct links.");
+        $this->save(1, "Be nice.\r\nNo direct links.");
+        self::assertSame(1, $this->repo->getForListing(1)?->version);
+
+        // And the other way round.
+        $this->save(2, "Be nice.\r\nNo direct links.");
+        $this->save(2, "Be nice.\nNo direct links.");
+        self::assertSame(1, $this->repo->getForListing(2)?->version);
+    }
+
+    public function testUpsertStillBumpsVersionForARealChangeWithOtherLineEndings(): void
+    {
+        $this->save(1, "Be nice.\nNo direct links.");
+        $this->save(1, "Be nice.\r\nNo hotlinking.");
+
+        self::assertSame(2, $this->repo->getForListing(1)?->version);
+    }
+
+    public function testSameTextIgnoresOnlyLineEndingsAndOuterSpaces(): void
+    {
+        self::assertTrue(RulesRepo::sameText("A\nB", "A\r\nB"));
+        self::assertTrue(RulesRepo::sameText("A\rB", "A\nB"));
+        self::assertTrue(RulesRepo::sameText("  A\nB\n", "A\r\nB"));
+        self::assertFalse(RulesRepo::sameText("A\nB", "A\n\nB"), 'An extra blank line is a change');
+        self::assertFalse(RulesRepo::sameText("A\nB", "a\nB"), 'So is a capital');
+        self::assertFalse(RulesRepo::sameText("A \nB", "A\nB"), 'And a space inside the text');
+    }
+
     // -------------------------------------------------------------------------
     // RuleSet::effectiveGateLabel()
     // -------------------------------------------------------------------------

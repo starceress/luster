@@ -412,6 +412,29 @@ final class RulesAdminChoicesTest extends TestCase
         self::assertStringContainsString('the 4 listings set to use it show no rules until it does', $this->flash('success'));
     }
 
+    public function testAnUntouchedSaveWithOtherLineEndingsKeepsTheGlobalRulesVersion(): void
+    {
+        // Stored with LF (an import or a template pack); the browser posts the same text with CRLF.
+        $this->set('rules_global_body', "Be kind to the sun.\nNo direct links.");
+        $this->set('rules_global_version', '3');
+
+        $this->controller()->globalSave(self::post(['body' => "Be kind to the sun.\r\nNo direct links.", 'gate_type' => 'checkbox', 'gate_label' => '']), []);
+
+        self::assertSame('3', $this->setting('rules_global_version'));
+        self::assertStringNotContainsString('agreements', $this->flash('success'), 'Nobody is told their agreements were reset');
+    }
+
+    public function testAChangedGlobalRulesTextStillBumpsTheVersion(): void
+    {
+        $this->set('rules_global_body', "Be kind to the sun.\nNo direct links.");
+        $this->set('rules_global_version', '3');
+
+        $this->controller()->globalSave(self::post(['body' => "Be kind to the sun.\r\nNo hotlinking.", 'gate_type' => 'checkbox', 'gate_label' => '']), []);
+
+        self::assertSame('4', $this->setting('rules_global_version'));
+        self::assertStringContainsString('All existing agreements', $this->flash('success'));
+    }
+
     // -----------------------------------------------------------------------
     // Join Rules Settings: Save, Reset to Default, and Clear (admin design audit AD-08)
     // -----------------------------------------------------------------------

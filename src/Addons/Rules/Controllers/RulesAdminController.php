@@ -537,7 +537,8 @@ final class RulesAdminController extends AdminController
     /**
      * Saves the global rules template: its text, "Fans must agree before joining"
      * (rules_global_ask_agreement, '1' or '0'), gate style and gate label. If the body
-     * text changes the version is bumped, which resets any fan session agreements that
+     * text changes (RulesRepo::sameText(), so line endings alone don't count) the version
+     * is bumped, which resets any fan session agreements that
      * relied on the global template. Which listings use these rules is the Join Rules
      * page's switch and each listing's own choice, not this page's.
      */
@@ -555,7 +556,7 @@ final class RulesAdminController extends AdminController
         $existingBody = trim((string) ($siteRepo->get('rules_global_body') ?? ''));
         $existingVer  = (int) ($siteRepo->get('rules_global_version') ?? 1);
 
-        $bumpVersion = $body !== '' && $body !== $existingBody;
+        $bumpVersion = $body !== '' && !RulesRepo::sameText($body, $existingBody);
         $newVersion  = $bumpVersion ? $existingVer + 1 : $existingVer;
 
         $askAgreement = $request->post('ask_agreement', '') !== '' ? '1' : '0';

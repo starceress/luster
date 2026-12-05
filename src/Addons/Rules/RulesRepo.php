@@ -132,8 +132,22 @@ final class RulesRepo
     // -------------------------------------------------------------------------
 
     /**
+     * Whether two rules texts say the same thing, so saving one over the other keeps the
+     * version (and with it every fan's agreement). Spaces around the whole text and the
+     * kind of line ending don't count: a browser always posts CRLF, while a body that
+     * came from an import, a template pack or a migration may hold LF. Used by upsert()
+     * here and by the Global Rules Template's save.
+     */
+    public static function sameText(string $a, string $b): bool
+    {
+        $normalise = static fn (string $text): string => trim(str_replace(["\r\n", "\r"], "\n", $text));
+
+        return $normalise($a) === $normalise($b);
+    }
+
+    /**
      * Create or update a rule set for a listing.
-     * Bumps the version if the body has changed.
+     * Bumps the version if the body has changed (sameText()).
      *
      * Every value is required, the listing's choice ($useGlobal) and whether fans must
      * agree ($askAgreement) included, so a caller can't drop them by leaving one out: a
@@ -174,7 +188,7 @@ final class RulesRepo
 
         // Bump version only when body content changes — enabled state and
         // gate settings do not invalidate existing fan agreements.
-        $bumpVersion = trim($body) !== trim($existing->body);
+        $bumpVersion = !self::sameText($body, $existing->body);
 
         // Two static statements (rather than a CASE WHEN keyed off a bound
         // parameter) avoid PDO's string-vs-integer comparison pitfalls across
