@@ -74,6 +74,13 @@ final class SkinCatalog
                 'dark'   => 'Lantern Glow',
                 'desc'   => 'At last I see the light, and it\'s like the fog has lifted.',
             ],
+            [
+                'slug'   => 'moving-castle',
+                'name'   => 'Moving Castle',
+                'light'  => 'Pendragon',
+                'dark'   => 'Starlight',
+                'desc'   => 'A heart\'s a heavy burden.',
+            ],
         ];
     }
 

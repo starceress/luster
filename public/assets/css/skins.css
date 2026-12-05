@@ -1035,3 +1035,241 @@
 [data-skin="floating-lights"][data-theme="dark"] .stat-card:nth-child(2)::before { box-shadow: 0 2px 14px rgb(244 169 74 / 0.55); }
 [data-skin="floating-lights"][data-theme="dark"] .stat-card:nth-child(3)::before { box-shadow: 0 2px 14px rgb(232 121 158 / 0.55); }
 [data-skin="floating-lights"][data-theme="dark"] .stat-card:nth-child(4)::before { box-shadow: 0 2px 14px rgb(111 143 232 / 0.55); }
+
+
+
+/* ------------------------------------------------------------------------ 
+  MOVING CASTLE - Pendragon (Light) / Starlight (Dark)
+------------------------------------------------------------------------- */
+[data-skin="moving-castle"] {
+  --brand-primary: #f85e80;
+  --brand-secondary: #eec988;
+  --brand-tertiary: #ff8a3d;
+  --gradient: #f85e80, #eec988, #fa5d31;
+}
+
+[data-skin="moving-castle"][data-theme="light"] {
+  --brand-tertiary: #fa5d31;
+  --bg: #e9f2f7;
+  --bg-card: #ffffff;
+  --bg-sidebar: #3a604c;
+  --bg-subtle: #f2f1f8;
+  --bg-elevated: #d6ebef;
+  --border: #d5dbe3;
+  --border-soft: #e4e8ee;
+  --hairline: rgba(53, 95, 126, 0.08);
+  --text: #26374a;
+  --text-muted: #4a5d70;
+  --text-dim: #56687a;
+  --text-hint: #53667a;
+  --text-sidebar: #f5efdc;
+  --accent: #cd2658;
+  --accent-glow: rgb(from var(--accent) r g b / 0.13);
+  --accent2: #355f7e;
+  --accent3: #b83810;
+  --highlight: #355f7e;
+  --link-hover-color: #14739f;
+  --success: #1a7238;
+  --success-bg: rgb(26 114 56 / 0.08);
+  --danger: #ae233a;
+  --danger-bg: rgb(174 35 58 / 0.08);
+  --warn: #b83810;
+  --warn-bg: rgb(250 93 49 / 0.08);
+  --pending: #b83810;
+  --upcoming: #3f4bb8;
+  --preview: #569fa4;
+  --shadow: 0 4px 24px rgba(38, 55, 74, 0.08), 0 1px 6px rgba(248, 94, 128, 0.07);
+  --shadow-lg: 0 16px 56px rgba(38, 55, 74, 0.12), 0 4px 16px rgba(248, 94, 128, 0.08);
+  --glow: 0 0 0 3px rgb(248 94 128 / 0.28);
+  --card-border-1: #f85e80;
+  --card-border-2: #eec988;
+  --card-border-3: #fa5d31;
+  --card-border-4: #569fa4;
+  --blush: radial-gradient(ellipse at 110% -10%, rgb(250 93 49 / 0.1) 0%, rgb(248 94 128 / 0.07) 40%, transparent 65%);
+  --topbar-bg: linear-gradient(180deg, #ffffff 0%, #f3f8fb 100%);
+  --topbar-shadow: 0 4px 16px rgba(38, 55, 74, 0.07), 0 1px 0 rgba(248, 94, 128, 0.45);
+  --card-head-bg: #93c4d1;
+  --card-head-color: #1d4257;
+  --card-head-sub-color: #214b69;
+  --welcome-bg: linear-gradient(135deg, #ffffff 0%, #fbf5f2 55%, #eef5f7 100%);
+  --welcome-border: #d5dbe3;
+  --welcome-blush: radial-gradient(circle at top right, rgb(240 147 0 / 0.16) 0%, rgb(250 93 49 / 0.12) 40%, rgb(248 94 128 / 0.07) 70%, transparent 90%);
+  --brand-gradient: linear-gradient(90deg, #b88423 0%, #dc6f22 28%, #f84c7d 52%, #a771f7 74%, #2697c3 100%);
+  --btn-primary-bg: #d33a62;
+  --btn-primary-color: #ffffff;
+  --btn-primary-hover-bg: color-mix(in srgb, #d33a62 85%, #000);
+  --btn-secondary-bg: #eec988;
+  --btn-secondary-color: #3a2705;
+  --btn-tertiary-bg: #ece6d3;
+  --btn-tertiary-color: var(--text);
+  --table-head-bg: #d6ebef;
+  --table-head-color: #2a4f68;
+  --filter-input-bg: #ffffff;
+  --scrollbar-thumb: rgb(248 94 128 / .5);
+  --scrollbar-thumb-hover: rgb(248 94 128 / .75);
+  --scrollbar-arrow: rgb(205 38 88 / .7);
+}
+
+[data-skin="moving-castle"][data-theme="light"] .btn-secondary:hover { background: color-mix(in srgb, #eec988 70%, #fff); }
+[data-skin="moving-castle"][data-theme="light"] .btn-tertiary:hover { background: color-mix(in srgb, #ece6d3 60%, #fff); }
+[data-skin="moving-castle"][data-theme="light"] .badge-pending { background: #f3d79f; color: #4a2a05; border-color: #e2b866; }
+/* The To Do total is a notification: a solid pill in the jacket's crimson lining, with a soft halo */
+[data-skin="moving-castle"][data-theme="light"] #todo-total-badge { font-size: 0.78rem; padding: 0.2rem 0.6rem; background: #b0252f; color: #ffffff; border-color: #b0252f; font-weight: 700; box-shadow: 0 0 0 3px rgb(176 37 47 / 0.18), 0 2px 8px rgb(176 37 47 / 0.35); }
+/* The jacket's other diamond, grey-blue, for the plain count badges; links hover in Sophie's blouse blue */
+[data-skin="moving-castle"][data-theme="light"] .badge-inactive { background: color-mix(in srgb, #7f9fae 24%, var(--tint-base)); color: #3e5e6d; border-color: rgb(127 159 174 / 0.7); }
+[data-skin="moving-castle"][data-theme="light"] .mem-url:any-link:hover { color: var(--accent); }
+[data-skin="moving-castle"][data-theme="light"] .badge-info3 { background: color-mix(in srgb, #569fa4 14%, var(--tint-base)); color: #336a6e; border-color: rgb(86 159 164 / 0.45); }
+[data-skin="moving-castle"][data-theme="light"] .badge-info2 { background: color-mix(in srgb, var(--accent) 7%, var(--tint-base)); }
+[data-skin="moving-castle"][data-theme="light"] .callout .link { color: #c02453; }
+[data-skin="moving-castle"][data-theme="light"] .callout .link:hover { color: #136c96; border-bottom-color: #136c96; }
+[data-skin="moving-castle"][data-theme="light"] .import-choice-item strong { color: #c92557; }
+[data-skin="moving-castle"][data-theme="light"] .todo-toggle { border-left-color: #fa5d31; }
+
+/* Tables are teal-blue: card heads above them, lighter rows under them (column names, To Do rows, the bulk bar) */
+[data-skin="moving-castle"][data-theme="light"] :is(.card-head, .data-table th, .todo-toggle, .bulk, .pending-section-head) { border-bottom-color: #a9cfd9; }
+[data-skin="moving-castle"][data-theme="light"] .data-table th .sort-th.sort-active { color: #1d4257; }
+[data-skin="moving-castle"][data-theme="light"] .card-head > svg { color: #10668e; }
+[data-skin="moving-castle"][data-theme="light"] .data-table td { border-bottom-color: #dde9ed; }
+[data-skin="moving-castle"][data-theme="light"] .data-table tbody tr:hover td { background: #ebf5f7; }
+[data-skin="moving-castle"][data-theme="light"] .data-table--key-value td:first-child::before { color: #4196ae; }
+[data-skin="moving-castle"][data-theme="light"] .todo-chev { color: #c22453; }
+[data-skin="moving-castle"][data-theme="light"] .pg-link.active { background: var(--accent2); color: #ffffff; border-color: var(--accent2); }
+
+/* Settings panel headers wear the jacket's pink with white text; the icon is Sophie's blue on a cream tile */
+[data-skin="moving-castle"][data-theme="light"] .panel-header { background: linear-gradient(135deg, #c42f59 0%, #d33a62 100%); border-bottom-color: transparent; }
+[data-skin="moving-castle"][data-theme="light"] .panel-header .panel-header-title { color: #ffffff; }
+[data-skin="moving-castle"][data-theme="light"] .panel-header .panel-header-sub { color: #ffffff; }
+[data-skin="moving-castle"][data-theme="light"] .panel-header .panel-header-icon { background: #fff9ec; color: #1c92c9; }
+[data-skin="moving-castle"][data-theme="light"] .panel-header .toggle-label { color: #ffffff; }
+[data-skin="moving-castle"][data-theme="light"] .panel-header .link { color: #ffffff; border-bottom-color: #ffe3a3; }
+[data-skin="moving-castle"][data-theme="light"] .panel-header .link:hover { color: #ffffff; border-bottom-color: #ffffff; }
+[data-skin="moving-castle"][data-theme="light"] .section-label::before { color: #dca824; }
+
+/* The sidebar is a sage meadow, with Howl's straw-blond for headings and counts */
+[data-skin="moving-castle"][data-theme="light"] .sidebar {
+  --brand-sub-color: #ffe2dc;
+  --accent: #ffe3a3;
+  --accent3: #ffe3a3;
+  --text-dim: #e4ecd0;
+  --danger: #fff0f2;
+  --danger-bg: rgba(255, 240, 242, 0.06);
+  --pending: #ffe3a3;
+  --sidebar-label-color: #ffe3a3;
+  --sidebar-active-rail: linear-gradient(180deg, #ffe3a3 0%, #eec988 100%);
+  --nav-hover-bg: #124830;
+  --nav-hover-color: #ffe3a3;
+  --nav-hover-icon-color: #ffe3a3;
+  --nav-hover-icon-glow: none;
+  --brand-gradient: linear-gradient(90deg, #edbd33 0%, #fab17f 28%, #fbaab8 52%, #d3b3fa 74%, #3bd9f9 100%);
+  --nav-search-bg: rgba(0, 0, 0, 0.12);
+  --nav-search-bg-focus: rgba(0, 0, 0, 0.18);
+}
+[data-skin="moving-castle"][data-theme="light"] .sidebar { background: linear-gradient(175deg, #466d58 0%, #3a604c 55%, #224935 100%); }
+[data-skin="moving-castle"][data-theme="light"] .mig-topbar { background: linear-gradient(175deg, #466d58 0%, #3a604c 55%, #224935 100%); }
+/* The migration page's topbar: the sidebar's wordmark colours and site-name pink */
+[data-skin="moving-castle"][data-theme="light"] .mig-topbar { --gradient: #edbd33, #fab17f, #fbaab8, #d3b3fa, #3bd9f9; }
+[data-skin="moving-castle"][data-theme="light"] .mig-tb-sub { color: #ffe2dc; }
+[data-skin="moving-castle"][data-theme="light"] .mig-item--err .mig-icon { color: #a81c36; }
+[data-skin="moving-castle"][data-theme="light"] .sidebar .nav-item.active { background: rgb(255 255 255 / 0.1); }
+[data-skin="moving-castle"][data-theme="light"] .sidebar .nav-group-toggle:hover { background: #124830; color: #ffe3a3; }
+[data-skin="moving-castle"][data-theme="light"] .sidebar .nav-group-toggle:hover .nav-icon { color: #ffe3a3; }
+[data-skin="moving-castle"][data-theme="light"] .sidebar .nav-item.active .nav-icon { color: #ffc2cb; filter: drop-shadow(0 0 6px rgb(248 94 128 / 0.65)); }
+[data-skin="moving-castle"][data-theme="light"] .sidebar .badge-pending { background: #eec988; color: #3a2705; border-color: #e2b866; }
+[data-skin="moving-castle"][data-theme="light"] .sidebar .sidebar-footer .btn-danger { background: #6e2a38; color: #ffd9e1; border: 1px solid #531022; font-weight: 600; }
+[data-skin="moving-castle"][data-theme="light"] .sidebar .sidebar-footer .btn-danger:hover { background: #87404d; color: #ffd9e1; border-color: #6e2a38; }
+[data-skin="moving-castle"][data-theme="light"] .sidebar .sidebar-footer .btn-danger:focus-visible { box-shadow: 0 0 0 3px rgb(255 227 163 / 0.6); }
+[data-skin="moving-castle"][data-theme="light"] .sidebar .user-star { background-image: linear-gradient(90deg, #ffe6a8, #ffe2ec, #ffe0bf); }
+[data-skin="moving-castle"][data-theme="light"] .sidebar .user-star::before { background: rgb(250 93 49 / 0.28); }
+[data-skin="moving-castle"][data-theme="light"] .sidebar .sidebar-label::after { background: linear-gradient(to right, rgb(255 227 163 / 0.6), transparent); }
+
+[data-skin="moving-castle"][data-theme="dark"] {
+  --brand-primary: #ffd27a;
+  --brand-secondary: #9cc4ff;
+  --gradient: #ffd27a, #ff8a3d, #9cc4ff;
+  --bg: #0a121f;
+  --bg-card: #111b2b;
+  --bg-sidebar: #070d18;
+  --bg-subtle: #172438;
+  --bg-elevated: #142033;
+  --border: #243650;
+  --border-soft: #1b2a40;
+  --hairline: rgba(255, 210, 122, 0.06);
+  --text: #eceef5;
+  --text-muted: #b6bfd2;
+  --text-dim: #8d9ab3;
+  --text-hint: #8d9ab3;
+  --text-sidebar: #dde3f0;
+  --accent: #ffd27a;
+  --accent-glow: rgb(from var(--accent) r g b / 0.2);
+  --accent2: #9cc4ff;
+  --accent3: #ff9a57;
+  --highlight: #9cc4ff;
+  --success: #7ad69a;
+  --success-bg: rgb(122 214 154 / 0.1);
+  --danger: #ff8f8f;
+  --danger-bg: rgb(255 143 143 / 0.1);
+  --warn: #ffc46b;
+  --warn-bg: rgb(255 196 107 / 0.12);
+  --pending: #ff9a57;
+  --upcoming: #a9b6ff;
+  --preview: #9cc4ff;
+  --shadow: 0 4px 24px rgba(2, 6, 14, 0.7), 0 0 28px rgb(255 210 122 / 0.05);
+  --shadow-lg: 0 16px 56px rgba(2, 6, 14, 0.8), 0 0 48px rgb(255 138 61 / 0.08), 0 0 32px rgb(156 196 255 / 0.06);
+  --glow: 0 0 0 3px rgb(255 210 122 / 0.25);
+  --card-border-1: #ff8a3d;
+  --card-border-2: #ffd27a;
+  --card-border-3: #c9cfe0;
+  --card-border-4: #7fa8f0;
+  --blush: radial-gradient(ellipse at 110% -10%, rgb(255 210 122 / 0.1) 0%, transparent 60%);
+  --topbar-bg: linear-gradient(180deg, #13203a 0%, #0c1626 100%);
+  --topbar-shadow: 0 4px 24px rgba(2, 6, 14, 0.7), 0 1px 0 rgb(255 210 122 / 0.25);
+  --card-head-bg: linear-gradient(100deg, #10203a 0%, #1a2742 55%, #3a2618 100%);
+  --welcome-bg: linear-gradient(135deg, #13203a 0%, #111b2b 100%);
+  --welcome-border: #243650;
+  --welcome-blush: radial-gradient(circle at top right, rgb(255 210 122 / 0.16) 0%, rgb(255 138 61 / 0.1) 45%, rgb(127 168 240 / 0.06) 75%, transparent 90%);
+  --brand-gradient: linear-gradient(135deg, #fff6dc 0%, #ffd27a 45%, #ff8a3d 100%);
+  --btn-primary-bg: #ff8a3d;
+  --btn-primary-color: #1f0b00;
+  --btn-primary-hover-bg: color-mix(in srgb, #ff8a3d 82%, #fff);
+  --btn-secondary-bg: #c9cfe0;
+  --btn-secondary-color: #111b2b;
+  --btn-tertiary-bg: var(--text-dim);
+  --btn-tertiary-color: var(--bg);
+  --filter-input-bg: #1c2a42;
+  --stat-hover-shadow: 0 16px 56px rgba(2, 6, 14, 0.8), 0 0 32px rgb(255 138 61 / 0.18), 0 0 48px rgb(255 210 122 / 0.1);
+}
+
+[data-skin="moving-castle"][data-theme="dark"] .btn-secondary:hover { background: color-mix(in srgb, #c9cfe0 70%, #fff); }
+[data-skin="moving-castle"][data-theme="dark"] .login-brand-sub { color: #b6bfd2; }
+/* The To Do total burns like Calcifer: a solid flame pill with dark text and a fiery glow */
+[data-skin="moving-castle"][data-theme="dark"] #todo-total-badge { font-size: 0.78rem; padding: 0.2rem 0.6rem; background: #ff6a3d; color: #1f0b00; border-color: #ff6a3d; font-weight: 700; box-shadow: 0 0 10px rgb(255 106 61 / 0.6), 0 0 2px rgb(255 210 122 / 0.8); }
+
+[data-skin="moving-castle"][data-theme="dark"] .sidebar {
+  --brand-sub-color: #c9cfe0;
+  --text-sidebar: #dde3f0;
+  --sidebar-label-color: #ffd27a;
+  --nav-hover-bg: #1d3050;
+  --nav-hover-color: #ffffff;
+  --nav-hover-icon-color: #ffd27a;
+  --nav-hover-icon-glow: none;
+}
+[data-skin="moving-castle"][data-theme="dark"] .sidebar { background: linear-gradient(175deg, #13223a 0%, #0c1626 55%, #060b14 100%); }
+[data-skin="moving-castle"][data-theme="dark"] .mig-topbar { background: linear-gradient(175deg, #13223a 0%, #0c1626 55%, #060b14 100%); }
+[data-skin="moving-castle"][data-theme="dark"] .mig-tb-sub { color: #c9cfe0; }
+[data-skin="moving-castle"][data-theme="dark"] .sidebar .sidebar-label::after { background: linear-gradient(to right, rgb(255 210 122 / 0.4), transparent); }
+[data-skin="moving-castle"][data-theme="dark"] .sidebar .badge-pending { background: rgb(255 154 87 / 0.16); color: #ffc29a; border-color: rgb(255 154 87 / 0.45); box-shadow: 0 0 8px rgb(255 138 61 / 0.3); }
+
+[data-skin="moving-castle"][data-theme="dark"] .stat-card:nth-child(1)::before { box-shadow: 0 2px 14px rgb(255 138 61 / 0.55); }
+[data-skin="moving-castle"][data-theme="dark"] .stat-card:nth-child(2)::before { box-shadow: 0 2px 14px rgb(255 210 122 / 0.5); }
+[data-skin="moving-castle"][data-theme="dark"] .stat-card:nth-child(3)::before { box-shadow: 0 2px 14px rgb(201 207 224 / 0.4); }
+[data-skin="moving-castle"][data-theme="dark"] .stat-card:nth-child(4)::before { box-shadow: 0 2px 14px rgb(127 168 240 / 0.5); }
+
+[data-skin="moving-castle"][data-theme="dark"] .luster-glow::before { animation: mc-star-twinkle 6s ease-in-out infinite; }
+@keyframes mc-star-twinkle {
+  0%, 100% { opacity: 0.75; transform: translate(-50%, -50%) scale(0.95); }
+  45%      { opacity: 1;    transform: translate(-50%, -50%) scale(1.08); }
+  55%      { opacity: 0.9;  transform: translate(-50%, -50%) scale(1.02); }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-skin="moving-castle"][data-theme="dark"] .luster-glow::before { animation: none; }
+}
