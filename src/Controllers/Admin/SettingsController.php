@@ -809,8 +809,8 @@ final class SettingsController extends AdminController
         // built-in default too (see updateTemplates()). Preview must match.
         $previewLabel = $request ? $request->post('toggle_label', null) : null;
         $applyLabel   = $previewLabel !== null
-            ? (trim((string) $previewLabel) !== '' ? trim((string) $previewLabel) : 'Apply to become an affiliate?')
-            : (string) ($siteRepo->get('collective_affiliate_apply_toggle_label') ?? 'Apply to become an affiliate?');
+            ? (trim((string) $previewLabel) !== '' ? trim((string) $previewLabel) : SiteSettingsRepo::AFFILIATE_APPLY_TOGGLE_LABEL)
+            : (string) ($siteRepo->get('collective_affiliate_apply_toggle_label') ?? SiteSettingsRepo::AFFILIATE_APPLY_TOGGLE_LABEL);
 
         $buildToggle = static function (string $idSuffix) use ($e, $applyFormHtml, $applyStyle, $applyLabel): array {
             if ($applyFormHtml === '') {
@@ -1049,11 +1049,11 @@ final class SettingsController extends AdminController
                            . '</select>';
 
         $descriptors = [
-            ['type' => 'select',   'name' => 'listing_id',    'id' => $listingSelectId, 'label' => 'Listing',     'required' => true,  'raw_input' => $listingSelectHtml],
+            ['type' => 'select',   'name' => 'listing_id',    'id' => $listingSelectId, 'label' => 'Fanlisting Interested In',     'required' => true,  'raw_input' => $listingSelectHtml],
             ['type' => 'text',     'name' => 'name',          'id' => 'adopt-name',    'label' => 'Name',        'required' => true,  'value' => '', 'attrs' => ['maxlength' => '100', 'autocomplete' => 'name']],
             ['type' => 'email',    'name' => 'email',         'id' => 'adopt-email',   'label' => 'Email',       'required' => true,  'value' => '', 'attrs' => ['maxlength' => '255', 'autocomplete' => 'email']],
-            ['type' => 'url',      'name' => 'url',           'id' => 'adopt-url',     'label' => 'Website URL', 'required' => false, 'value' => '', 'attrs' => ['maxlength' => '500', 'placeholder' => 'https://', 'autocomplete' => 'url'], 'hint' => 'Optional'],
-            ['type' => 'textarea', 'name' => 'message',       'id' => 'adopt-message', 'label' => 'Message',     'required' => false, 'value' => '', 'attrs' => ['maxlength' => '2000', 'rows' => '5'], 'hint' => 'Optional'],
+            ['type' => 'url',      'name' => 'url',           'id' => 'adopt-url',     'label' => 'Website URL (optional)', 'required' => false, 'value' => '', 'attrs' => ['maxlength' => '500', 'placeholder' => 'https://', 'autocomplete' => 'url']],
+            ['type' => 'textarea', 'name' => 'message',       'id' => 'adopt-message', 'label' => 'Message (optional)',     'required' => false, 'value' => '', 'attrs' => ['maxlength' => '2000', 'rows' => '5']],
             ['type' => 'text',     'name' => 'captcha_answer','id' => 'adopt-captcha', 'label' => 'Captcha: ' . $captchaQuestion, 'required' => true, 'attrs' => ['maxlength' => '100', 'autocomplete' => 'off']],
         ];
         $f = $fb->build($descriptors, '');
@@ -1098,8 +1098,8 @@ final class SettingsController extends AdminController
             ['type' => 'url',      'name' => 'url',              'id' => 'kim-url',              'label' => 'Website URL (optional)',   'required' => false, 'value' => '', 'attrs' => ['maxlength' => '500', 'placeholder' => 'https://', 'autocomplete' => 'url']],
             ['type' => 'email',    'name' => 'email',            'id' => 'kim-email',            'label' => 'Email',                   'required' => true,  'value' => '', 'attrs' => ['maxlength' => '255', 'autocomplete' => 'email']],
             ['type' => 'select',   'name' => 'fanlisting_id',    'id' => $flSelectId,       'label' => 'Fanlisting Interested In','required' => true,  'raw_input' => $flSelectHtml],
-            ['type' => 'password', 'name' => 'password',         'id' => 'kim-password',         'label' => 'Password',                'required' => true,  'attrs' => ['maxlength' => '255', 'autocomplete' => 'new-password'], 'hint' => 'Minimum 12 characters.'],
-            ['type' => 'password', 'name' => 'password_confirm', 'id' => 'kim-password-confirm', 'label' => 'Confirm Password',        'required' => true,  'attrs' => ['maxlength' => '255', 'autocomplete' => 'new-password']],
+            ['type' => 'password', 'name' => 'password',         'id' => 'kim-password',         'label' => 'Password (optional)',                'required' => false,  'attrs' => ['maxlength' => '255', 'autocomplete' => 'new-password'], 'hint' => 'Minimum 12 characters. If left blank, one will be generated for you.'],
+            ['type' => 'password', 'name' => 'password_confirm', 'id' => 'kim-password-confirm', 'label' => 'Confirm Password',        'required' => false,  'attrs' => ['maxlength' => '255', 'autocomplete' => 'new-password']],
             ['type' => 'text',     'name' => 'captcha_answer',   'id' => 'kim-captcha',          'label' => 'Captcha: ' . $captchaQuestion, 'required' => true, 'attrs' => ['maxlength' => '100', 'autocomplete' => 'off']],
         ];
         $f = $fb->build($descriptors, '');
@@ -1296,7 +1296,7 @@ final class SettingsController extends AdminController
 
         $step2Html = '<div class="fl-kim">'
             . '<h2 class="fl-heading">KIM List &mdash; Update or Remove Information</h2>'
-            . '<p class="fl-hint">Signed in as <strong>' . $_e('fan@example.com') . '</strong>.'
+            . '<p class="fl-form-intro">Signed in as <strong>' . $_e('fan@example.com') . '</strong>.'
             . ' <a href="#">Not you?</a></p>'
             . '<p class="fl-form-intro">Select entries to update and fill in the fields below, or check <strong>Remove?</strong> on any row to delete that entry. Click <strong>Save Changes</strong> when done.</p>'
             . '<div class="fl-kim-table-wrap">' . $tableHtml . '</div>'
@@ -1540,8 +1540,8 @@ final class SettingsController extends AdminController
                 // built-in default too (see updateTemplates()). Preview must match.
                 $previewCsLabel = $request ? $request->post('toggle_label', null) : null;
                 $csLabel = $previewCsLabel !== null
-                    ? (trim((string) $previewCsLabel) !== '' ? trim((string) $previewCsLabel) : 'Donate a code?')
-                    : (string) ($siteRepo->get('collective_codes_submit_toggle_label') ?? 'Donate a code?');
+                    ? (trim((string) $previewCsLabel) !== '' ? trim((string) $previewCsLabel) : SiteSettingsRepo::CODES_SUBMIT_TOGGLE_LABEL)
+                    : (string) ($siteRepo->get('collective_codes_submit_toggle_label') ?? SiteSettingsRepo::CODES_SUBMIT_TOGGLE_LABEL);
                 $csFormTpl = $siteRepo->get('collective_codes_submit_form_template') ?? '';
                 if ($csFormTpl === '') {
                     $csFormTpl = SiteSettingsRepo::defaultCollectiveCodesSubmitFormTemplate();
@@ -1614,7 +1614,7 @@ final class SettingsController extends AdminController
             ['type' => 'file',  'name' => 'code_image',      'id' => 'code-image',  'label' => 'Upload Code',                'required' => true,  'attrs' => ['accept' => 'image/jpeg,image/png,image/gif,image/webp'], 'hint' => 'JPEG, PNG, GIF, or WebP. Max 500 KB.'],
             ['type' => 'text',  'name' => 'submitter_name',  'id' => 'sub-name',    'label' => 'Name',                       'required' => true,  'value' => '', 'attrs' => ['maxlength' => '150', 'autocomplete' => 'name']],
             ['type' => 'email', 'name' => 'submitter_email', 'id' => 'sub-email',   'label' => 'Email',                      'required' => true,  'value' => '', 'attrs' => ['maxlength' => '255', 'autocomplete' => 'email'], 'hint' => 'Used only to notify you when your code is approved.'],
-            ['type' => 'url',   'name' => 'submitter_url',   'id' => 'sub-url',     'label' => 'Website (optional)',         'required' => false, 'value' => '', 'attrs' => ['maxlength' => '255', 'placeholder' => 'https://', 'autocomplete' => 'url'], 'hint' => 'Displayed as a link on your donated code.'],
+            ['type' => 'url',   'name' => 'submitter_url',   'id' => 'sub-url',     'label' => 'Website URL (optional)',         'required' => false, 'value' => '', 'attrs' => ['maxlength' => '255', 'placeholder' => 'https://', 'autocomplete' => 'url'], 'hint' => 'Displayed as a link on your donated code.'],
             ['type' => 'text',  'name' => 'captcha',         'id' => 'captcha',     'label' => 'Captcha: ' . $captchaQuestion, 'required' => true, 'attrs' => ['maxlength' => '100', 'autocomplete' => 'off']],
         ];
         $f = $fb->build($descriptors, '');
@@ -1651,7 +1651,7 @@ final class SettingsController extends AdminController
         $fb = $this->app->getFormFieldBuilder();
 
         $subjectId = \Luster\Support\FormIds::claim('contact-subject');
-        $subjectHtml = '<select id="' . htmlspecialchars($subjectId, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '" name="subject" required>'
+        $subjectHtml = '<select class="fl-select" id="' . htmlspecialchars($subjectId, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '" name="subject" required>'
                      . '<option value="" disabled selected>Choose &mdash;</option>'
                      . '<option value="Comments">Comments</option>'
                      . '<option value="Questions/Concerns">Questions/Concerns</option>'
@@ -1661,7 +1661,7 @@ final class SettingsController extends AdminController
         $descriptors = [
             ['type' => 'text',     'name' => 'name',           'id' => 'contact-name',    'label' => 'Name',        'required' => true,  'value' => '', 'attrs' => ['maxlength' => '100', 'autocomplete' => 'name']],
             ['type' => 'email',    'name' => 'email',          'id' => 'contact-email',   'label' => 'Email',       'required' => true,  'value' => '', 'attrs' => ['maxlength' => '255', 'autocomplete' => 'email']],
-            ['type' => 'url',      'name' => 'url',            'id' => 'contact-url',     'label' => 'Website URL', 'required' => false, 'value' => '', 'attrs' => ['maxlength' => '255', 'autocomplete' => 'url']],
+            ['type' => 'url',      'name' => 'url',            'id' => 'contact-url',     'label' => 'Website URL (optional)', 'required' => false, 'value' => '', 'attrs' => ['maxlength' => '255', 'autocomplete' => 'url']],
             ['type' => 'select',   'name' => 'subject',        'id' => $subjectId, 'label' => 'Subject',     'required' => true,  'raw_input' => $subjectHtml],
             ['type' => 'textarea', 'name' => 'message',        'id' => 'contact-message', 'label' => 'Message',     'required' => true,  'value' => '', 'attrs' => ['maxlength' => '5000', 'rows' => '6']],
             ['type' => 'text',     'name' => 'captcha_answer', 'id' => 'contact-captcha', 'label' => 'Captcha: ' . $captchaQuestion, 'required' => true, 'attrs' => ['maxlength' => '100', 'autocomplete' => 'off']],
@@ -1700,7 +1700,7 @@ final class SettingsController extends AdminController
 
         // Step 1: email request (template-controlled)
         $f = $fb->build([
-            ['type' => 'email', 'name' => 'email', 'id' => 'cu-email', 'label' => 'Your email address', 'required' => true, 'attrs' => ['maxlength' => '255']],
+            ['type' => 'email', 'name' => 'email', 'id' => 'cu-email', 'label' => 'Email', 'required' => true, 'attrs' => ['maxlength' => '255']],
         ], '');
 
         $tokens = [
@@ -1725,10 +1725,10 @@ final class SettingsController extends AdminController
             ['type' => 'url',      'name' => 'url',                 'id' => $cuUrlId,             'label' => 'New Website URL',      'required' => false,
                 'raw_input' => '<input class="fl-input" type="url" id="' . htmlspecialchars($cuUrlId, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '" name="url" value="" placeholder="https://example.com" maxlength="500">'
                     . '<label class="fl-check-label"><input type="checkbox" class="fl-checkbox" name="delete_url" value="1"> Remove my website URL</label>'],
-            ['type' => 'select',   'name' => 'country',             'id' => $cuCountryId,         'label' => 'Country',              'required' => false,
+            ['type' => 'select',   'name' => 'country',             'id' => $cuCountryId,         'label' => 'New Country',              'required' => false,
                 'raw_input' => '<select class="fl-select" id="' . htmlspecialchars($cuCountryId, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '" name="country"><option value="US" selected>United States</option></select>'],
-            ['type' => 'password', 'name' => 'new_password',        'id' => 'cu-password',        'label' => 'New password',         'required' => false, 'attrs' => ['maxlength' => '255', 'autocomplete' => 'new-password'], 'hint' => 'Minimum 12 characters. Leave blank to keep your current password.'],
-            ['type' => 'password', 'name' => 'new_password_confirm', 'id' => 'cu-password-confirm', 'label' => 'Confirm new password', 'required' => false, 'attrs' => ['maxlength' => '255', 'autocomplete' => 'new-password']],
+            ['type' => 'password', 'name' => 'new_password',        'id' => 'cu-password',        'label' => 'New Password',         'required' => false, 'attrs' => ['maxlength' => '255', 'autocomplete' => 'new-password'], 'hint' => 'Minimum 12 characters. Leave blank to keep current.'],
+            ['type' => 'password', 'name' => 'new_password_confirm', 'id' => 'cu-password-confirm', 'label' => 'Confirm New Password', 'required' => false, 'attrs' => ['maxlength' => '255', 'autocomplete' => 'new-password']],
         ], '');
         $deleteMembershipHtml = '<div class="fl-field fl-field--danger">'
             . '<label class="fl-label fl-label-danger">'
@@ -1764,7 +1764,7 @@ final class SettingsController extends AdminController
             . '</fieldset>';
         $step2Html = '<div class="fl-collective-update">'
             . '<h2 class="fl-heading">Update or Remove Information</h2>'
-            . '<p class="fl-form-intro">Updating memberships for: ' . $_e('fan@example.com') . '</p>'
+            . '<p class="fl-form-intro">Signed in as <strong>' . $_e('fan@example.com') . '</strong>. <a href="#">Not you?</a></p>'
             . '<p class="fl-form-intro">Select the listings to apply changes to below, fill in any fields you want to change, and click "Update Memberships." Leave a field blank to keep your current value.</p>'
             . $listingsHtml
             . $deleteMembershipHtml
@@ -2708,6 +2708,10 @@ final class SettingsController extends AdminController
             CollectiveSuccessMessage::KEY,
         ];
         foreach ($keys as $key) {
+            $siteRepo->set($key, null);
+        }
+        // The toggles' look and label sit beside the templates on the same page.
+        foreach (SiteSettingsRepo::COLLECTIVE_TOGGLE_SETTINGS as $key) {
             $siteRepo->set($key, null);
         }
 

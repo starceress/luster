@@ -39,7 +39,7 @@ $_renderItem = static function ($fl) use ($uploads_url): void {
   <?php /* Dropdown View already has the category dropdown above (category_html), so this one is only for List View, which shows a Back link there instead. */ ?>
   <?php if ($browse_by_category ?? false): ?>
   <form method="GET" action="<?= View::e($form_action) ?>" class="fl-category-nav fl-category-dropdown"><?= $form_fields ?? '' ?>
-    <label class="fl-label" for="fl-joined-cat"><b>Choose Category:</b></label>
+    <label class="fl-label" for="fl-joined-cat">Category:</label>
     <select class="fl-select" id="fl-joined-cat" name="cat">
       <option value="all" selected>All Listings (<?= (int) $total_count ?>)</option>
       <?php foreach ($categories as $_catName): ?>
@@ -62,7 +62,7 @@ $_browseCount    = $_byIds ? (int) ($category_by_ids_count ?? 0) : (int) ($categ
 ?>
 <?php if (($browse_by_category ?? false) && $_browseCategory !== '' && !empty($categories)): ?>
   <form method="GET" action="<?= View::e($form_action) ?>" class="fl-category-nav fl-category-dropdown"><?= $form_fields ?? '' ?>
-    <label class="fl-label" for="fl-joined-cat"><b>Choose Category:</b></label>
+    <label class="fl-label" for="fl-joined-cat">Category:</label>
     <select class="fl-select" id="fl-joined-cat" name="cat">
       <?php if ($_byIds && !in_array($_browseCategory, $categories, true)): ?>
         <option value="" disabled selected>&mdash; Choose a category &mdash;</option>

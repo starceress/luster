@@ -25,6 +25,7 @@ use Luster\Repositories\ListingRepo;
 use Luster\Repositories\ListingSettingsRepo;
 use Luster\Support\FormGuard;
 use Luster\Support\FormIds;
+use Luster\Support\ListingFormLinks;
 use Luster\Support\SampleTemplateData;
 
 /**
@@ -404,15 +405,21 @@ final class EmbedCodesController
             $settingsRepo   = new ListingSettingsRepo($db);
             $wrapperTpl     = $settingsRepo->getWrapperTemplate($listingId) ?? '';
             $embedSettings  = $settingsRepo->getResolvedEmbedSettings($listingId);
-            $resetPage = (string) ($embedSettings['form_url_reset'] ?? '');
-            // Inert preview: '#' instead of a real reset-page URL, so "Forgot your
+            // Shown whenever the real form shows it (the listing's reset page, else the
+            // Global one). Inert preview: '#' instead of the real address, so "Forgot your
             // password?" cannot navigate the admin out of the preview into a real,
             // session-affecting public page.
-            $lostPasswordUrl = $resetPage !== '' ? '#' : '';
+            $resetUrl = ListingFormLinks::url(
+                null,
+                (string) ($embedSettings['form_url_reset'] ?? ''),
+                (string) ($settingsRepo->getGlobalFormUrlDefaults()['form_url_reset'] ?? ''),
+                (string) $listing->url,
+            );
+            $lostPasswordUrl = $resetUrl !== '' ? '#' : '';
 
             $fb = $this->app->getFormFieldBuilder();
             $descriptors = [
-                ['type' => 'email',    'name' => 'email',    'id' => 'upd-email',    'label' => 'Email Address', 'required' => true, 'attrs' => ['maxlength' => '255', 'autocomplete' => 'email']],
+                ['type' => 'email',    'name' => 'email',    'id' => 'upd-email',    'label' => 'Email', 'required' => true, 'attrs' => ['maxlength' => '255', 'autocomplete' => 'email']],
                 ['type' => 'password', 'name' => 'password', 'id' => 'upd-password', 'label' => 'Password',       'required' => true, 'attrs' => ['maxlength' => '255', 'autocomplete' => 'current-password']],
             ];
             $f = $fb->build($descriptors, $wrapperTpl);
@@ -481,7 +488,7 @@ final class EmbedCodesController
 
             $urlVal = htmlspecialchars($member->url, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
             $urlRaw = '<input class="fl-input" type="url" id="' . htmlspecialchars($urlId, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '" name="url" value="' . $urlVal . '" maxlength="500" placeholder="https://">'
-                    . '<div class="fl-field-hint"><label><input type="checkbox" name="delete_url" value="1"> Remove my website URL</label></div>';
+                    . '<label class="fl-check-label"><input type="checkbox" class="fl-checkbox" name="delete_url" value="1"> Remove my website URL</label>';
 
             $oldFields = [];
             foreach ($fields as $field) {

@@ -164,11 +164,11 @@ if ($_lusterAdoptable === []) {
     $_lusterListingSelectHtml = '<select class="fl-select" id="' . htmlspecialchars($_lusterListingSelectId, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '" name="listing_id" required>' . $_lusterListingOptions . '</select>';
 
     $_lusterDescriptors = [
-        ['type' => 'select',   'name' => 'listing_id',     'id' => $_lusterListingSelectId, 'label' => 'Listing', 'required' => true, 'raw_input' => $_lusterListingSelectHtml],
+        ['type' => 'select',   'name' => 'listing_id',     'id' => $_lusterListingSelectId, 'label' => 'Fanlisting Interested In', 'required' => true, 'raw_input' => $_lusterListingSelectHtml],
         ['type' => 'text',     'name' => 'name',           'id' => 'adopt-name',    'label' => 'Name',    'required' => true,  'value' => (string) ($_lusterOld['name']    ?? ''), 'attrs' => ['maxlength' => '100', 'autocomplete' => 'name']],
         ['type' => 'email',    'name' => 'email',          'id' => 'adopt-email',   'label' => 'Email',   'required' => true,  'value' => (string) ($_lusterOld['email']   ?? ''), 'attrs' => ['maxlength' => '255', 'autocomplete' => 'email']],
-        ['type' => 'url',      'name' => 'url',            'id' => 'adopt-url',     'label' => 'Website URL', 'required' => false, 'value' => (string) ($_lusterOld['url']  ?? ''), 'attrs' => ['maxlength' => '500', 'placeholder' => 'https://', 'autocomplete' => 'url'], 'hint' => 'Optional'],
-        ['type' => 'textarea', 'name' => 'message',        'id' => 'adopt-message', 'label' => 'Message', 'required' => false, 'value' => (string) ($_lusterOld['message'] ?? ''), 'attrs' => ['maxlength' => '2000', 'rows' => '5'], 'hint' => 'Optional'],
+        ['type' => 'url',      'name' => 'url',            'id' => 'adopt-url',     'label' => 'Website URL (optional)', 'required' => false, 'value' => (string) ($_lusterOld['url']  ?? ''), 'attrs' => ['maxlength' => '500', 'placeholder' => 'https://', 'autocomplete' => 'url']],
+        ['type' => 'textarea', 'name' => 'message',        'id' => 'adopt-message', 'label' => 'Message (optional)', 'required' => false, 'value' => (string) ($_lusterOld['message'] ?? ''), 'attrs' => ['maxlength' => '2000', 'rows' => '5']],
         ['type' => 'text',     'name' => 'captcha_answer', 'id' => 'adopt-captcha', 'label' => 'Captcha: ' . $_lusterCaptchaQ, 'required' => true, 'attrs' => ['maxlength' => '100', 'autocomplete' => 'off']],
     ];
 

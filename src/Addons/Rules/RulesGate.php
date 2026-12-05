@@ -75,7 +75,7 @@ final class RulesGate
             $checkbox = '';
             $button   = '<button type="submit" class="fl-submit fl-rules-gate-btn" name="agree" value="1">' . $label . '</button>';
         } else {
-            $checkbox = '<input type="checkbox" class="fl-rules-agree-check" name="agree" value="1" required>';
+            $checkbox = '<input type="checkbox" class="fl-checkbox fl-rules-agree-check" name="agree" value="1" required>';
             $button   = '<button type="submit" class="fl-submit fl-rules-gate-btn">' . $label . '</button>';
         }
 

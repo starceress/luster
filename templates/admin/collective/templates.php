@@ -307,7 +307,7 @@ $srcBadge = static function (string $key) use ($ct): string {
             <div>
               <input id="ct-cs-toggle-label" type="text" name="collective_codes_submit_toggle_label" class="form" maxlength="200"
                      value="<?= View::e($collective_codes_submit_toggle_label ?? '') ?>"
-                     placeholder="Donate a code?">
+                     placeholder="<?= View::e(SiteSettingsRepo::CODES_SUBMIT_TOGGLE_LABEL) ?>">
               <p class="form-hint">Default text for the <code>{codes_submit_toggle}</code>. Leave blank for the built-in default.</p>
             </div>
           </div>
@@ -357,7 +357,7 @@ $srcBadge = static function (string $key) use ($ct): string {
             <div>
               <input id="ct-aff-toggle-label" type="text" name="collective_affiliate_apply_toggle_label" class="form" maxlength="200"
                      value="<?= View::e($collective_affiliate_apply_toggle_label ?? '') ?>"
-                     placeholder="Apply to become an affiliate?">
+                     placeholder="<?= View::e(SiteSettingsRepo::AFFILIATE_APPLY_TOGGLE_LABEL) ?>">
               <p class="form-hint">Default text for the <code>{affiliate_apply_toggle}</code>. Leave blank for the built-in default.</p>
             </div>
           </div>

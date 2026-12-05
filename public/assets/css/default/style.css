@@ -150,7 +150,7 @@
 
 /* Heading shown above category-filtered listing results */
 .fl-cat-heading {
-  margin: 0.5em 0 0.75em;
+  --fl: ; /* Styled with the other sub-headings, under FORMS (.fl-heading) */
 }
 
 /* ------------------------------------------------------------------------
@@ -268,6 +268,19 @@
 
 .fl-heading {
   --fl: ; /* Inherits from host - use for section headings in embeds */
+}
+
+/* Sub-headings inside an embed: categories, code sizes, wishlist groups, KIM listings, news
+   titles and the collective statistics' sections all look the same (the page's own h3 size,
+   in bold). */
+.fl-cat-heading,
+.fl-code-group-label,
+.fl-wishlist-group-label,
+.fl-kim-heading,
+.fl-newsfeed-title,
+.fl-cstats-heading {
+  font-weight: bold;
+  margin: 0.75em 0 0.5em;
 }
 
 /* Summary error block at top of form */
@@ -1002,9 +1015,7 @@
 }
 
 .fl-code-group-label {
-  font-weight: 500;
-  margin: 0 0 0.5em;
-  font-size: 0.9em;
+  --fl: ; /* Styled with the other sub-headings, under FORMS (.fl-heading) */
 }
 
 .fl-code-list {
@@ -1061,8 +1072,6 @@
 }
 
 .fl-newsfeed-title {
-  font-weight: 600;
-  font-size: 1.05em;
   display: block;
 }
 
@@ -1107,12 +1116,11 @@
 }
 
 .fl-kim-heading {
-  margin: 0 0 0.5em;
+  --fl: ; /* Styled with the other sub-headings, under FORMS (.fl-heading) */
 }
 
 .fl-kim-intro {
-  margin-bottom: 0.75em;
-  font-size: 0.95em;
+  margin: 0 0 1em; /* The same as .fl-form-intro */
 }
 
 .fl-kim-list {
@@ -1143,7 +1151,7 @@
 }
 
 .fl-kim-subject-heading {
-  margin: 0 0 0.5em;
+  --fl: ; /* A page heading like the others (.fl-heading) */
 }
 
 .fl-kim-member-list {
@@ -1219,7 +1227,7 @@
 }
 
 .fl-wishlist-group-label {
-  margin: 0 0 0.4em;
+  --fl: ; /* Styled with the other sub-headings, under FORMS (.fl-heading) */
 }
 
 .fl-wishlist-list {

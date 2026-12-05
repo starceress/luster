@@ -27,7 +27,7 @@ use Luster\Core\View;
   <div class="fl-errors"><?= $errors ?></div>
 <?php endif; ?>
 
-<h2 class="fl-heading">Affiliate Application</h2>
+<h2 class="fl-heading">Apply to Affiliate</h2>
 <p class="fl-form-intro">Want to affiliate? Fill out the form below.</p>
 
 <form class="fl-form fl-form-affiliate-apply" method="POST" action="<?= View::e($form_action) ?>" enctype="multipart/form-data">

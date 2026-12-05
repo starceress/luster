@@ -23,7 +23,7 @@ $_linkListBase = isset($link_list_base) && $link_list_base !== '' ? $link_list_b
 <?php endif; ?>
 <div class="fl-embed fl-embed--kim-list"><div class="fl-kim">
   <h2 class="fl-heading">KIM List</h2>
-  <p class="fl-kim-intro">
+  <p class="fl-form-intro">
     <?php if ($_linkSignup !== null): ?><a href="<?= View::e($_linkSignup) ?>">Sign up</a> to add your name to a fanlisting's list.<?php endif; ?>
   </p>
 

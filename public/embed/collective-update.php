@@ -157,7 +157,7 @@ $_lusterUpdateTpl   = (new SiteSettingsRepo($_lusterDb))->get('collective_update
 
 $_lusterFb          = $_lusterApp->getFormFieldBuilder();
 $_lusterEmailFields = $_lusterFb->build([
-    ['type' => 'email', 'name' => 'email', 'id' => 'cu-email', 'label' => 'Your email address',
+    ['type' => 'email', 'name' => 'email', 'id' => 'cu-email', 'label' => 'Email',
      'required' => true, 'attrs' => ['maxlength' => '255', 'autocomplete' => 'email',
      'value' => $_lusterOldEmail]],
 ], '');
@@ -198,6 +198,8 @@ $_lusterHtml = $_lusterApp->getView()->renderFragment('collective-update.php', [
     'token_valid'       => $_lusterTokenRow !== null,
     'raw_token'         => $_lusterRawToken,
     'token_email'       => htmlspecialchars($_lusterTokenEmail, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
+    // "Not you?": this page without the emailed link's token, back at the email step.
+    'not_you_url'       => $_lusterRedirectTo,
     'memberships'       => $_lusterMemberships,
     'old'               => $_lusterOld,
 ]);

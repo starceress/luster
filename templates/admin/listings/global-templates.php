@@ -293,7 +293,7 @@ $_grp = static fn(string $g) => ($activeGroup !== 'all' && $activeGroup !== $g) 
             <div>
               <input id="gl-cs-toggle-label" type="text" name="codes_submit_toggle_label" class="form" maxlength="200"
                      value="<?= View::e($codes_submit_toggle_label ?? '') ?>"
-                     placeholder="Donate a code?">
+                     placeholder="<?= View::e(\Luster\Repositories\SiteSettingsRepo::CODES_SUBMIT_TOGGLE_LABEL) ?>">
               <p class="form-hint">Default text for the <code>{codes_submit_toggle}</code>. Per-listing overrides this. Leave blank for the built-in default.</p>
             </div>
           </div>
@@ -341,7 +341,7 @@ $_grp = static fn(string $g) => ($activeGroup !== 'all' && $activeGroup !== $g) 
             <div>
               <input id="gl-aff-toggle-label" type="text" name="affiliate_apply_toggle_label" class="form" maxlength="200"
                      value="<?= View::e($affiliate_apply_toggle_label ?? '') ?>"
-                     placeholder="Apply to become an affiliate?">
+                     placeholder="<?= View::e(\Luster\Repositories\SiteSettingsRepo::AFFILIATE_APPLY_TOGGLE_LABEL) ?>">
               <p class="form-hint">Text displayed on the the <code>{affiliate_apply_toggle}</code> text link/button.</p>
             </div>
           </div>

@@ -50,6 +50,32 @@ class SiteSettingsRepo
         'global_form_url_contact'         => 'contact.php',
     ];
 
+    /** What the affiliate application toggle says when no label is saved (collective, Global and each listing). */
+    public const AFFILIATE_APPLY_TOGGLE_LABEL = 'Apply to Affiliate?';
+
+    /** What the code donation toggle says when no label is saved (collective, Global and each listing). */
+    public const CODES_SUBMIT_TOGGLE_LABEL = 'Donate a Code?';
+
+    /**
+     * The settings beside the templates on Collective Templates and Global Templates: each
+     * toggle's look and label. Reset All clears them too, so they're back to a button with
+     * the labels above.
+     */
+    public const COLLECTIVE_TOGGLE_SETTINGS = [
+        'collective_affiliate_apply_style',
+        'collective_affiliate_apply_toggle_label',
+        'collective_codes_submit_style',
+        'collective_codes_submit_toggle_label',
+    ];
+
+    /** @see COLLECTIVE_TOGGLE_SETTINGS */
+    public const GLOBAL_TOGGLE_SETTINGS = [
+        'global_affiliate_apply_style',
+        'global_affiliate_apply_toggle_label',
+        'global_codes_submit_toggle_style',
+        'global_codes_submit_toggle_label',
+    ];
+
     public function __construct(private readonly Database $db) {}
 
     /**
@@ -204,9 +230,10 @@ class SiteSettingsRepo
                                . "\n"
                                . '{/each_joined}' . "\n"
                                . '</div>',
-            'collective_stats_template' => '<div class="fl-cstats">' . "\n"
+            'collective_stats_template' => '<h2 class="fl-heading">Statistics</h2>' . "\n"
+                                         . '<div class="fl-cstats">' . "\n"
                                          . '<div class="fl-cstats-grid">' . "\n"
-                                         . '<b>Owned Listings:</b> {owned_active} open{if_owned_upcoming}, {owned_upcoming} upcoming{/if_owned_upcoming}{if_owned_pending}, {owned_pending} pending{/if_owned_pending}<br>' . "\n"
+                                         . '<b>Owned listings:</b> {owned_active} open{if_owned_upcoming}, {owned_upcoming} upcoming{/if_owned_upcoming}{if_owned_pending}, {owned_pending} pending{/if_owned_pending}<br>' . "\n"
                                          . '<b>Joined listings:</b> {joined_active}<br>' . "\n"
                                          . '<b>Total members:</b> {members_approved} approved{if_pending}, {members_pending} pending{/if_pending}<br>' . "\n"
                                          . '</div>' . "\n"
@@ -321,7 +348,7 @@ class SiteSettingsRepo
      */
     public static function defaultCollectiveAffiliateApplyFormTemplate(): string
     {
-        return '<h2 class="fl-heading">Affiliate Application</h2>' . "\n"
+        return '<h2 class="fl-heading">Apply to Affiliate</h2>' . "\n"
              . '<p class="fl-form-intro">Want to affiliate? Fill out the form below.</p>' . "\n"
              . '<div class="fl-form-fields">' . "\n"
              . '{field_name}' . "\n"
@@ -500,7 +527,7 @@ HTML;
      */
     public static function defaultCollectiveCodesSubmitFormTemplate(): string
     {
-        return '<h2 class="fl-heading">Code Donation Form</h2>' . "\n"
+        return '<h2 class="fl-heading">Donate a Code</h2>' . "\n"
             . '<p class="fl-form-intro">Made a code? Send it in with the form below.</p>' . "\n"
             . '<div class="fl-form-fields">' . "\n"
             . '{field_submitter_name}' . "\n"

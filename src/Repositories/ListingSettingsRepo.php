@@ -709,7 +709,8 @@ final class ListingSettingsRepo
      */
     public static function defaultStatsTemplate(): string
     {
-        return '<div class="fl-stats">' . "\n"
+        return '<h2 class="fl-heading">Statistics</h2>' . "\n"
+            . '<div class="fl-stats">' . "\n"
             . '<div class="fl-stats-grid">' . "\n"
             . '<span class="fl-stats-label">Members:</span><span class="fl-stats-value">{stat_approved} total{if_stat_pending} (+{stat_pending} pending){/if_stat_pending}</span>' . "\n"
             . '<span class="fl-stats-label">Countries:</span><span class="fl-stats-value">{stat_countries}</span>' . "\n"
@@ -1123,7 +1124,7 @@ final class ListingSettingsRepo
      */
     public static function defaultAffiliateApplyFormTemplate(): string
     {
-        return '<h2 class="fl-heading">Affiliate Application</h2>' . "\n"
+        return '<h2 class="fl-heading">Apply to Affiliate</h2>' . "\n"
             . '<p class="fl-form-intro">Want to affiliate? Fill out the form below.</p>' . "\n"
             . '<div class="fl-form-fields">' . "\n"
             . '{field_name}' . "\n"
@@ -1145,7 +1146,7 @@ final class ListingSettingsRepo
      */
     public static function defaultCodesSubmitFormTemplate(): string
     {
-        return '<h2 class="fl-heading">Code Donation Form</h2>' . "\n"
+        return '<h2 class="fl-heading">Donate a Code</h2>' . "\n"
             . '<p class="fl-form-intro">Made a code? Send it in with the form below.</p>' . "\n"
             . '<div class="fl-form-fields">' . "\n"
             . '{field_submitter_name}' . "\n"

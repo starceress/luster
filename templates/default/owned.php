@@ -41,7 +41,7 @@ $_ownedStatusNames = [
 ?>
   <?php if ($browse_by_category ?? false): ?>
   <form method="GET" action="<?= View::e($form_action) ?>" class="fl-category-nav fl-category-dropdown"><?= $form_fields ?? '' ?>
-    <label class="fl-label" for="fl-owned-cat"><b>Choose Category:</b></label>
+    <label class="fl-label" for="fl-owned-cat">Category:</label>
     <select class="fl-select" id="fl-owned-cat" name="cat">
       <option value="all">All Listings (<?= (int) ($total_all_count ?? $total_count) ?>)</option>
       <?php foreach ($categories as $_oc):
@@ -64,7 +64,7 @@ $_ownedStatusNames = [
   $_tcOwned = (int) ($total_all_count ?? $total_count ?? count($listings));
 ?>
   <form method="GET" action="<?= View::e($form_action) ?>" class="fl-category-nav fl-category-dropdown"><?= $form_fields ?? '' ?>
-    <label class="fl-label" for="fl-owned-cat"><b>Choose Category:</b></label>
+    <label class="fl-label" for="fl-owned-cat">Category:</label>
     <select class="fl-select" id="fl-owned-cat" name="cat">
       <option value="all" selected>All Listings (<?= $_tcOwned ?>)</option>
       <?php foreach ($categories as $_oc):

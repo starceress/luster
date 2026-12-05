@@ -239,7 +239,7 @@ if (!$_lusterSignedIn) {
     // --- Step 1: sign-in form
     $_lusterFormAction1  = $_lusterRedirectTo;
     $_lusterDescriptors = [
-        ['type' => 'email',    'name' => 'email',    'id' => 'upd-email',    'label' => 'Email Address', 'required' => true, 'value' => (string) ($_lusterOld['email'] ?? ''), 'attrs' => ['maxlength' => '255', 'autocomplete' => 'email']],
+        ['type' => 'email',    'name' => 'email',    'id' => 'upd-email',    'label' => 'Email', 'required' => true, 'value' => (string) ($_lusterOld['email'] ?? ''), 'attrs' => ['maxlength' => '255', 'autocomplete' => 'email']],
         ['type' => 'password', 'name' => 'password', 'id' => 'upd-password', 'label' => 'Password',       'required' => true, 'attrs' => ['maxlength' => '255', 'autocomplete' => 'current-password']],
     ];
     $_lusterF = $_lusterFb->build($_lusterDescriptors, $_lusterWrapperTpl);
@@ -328,7 +328,7 @@ if (!$_lusterSignedIn) {
         'UTF-8',
     );
     $_lusterUrlRaw = '<input class="fl-input" type="url" id="' . htmlspecialchars($_lusterUrlId, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '" name="url" value="' . $_lusterUrlVal . '" maxlength="500" placeholder="https://">'
-                   . '<div class="fl-field-hint"><label><input type="checkbox" name="delete_url" value="1"> Remove my website URL</label></div>';
+                   . '<label class="fl-check-label"><input type="checkbox" class="fl-checkbox" name="delete_url" value="1"> Remove my website URL</label>';
 
     $_lusterUpdOld     = [];
     $_lusterAnswersNow = $_lusterMember->answers($_lusterFields);

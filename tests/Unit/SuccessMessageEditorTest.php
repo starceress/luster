@@ -285,6 +285,27 @@ final class SuccessMessageEditorTest extends TestCase
         self::assertSame(self::OTHER, $this->own(2), 'only that listing');
     }
 
+    /** A listing's toggles (button or link, and their words) follow the Global ones again. */
+    public function testResetAllTemplatesPutsTheTogglesBack(): void
+    {
+        $settings = new ListingSettingsRepo($this->app->getDatabase());
+        foreach ([1, 2] as $listing) {
+            $settings->setAffiliateApplyStyle($listing, 'link');
+            $settings->setAffiliateApplyToggleLabel($listing, 'Click here!');
+            $settings->setCodesSubmitToggleStyle($listing, 'link');
+            $settings->setCodesSubmitToggleLabel($listing, 'Send one');
+        }
+
+        $this->listings()->resetAllTemplates($this->post([]), ['id' => '1']);
+
+        $row = fn(int $listing): array => $this->pdo->query(
+            'SELECT affiliate_apply_style, affiliate_apply_toggle_label, codes_submit_style, codes_submit_toggle_label
+             FROM lstr_fanlisting_settings WHERE fanlisting_id = ' . $listing
+        )->fetch(\PDO::FETCH_NUM);
+        self::assertSame([null, null, null, null], $row(1));
+        self::assertSame(['link', 'Click here!', 'link', 'Send one'], $row(2), 'only that listing');
+    }
+
     // -----------------------------------------------------------------------
     // Global Templates
     // -----------------------------------------------------------------------
@@ -317,6 +338,23 @@ final class SuccessMessageEditorTest extends TestCase
         self::assertNull($this->global());
         self::assertSame([self::GLOBAL], $this->history(TemplateRevisionRepo::GLOBAL_DEFAULTS_ID, ListingSuccessMessage::GLOBAL_KEY));
         self::assertSame(self::OWN, $this->own(1), "a listing's own message isn't Global's to clear");
+    }
+
+    /** The Global toggles go back to a button with Luster's labels; a listing's own stay. */
+    public function testResetAllGlobalTemplatesPutsTheTogglesBack(): void
+    {
+        $site = new SiteSettingsRepo($this->app->getDatabase());
+        foreach (SiteSettingsRepo::GLOBAL_TOGGLE_SETTINGS as $key) {
+            $site->set($key, str_ends_with($key, '_label') ? 'Mine' : 'link');
+        }
+        (new ListingSettingsRepo($this->app->getDatabase()))->setAffiliateApplyStyle(1, 'link');
+
+        $this->listings()->resetAllGlobalTemplates($this->post([]), []);
+
+        foreach (SiteSettingsRepo::GLOBAL_TOGGLE_SETTINGS as $key) {
+            self::assertNull($site->get($key), $key);
+        }
+        self::assertSame('link', $this->pdo->query('SELECT affiliate_apply_style FROM lstr_fanlisting_settings WHERE fanlisting_id = 1')->fetchColumn());
     }
 
     public function testTheGlobalOneIsWhatAListingWithoutItsOwnShows(): void

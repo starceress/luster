@@ -156,6 +156,24 @@ final class CollectiveSuccessEditorTest extends TestCase
         self::assertSame('<p>Old affiliate words</p>', $this->site()->get('collective_affiliate_apply_sent_template'));
     }
 
+    /**
+     * The toggles beside the templates (button or link, and their words) go back to a
+     * button with Luster's labels too.
+     */
+    public function testResetAllPutsTheTogglesBack(): void
+    {
+        $this->site()->set('collective_affiliate_apply_style', 'link');
+        $this->site()->set('collective_affiliate_apply_toggle_label', 'Click here!');
+        $this->site()->set('collective_codes_submit_style', 'link');
+        $this->site()->set('collective_codes_submit_toggle_label', 'Send one');
+
+        $this->settings()->resetAllTemplates($this->post([]), []);
+
+        foreach (SiteSettingsRepo::COLLECTIVE_TOGGLE_SETTINGS as $key) {
+            self::assertNull($this->site()->get($key), $key);
+        }
+    }
+
     // -----------------------------------------------------------------------
     // History and template packs
     // -----------------------------------------------------------------------

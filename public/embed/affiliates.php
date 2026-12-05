@@ -167,7 +167,7 @@ $_lusterToggleHtml    = '';
 $_lusterFormTokenHtml = '';
 $_lusterApplyEnabled = false;
 $_lusterApplyStyle   = 'button';
-$_lusterApplyLabel   = 'Apply to become an affiliate?';
+$_lusterApplyLabel   = SiteSettingsRepo::AFFILIATE_APPLY_TOGGLE_LABEL;
 if ($_lusterListingId > 0) {
     $_lusterAffApplySettings = $_lusterSettingsRepo->getAffiliateApplySettings($_lusterListingId);
     $_lusterApplyEnabled     = (bool) ($_lusterAffApplySettings['enabled'] ?? false);
@@ -177,7 +177,7 @@ if ($_lusterListingId > 0) {
         ?? 'button';
     $_lusterApplyLabel       = $_lusterSettingsRepo->getAffiliateApplyToggleLabel($_lusterListingId)
         ?? $_lusterSiteRepoFallback->get('global_affiliate_apply_toggle_label')
-        ?? 'Apply to become an affiliate?';
+        ?? SiteSettingsRepo::AFFILIATE_APPLY_TOGGLE_LABEL;
 } else {
     $_lusterSiteRepoToggle  = $_lusterSiteRepo ?? new SiteSettingsRepo($_lusterApp->getDatabase());
     $_lusterApplyEnabled    = ($_lusterSiteRepoToggle->get('collective_affiliate_apply_enabled') ?? '1') === '1';
@@ -185,7 +185,7 @@ if ($_lusterListingId > 0) {
     if (!in_array($_lusterApplyStyle, ['link', 'button'], true)) {
         $_lusterApplyStyle = 'button';
     }
-    $_lusterApplyLabel = (string) ($_lusterSiteRepoToggle->get('collective_affiliate_apply_toggle_label') ?? 'Apply to become an affiliate?');
+    $_lusterApplyLabel = (string) ($_lusterSiteRepoToggle->get('collective_affiliate_apply_toggle_label') ?? SiteSettingsRepo::AFFILIATE_APPLY_TOGGLE_LABEL);
 }
 
 // Apply page-level section template when set — resolve the {each_affiliate}

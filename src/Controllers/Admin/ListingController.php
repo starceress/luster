@@ -2118,6 +2118,12 @@ final class ListingController extends AdminController
         );
         $settingsRepo->saveCodesTemplate($id, null);
         $settingsRepo->saveSuccessTemplate($id, null);
+        // The toggles' look and label sit beside the templates on the same tab, and
+        // follow the Global ones again.
+        $settingsRepo->setAffiliateApplyStyle($id, null);
+        $settingsRepo->setAffiliateApplyToggleLabel($id, null);
+        $settingsRepo->setCodesSubmitToggleStyle($id, null);
+        $settingsRepo->setCodesSubmitToggleLabel($id, null);
 
         $session->set('lstr_flash_success', 'All templates reset to global defaults.');
         return Response::redirect($baseUrl . '/admin/listings/' . $id . '/edit#tab-templates');
@@ -2397,10 +2403,10 @@ final class ListingController extends AdminController
         }
 
         $applyLabel = $previewLabel !== null
-            ? (trim($previewLabel) !== '' ? trim($previewLabel) : ($siteRepoAff->get('global_affiliate_apply_toggle_label') ?? 'Apply to become an affiliate?'))
+            ? (trim($previewLabel) !== '' ? trim($previewLabel) : ($siteRepoAff->get('global_affiliate_apply_toggle_label') ?? SiteSettingsRepo::AFFILIATE_APPLY_TOGGLE_LABEL))
             : ($settingsRepo->getAffiliateApplyToggleLabel((int) $listing->id)
                 ?? $siteRepoAff->get('global_affiliate_apply_toggle_label')
-                ?? 'Apply to become an affiliate?');
+                ?? SiteSettingsRepo::AFFILIATE_APPLY_TOGGLE_LABEL);
 
         $sample = self::renderAffiliatesSection($tpl, $affiliates, $uploadsUrl, $affiliateApplyUrl, $applyStyle, $applyFormHtml, $applyLabel, 'active');
         $empty  = self::renderAffiliatesSection($tpl, [], $uploadsUrl, $affiliateApplyUrl, $applyStyle, $applyFormHtml, $applyLabel, 'empty');
@@ -2419,7 +2425,7 @@ final class ListingController extends AdminController
      *
      * @param \Luster\Models\Affiliate[] $affiliates
      */
-    private static function renderAffiliatesSection(string $tpl, array $affiliates, string $uploadsUrl, string $affiliateApplyUrl = '', string $applyStyle = 'link', string $applyFormHtml = '', string $applyLabel = 'Apply to become an affiliate?', string $idSuffix = 'preview'): string
+    private static function renderAffiliatesSection(string $tpl, array $affiliates, string $uploadsUrl, string $affiliateApplyUrl = '', string $applyStyle = 'link', string $applyFormHtml = '', string $applyLabel = SiteSettingsRepo::AFFILIATE_APPLY_TOGGLE_LABEL, string $idSuffix = 'preview'): string
     {
         $e = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 
@@ -2887,8 +2893,8 @@ final class ListingController extends AdminController
             // Placeholders only (not the field value) - shows what will
             // actually be used if the admin leaves the label blank, instead
             // of a hardcoded string that ignores the configured global label.
-            'affiliate_apply_toggle_label_placeholder' => $siteSettingsRepo->get('global_affiliate_apply_toggle_label') ?? 'Apply to become an affiliate?',
-            'codes_submit_toggle_label_placeholder'    => $siteSettingsRepo->get('global_codes_submit_toggle_label') ?? 'Donate a code?',
+            'affiliate_apply_toggle_label_placeholder' => $siteSettingsRepo->get('global_affiliate_apply_toggle_label') ?? SiteSettingsRepo::AFFILIATE_APPLY_TOGGLE_LABEL,
+            'codes_submit_toggle_label_placeholder'    => $siteSettingsRepo->get('global_codes_submit_toggle_label') ?? SiteSettingsRepo::CODES_SUBMIT_TOGGLE_LABEL,
             'form_url_affiliate_apply'       => $affiliateApplySettings['form_url'],
             'redirect_url_affiliate_apply'   => $affiliateApplySettings['redirect_url'],
             'stat_newmembers_limit'          => $settingsRepo->getStatNewmembersLimit($id),
@@ -3252,10 +3258,10 @@ final class ListingController extends AdminController
                 ?? $siteRepo->get('global_codes_submit_toggle_style')
                 ?? 'button');
         $csLabel = $previewCsLabel !== null
-            ? (trim($previewCsLabel) !== '' ? trim($previewCsLabel) : ($siteRepo->get('global_codes_submit_toggle_label') ?? 'Donate a code?'))
+            ? (trim($previewCsLabel) !== '' ? trim($previewCsLabel) : ($siteRepo->get('global_codes_submit_toggle_label') ?? SiteSettingsRepo::CODES_SUBMIT_TOGGLE_LABEL))
             : ($settingsRepo->getCodesSubmitToggleLabel((int) $listing->id)
                 ?? $siteRepo->get('global_codes_submit_toggle_label')
-                ?? 'Donate a code?');
+                ?? SiteSettingsRepo::CODES_SUBMIT_TOGGLE_LABEL);
         $csFormTpl    = $settingsRepo->getCodesSubmitFormTemplate((int) $listing->id);
         $globalTpls   = $siteRepo->getGlobalTemplates();
         $resolved     = ListingTemplateResolver::resolve(
@@ -3326,10 +3332,10 @@ final class ListingController extends AdminController
         $descriptors = [
             ['type' => 'text',     'name' => 'name',             'id' => 'join-name',             'label' => 'Name',             'required' => true,  'value' => '', 'attrs' => ['maxlength' => '100', 'autocomplete' => 'name']],
             ['type' => 'email',    'name' => 'email',            'id' => 'join-email',            'label' => 'Email',            'required' => true,  'value' => '', 'attrs' => ['maxlength' => '255', 'autocomplete' => 'email']],
-            ['type' => 'url',      'name' => 'url',              'id' => 'join-url',              'label' => 'Website URL',      'required' => false, 'value' => '', 'attrs' => ['maxlength' => '500', 'placeholder' => 'https://', 'autocomplete' => 'url'], 'hint' => 'Optional'],
+            ['type' => 'url',      'name' => 'url',              'id' => 'join-url',              'label' => 'Website URL (optional)',      'required' => false, 'value' => '', 'attrs' => ['maxlength' => '500', 'placeholder' => 'https://', 'autocomplete' => 'url']],
             ['type' => 'text',     'name' => 'country',          'id' => $countryId,              'label' => 'Country',          'required' => $countryFieldEnabled, 'raw_input' => $countrySelect],
             ...$fb->descriptorsFromAdditionalFields($fields, []),
-            ['type' => 'password', 'name' => 'password',         'id' => 'join-password',         'label' => 'Password',         'required' => false, 'attrs' => ['maxlength' => '255', 'autocomplete' => 'new-password'], 'hint' => 'Minimum 12 characters. If left blank, one will be generated for you.'],
+            ['type' => 'password', 'name' => 'password',         'id' => 'join-password',         'label' => 'Password (optional)',         'required' => false, 'attrs' => ['maxlength' => '255', 'autocomplete' => 'new-password'], 'hint' => 'Minimum 12 characters. If left blank, one will be generated for you.'],
             ['type' => 'password', 'name' => 'password_confirm', 'id' => 'join-password-confirm', 'label' => 'Confirm Password', 'required' => false, 'attrs' => ['maxlength' => '255', 'autocomplete' => 'new-password']],
             ['type' => 'text',     'name' => 'captcha_answer',   'id' => 'join-captcha',          'label' => 'Captcha: ' . $captchaQuestion, 'required' => true, 'attrs' => ['maxlength' => '100', 'autocomplete' => 'off']],
         ];
@@ -3393,7 +3399,7 @@ final class ListingController extends AdminController
             ['type' => 'file',  'name' => 'code_image',      'id' => 'code-image',  'label' => 'Upload Code',       'required' => true,  'attrs' => ['accept' => 'image/jpeg,image/png,image/gif,image/webp'], 'hint' => 'JPEG, PNG, GIF, or WebP. Max 500 KB.'],
             ['type' => 'text',  'name' => 'submitter_name',  'id' => 'sub-name',    'label' => 'Name',    'required' => true,  'value' => '', 'attrs' => ['maxlength' => '150', 'autocomplete' => 'name']],
             ['type' => 'email', 'name' => 'submitter_email', 'id' => 'sub-email',   'label' => 'Email',             'required' => true,  'value' => '', 'attrs' => ['maxlength' => '255', 'autocomplete' => 'email'], 'hint' => 'Used only to notify you when your code is approved.'],
-            ['type' => 'url',   'name' => 'submitter_url',   'id' => 'sub-url',     'label' => 'Website (optional)', 'required' => false, 'value' => '', 'attrs' => ['maxlength' => '255', 'placeholder' => 'https://', 'autocomplete' => 'url'], 'hint' => 'Displayed as a link on your donated code.'],
+            ['type' => 'url',   'name' => 'submitter_url',   'id' => 'sub-url',     'label' => 'Website URL (optional)', 'required' => false, 'value' => '', 'attrs' => ['maxlength' => '255', 'placeholder' => 'https://', 'autocomplete' => 'url'], 'hint' => 'Displayed as a link on your donated code.'],
             ['type' => 'text',  'name' => 'captcha',         'id' => 'captcha',     'label' => 'Captcha: ' . $captchaQuestion, 'required' => true, 'attrs' => ['maxlength' => '100', 'autocomplete' => 'off']],
         ];
         $f = $fb->build($descriptors, '');
@@ -3499,7 +3505,7 @@ final class ListingController extends AdminController
         $fb = $this->app->getFormFieldBuilder();
 
         $signInDescriptors = [
-            ['type' => 'email',    'name' => 'email',    'id' => 'upd-email',    'label' => 'Email Address', 'required' => true,  'value' => '', 'attrs' => ['maxlength' => '255', 'autocomplete' => 'email']],
+            ['type' => 'email',    'name' => 'email',    'id' => 'upd-email',    'label' => 'Email', 'required' => true,  'value' => '', 'attrs' => ['maxlength' => '255', 'autocomplete' => 'email']],
             ['type' => 'password', 'name' => 'password', 'id' => 'upd-password', 'label' => 'Password',      'required' => true,  'attrs' => ['maxlength' => '255', 'autocomplete' => 'current-password']],
         ];
         $fSignIn = $fb->build($signInDescriptors, '');
@@ -3539,7 +3545,7 @@ final class ListingController extends AdminController
         $fb = $this->app->getFormFieldBuilder();
 
         $emailDescriptors = [
-            ['type' => 'email', 'name' => 'email',           'id' => 'reset-email',  'label' => 'Email Address', 'required' => true, 'value' => '', 'attrs' => ['maxlength' => '255', 'autocomplete' => 'email']],
+            ['type' => 'email', 'name' => 'email',           'id' => 'reset-email',  'label' => 'Email', 'required' => true, 'value' => '', 'attrs' => ['maxlength' => '255', 'autocomplete' => 'email']],
         ];
         $fEmail = $fb->build($emailDescriptors, '');
 
@@ -3913,6 +3919,10 @@ final class ListingController extends AdminController
             $siteRepo->set($key, null);
         }
         $siteRepo->set('stat_newmembers_limit', null);
+        // The toggles' look and label sit beside the templates on the same page.
+        foreach (SiteSettingsRepo::GLOBAL_TOGGLE_SETTINGS as $key) {
+            $siteRepo->set($key, null);
+        }
 
         $session->set('lstr_flash_success', 'All global templates reset to Luster defaults.');
         return Response::redirect($baseUrl . '/admin/listings/global-templates');
@@ -4080,8 +4090,8 @@ final class ListingController extends AdminController
             ? (in_array(trim($previewStyle), ['link', 'button'], true) ? trim($previewStyle) : ($siteRepo->get('global_affiliate_apply_style') ?? 'button'))
             : ($siteRepo->get('global_affiliate_apply_style') ?? 'button');
         $gAffLabel = $previewLabel !== null
-            ? (trim($previewLabel) !== '' ? trim($previewLabel) : 'Apply to become an affiliate?')
-            : ($siteRepo->get('global_affiliate_apply_toggle_label') ?? 'Apply to become an affiliate?');
+            ? (trim($previewLabel) !== '' ? trim($previewLabel) : SiteSettingsRepo::AFFILIATE_APPLY_TOGGLE_LABEL)
+            : ($siteRepo->get('global_affiliate_apply_toggle_label') ?? SiteSettingsRepo::AFFILIATE_APPLY_TOGGLE_LABEL);
         $sample = self::renderAffiliatesSection($tpl, SampleTemplateData::affiliates(), $sampleImagesUrl, $affiliateApplyUrl, $gAffStyle, $applyFormHtml, $gAffLabel, 'gsample');
         $empty  = self::renderAffiliatesSection($tpl, [], $uploadsUrl, $affiliateApplyUrl, $gAffStyle, $applyFormHtml, $gAffLabel, 'gempty');
 
@@ -4260,7 +4270,7 @@ final class ListingController extends AdminController
         $fb = $this->app->getFormFieldBuilder();
 
         $signInDescriptors = [
-            ['type' => 'email',    'name' => 'email',    'id' => 'upd-email',    'label' => 'Email Address', 'required' => true,  'value' => '', 'attrs' => ['maxlength' => '255', 'autocomplete' => 'email']],
+            ['type' => 'email',    'name' => 'email',    'id' => 'upd-email',    'label' => 'Email', 'required' => true,  'value' => '', 'attrs' => ['maxlength' => '255', 'autocomplete' => 'email']],
             ['type' => 'password', 'name' => 'password', 'id' => 'upd-password', 'label' => 'Password',      'required' => true,  'attrs' => ['maxlength' => '255', 'autocomplete' => 'current-password']],
         ];
         $fSignIn = $fb->build($signInDescriptors, '');
@@ -4299,7 +4309,7 @@ final class ListingController extends AdminController
         $fb = $this->app->getFormFieldBuilder();
 
         $fEmail = $fb->build([
-            ['type' => 'email', 'name' => 'email',          'id' => 'reset-email',  'label' => 'Email Address', 'required' => true, 'value' => '', 'attrs' => ['maxlength' => '255', 'autocomplete' => 'email']],
+            ['type' => 'email', 'name' => 'email',          'id' => 'reset-email',  'label' => 'Email', 'required' => true, 'value' => '', 'attrs' => ['maxlength' => '255', 'autocomplete' => 'email']],
         ], '');
 
         $tokens = [
@@ -4392,8 +4402,8 @@ final class ListingController extends AdminController
                 ? (in_array(trim($previewCsStyle), ['link', 'button'], true) ? trim($previewCsStyle) : ($siteRepo->get('global_codes_submit_toggle_style') ?? 'button'))
                 : ($siteRepo->get('global_codes_submit_toggle_style') ?? 'button');
             $csGLabel = $previewCsLabel !== null
-                ? (trim($previewCsLabel) !== '' ? trim($previewCsLabel) : 'Donate a code?')
-                : ($siteRepo->get('global_codes_submit_toggle_label') ?? 'Donate a code?');
+                ? (trim($previewCsLabel) !== '' ? trim($previewCsLabel) : SiteSettingsRepo::CODES_SUBMIT_TOGGLE_LABEL)
+                : ($siteRepo->get('global_codes_submit_toggle_label') ?? SiteSettingsRepo::CODES_SUBMIT_TOGGLE_LABEL);
             $e = static fn(string $s): string => htmlspecialchars($s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
             if ($formHtml !== '') {
                 $tag   = $csGStyle === 'link' ? 'a' : 'button';
@@ -4459,7 +4469,7 @@ final class ListingController extends AdminController
         $fb = $this->app->getFormFieldBuilder();
 
         $subjectId = \Luster\Support\FormIds::claim('contact-subject');
-        $subjectHtml = '<select id="' . htmlspecialchars($subjectId, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '" name="subject" required>'
+        $subjectHtml = '<select class="fl-select" id="' . htmlspecialchars($subjectId, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '" name="subject" required>'
                      . '<option value="" disabled selected>Choose &mdash;</option>'
                      . '<option value="Comments">Comments</option>'
                      . '<option value="Questions/Concerns">Questions/Concerns</option>'
@@ -4469,7 +4479,7 @@ final class ListingController extends AdminController
         $descriptors = [
             ['type' => 'text',     'name' => 'name',           'id' => 'contact-name',    'label' => 'Name',        'required' => true,  'value' => '', 'attrs' => ['maxlength' => '100', 'autocomplete' => 'name']],
             ['type' => 'email',    'name' => 'email',          'id' => 'contact-email',   'label' => 'Email',       'required' => true,  'value' => '', 'attrs' => ['maxlength' => '255', 'autocomplete' => 'email']],
-            ['type' => 'url',      'name' => 'url',            'id' => 'contact-url',     'label' => 'Website URL', 'required' => false, 'value' => '', 'attrs' => ['maxlength' => '255', 'autocomplete' => 'url']],
+            ['type' => 'url',      'name' => 'url',            'id' => 'contact-url',     'label' => 'Website URL (optional)', 'required' => false, 'value' => '', 'attrs' => ['maxlength' => '255', 'autocomplete' => 'url']],
             ['type' => 'select',   'name' => 'subject',        'id' => $subjectId, 'label' => 'Subject',     'required' => true,  'raw_input' => $subjectHtml],
             ['type' => 'textarea', 'name' => 'message',        'id' => 'contact-message', 'label' => 'Message',     'required' => true,  'value' => '', 'attrs' => ['maxlength' => '5000', 'rows' => '6']],
             ['type' => 'text',     'name' => 'captcha_answer', 'id' => 'contact-captcha', 'label' => 'Captcha: ' . $captchaQuestion, 'required' => true, 'attrs' => ['maxlength' => '100', 'autocomplete' => 'off']],

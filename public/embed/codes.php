@@ -241,7 +241,7 @@ $_lusterCsFormTokenHtml = '';
 $_lusterCsEnabled       = false;
 
 $_lusterCsToggleStyle = 'button';
-$_lusterCsToggleLabel = 'Donate a code?';
+$_lusterCsToggleLabel = SiteSettingsRepo::CODES_SUBMIT_TOGGLE_LABEL;
 $_lusterCsSiteRepo    = $_lusterSiteRepo ?? new SiteSettingsRepo($_lusterDb);
 if (!$_lusterIsCollective && $_lusterListingId !== null) {
     $_lusterCsSettingsRepo = new ListingSettingsRepo($_lusterDb);
@@ -252,12 +252,12 @@ if (!$_lusterIsCollective && $_lusterListingId !== null) {
         ?? 'button';
     $_lusterCsToggleLabel  = $_lusterCsSettingsRepo->getCodesSubmitToggleLabel($_lusterListingId)
         ?? $_lusterCsSiteRepo->get('global_codes_submit_toggle_label')
-        ?? 'Donate a code?';
+        ?? SiteSettingsRepo::CODES_SUBMIT_TOGGLE_LABEL;
 } else {
     $_lusterCsEnabled     = ($_lusterCsSiteRepo->get('collective_codes_submit_enabled') ?? '1') === '1';
     $_lusterCsToggleStyle = (string) ($_lusterCsSiteRepo->get('collective_codes_submit_style') ?? 'button');
     if (!in_array($_lusterCsToggleStyle, ['link', 'button'], true)) { $_lusterCsToggleStyle = 'button'; }
-    $_lusterCsToggleLabel = (string) ($_lusterCsSiteRepo->get('collective_codes_submit_toggle_label') ?? 'Donate a code?');
+    $_lusterCsToggleLabel = (string) ($_lusterCsSiteRepo->get('collective_codes_submit_toggle_label') ?? SiteSettingsRepo::CODES_SUBMIT_TOGGLE_LABEL);
 }
 
 // Only build the nested donation form when it will actually be used: either

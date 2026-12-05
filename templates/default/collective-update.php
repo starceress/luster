@@ -40,7 +40,10 @@ use Luster\Support\DateFormatter;
   <input type="hidden" name="_luster_embed_form" value="collective_update">
   <input type="hidden" name="_cu_token" value="<?= View::e($raw_token) ?>">
   <?= $guard_fields ?>
-  <p class="fl-form-intro">Updating memberships for: <strong><?= $token_email ?></strong></p>
+  <p class="fl-form-intro">
+    Signed in as <strong><?= $token_email ?></strong>.
+    <a href="<?= View::e($not_you_url ?? $form_action) ?>">Not you?</a>
+  </p>
   <p class="fl-form-intro">Select the listings to apply changes to below, fill in any fields you want to change, and click "Update Memberships." Leave a field blank to keep your current value.</p>
 
   <div class="fl-collective-update-table-wrap">
@@ -92,7 +95,7 @@ use Luster\Support\DateFormatter;
     <div class="fl-field">
       <label class="fl-label" for="fl-cu-email">New Email</label>
       <input class="fl-input" type="email" id="fl-cu-email" name="new_email" value="<?= View::e((string) ($old['new_email'] ?? '')) ?>" maxlength="255" autocomplete="email" placeholder="<?= $token_email ?>">
-      <p class="fl-hint">Changes the email on every fanlisting you select above.</p>
+      <small class="fl-field-hint">Changes the email on every fanlisting you select above.</small>
     </div>
     <div class="fl-field">
       <label class="fl-label" for="fl-cu-url">New Website URL</label>
@@ -102,17 +105,17 @@ use Luster\Support\DateFormatter;
       </label>
     </div>
     <div class="fl-field">
-      <label class="fl-label" for="fl-cu-country">Country</label>
+      <label class="fl-label" for="fl-cu-country">New Country</label>
       <?php /* Starts on "keep": memberships can have different countries, and this form only changes the ones a fan picks. */ ?>
       <?= Countries::buildSelect((string) ($old['country'] ?? ''), 'fl-cu-country', 'country', "Keep each membership's current country") ?>
     </div>
     <div class="fl-field">
-      <label class="fl-label" for="fl-cu-password">New password (optional)</label>
+      <label class="fl-label" for="fl-cu-password">New Password</label>
       <input class="fl-input" type="password" id="fl-cu-password" name="new_password" maxlength="255" autocomplete="new-password">
-      <p class="fl-hint">Minimum 12 characters. Leave blank to keep your current password.</p>
+      <small class="fl-field-hint">Minimum 12 characters. Leave blank to keep current.</small>
     </div>
     <div class="fl-field">
-      <label class="fl-label" for="fl-cu-password-confirm">Confirm new password</label>
+      <label class="fl-label" for="fl-cu-password-confirm">Confirm New Password</label>
       <input class="fl-input" type="password" id="fl-cu-password-confirm" name="new_password_confirm" maxlength="255" autocomplete="new-password">
     </div>
   </fieldset>

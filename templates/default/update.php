@@ -63,12 +63,12 @@ if (isset($form_html)) {
 
   <!-- ── Step 2: Update form ──────────────────────────────────────────── -->
   <h2 class="fl-heading">Update or Remove Information</h2>
-  <p class="fl-hint">
+  <p class="fl-form-intro">
     Signed in as <strong><?= View::e($field_email) ?></strong>.
     <a href="<?= View::e($sign_out_url) ?>">Not you?</a>
   </p>
 
-  <p class="fl-hint">
+  <p class="fl-form-intro">
     Fill in only the fields you want to change. Leave a field blank to keep your current value.
   </p>
 

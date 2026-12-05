@@ -26,19 +26,19 @@ if (($success_html ?? '') !== '') {
 ?>
 <div class="fl-embed fl-embed--kim-update"><div class="fl-kim">
 
+  <?php if (($errors ?? '') !== ''): ?>
+    <div class="fl-errors"><?= $errors ?></div>
+  <?php endif; ?>
+
   <h2 class="fl-heading">KIM List &mdash; Update or Remove Information</h2>
 
-  <p class="fl-hint">
+  <p class="fl-form-intro">
     Signed in as <strong><?= View::e($auth_email) ?></strong>.
     <a href="<?= View::e($sign_out_url) ?>">Not you?</a>
     <?php if ($_linkList !== null): ?>
     &middot; <a href="<?= View::e($_linkList) ?>">View the KIM list</a>
     <?php endif; ?>
   </p>
-
-  <?php if (($errors ?? '') !== ''): ?>
-    <div class="fl-errors"><?= $errors ?></div>
-  <?php endif; ?>
 
   <p class="fl-form-intro">
     Select the entries you want to update, fill in any fields you want to change,
@@ -76,7 +76,7 @@ if (($success_html ?? '') !== '') {
             $_picked = ($kept_entry_ids ?? null) === null || in_array((int) $_e['id'], $kept_entry_ids, true);
           ?>
           <tr>
-            <td><input type="checkbox" name="entry_ids[]" value="<?= View::e((string) $_e['id']) ?>" aria-label="Update <?= View::e($_e['listing_title']) ?>"<?= $_picked ? ' checked' : '' ?>></td>
+            <td><input type="checkbox" class="fl-checkbox" name="entry_ids[]" value="<?= View::e((string) $_e['id']) ?>" aria-label="Update <?= View::e($_e['listing_title']) ?>"<?= $_picked ? ' checked' : '' ?>></td>
             <td><?= View::e($_e['listing_title']) ?></td>
             <td>
               <?= View::e($_e['name']) ?>
@@ -84,7 +84,7 @@ if (($success_html ?? '') !== '') {
             </td>
             <td><?= View::e($_e['email']) ?></td>
             <td><?= $_e['url'] !== '' ? '<a href="' . View::e($_e['url']) . '">' . View::e($_e['url']) . '</a>' : '' ?></td>
-            <td style="text-align:center"><input type="checkbox" name="remove_ids[]" value="<?= View::e((string) $_e['id']) ?>" aria-label="Remove <?= View::e($_e['listing_title']) ?>"></td>
+            <td style="text-align:center"><input type="checkbox" class="fl-checkbox" name="remove_ids[]" value="<?= View::e((string) $_e['id']) ?>" aria-label="Remove <?= View::e($_e['listing_title']) ?>"></td>
           </tr>
           <?php endforeach; ?>
         </tbody>
