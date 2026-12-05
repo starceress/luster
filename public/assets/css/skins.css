@@ -231,7 +231,7 @@
 [data-skin="prism-power"][data-theme="light"] .section-label::before { color: #d4a514; }
 
 /* Code in a fold-out card title keeps its see-through tint, the way it looked before code chips went solid */
-[data-skin="prism-power"][data-theme="light"] .chevron-head code { background: color-mix(in srgb, var(--accent3) 10%, transparent); }
+[data-skin="prism-power"][data-theme="light"] .chevron-head code { background: color-mix(in srgb, var(--accent3) 10%, transparent); color: #805f02; }
 
 /* TFL and TAFL badges in Sailor blue and pink, instead of the default teal and magenta */
 [data-skin="prism-power"][data-theme="light"] .badge-tfl  { background: color-mix(in srgb, rgb(44 79 184) 12%, var(--tint-base)); color: #2c4fb8; border-color: rgb(44 79 184 / 0.25); }
@@ -380,8 +380,8 @@
 
 [data-skin="victory-road"][data-theme="light"] .sidebar .wordmark { background-image: linear-gradient(135deg, #ffcb05 0%, #ffe680 100%); }
 [data-skin="victory-road"][data-theme="light"] .mig-tb-brand { background: linear-gradient(135deg, #ffcb05 0%, #ffe680 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; text-decoration: none; }
+[data-skin="victory-road"][data-theme="light"] .mig-tb-sub { color: #ffd94a; } /* #ffcb05 was 4.3:1 on the red topbar on phones */
 
-[data-skin="victory-road"][data-theme="light"] .mig-tb-sub { color: rgb(from var(--brand-muted) r g b / 0.45); }
 
 [data-skin="victory-road"][data-theme="light"] .sidebar .user-star::before { background: rgb(255 203 5 / 0.55); }
 [data-skin="victory-road"][data-theme="light"] .sidebar .nav-item.active { background: #ffffff; color: #b71c1c; }
@@ -633,6 +633,7 @@
     radial-gradient(ellipse 160% 40% at 50% 106%, rgb(196 92 36 / 0.3) 0%, rgb(170 78 26 / 0.1) 50%, transparent 78%),
     #3d312a;
 }
+[data-skin="the-force"][data-theme="light"] .mig-topbar { --brand-sub-color: #e6bcb3; }
 [data-skin="the-force"][data-theme="light"] .sidebar-label::after { background: linear-gradient(to right, rgb(224 168 67 / 0.3), transparent); }
 
 [data-skin="the-force"][data-theme="light"] .sidebar .btn-danger       { background: rgba(255, 179, 193, 0.1); color: #ffb3c1; border-color: rgba(255, 179, 193, 0.35); }
@@ -749,6 +750,7 @@
     #050506;
 }
 [data-skin="the-force"][data-theme="dark"] .mig-topbar { background: #050506; }
+[data-skin="the-force"][data-theme="dark"] .mig-topbar { --brand-sub-color: #f0b0a8; }
 [data-skin="the-force"][data-theme="dark"] .pg-link.active { background: #c2410c; border-color: #c2410c; }
 [data-skin="the-force"][data-theme="dark"] .sidebar .sidebar-label::after { background: linear-gradient(to right, rgb(255 122 61 / 0.4), transparent); }
 
@@ -930,6 +932,7 @@
 }
 [data-skin="floating-lights"][data-theme="light"] .sidebar { background: linear-gradient(175deg, #7a489a 0%, #5a2878 60%, #441a62 100%); }
 [data-skin="floating-lights"][data-theme="light"] .mig-topbar { background: linear-gradient(175deg, #7a489a 0%, #5a2878 60%, #441a62 100%); }
+[data-skin="floating-lights"][data-theme="light"] .mig-topbar { --brand-sub-color: #f6cde6; }
 [data-skin="floating-lights"][data-theme="light"] .sidebar .user-star::before { background: rgb(252 163 17 / 0.28); }
 [data-skin="floating-lights"][data-theme="light"] .sidebar .badge-pending { background: #ffd166; color: #4a1d5e; border-color: #f2b632; box-shadow: 0 0 10px rgb(255 209 102 / 0.6); }
 [data-skin="floating-lights"][data-theme="light"] .sidebar .sidebar-label::after { background: linear-gradient(to right, rgb(246 201 92 / 0.6), transparent); }
@@ -1013,6 +1016,7 @@
 }
 [data-skin="floating-lights"][data-theme="dark"] .sidebar { background: linear-gradient(175deg, #3d2054 0%, #2b1543 55%, #190d2b 100%); }
 [data-skin="floating-lights"][data-theme="dark"] .mig-topbar { background: linear-gradient(175deg, #3d2054 0%, #2b1543 55%, #190d2b 100%); }
+[data-skin="floating-lights"][data-theme="dark"] .mig-topbar { --brand-sub-color: #e0aed0; }
 [data-skin="floating-lights"][data-theme="dark"] .sidebar .user-star::before { background: rgb(232 121 158 / 0.24); }
 [data-skin="floating-lights"][data-theme="dark"] .sidebar .sidebar-label::after { background: linear-gradient(to right, rgb(232 121 158 / 0.4), transparent); }
 /* Sidebar counts are little lit lanterns: Lantern Glow's peach with a soft glow, instead of the default orange */

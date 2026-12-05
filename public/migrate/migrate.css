@@ -21,7 +21,7 @@ body { display: flex; flex-direction: column; min-height: 100vh; padding: 0; mar
 
 .mig-tb-sep { width: 1px; height: 35px; background: var(--text-dim); }
 
-.mig-tb-sub { font-size: var(--fs-sm); color: rgb(from var(--brand-muted) r g b / 0.45); text-transform: uppercase; letter-spacing: .08em; }
+.mig-tb-sub { font-size: var(--fs-sm); color: var(--brand-sub-color); text-transform: uppercase; letter-spacing: .08em; }
 
 .mig-tb-right { display: flex; align-items: center; }
 .mig-topbar .theme-toggle-icon { color: var(--text-sidebar); }

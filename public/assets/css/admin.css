@@ -2103,6 +2103,7 @@ details.chevron:not([open]) > summary { border-bottom: none; border-radius: calc
 .sidebar { transform: translateX(-260px); transition: transform 0.28s cubic-bezier(0.4, 0, 0.2, 1), background 0.4s; z-index: 200; box-shadow: none; }
 .sidebar.open { transform: translateX(0); box-shadow: 4px 0 32px rgba(0,0,0,0.5); }
 main { margin-left: 0; }
+[data-theme="light"] main { box-shadow: none; }
 .hamburger { display: flex; }
 body.sidebar-open { overflow: hidden; }
 }
