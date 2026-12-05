@@ -41,6 +41,7 @@ use Luster\Tests\RealDatabase\ImportCheck;
 use Luster\Tests\RealDatabase\JoinFormGateCheck;
 use Luster\Tests\RealDatabase\JoinRulesUpgradeCheck;
 use Luster\Tests\RealDatabase\LusterSite;
+use Luster\Tests\RealDatabase\OwnListingsCheck;
 use Luster\Tests\RealDatabase\PageDataCheck;
 use Luster\Tests\RealDatabase\PagesCheck;
 use Luster\Tests\RealDatabase\Report;
@@ -87,7 +88,9 @@ try {
     ImportCheck::run($report, $server, $newSite('imports'));
     BackupCheck::run($report, $server, $newSite('backups'));
     JoinRulesUpgradeCheck::run($report, $newSite('rulesupgrade'));
-    WishlistWatcherCheck::run($report, $server, $main, $newSite('watcher'));
+    $watcherSite = $newSite('watcher');
+    WishlistWatcherCheck::run($report, $server, $main, $watcherSite);
+    OwnListingsCheck::run($report, $main, $watcherSite);
     ChangeTablePrefixCheck::run($report, $server, $newSite('prefix'));
     ExtendedStatsCheck::run($report, $newSite('stats'));
 

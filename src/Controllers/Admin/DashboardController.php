@@ -22,11 +22,14 @@ use Luster\Repositories\ActivityRepo;
 use Luster\Repositories\AffiliateRepo;
 use Luster\Repositories\CategoryRepo;
 use Luster\Repositories\CodesRepo;
+use Luster\Repositories\ErrorLogRepo;
 use Luster\Repositories\ListingRepo;
 use Luster\Repositories\ListingSettingsRepo;
 use Luster\Repositories\JoinedListingRepo;
 use Luster\Repositories\MemberRepo;
 use Luster\Repositories\SiteSettingsRepo;
+use Luster\Support\OwnListings\OwnListingsWatch;
+use Luster\Support\OwnListings\OwnWarning;
 
 /**
  * Renders the admin dashboard and handles maintenance actions (touch-updated,
@@ -47,6 +50,29 @@ final class DashboardController
             $this->app->getSession()->set('lstr_update_dismissed', $version);
         }
         return Response::redirect($this->app->getBaseUrl() . '/admin');
+    }
+
+    /**
+     * Your own listings at risk: the warnings to show (newest first) and whether the
+     * one-time note pointing at the switch shows. A failure never stops the Dashboard:
+     * it's logged, and nothing about it shows.
+     *
+     * @return array{warnings: list<OwnWarning>, note: bool}
+     */
+    private function ownListings(): array
+    {
+        try {
+            $watch = OwnListingsWatch::for($this->app->getDatabase(), $this->app->getConfig());
+
+            return ['warnings' => $watch->warnings(), 'note' => $watch->showNote()];
+        } catch (\Throwable $e) {
+            try {
+                (new ErrorLogRepo($this->app->getDatabase()))->log('Your listings on TFL and TAFL: ' . $e->getMessage(), 'error', 'DashboardController::ownListings');
+            } catch (\Throwable) {
+            }
+
+            return ['warnings' => [], 'note' => false];
+        }
     }
 
     /**
@@ -439,6 +465,7 @@ final class DashboardController
             'no_listings'                => $noListings,
             'no_member_table'            => $noMemberTable,
             'password_email_count'       => \Luster\Support\EmailPasswordReminder::for($this->app)->count(),
+            'own_listings'               => $this->ownListings(),
             'base_url'                   => $baseUrl,
         ]);
 

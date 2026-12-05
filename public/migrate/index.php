@@ -4043,6 +4043,82 @@ try {
     $errors[] = 'Migration 121 &mdash; ' . htmlspecialchars($e->getMessage(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
 
+// --- Migration 122: your own listings at risk.
+// lstr_own_listing_alerts keeps, per listing, network and deciding mention, what Luster
+// found and when, whether the owner dealt with it, and its email; never the listing's
+// state, which is worked out from the stored mentions each time.
+// lstr_own_listing_not_mine keeps the categories an owner said aren't theirs (one name,
+// two fanlistings: "Home" under Songs and under Movies).
+// lstr_network_update_mentions gets subject_spellings: the other spellings a post gives
+// under one heading that read alike ("C#" kept with "C++"), as a JSON list. Until 122 is
+// recorded it also asks the next check of the feeds to read the stored posts again
+// (network_updates_read_again), so posts read before the column was there get their spellings.
+// Safe to run again: CREATE TABLE IF NOT EXISTS, and the column only when it's missing.
+try {
+    $pdo->exec(
+        "CREATE TABLE IF NOT EXISTS `lstr_own_listing_alerts` (
+            `id`                INT UNSIGNED  NOT NULL AUTO_INCREMENT,
+            `fanlisting_id`     INT UNSIGNED  NOT NULL,
+            `network`           VARCHAR(8)    NOT NULL,
+            `mention_id`        INT UNSIGNED  NOT NULL,
+            `kind`              VARCHAR(16)   NOT NULL,
+            `found_at`          INT UNSIGNED  NOT NULL,
+            `found_by`          VARCHAR(16)   NOT NULL,
+            `dismissed_at`      INT UNSIGNED  NULL,
+            `email_state`       VARCHAR(16)   NOT NULL DEFAULT 'not_needed',
+            `cancel_reason`     VARCHAR(16)   NOT NULL DEFAULT '',
+            `emailed_at`        INT UNSIGNED  NULL,
+            `email_tries`       INT UNSIGNED  NOT NULL DEFAULT 0,
+            `email_last_try_at` INT UNSIGNED  NULL,
+            PRIMARY KEY (`id`),
+            UNIQUE KEY `uniq_lstr_ola_alert` (`fanlisting_id`, `network`, `mention_id`),
+            INDEX `idx_lstr_ola_mention` (`mention_id`),
+            INDEX `idx_lstr_ola_email` (`email_state`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+    );
+    $pdo->exec(
+        "CREATE TABLE IF NOT EXISTS `lstr_own_listing_not_mine` (
+            `id`            INT UNSIGNED  NOT NULL AUTO_INCREMENT,
+            `fanlisting_id` INT UNSIGNED  NOT NULL,
+            `network`       VARCHAR(8)    NOT NULL,
+            `context_key`   CHAR(64)      NOT NULL,
+            `context_label` VARCHAR(255)  NOT NULL DEFAULT '',
+            `created_at`    INT UNSIGNED  NOT NULL,
+            PRIMARY KEY (`id`),
+            UNIQUE KEY `uniq_lstr_olnm_context` (`fanlisting_id`, `network`, `context_key`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+    );
+
+    $done122 = (int) $pdo->query('SELECT COUNT(*) FROM `lstr_migrations` WHERE migration_number = 122')->fetchColumn() > 0;
+
+    // Posts read before the column was there count as read by the new reader, but their
+    // spellings were never stored: ask for them to be read again before anything else, so a
+    // failure further down still leaves it asked. A check of the feeds does it, holding
+    // the feeds' run lock, once the column is there (NetworkUpdatesRepo::readAgainIfAsked()),
+    // and only then clears this; a check already running can't undo it.
+    if (!$done122) {
+        $pdo->prepare('REPLACE INTO `lstr_site_settings` (setting_key, setting_value) VALUES (:k, :v)')->execute([
+            'k' => 'network_updates_read_again',
+            'v' => time() . ' ' . bin2hex(random_bytes(8)),
+        ]);
+    }
+
+    $hasSpellings = (int) $pdo->query(
+        "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+          WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'lstr_network_update_mentions' AND COLUMN_NAME = 'subject_spellings'"
+    )->fetchColumn() > 0;
+    if (!$hasSpellings) {
+        $pdo->exec('ALTER TABLE `lstr_network_update_mentions` ADD COLUMN `subject_spellings` TEXT NULL AFTER `withdrawn_at`');
+    }
+
+    if (!$done122) {
+        $pdo->exec('INSERT IGNORE INTO `lstr_migrations` (migration_number) VALUES (122)');
+        $done[] = 'Migration 122: tables for your own listings at risk on TFL and TAFL.';
+    }
+} catch (PDOException $e) {
+    $errors[] = 'Migration 122 &mdash; ' . htmlspecialchars($e->getMessage(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+}
+
 // Build results HTML
 
 echo mig_page('Migration Results', 'Migration Results', 'All migrations have been processed.', mig_render_results($done, $errors), false, $migSelectedSkin);

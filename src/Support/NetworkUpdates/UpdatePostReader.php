@@ -56,7 +56,7 @@ namespace Luster\Support\NetworkUpdates;
  */
 final class UpdatePostReader
 {
-    public const VERSION = 1;
+    public const VERSION = 2;
 
     /** Headings naming why a listing is in trouble. Matched at the start of the heading. */
     private const TROUBLE_REASONS = ['inactivity', 'dead link', 'codes', 'navigation', 'tfl link', 'tafl link', 'temporary layout'];
@@ -274,9 +274,10 @@ final class UpdatePostReader
             $key     = $mention->mentionKey();
 
             // The same listing twice under one status (two trouble reasons) is one
-            // mention, with the earlier date.
+            // mention, with the earlier date. Spelled differently ("C++" and "C#" read
+            // alike here), the other spelling is kept with it (version 2).
             $mentions[$key] = isset($mentions[$key])
-                ? $mentions[$key]->withDeadline(self::earlier($mentions[$key]->deadline, $deadline))
+                ? $mentions[$key]->withDeadline(self::earlier($mentions[$key]->deadline, $deadline))->withSpelling($subject)
                 : $mention;
         }
 

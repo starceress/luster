@@ -32,6 +32,7 @@ use Luster\Controllers\Admin\AffiliateController;
 use Luster\Controllers\Admin\CodesController;
 use Luster\Controllers\Admin\EmbedCodesController;
 use Luster\Controllers\Admin\PendingUpdateController;
+use Luster\Controllers\Admin\OwnListingsController;
 use Luster\Controllers\Admin\ErrorLogController;
 use Luster\Controllers\Admin\SysInfoController;
 use Luster\Controllers\Admin\AuthController;
@@ -113,6 +114,12 @@ return [
             DashboardController::class, 'touchListing');
         $router->post('/admin/dismiss-update',
             DashboardController::class, 'dismissUpdate');
+        $router->post('/admin/own-listings/dealt-with',
+            OwnListingsController::class, 'dealtWith');
+        $router->post('/admin/own-listings/not-mine',
+            OwnListingsController::class, 'notMine');
+        $router->post('/admin/own-listings/dismiss-note',
+            OwnListingsController::class, 'dismissNote');
         $router->get('/admin/update',
             AdminUpdateController::class, 'index');
         $router->post('/admin/update/prepare',
@@ -428,6 +435,8 @@ return [
             SettingsController::class, 'saveImportVisibility');
         $router->post('/admin/settings/notifications',
             SettingsController::class, 'saveNotifications');
+        $router->post('/admin/settings/own-listings/check',
+            OwnListingsController::class, 'checkNow');
         $router->post('/admin/settings/default-theme',
             SettingsController::class, 'saveDefaultTheme');
         $router->post('/admin/settings/skin',

@@ -29,6 +29,10 @@ use Luster\Support\SettingClaim;
  *    deleted here, because something may point at it. One that's new is inserted.
  *    A withdrawn mention that comes back is the same row: withdrawn_at is cleared.
  *
+ * A mention's other spellings (subject_spellings, Migration 122: "C#" kept with "C++")
+ * are written with it and replaced whenever its post is read again; NULL when it has
+ * none. Before Migration 122 has run, the column isn't there and they're left out.
+ *
  * Text is cut to its column's width when stored; every key and hash is worked out
  * from the whole value first.
  */
@@ -39,7 +43,85 @@ final class NetworkUpdatesRepo
     /** lstr_site_settings.setting_value is a TEXT column. */
     public const MAX_SETTING_BYTES = 65535;
 
+    /** Whether subject_spellings is there (Migration 122); null until asked. */
+    private ?bool $hasSpellings = null;
+
     public function __construct(private readonly Database $db) {}
+
+    /**
+     * Set by Migration 122 (a time and a random part) until a check has read the stored
+     * posts again with subject_spellings there; '' once it has.
+     */
+    public const READ_AGAIN = 'network_updates_read_again';
+
+    /**
+     * For a check of the feeds holding the run lock, before it reads: when Migration 122
+     * asked (READ_AGAIN) and the column is there, every stored post is read again
+     * (readAllAgain()), then the ask is cleared, unless it changed meanwhile (a newer ask
+     * waits for the next check). While the column isn't there it stays asked. A failure
+     * is thrown and leaves it asked. True when it did.
+     *
+     * Holding the run lock is what keeps it: a check that was already reading when the
+     * migration ran, and stored posts without spellings, finishes before this runs.
+     */
+    public function readAgainIfAsked(): bool
+    {
+        $asked = SettingClaim::read($this->db, self::READ_AGAIN);
+        if ($asked['value'] === null || $asked['value'] === '') {
+            return false;
+        }
+        $this->hasSpellings = null;
+        if (!$this->hasSpellings()) {
+            return false;
+        }
+
+        self::readAllAgain($this->db->pdo());
+        SettingClaim::take($this->db, self::READ_AGAIN, $asked, '');
+
+        return true;
+    }
+
+    /**
+     * Makes the next reading treat every stored post as unread, as a new reader version
+     * does: every post's read hash is forgotten (so a post read again is reconciled),
+     * and each network's saved reading state loses its reader versions (so page 1 is
+     * asked for without validators and the refresh starts over within the look-back).
+     * Plain SQL on the connection.
+     */
+    public static function readAllAgain(\PDO $pdo): void
+    {
+        $pdo->exec("UPDATE lstr_network_update_posts SET read_hash = ''");
+
+        $read  = $pdo->prepare('SELECT setting_value FROM lstr_site_settings WHERE setting_key = ?');
+        $write = $pdo->prepare('UPDATE lstr_site_settings SET setting_value = ? WHERE setting_key = ?');
+        foreach (array_keys(UpdateFeeds::FEEDS) as $network) {
+            $key = self::stateKey($network);
+            $read->execute([$key]);
+            $state = json_decode((string) $read->fetchColumn(), true);
+            $read->closeCursor();
+            if (!is_array($state)) {
+                continue;
+            }
+            $state['read_version']       = 0;
+            $state['validators_version'] = 0;
+            $write->execute([(string) json_encode($state, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE), $key]);
+        }
+    }
+
+    /**
+     * A mention's other spellings as stored: [] for NULL, empty or unreadable.
+     *
+     * @return list<string>
+     */
+    public static function spellings(?string $stored): array
+    {
+        if ($stored === null || $stored === '') {
+            return [];
+        }
+        $list = json_decode($stored, true);
+
+        return is_array($list) ? array_values(array_filter($list, 'is_string')) : [];
+    }
 
     /** @return array{id: int, read_hash: string}|null */
     public function storedPost(string $network, int $postId): ?array
@@ -76,6 +158,7 @@ final class NetworkUpdatesRepo
     {
         $hash = UpdatePostReader::readHash($post);
         $pdo  = $this->db->pdo();
+        $this->hasSpellings();
 
         $pdo->beginTransaction();
         try {
@@ -279,9 +362,11 @@ final class NetworkUpdatesRepo
         $added = $withdrawn = $returned = $kept = $identities = [];
         $seen  = [];
 
-        $refresh = $this->db->prepare(
+        $spellings = $this->hasSpellings();
+        $refresh   = $this->db->prepare(
             'UPDATE lstr_network_update_mentions
-                SET subject = :subject, link_url = :link, section = :section, deadline = :deadline, withdrawn_at = NULL
+                SET subject = :subject, link_url = :link, section = :section, deadline = :deadline, withdrawn_at = NULL'
+            . ($spellings ? ', subject_spellings = :spellings' : '') . '
               WHERE id = :id'
         );
 
@@ -300,7 +385,7 @@ final class NetworkUpdatesRepo
                     'section'  => self::cut($mention->section, 500),
                     'deadline' => $mention->deadline,
                     'id'       => $id,
-                ]);
+                ] + ($spellings ? ['spellings' => self::storedSpellings($mention)] : []));
                 if ($old[$key]['withdrawn_at'] !== null) {
                     $returned[]   = $id;
                     $identities[] = (string) $old[$key]['identity_key'];
@@ -331,14 +416,17 @@ final class NetworkUpdatesRepo
         $subjectNorm = $mention->subjectNorm();
         $linkNorm    = $mention->linkNorm();
         $groupNorm   = $mention->groupNorm();
+        $spellings   = $this->hasSpellings();
 
         $this->db->prepare(
             'INSERT INTO lstr_network_update_mentions
                 (post_ref, status, subject, subject_norm, subject_hash, link_url, link_norm, link_hash,
-                 group_label, group_norm, section, deadline, mention_key, identity_key)
+                 group_label, group_norm, section, deadline, mention_key, identity_key'
+            . ($spellings ? ', subject_spellings' : '') . ')
              VALUES (:ref, :status, :subject, :subject_norm, :subject_hash, :link, :link_norm, :link_hash,
-                 :group_label, :group_norm, :section, :deadline, :mention_key, :identity_key)'
-        )->execute([
+                 :group_label, :group_norm, :section, :deadline, :mention_key, :identity_key'
+            . ($spellings ? ', :spellings' : '') . ')'
+        )->execute(($spellings ? ['spellings' => self::storedSpellings($mention)] : []) + [
             'ref'          => $postRef,
             'status'       => $mention->status,
             'subject'      => self::cut($mention->subject, 500),
@@ -356,6 +444,34 @@ final class NetworkUpdatesRepo
         ]);
 
         return (int) $this->db->pdo()->lastInsertId();
+    }
+
+    /** The spellings as they're stored: NULL for none, else a JSON list, each cut to the subject's width. */
+    private static function storedSpellings(UpdateMention $mention): ?string
+    {
+        if ($mention->spellings === []) {
+            return null;
+        }
+
+        return (string) json_encode(
+            array_map(static fn(string $s): string => self::cut($s, 500), $mention->spellings),
+            JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE,
+        );
+    }
+
+    /** Whether Migration 122 has added subject_spellings; asked once, outside any transaction. */
+    private function hasSpellings(): bool
+    {
+        if ($this->hasSpellings === null) {
+            try {
+                $this->db->pdo()->query('SELECT subject_spellings FROM lstr_network_update_mentions LIMIT 0');
+                $this->hasSpellings = true;
+            } catch (\PDOException) {
+                $this->hasSpellings = false;
+            }
+        }
+
+        return $this->hasSpellings;
     }
 
     private static function cut(string $text, int $length): string

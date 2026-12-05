@@ -22,6 +22,7 @@ use Luster\Core\Request;
 use Luster\Core\Response;
 use Luster\Repositories\ActivityRepo;
 use Luster\Support\NetworkUpdates\NetworkUpdatesRepo;
+use Luster\Support\OwnListings\OwnListingsWatch;
 
 /**
  * Every action is a plain POST form with _csrf (CsrfMiddleware checks it first) that
@@ -167,9 +168,13 @@ final class WatcherController extends AdminController
             : 'Saved: that name is never this wish.');
     }
 
+    /** The watcher, with your own listings at risk after it in a check (Check Now reads for both). */
     private function watcher(): WishlistWatcher
     {
-        return WishlistWatcher::for($this->app->getDatabase(), $this->app->getConfig());
+        $db     = $this->app->getDatabase();
+        $config = $this->app->getConfig();
+
+        return WishlistWatcher::for($db, $config, [OwnListingsWatch::for($db, $config)]);
     }
 
     private function back(string $kind, string $message): Response

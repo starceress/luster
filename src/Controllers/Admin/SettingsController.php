@@ -64,6 +64,7 @@ use Luster\Support\ListingRowRenderer;
 use Luster\Support\MemberStatsService;
 use Luster\Support\VisitorChecks;
 use Luster\Support\CheckingLink;
+use Luster\Support\OwnListings\OwnListingsWatch;
 use Luster\Support\FanaticallyBridgeSources;
 use Luster\Import\ListingAdminSourceKey;
 use RuntimeException;
@@ -2042,6 +2043,8 @@ final class SettingsController extends AdminController
             'scheduled_checks_last_trigger',
             'admin_default_theme',
             'wishlist_watch_enabled',
+            'wishlist_watch_last_success',
+            'own_listings_enabled',
         ]);
 
         // Notifications > How These Emails Get Sent: the checking link (its token is made
@@ -2093,6 +2096,8 @@ final class SettingsController extends AdminController
             'checks_last'          => $checksLast,
             // The Wishlist Watcher runs with these checks, but never from an admin page.
             'wishlist_watch_on'    => $this->app->isAddonInstalled('Wishlist') && ($siteSettings['wishlist_watch_enabled'] ?? null) === '1',
+            // Your listings on TFL and TAFL: which listings it checks, by which name.
+            'own_listings'         => $this->ownListingsPanel(),
             // The scheduled task's command, with this install's real path.
             'cron_script'          => str_replace('\\', '/', LUSTER_BASE) . '/public/cron.php',
             'community_skins'      => $communitySkins,
@@ -2932,11 +2937,30 @@ final class SettingsController extends AdminController
     // -----------------------------------------------------------------------
 
     /**
+     * The Notifications panel's "Your Listings on TFL and TAFL": the listings it checks
+     * (with the name it looks for) and the current ones it can't (no network saved), or
+     * null when they can't be read (the panel then leaves the lists out).
+     *
+     * @return array{checked: list<\Luster\Support\OwnListings\CheckedListing>, unchecked: list<array{id: int, title: string}>, ready: bool}|null
+     */
+    private function ownListingsPanel(): ?array
+    {
+        try {
+            $watch = OwnListingsWatch::for($this->app->getDatabase(), $this->app->getConfig());
+
+            return $watch->listings() + ['ready' => $watch->ready()];
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    /**
      * Saves the notification and stale-listing settings: update email flag,
      * pending digest toggle, overdue notification toggle, stale threshold
-     * (days), overdue threshold (days), and whether visitors start the checks
-     * (VisitorChecks::SWITCH). Its "Make a New Link" button also makes a new checking
-     * link token (CheckingLink), so the old link stops working.
+     * (days), overdue threshold (days), whether visitors start the checks
+     * (VisitorChecks::SWITCH), and the network warnings for your own listings
+     * (OwnListingsWatch::ENABLED). Its "Make a New Link" button also makes a new
+     * checking link token (CheckingLink), so the old link stops working.
      */
     public function saveNotifications(Request $request, array $params): Response
     {
@@ -2951,6 +2975,7 @@ final class SettingsController extends AdminController
         $siteSettings->set('stale_days',   (string) max(1, min(365, (int) $request->post('stale_days',   '45'))));
         $siteSettings->set('overdue_days', (string) max(1, min(365, (int) $request->post('overdue_days', '55'))));
         $siteSettings->set(VisitorChecks::SWITCH, $request->post(VisitorChecks::SWITCH) === '1' ? '1' : '0');
+        $siteSettings->set(OwnListingsWatch::ENABLED, $request->post(OwnListingsWatch::ENABLED) === '1' ? '1' : '0');
 
         // A switch turned on or off moves when the next check is due.
         $this->app->scheduledChecks()->writeNextDue();

@@ -1227,11 +1227,44 @@ function installTables(PDO $pdo): void
             `mention_key`  CHAR(64)       NOT NULL,
             `identity_key` CHAR(64)       NOT NULL,
             `withdrawn_at` INT UNSIGNED   NULL,
+            `subject_spellings` TEXT      NULL,
             PRIMARY KEY (`id`),
             UNIQUE KEY `uniq_lstr_num_mention` (`post_ref`, `mention_key`),
             INDEX `idx_lstr_num_subject` (`subject_hash`),
             INDEX `idx_lstr_num_link` (`link_hash`),
             INDEX `idx_lstr_num_identity` (`identity_key`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+
+        // Migration 122: your own listings at risk.
+        "CREATE TABLE IF NOT EXISTS `lstr_own_listing_alerts` (
+            `id`                INT UNSIGNED  NOT NULL AUTO_INCREMENT,
+            `fanlisting_id`     INT UNSIGNED  NOT NULL,
+            `network`           VARCHAR(8)    NOT NULL,
+            `mention_id`        INT UNSIGNED  NOT NULL,
+            `kind`              VARCHAR(16)   NOT NULL,
+            `found_at`          INT UNSIGNED  NOT NULL,
+            `found_by`          VARCHAR(16)   NOT NULL,
+            `dismissed_at`      INT UNSIGNED  NULL,
+            `email_state`       VARCHAR(16)   NOT NULL DEFAULT 'not_needed',
+            `cancel_reason`     VARCHAR(16)   NOT NULL DEFAULT '',
+            `emailed_at`        INT UNSIGNED  NULL,
+            `email_tries`       INT UNSIGNED  NOT NULL DEFAULT 0,
+            `email_last_try_at` INT UNSIGNED  NULL,
+            PRIMARY KEY (`id`),
+            UNIQUE KEY `uniq_lstr_ola_alert` (`fanlisting_id`, `network`, `mention_id`),
+            INDEX `idx_lstr_ola_mention` (`mention_id`),
+            INDEX `idx_lstr_ola_email` (`email_state`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+
+        "CREATE TABLE IF NOT EXISTS `lstr_own_listing_not_mine` (
+            `id`            INT UNSIGNED  NOT NULL AUTO_INCREMENT,
+            `fanlisting_id` INT UNSIGNED  NOT NULL,
+            `network`       VARCHAR(8)    NOT NULL,
+            `context_key`   CHAR(64)      NOT NULL,
+            `context_label` VARCHAR(255)  NOT NULL DEFAULT '',
+            `created_at`    INT UNSIGNED  NOT NULL,
+            PRIMARY KEY (`id`),
+            UNIQUE KEY `uniq_lstr_olnm_context` (`fanlisting_id`, `network`, `context_key`)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
 
     ];
@@ -1300,7 +1333,7 @@ function installTables(PDO $pdo): void
          (58),(59),(60),(61),(62),(63),(64),(65),(66),(67),(68),
          (69),(70),(71),(72),(73),(74),(75),(76),(77),(78),
          (79),(80),(81),(82),(83),(84),(85),(86),(87),(88),(89),(90),(91),(92),(93),
-         (94),(95),(96),(97),(98),(99),(100),(101),(102),(103),(104),(105),(106),(107),(108),(109),(110),(111),(112),(113),(114),(115),(116),(117),(118),(119),(120),(121)'
+         (94),(95),(96),(97),(98),(99),(100),(101),(102),(103),(104),(105),(106),(107),(108),(109),(110),(111),(112),(113),(114),(115),(116),(117),(118),(119),(120),(121),(122)'
     );
 }
 

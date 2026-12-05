@@ -217,6 +217,9 @@ $growthDiff          = $growth_this_month - $growth_last_month;
 </div>
 <?php endif; ?>
 
+<!-- ──── YOUR LISTINGS ON TFL AND TAFL ───────────────────────────────── -->
+<?php include __DIR__ . '/_own-listings-dashboard.php'; ?>
+
 <!-- ──── LUSTER UPDATES ──────────────────────────────────────────────── -->
 <?php if ($show_update_banner): ?>
 <div class="reminder-banner reminder-banner--update">

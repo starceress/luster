@@ -183,6 +183,9 @@ final class UpdatesCheck
                 return new UpdatesRun(UpdatesRun::OFF);
             }
 
+            // Migration 122's ask to read every stored post again, under this run's lock.
+            $this->updates->readAgainIfAsked();
+
             $days      = max(array_map(static fn(UpdatesTurn $turn): int => $turn->lookBackDays(), $turns));
             $now       = ($this->now)();
             $stillHeld = fn(): bool => $this->lock->stillHeld();

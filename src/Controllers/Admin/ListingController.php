@@ -57,6 +57,8 @@ use Luster\Support\ListingTemplateResolver;
 use Luster\Support\MemberStatsService;
 use Luster\Support\MembersTemplateRenderer;
 use Luster\Support\PreviousOwnersRenderer;
+use Luster\Support\OwnListings\OwnListingsRepo;
+use Luster\Support\OwnListings\OwnListingsWatch;
 use Luster\Support\RulesBodyRenderer;
 use Luster\Support\SampleTemplateData;
 use Luster\Support\SuccessRenderer;
@@ -366,6 +368,7 @@ final class ListingController extends AdminController
             'category_names'  => $categoryNames,
             'category_data'   => $categoryData,
             'approved_by_map' => $approvedByMap,
+            'network_warnings' => $this->networkWarnings(),
             'cfg'             => $config->all(),
             'search'          => $search,
             'filter_network'  => $filterNetwork,
@@ -1545,6 +1548,30 @@ final class ListingController extends AdminController
      * ListingSettingsRepo::getImage() reads from that row, so deleting it first
      * would make every image lookup return null and leave the file on disk forever.
      */
+    /**
+     * Your own listings at risk, for the list's badges: per listing, each network and
+     * kind of warning the Dashboard shows (once each). Empty while it's off, and when it
+     * can't be worked out (the list shows without badges then).
+     *
+     * @return array<int, list<array{network: string, kind: string}>>
+     */
+    private function networkWarnings(): array
+    {
+        try {
+            $found = [];
+            foreach (OwnListingsWatch::for($this->app->getDatabase(), $this->app->getConfig())->warnings() as $warning) {
+                $badge = ['network' => $warning->network, 'kind' => $warning->kind];
+                if (!in_array($badge, $found[$warning->listingId] ?? [], true)) {
+                    $found[$warning->listingId][] = $badge;
+                }
+            }
+
+            return $found;
+        } catch (\Throwable) {
+            return [];
+        }
+    }
+
     private function purgeListingData(int $id, MemberTableRemoval $removal): void
     {
         $db           = $this->app->getDatabase();
@@ -1587,6 +1614,8 @@ final class ListingController extends AdminController
         } catch (\Throwable) {}
         $db->prepare('DELETE FROM lstr_listing_external_refs WHERE listing_id = :id')
            ->execute(['id' => $id]);
+        // Its network warnings and Not mine choices (nothing before Migration 122).
+        (new OwnListingsRepo($db))->deleteForListing($id);
         // Previous Owners table may not exist yet on an install that hasn't run
         // Migration 102 — same "silent if not present" treatment as the addon
         // tables below, not a hard requirement for deletion to succeed.

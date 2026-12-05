@@ -403,6 +403,9 @@ $_flTabCounts = $tab_counts ?? [];
             <?php else: ?>
               <span class="badge badge-current">Current</span>
             <?php endif; ?>
+            <?php foreach (($network_warnings ?? [])[$fl->id] ?? [] as $_nw): ?>
+              <a href="<?= $b ?>/admin#own-listings" class="badge badge-error"><?= $_nw['kind'] === 'removed' ? 'Removed' : 'At risk' ?> on <?= $_nw['network'] === 'tafl' ? 'TAFL' : 'TFL' ?></a>
+            <?php endforeach; ?>
           </td>
 
           <!-- Members -->

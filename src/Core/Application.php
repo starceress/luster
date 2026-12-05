@@ -29,6 +29,7 @@ use Luster\Support\Deadline;
 use Luster\Support\FormFieldBuilder;
 use Luster\Support\MemberAddressLock;
 use Luster\Support\NetworkUpdates\UpdatesCheck;
+use Luster\Support\OwnListings\OwnListingsWatch;
 use Luster\Support\ScheduledChecks;
 use Throwable;
 
@@ -498,20 +499,15 @@ final class Application
     /**
      * The runner for the owner's own emails, wired to this install. It also runs the
      * automatic check of the TFL/TAFL update feeds for the features that read them:
-     * the Wishlist Watcher, while the Wishlist add-on is installed.
+     * the Wishlist Watcher, while the Wishlist add-on is installed, then your own
+     * listings at risk (core).
      */
     public function scheduledChecks(): ScheduledChecks
     {
         $wishlist = $this->isAddonInstalled('Wishlist');
-        $switches = $wishlist ? [WishlistWatcher::ENABLED] : [];
-        $watch    = $switches !== []
-            ? fn(bool $askPageOne, int $maxOlderPages, Deadline $deadline, \Closure $send): string
-                => UpdatesCheck::for(
-                    $this->database,
-                    $this->config,
-                    $wishlist ? [WishlistWatcher::for($this->database, $this->config)] : [],
-                )->runAutomatic($askPageOne, $maxOlderPages, $deadline, $send)
-            : null;
+        $switches = [...($wishlist ? [WishlistWatcher::ENABLED] : []), OwnListingsWatch::ENABLED];
+        $watch    = fn(bool $askPageOne, int $maxOlderPages, Deadline $deadline, \Closure $send): string
+            => $this->updatesCheck()->runAutomatic($askPageOne, $maxOlderPages, $deadline, $send);
 
         return new ScheduledChecks(
             $this->database,
@@ -527,6 +523,18 @@ final class Application
             watch: $watch,
             watchSwitches: $switches,
         );
+    }
+
+    /**
+     * The check of the TFL/TAFL update feeds, for every feature that reads them here:
+     * the Wishlist Watcher (while the add-on is installed), then your own listings.
+     */
+    public function updatesCheck(): UpdatesCheck
+    {
+        return UpdatesCheck::for($this->database, $this->config, [
+            ...($this->isAddonInstalled('Wishlist') ? [WishlistWatcher::for($this->database, $this->config)] : []),
+            OwnListingsWatch::for($this->database, $this->config),
+        ]);
     }
 
     /**

@@ -24,6 +24,11 @@ namespace Luster\Support\NetworkUpdates;
  * last index.php / index.html / index.htm; the query is kept, its parameters sorted
  * and utm_* ones dropped, because "?id=1" and "?id=2" are two listings; the
  * fragment is dropped.
+ *
+ * Exact names (exact(), for your own listings at risk): entities decoded, lower case,
+ * accents taken off (only with intl, like name()), curly quotes and dashes made plain,
+ * spaces squashed, and every other character kept: "C++" isn't "C#", and
+ * "Mercury (planet)" isn't "Mercury".
  */
 final class SubjectName
 {
@@ -54,6 +59,15 @@ final class SubjectName
         'Anime/Manga: Seiyuu',
     ];
 
+    /**
+     * Post categories that say nothing about which category a listing is in. Left out
+     * when your own listings' warnings are told apart by category; read whenever that
+     * runs, so adding one here applies to posts already stored.
+     *
+     * @var list<string>
+     */
+    public const CATCH_ALL_CATEGORIES = ['General', 'Uncategorized', 'Uncategorised'];
+
     public static function name(string $name): string
     {
         return self::normalised(html_entity_decode($name, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
@@ -79,6 +93,55 @@ final class SubjectName
         $name = preg_replace('/[^\p{L}\p{N}]+/u', ' ', $name) ?? $name;
 
         return trim($name);
+    }
+
+    /**
+     * A name as the network writes it, only small differences aside: entities decoded,
+     * lower case, accents off (with intl), curly quotes and dashes plain, spaces
+     * squashed. Brackets, punctuation and "&" stay as they are.
+     */
+    public static function exact(string $name): string
+    {
+        $name = html_entity_decode($name, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $name = mb_strtolower($name, 'UTF-8');
+
+        if (class_exists(\Normalizer::class)) {
+            $decomposed = \Normalizer::normalize($name, \Normalizer::FORM_D);
+            if (is_string($decomposed)) {
+                $name = preg_replace('/\p{Mn}+/u', '', $decomposed) ?? $name;
+                $name = \Normalizer::normalize($name, \Normalizer::FORM_C) ?: $name;
+            }
+        }
+
+        $name = preg_replace("/[\x{2018}\x{2019}\x{201A}\x{201B}\x{02BC}]/u", "'", $name) ?? $name;
+        $name = preg_replace('/[\x{201C}\x{201D}\x{201E}\x{201F}]/u', '"', $name) ?? $name;
+        $name = preg_replace('/[\x{2010}-\x{2015}\x{2212}]/u', '-', $name) ?? $name;
+        $name = preg_replace('/[\s\x{00A0}\x{2000}-\x{200B}\x{202F}\x{205F}\x{3000}]+/u', ' ', $name) ?? $name;
+
+        return trim($name);
+    }
+
+    /**
+     * A post's categories as one context: each by name(), catch-alls left out, sorted,
+     * each once.
+     *
+     * @param list<string> $categories
+     * @return list<string>
+     */
+    public static function contextCategories(array $categories): array
+    {
+        $catchAll = array_map(static fn(string $c): string => self::name($c), self::CATCH_ALL_CATEGORIES);
+        $found    = [];
+        foreach ($categories as $category) {
+            $name = self::name((string) $category);
+            if ($name !== '' && !in_array($name, $catchAll, true)) {
+                $found[$name] = true;
+            }
+        }
+        $names = array_keys($found);
+        sort($names, SORT_STRING);
+
+        return array_map('strval', $names);
     }
 
     /** '' for anything that isn't an absolute (or "//host") address. */

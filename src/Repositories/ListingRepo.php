@@ -180,6 +180,20 @@ final class ListingRepo
     }
 
     /**
+     * Every listing's id, whatever its status. A failed read throws (never an empty
+     * list), so nothing ever takes "couldn't read" for "there are none".
+     *
+     * @return list<int>
+     */
+    public function allIds(): array
+    {
+        $stmt = $this->db->prepare("SELECT {$this->pkCol} FROM {$this->table} ORDER BY {$this->pkCol}");
+        $stmt->execute();
+
+        return array_map('intval', $stmt->fetchAll(\PDO::FETCH_COLUMN));
+    }
+
+    /**
      * Returns aggregate status counts across all listings.
      *
      * @return array{total: int, upcoming: int, trouble: int}

@@ -7,8 +7,9 @@ namespace Luster\Tests\Unit\Support;
 use Luster\Core\Database;
 
 /**
- * The network update tables (Migration 120) and lstr_site_settings on SQLite, for
- * the Wishlist Watcher's tests. Same columns and unique keys as the MySQL ones.
+ * The network update tables (Migration 120, with Migration 122's subject_spellings)
+ * and lstr_site_settings on SQLite, for the Wishlist Watcher's tests, plus your own
+ * listings' two tables (Migration 122). Same columns and unique keys as the MySQL ones.
  */
 final class NetworkUpdatesTables
 {
@@ -47,7 +48,37 @@ final class NetworkUpdatesTables
             mention_key CHAR(64) NOT NULL,
             identity_key CHAR(64) NOT NULL,
             withdrawn_at INTEGER NULL,
+            subject_spellings TEXT NULL,
             UNIQUE (post_ref, mention_key)
+        );
+        SQL;
+
+    /** Your own listings at risk: Migration 122's two tables, on SQLite. */
+    public const OWN_LISTINGS_DDL = <<<'SQL'
+        CREATE TABLE lstr_own_listing_alerts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            fanlisting_id INTEGER NOT NULL,
+            network VARCHAR(8) NOT NULL,
+            mention_id INTEGER NOT NULL,
+            kind VARCHAR(16) NOT NULL,
+            found_at INTEGER NOT NULL,
+            found_by VARCHAR(16) NOT NULL,
+            dismissed_at INTEGER NULL,
+            email_state VARCHAR(16) NOT NULL DEFAULT 'not_needed',
+            cancel_reason VARCHAR(16) NOT NULL DEFAULT '',
+            emailed_at INTEGER NULL,
+            email_tries INTEGER NOT NULL DEFAULT 0,
+            email_last_try_at INTEGER NULL,
+            UNIQUE (fanlisting_id, network, mention_id)
+        );
+        CREATE TABLE lstr_own_listing_not_mine (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            fanlisting_id INTEGER NOT NULL,
+            network VARCHAR(8) NOT NULL,
+            context_key CHAR(64) NOT NULL,
+            context_label VARCHAR(255) NOT NULL DEFAULT '',
+            created_at INTEGER NOT NULL,
+            UNIQUE (fanlisting_id, network, context_key)
         );
         SQL;
 

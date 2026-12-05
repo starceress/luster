@@ -814,6 +814,8 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
             </div>
           </div>
 
+          <?php include __DIR__ . '/_own-listings.php'; ?>
+
           <div class="card-body">
             <?php if (($cfg['owner_email'] ?? '') === ''): ?>
               <div class="callout callout-warn mb-lg">There's no Contact Email yet, so none of these emails can be sent. Add one under <a href="#panel-general" class="link">General</a>.</div>
@@ -824,8 +826,10 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
             <div class="form-details-body">
 
             <p>Last checked: <strong><?= View::e($checks_last ?? 'Not yet') ?></strong>.</p>
-            <?php if (!empty($wishlist_watch_on)): ?>
-              <p>The Wishlist Watcher checks the same way, except when you're signed in here: it waits for a visit, your checking link or your scheduled task.</p>
+            <?php if (!empty($wishlist_watch_on) || $ownOn): ?>
+              <p><?= !empty($wishlist_watch_on) && $ownOn
+                  ? 'The Wishlist Watcher and the network warnings check the same way, except when you\'re signed in here: they wait'
+                  : (!empty($wishlist_watch_on) ? 'The Wishlist Watcher checks' : 'The network warnings check') . ' the same way, except when you\'re signed in here: it waits' ?> for a visit, your checking link or your scheduled task.</p>
             <?php endif; ?>
 
             <div class="field-row">
@@ -877,6 +881,10 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
 
         <form id="overdue-now-form" method="POST"
               action="<?= $b ?>/admin/listings/settings/send-overdue-now" style="display:none">
+          <input type="hidden" name="_csrf" value="<?= View::e($csrf_token ?? '') ?>">
+        </form>
+        <form id="own-listings-check-form" method="POST"
+              action="<?= $b ?>/admin/settings/own-listings/check" style="display:none">
           <input type="hidden" name="_csrf" value="<?= View::e($csrf_token ?? '') ?>">
         </form>
       </div>
