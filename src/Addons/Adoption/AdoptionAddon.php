@@ -44,7 +44,7 @@ final class AdoptionAddon implements AddonInterface
     /** Returns the description shown on the add-on card in the admin panel. */
     public function getDescription(): string
     {
-        return 'Let fans apply to adopt one of your current fanlistings. Adds a per-listing toggle to enable adoptions, a collective-side application form, and an admin panel for reviewing applications.';
+        return 'Let fans apply to adopt one of your current listings. Adds a per-listing toggle to enable adoptions, a collective-side application form, and an admin panel for reviewing applications.';
     }
 
     /**

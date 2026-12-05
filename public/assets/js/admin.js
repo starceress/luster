@@ -2987,7 +2987,7 @@ function lstrTodayIso() {
 
       case 'kim':
         return '<h4>Keep me in mind</h4>'
-          + '<p class="site-sub">Get notified about new fanlistings as they open.</p>'
+          + '<p class="site-sub">Want to be kept in mind if a listing becomes available for adoption? Sign up below.</p>'
           + '<label>Name</label><input class="fld" placeholder="Your name" />'
           + '<label>Email</label><input class="fld" placeholder="you@example.com" />'
           + '<button class="site-btn">Sign up</button>';

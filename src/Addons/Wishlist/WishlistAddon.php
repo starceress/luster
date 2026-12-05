@@ -5,7 +5,7 @@
 
  Addon entry point for the Wishlist. Implements AddonInterface to create
  the lstr_wishlist table and register the admin routes. The Wishlist lets
- the site owner maintain a categorised list of fanlistings they would
+ the site owner maintain a categorised list of listings they would
  like to open, with type grouping (Wanted, Top Wanted, Granted) and a
  public embed for display on any page.
 */
@@ -24,7 +24,7 @@ use PDO;
 /**
  * Wishlist add-on.
  *
- * A collective wishlist of fanlistings the site owner would like to open.
+ * A collective wishlist of listings the site owner would like to open.
  * Entries can be categorised by type (Wanted, Top Wanted, Granted, Upcoming)
  * and embedded on any page via the public embed file.
  */

@@ -20,7 +20,7 @@ use PDO;
 /**
  * Newsfeed add-on.
  *
- * Provides a news/updates system for owned fanlistings and the collective.
+ * Provides a news/updates system for owned listings and the collective.
  * Admins post entries; fans read them via embeds on the owner's host pages.
  */
 final class NewsfeedAddon implements AddonInterface
@@ -98,7 +98,7 @@ final class NewsfeedAddon implements AddonInterface
 
         $router->post('/admin/newsfeed/bulk', NewsfeedAdminController::class, 'bulkDelete');
 
-        // Per-fanlisting — add before list so 'add' is not matched as {fid}
+        // Per-listing — add before list so 'add' is not matched as {fid}
         $router->get('/admin/newsfeed/{fid}/add',  NewsfeedAdminController::class, 'addForm');
         $router->post('/admin/newsfeed/{fid}/add', NewsfeedAdminController::class, 'add');
         $router->get('/admin/newsfeed/{fid}',      NewsfeedAdminController::class, 'list');

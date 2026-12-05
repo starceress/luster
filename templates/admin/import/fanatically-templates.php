@@ -38,7 +38,7 @@ $csrf = View::e($csrf_token);
       <div class="section-label">What Gets Imported</div>
       <ul class="star-list">
         <li>Stats, join, update and password reset templates.</li>
-        <li>Thank-you messages, saved as each listing’s Success Message.</li>
+        <li>Thank-you messages, saved as each listing's Success Message.</li>
         <li>Affiliates and codes templates, including collective versions.</li>
         <li>Owned, past, joined and wishlist templates.</li>
         <li>Emails that have a matching template in Luster.</li>
