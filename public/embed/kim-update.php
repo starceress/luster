@@ -259,10 +259,13 @@ $_lusterFormHtml = null;
 $_lusterUpdateTpl = $_lusterSiteSettings->get('kim_update_form_template') ?? '';
 if ($_lusterUpdateTpl !== '') {
     $_lusterLostPwUrl = $_lusterLinkReset;
+    // The older link rows' groups ({if_kim_any_link}), then the menu and the page
+    // addresses (KimNav::fill()), before the fields go in.
     $_lusterTplOut    = TemplateEngine::conditionals($_lusterUpdateTpl, KimFormLinks::updateConditions(
         (string) $_lusterLostPwUrl,
         (string) $_lusterLinkList,
     ));
+    $_lusterTplOut    = KimNav::fill($_lusterTplOut, $_lusterKimNavUrls, $_lusterKimNav);
     $_lusterTokens    = [
         '{site_name}'                        => View::e((string) $_lusterApp->getConfig()->get('site_name', 'Collective')),
         '{field_email}'                      => $_lusterF['email'],
@@ -271,9 +274,6 @@ if ($_lusterUpdateTpl !== '') {
         '{field_password_input}'             => $_lusterF['password_input'],
         '{submit_button}'                    => '<button type="submit" class="fl-submit">Sign In</button>',
         '{clear_button}'                     => '<button type="reset" class="fl-btn-secondary">Clear</button>',
-        '{lost_password_url}'                => View::e((string) $_lusterLostPwUrl),
-        '{kim_list_url}'                     => View::e((string) $_lusterLinkList),
-        '{kim_nav}'                          => $_lusterKimNav,
     ];
     $_lusterInner    = FormTemplateRenderer::expandTokens($_lusterTplOut, $_lusterTokens);
     $_lusterFormHtml = FormTemplateRenderer::wrapForm($_lusterInner, $_lusterRedirectTo, $_lusterApp->getCSRF()->token(), $_lusterGuardFields, false, false, 'kim_update_auth');

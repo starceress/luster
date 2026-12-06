@@ -8,7 +8,7 @@
  pagination, the KIM menu (its View List goes back to the overview) and a sign-up
  line. Served as a full
  page as an embeddable fragment via
- View::renderFragment() from embed/kim-list.php. Supports custom member and
+ View::renderFragment() from embed/kim.php. Supports custom member and
  subject templates.
 */
 

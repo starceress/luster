@@ -93,22 +93,27 @@ final class TemplateContracts
             'why'          => "Luster lists your wishlist with its own list blocks, and this template doesn't have one, "
                 . "because Fanatically builds that list itself. Copy your design around Luster's list by hand.",
         ],
-        // public/embed/kim-list.php's grouped view (Addons\Kim\KimGroupedList::render()):
+        // public/embed/kim.php's grouped view (Addons\Kim\KimGroupedList::render()):
         // the page's own tokens. Each listing's are in its {each_kim_listing} block, where
         // the member loop is (ROWS).
         'collective_kim_list_grouped_template' => [
-            'values'       => ['site_name', 'pagination', 'kim_nav'],
-            'conditions'   => ['has_kim_members', 'no_kim_members'],
+            'values'       => ['site_name', 'pagination', 'kim_nav', 'kim_list_url', 'kim_join_url', 'kim_update_url',
+                               'kim_reset_url', 'kim_overview_url', 'kim_signup_url', 'lost_password_url'],
+            'conditions'   => ['has_kim_members', 'no_kim_members', 'kim_list_url', 'kim_join_url', 'kim_update_url',
+                               'kim_reset_url', 'kim_overview_url', 'kim_signup_url', 'lost_password_url'],
             'needs'        => [],
             'needs_one_of' => ['each_kim_listing'],
             'why'          => "Luster lists your KIM sign-ups with its own list block, and this template doesn't have one, "
                 . "because Fanatically builds that list itself. Copy your design around Luster's list by hand.",
         ],
-        // public/embed/kim-list.php's subject view: one listing's sign-ups
+        // public/embed/kim.php's subject view: one listing's sign-ups
         'collective_kim_list_subject_template' => [
             'values'       => ['site_name', 'listing_title', 'listing_subject', 'listing_subject_or_title', 'listing_url',
-                               'kim_overview_url', 'kim_signup_url', 'pagination', 'kim_nav'],
-            'conditions'   => ['has_kim_members', 'no_kim_members', 'kim_overview_url', 'kim_signup_url', 'listing_subject', 'listing_title'],
+                               'pagination', 'kim_nav', 'kim_list_url', 'kim_join_url', 'kim_update_url', 'kim_reset_url',
+                               'kim_overview_url', 'kim_signup_url', 'lost_password_url'],
+            'conditions'   => ['has_kim_members', 'no_kim_members', 'listing_subject', 'listing_title', 'kim_list_url',
+                               'kim_join_url', 'kim_update_url', 'kim_reset_url', 'kim_overview_url', 'kim_signup_url',
+                               'lost_password_url'],
             'needs'        => [],
             'needs_one_of' => ['each_kim_member'],
             'why'          => "Luster lists your KIM sign-ups with its own list block, and this template doesn't have one, "
@@ -197,7 +202,7 @@ final class TemplateContracts
                              'listing_url', 'listing_kim_count', 'listing_kim_more_url'],
             'conditions' => ['member_url', 'no_member_url', 'listing_kim_more', 'listing_subject', 'listing_title'],
         ],
-        // kim-list.php's subject view: each sign-up, with the listing's conditions run
+        // kim.php's subject view: each sign-up, with the listing's conditions run
         // before the loop and its values filled after.
         'collective_kim_list_subject_template' => [
             'loop'       => 'each_kim_member',

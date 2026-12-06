@@ -32,6 +32,8 @@ final class PagesCheck
         'collective-stats'      => 'Total members',
         // The listing's rules ask fans to agree, so the join form shows them first (J6).
         'join'                  => PageFixtures::RULES_TEXT,
+        'kim'                   => 'Cats',
+        // The KIM list's old file name, which forwards to kim.php.
         'kim-list'              => 'Cats',
         'latest-joined-listing' => PageFixtures::JOINED_NAME,
         'members'               => 'Brazil (20)',

@@ -101,7 +101,7 @@ final class EmbedPreviewSessionTest extends TestCase
             ],
             'embeds'   => [
                 ['join', 1], ['contact', 1], ['collective-contact', 0], ['affiliate-apply', 1], ['affiliate-apply', 0],
-                ['codes-submit', 1], ['codes-submit', 0], ['collective-codes-submit', 0], ['kim-signup', 0],
+                ['codes-submit', 1], ['codes-submit', 0], ['collective-codes-submit', 0], ['kim-join', 0],
             ],
         ]], 'embed-preview-harness.php')['only'];
 
@@ -115,7 +115,7 @@ final class EmbedPreviewSessionTest extends TestCase
             'codes-submit:1'            => ['code_submit', 1],
             'codes-submit:0'            => ['code_submit', 0],
             'collective-codes-submit:0' => ['code_submit', 0],
-            'kim-signup:0'              => ['kim_signup', 0],
+            'kim-join:0'                => ['kim_signup', 0],
         ];
         self::assertNull($r['error']);
         foreach ($expected as $embed => [$form, $scope]) {

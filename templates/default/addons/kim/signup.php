@@ -7,7 +7,7 @@
  public form for visitors to register their interest in adopting a fanlisting,
  with name, email, URL, fanlisting selector, password, and CAPTCHA fields.
  Rendered as an embeddable fragment
- via View::renderFragment() from embed/kim-signup.php. Supports custom form
+ via View::renderFragment() from embed/kim-join.php. Supports custom form
  templates. Its box's id, fl-kim-join, is where a Join KIM link on the same page
  goes (Fanatically's KIM page shows the list, then this form); on such a page
  ($luster_kim_nav = false) a sign-up's confirmation ($confirmation_html: the

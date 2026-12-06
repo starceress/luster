@@ -50,9 +50,9 @@ final class TemplateContractsCheck
         'reset_form_template'         => ['embed' => 'reset',            'scope' => 'listing',    'query' => ''],
         // Unit 6-7: the KIM list's grouped view and one listing's sign-ups. 'shows' is what a
         // row must show, so the sign-up's own values are proven filled inside the member loop.
-        'collective_kim_list_grouped_template' => ['embed' => 'kim-list', 'scope' => 'collective', 'query' => '&kim_group=1', 'collective_page' => true,
+        'collective_kim_list_grouped_template' => ['embed' => 'kim', 'scope' => 'collective', 'query' => '&kim_group=1', 'collective_page' => true,
             'shows' => '[Contract Kim]'],
-        'collective_kim_list_subject_template' => ['embed' => 'kim-list', 'scope' => 'collective', 'query' => '&kim_subject=1', 'shows' => '[Contract Kim]'],
+        'collective_kim_list_subject_template' => ['embed' => 'kim', 'scope' => 'collective', 'query' => '&kim_subject=1', 'shows' => '[Contract Kim]'],
     ];
 
     /** @param array<string, int|string> $ids */

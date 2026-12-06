@@ -16,7 +16,7 @@
     links. With nothing saved the limit is 2; saved blank means no limit.
 
  Only the new-submission forms are checked (Join, Contact, Affiliate
- Application, Adoption, Code Donation, KIM Sign-Up). Member forms aren't.
+ Application, Adoption, Code Donation, KIM Join). Member forms aren't.
 */
 
 declare(strict_types=1);

@@ -7,7 +7,7 @@
  luster-bridge.php into your Listing Admin folder to replace the original KIM
  (Keep In Mind) sign-up form. Like Listing Admin's own KIM page, it's for the
  whole collective, so it needs no listing and doesn't read $fKey. The form is
- drawn by Luster's kim-signup embed.
+ drawn by Luster's kim-join embed.
 */
 
 require __DIR__ . '/luster-bridge.php';

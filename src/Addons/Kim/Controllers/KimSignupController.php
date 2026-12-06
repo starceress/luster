@@ -36,7 +36,7 @@ use Luster\Support\OwnerNotice;
  *
  * POST /kim  — validates, inserts, sends confirmation, redirects to host page
  *
- * Never while the KIM add-on is switched off: public/embed/kim-signup.php calls
+ * Never while the KIM add-on is switched off: public/embed/kim-join.php calls
  * submit() itself, not through the route, so both check (see switchedOff()).
  */
 final class KimSignupController

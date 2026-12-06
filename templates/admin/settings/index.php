@@ -1011,7 +1011,7 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
                 <textarea id="spam-blocked-words" name="spam_blocked_words" class="form" rows="6"
                           placeholder="One per line, like: seo services"><?= View::e($sr['words']) ?></textarea>
                 <p class="form-hint">One word, phrase or web address per line, like <code>linktr.ee</code>. Capitals don't matter. Each one only blocks itself as a whole word, so <code>seo</code> doesn't block "Seoul", and <code>vpn</code> doesn't catch "AuroraVpn": add <code>auroravpn</code> too.</p>
-                <p class="form-hint">Checked in every box someone types in on the Join, Contact, Affiliate Application, Adoption, Code Donation and KIM Sign-Up forms.</p>
+                <p class="form-hint">Checked in every box someone types in on the Join, Contact, Affiliate Application, Adoption, Code Donation and KIM Join forms.</p>
               </div>
             </div>
 

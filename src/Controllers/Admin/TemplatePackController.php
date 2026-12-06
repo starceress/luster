@@ -132,7 +132,7 @@ final class TemplatePackController
         'random_joined_listing_template'           => 'Random Joined Listing',
         'latest_joined_listing_template'           => 'Latest Joined Listing',
         'collective_affiliate_apply_form_template' => 'Affiliate Apply Form',
-        'kim_signup_form_template'                 => 'KIM Sign-up Form',
+        'kim_signup_form_template'                 => 'KIM Join Form',
         'wishlist_template'                        => 'Wishlist',
         'collective_newsfeed_template'              => 'News Feed',
         'collective_codes_template'                => 'Codes',

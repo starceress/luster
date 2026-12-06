@@ -1877,7 +1877,7 @@ final class FanaticallyTemplateTranslator
      *    up to 50 sign-ups each in the grouped view, and 25 sign-ups a page for one
      *    listing, so the page links ({pagination}) and each listing's "See all" line
      *    are written in, where the owner can see and move them. The embed adds its own
-     *    for a template that loses them later (KimGroupedList, kim-list.php).
+     *    for a template that loses them later (KimGroupedList, kim.php).
      *
      * A null half is Fanatically's own default.
      */

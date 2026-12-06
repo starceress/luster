@@ -95,8 +95,9 @@ final class VisitorTagOnEmbedsTest extends TestCase
 
     public function testTheHarnessDrawsAllButTheFourTheRealDatabaseCheckOpens(): void
     {
-        // page-data.php is left out too: it draws nothing.
-        self::assertCount(26, self::embeds(), 'A new embed gets a line in the provider, or in the real-database check');
+        // page-data.php is left out too: it draws nothing. kim-list.php and kim-signup.php
+        // forward to kim.php and kim-join.php, and are drawn under both names.
+        self::assertCount(28, self::embeds(), 'A new embed gets a line in the provider, or in the real-database check');
     }
 
     /**

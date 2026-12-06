@@ -187,10 +187,10 @@ final class CompatBridge
             // (fanaticallyKim(), which also reads the list's own ?kim_id= links). One page,
             // so one KIM menu, the list's: its Join KIM goes down to the form below.
             'kim'               => [self::LISTING_OR_COLLECTIVE, [
-                ['kim-list', ['luster_kim_subject_id' => self::FOUND_LISTING] + self::KIM_ON_ONE_PAGE, self::WHEN_LISTING],
-                ['kim-list', ['luster_kim_group_by_subject' => true] + self::KIM_ON_ONE_PAGE, self::WHEN_COLLECTIVE],
-                ['kim-signup', ['luster_kim_preselect_id' => self::FOUND_LISTING, 'luster_kim_nav' => false], self::WHEN_LISTING],
-                ['kim-signup', ['luster_kim_nav' => false], self::WHEN_COLLECTIVE],
+                ['kim', ['luster_kim_subject_id' => self::FOUND_LISTING] + self::KIM_ON_ONE_PAGE, self::WHEN_LISTING],
+                ['kim', ['luster_kim_group_by_subject' => true] + self::KIM_ON_ONE_PAGE, self::WHEN_COLLECTIVE],
+                ['kim-join', ['luster_kim_preselect_id' => self::FOUND_LISTING, 'luster_kim_nav' => false], self::WHEN_LISTING],
+                ['kim-join', ['luster_kim_nav' => false], self::WHEN_COLLECTIVE],
             ]],
             'affiliates'        => [self::LISTING_OR_COLLECTIVE, [['affiliates', []]]],
             'codes'             => [self::LISTING_OR_COLLECTIVE, [['codes', ['luster_append_submit' => true]]]],
@@ -240,11 +240,11 @@ final class CompatBridge
                 ['latest-joined-listing', []], ['random-joined-listing', []],
             ]],
             // Listing Admin's KIM pages are for the whole collective, so they need no listing.
-            'kim-join'    => [self::COLLECTIVE, [['kim-signup', []]]],
+            'kim-join'    => [self::COLLECTIVE, [['kim-join', []]]],
             'kim-update'  => [self::COLLECTIVE, [['kim-update', []]]],
             'kim-reset'   => [self::COLLECTIVE, [['kim-reset', []]]],
             // ?sort= picks a listing too, so the list's way back leaves it out.
-            'kim-members' => [self::KIM_SUBJECT, [['kim-list', [
+            'kim-members' => [self::KIM_SUBJECT, [['kim', [
                 'luster_kim_subject_id' => self::FOUND_LISTING, 'luster_kim_list_base' => self::THIS_PAGE . 'sort',
             ] + self::KIM_LINKS]]],
             // One short line, no embed (kimStatsLine()).
@@ -333,16 +333,16 @@ final class CompatBridge
             'luster_browse_by_category', 'luster_category', 'luster_date_format',
             'luster_show_all_by_default', 'luster_show_pending',
         ],
-        'kim-list'              => [
+        'kim'                   => [
             'luster_kim_group_by_subject', 'luster_kim_group_limit', 'luster_kim_groups_per_page', 'luster_kim_list_base',
             'luster_kim_nav', 'luster_kim_only_with_signups', 'luster_kim_reset_url', 'luster_kim_signup_url',
             'luster_kim_update_url', 'luster_per_page',
         ],
-        'kim-reset'             => [
+        'kim-join'              => [
             'luster_kim_list_url', 'luster_kim_nav', 'luster_kim_reset_url', 'luster_kim_signup_url',
             'luster_kim_update_url', 'luster_redirect_url',
         ],
-        'kim-signup'            => [
+        'kim-reset'             => [
             'luster_kim_list_url', 'luster_kim_nav', 'luster_kim_reset_url', 'luster_kim_signup_url',
             'luster_kim_update_url', 'luster_redirect_url',
         ],

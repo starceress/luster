@@ -17,7 +17,6 @@ declare(strict_types=1);
 
 namespace Luster\Controllers\Admin;
 
-use Luster\Addons\Kim\KimFormLinks;
 use Luster\Addons\Kim\KimNav;
 use Luster\Addons\Newsfeed\NewsfeedRepo;
 use Luster\Addons\Wishlist\WishlistRepo;
@@ -1089,9 +1088,15 @@ final class SettingsController extends AdminController
         return KimNav::html(array_fill_keys(array_keys(KimNav::PAGES), '#'), $current, $linkCurrent);
     }
 
+    /** A KIM template with the preview's menu and every page token ('#') filled in, as the embeds do. */
+    private static function previewKimFill(string $tpl, string $current, bool $linkCurrent = false): string
+    {
+        return KimNav::fill($tpl, array_fill_keys(array_keys(KimNav::PAGES), '#'), self::previewKimNav($current, $linkCurrent));
+    }
+
     private function coltplPreviewKimSignupForm(string $tpl, Config $config): string
     {
-        $tpl = str_replace(KimFormLinks::NAV, self::previewKimNav('signup'), $tpl);
+        $tpl = self::previewKimFill($tpl, 'signup');
         $fb       = $this->app->getFormFieldBuilder();
         $siteName = (string) $config->get('site_name', 'Collective');
 
@@ -1132,9 +1137,6 @@ final class SettingsController extends AdminController
             '{captcha_question}'                  => View::e($captchaQuestion),
             '{submit_button}'                     => '<button type="submit" class="fl-submit">Sign Up</button>',
             '{clear_button}'                      => '<button type="reset" class="fl-btn-secondary">Clear</button>',
-            '{kim_update_url}'                    => '#',
-            '{lost_password_url}'                 => '#',
-            '{kim_list_url}'                      => '#',
         ];
 
         $tplOut = TemplateEngine::conditionals($tpl, \Luster\Addons\Kim\KimFormLinks::signUpConditions('#', '#', '#'));
@@ -1144,7 +1146,7 @@ final class SettingsController extends AdminController
 
     private function coltplPreviewKimListOverview(string $tpl, Config $config): string
     {
-        $tpl = str_replace(KimFormLinks::NAV, self::previewKimNav('list'), $tpl);
+        $tpl = self::previewKimFill($tpl, 'list');
         $tpl = str_replace('{site_name}', htmlspecialchars((string) $config->get('site_name', 'Collective'), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'), $tpl);
         $sampleListings = [
             ['title' => 'Sample Listing A', 'subject' => 'Archeology', 'url' => '#', 'kim_url' => '#', 'count' => 4],
@@ -1180,7 +1182,7 @@ final class SettingsController extends AdminController
      */
     private function coltplPreviewKimListGrouped(string $tpl, Config $config): string
     {
-        $tpl = str_replace(KimFormLinks::NAV, self::previewKimNav('list'), $tpl);
+        $tpl = self::previewKimFill($tpl, 'list');
         $member = static fn(string $name, string $url): object => (object) ['name' => $name, 'url' => $url];
 
         return \Luster\Addons\Kim\KimGroupedList::render($tpl, [
@@ -1198,7 +1200,7 @@ final class SettingsController extends AdminController
 
     private function coltplPreviewKimListSubject(string $tpl, Config $config): string
     {
-        $tpl = str_replace(KimFormLinks::NAV, self::previewKimNav('list', linkCurrent: true), $tpl);
+        $tpl = self::previewKimFill($tpl, 'list', linkCurrent: true);
         $tpl = str_replace('{site_name}', htmlspecialchars((string) $config->get('site_name', 'Collective'), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'), $tpl);
         $sampleMembers = [
             (object) ['name' => 'Alice', 'url' => 'https://alice.example.com'],
@@ -1226,8 +1228,6 @@ final class SettingsController extends AdminController
         );
 
         $tpl = TemplateEngine::conditionals($tpl, [
-            'kim_overview_url' => true,
-            'kim_signup_url'   => true,
             'listing_subject'  => true,
             'listing_title'    => true,
         ]);
@@ -1239,8 +1239,6 @@ final class SettingsController extends AdminController
                 'listing_subject'          => SampleTemplateData::LISTING_SUBJECT,
                 'listing_subject_or_title' => SampleTemplateData::LISTING_SUBJECT,
                 'listing_url'              => '#',
-                'kim_overview_url' => '#',
-                'kim_signup_url'   => '#',
             ],
             ['pagination' => ''],
         );
@@ -1248,7 +1246,7 @@ final class SettingsController extends AdminController
 
     private function coltplPreviewKimUpdateForm(string $tpl, Config $config): string
     {
-        $tpl = str_replace(KimFormLinks::NAV, self::previewKimNav('update'), $tpl);
+        $tpl = self::previewKimFill($tpl, 'update');
         $fb = $this->app->getFormFieldBuilder();
 
         // --- Step 1: sign-in form (custom template)
@@ -1261,14 +1259,12 @@ final class SettingsController extends AdminController
         $tplOut = TemplateEngine::conditionals($tpl, \Luster\Addons\Kim\KimFormLinks::updateConditions('#', '#'));
         $tokens = [
             '{site_name}'                        => View::e($siteName),
-            '{kim_list_url}'                     => '#',
             '{field_email}'                      => $f1['email'],
             '{field_email_input}'                => $f1['email_input'],
             '{field_password}'                   => $f1['password'],
             '{field_password_input}'             => $f1['password_input'],
             '{submit_button}'                    => '<button type="submit" class="fl-submit">Sign In</button>',
             '{clear_button}'                     => '<button type="reset" class="fl-btn-secondary">Clear</button>',
-            '{lost_password_url}'                => View::e('#'),
         ];
 
         $step1Inner = FormTemplateRenderer::expandTokens($tplOut, $tokens);
@@ -1331,7 +1327,7 @@ final class SettingsController extends AdminController
      */
     private function coltplPreviewKimResetForm(string $tpl, Config $config): string
     {
-        $tpl = str_replace(KimFormLinks::NAV, self::previewKimNav('reset'), $tpl);
+        $tpl = self::previewKimFill($tpl, 'reset');
         $fb = $this->app->getFormFieldBuilder();
 
         $fEmail = $fb->build([
@@ -1342,7 +1338,6 @@ final class SettingsController extends AdminController
         $tokens = [
             '{site_name}'          => View::e($siteName),
             '{reset_request_url}'  => '#',
-            '{kim_update_url}'     => '#',
             '{clear_button}'       => '<button type="reset" class="fl-btn-secondary">Clear</button>',
             '{field_email}'        => $fEmail['email'],
             '{field_email_input}'  => $fEmail['email_input'],
@@ -1357,7 +1352,6 @@ final class SettingsController extends AdminController
             'step_confirm'  => false,
             'token_valid'   => false,
             'token_invalid' => false,
-            'kim_update_url' => true,
         ]);
         $inner = FormTemplateRenderer::expandTokens($processed, $tokens);
         $guardFields = $this->previewTrap();

@@ -460,14 +460,14 @@ final class FanaticallyBridgeFileTest extends TestCase
             '$fanatically_listing_id = 8;', '$luster_kim_subject_id = 99;', '$luster_kim_group_by_subject = false;', $this->inc('kim'),
         ]);
 
-        self::assertSame([['kim-list', 15], ['kim-signup', 15]], $this->drawn($out));
-        $list = $this->seen($out, 'kim-list');
+        self::assertSame([['kim', 15], ['kim-join', 15]], $this->drawn($out));
+        $list = $this->seen($out, 'kim');
         self::assertSame(15, $list['luster_kim_subject_id'], "The wrapper's own listing beats the page's");
         self::assertSame('kim_id', $list['luster_kim_id_param']);
         self::assertSame('/kim.php?theme=dark', $list['luster_kim_list_base'], 'Its links come back to this page');
         self::assertSame('#fl-kim-join', $list['luster_kim_signup_url'], "The KIM menu's Join KIM goes down to the form");
-        self::assertSame(15, $this->seen($out, 'kim-signup')['luster_kim_preselect_id']);
-        self::assertFalse($this->seen($out, 'kim-signup')['luster_kim_nav'], 'One page, one KIM menu: the list has it');
+        self::assertSame(15, $this->seen($out, 'kim-join')['luster_kim_preselect_id']);
+        self::assertFalse($this->seen($out, 'kim-join')['luster_kim_nav'], 'One page, one KIM menu: the list has it');
     }
 
     /** With no listing: every listing's sign-ups in groups, then the sign-up form with nothing picked. */
@@ -476,14 +476,14 @@ final class FanaticallyBridgeFileTest extends TestCase
         foreach (['', '$fanatically_listing_id = 0;'] as $line) {
             $out = $this->page([$line, $this->inc('kim')]);
 
-            self::assertSame([['kim-list', null], ['kim-signup', null]], $this->drawn($out), $line);
-            $list = $this->seen($out, 'kim-list');
+            self::assertSame([['kim', null], ['kim-join', null]], $this->drawn($out), $line);
+            $list = $this->seen($out, 'kim');
             self::assertTrue($list['luster_kim_group_by_subject']);
             self::assertArrayNotHasKey('luster_kim_subject_id', $list);
             self::assertSame('kim_id', $list['luster_kim_id_param']);
             self::assertSame('#fl-kim-join', $list['luster_kim_signup_url'], $line);
-            self::assertArrayNotHasKey('luster_kim_preselect_id', $this->seen($out, 'kim-signup'));
-            self::assertFalse($this->seen($out, 'kim-signup')['luster_kim_nav'], $line);
+            self::assertArrayNotHasKey('luster_kim_preselect_id', $this->seen($out, 'kim-join'));
+            self::assertFalse($this->seen($out, 'kim-join')['luster_kim_nav'], $line);
         }
     }
 
@@ -492,10 +492,10 @@ final class FanaticallyBridgeFileTest extends TestCase
     {
         $out = $this->page(["\$_GET['kim_id'] = '12';", $this->inc('kim')]);
 
-        self::assertSame([['kim-list', 12], ['kim-signup', 12]], $this->drawn($out));
-        self::assertSame(12, $this->seen($out, 'kim-list')['luster_kim_subject_id']);
-        self::assertArrayNotHasKey('luster_kim_group_by_subject', $this->seen($out, 'kim-list'));
-        self::assertSame(12, $this->seen($out, 'kim-signup')['luster_kim_preselect_id']);
+        self::assertSame([['kim', 12], ['kim-join', 12]], $this->drawn($out));
+        self::assertSame(12, $this->seen($out, 'kim')['luster_kim_subject_id']);
+        self::assertArrayNotHasKey('luster_kim_group_by_subject', $this->seen($out, 'kim'));
+        self::assertSame(12, $this->seen($out, 'kim-join')['luster_kim_preselect_id']);
     }
 
     /**
@@ -513,24 +513,24 @@ final class FanaticallyBridgeFileTest extends TestCase
         ];
         foreach ($cases as $case => $lines) {
             $out = $this->page(array_merge($lines, [$this->inc('kim')]));
-            self::assertSame([['kim-list', null], ['kim-signup', null]], $this->drawn($out), $case);
-            self::assertTrue($this->seen($out, 'kim-list')['luster_kim_group_by_subject'], $case);
+            self::assertSame([['kim', null], ['kim-join', null]], $this->drawn($out), $case);
+            self::assertTrue($this->seen($out, 'kim')['luster_kim_group_by_subject'], $case);
         }
 
         $out = $this->page(["\$_GET['kim_id'] = '12';", $this->inc('kim')], null, ["define('TEST_ADDONS_OFF', true);"]);
-        self::assertSame([['kim-list', null], ['kim-signup', null]], $this->drawn($out), 'KIM switched off');
+        self::assertSame([['kim', null], ['kim-join', null]], $this->drawn($out), 'KIM switched off');
 
         $db = new \PDO('sqlite:' . $this->bridgeDir . '/luster.sqlite');
         $db->exec('UPDATE owned SET status = 0 WHERE listingid = 12');
         $db = null;
         $out = $this->page(["\$_GET['kim_id'] = '12';", $this->inc('kim')]);
-        self::assertSame([['kim-list', null], ['kim-signup', null]], $this->drawn($out), 'A plain Pending listing');
+        self::assertSame([['kim', null], ['kim-join', null]], $this->drawn($out), 'A plain Pending listing');
 
         $db = new \PDO('sqlite:' . $this->bridgeDir . '/luster.sqlite');
         $db->exec("INSERT INTO lstr_listing_lifecycle (fanlisting_id, lifecycle_status) VALUES (12, 'closed')");
         $db = null;
         $out = $this->page(["\$_GET['kim_id'] = '12';", $this->inc('kim')]);
-        self::assertSame([['kim-list', 12], ['kim-signup', 12]], $this->drawn($out), 'A Closed one still counts');
+        self::assertSame([['kim', 12], ['kim-join', 12]], $this->drawn($out), 'A Closed one still counts');
     }
 
     // -----------------------------------------------------------------------

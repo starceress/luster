@@ -198,10 +198,10 @@ final class ListingAdminBridgeFileTest extends TestCase
             ['join', 12], ['members', 12], ['update', 12], ['update', 12], ['reset', 12], ['stats', 12],
             ['collective-stats', null], ['affiliates', 12], ['affiliates', 12], ['contact', 12], ['affiliate-apply', 12],
             ['codes', 12], ['codes-submit', 12], ['codes', 12], ['newsfeed', 12],
-            ['latest-joined-listing', null], ['kim-signup', null], ['kim-update', null], ['kim-reset', null], ['kim-list', 0],
+            ['latest-joined-listing', null], ['kim-join', null], ['kim-update', null], ['kim-reset', null], ['kim', 0],
             ['owned', null], ['joined', null], ['wishlist', null],
         ], $this->drawn($out), $out);
-        self::assertSame(0, $this->seen($out, 'kim-list')['luster_kim_subject_id'], 'KIM members never reads $fKey');
+        self::assertSame(0, $this->seen($out, 'kim')['luster_kim_subject_id'], 'KIM members never reads $fKey');
         self::assertStringContainsString('<p class="fl-kim-stats">3 approved sign-ups</p>', $out);
         self::assertStringContainsString("<!-- Luster compat: show-lyrics.php is part of Listing Admin's Lyrics add-on", $out);
         self::assertStringContainsString("<!-- Luster compat: show-quotes.php is part of Listing Admin's Quotes add-on", $out);

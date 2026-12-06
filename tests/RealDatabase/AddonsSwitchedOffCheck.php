@@ -53,7 +53,7 @@ final class AddonsSwitchedOffCheck
                 ->execute([$wasAdoptable === false ? 0 : (int) $wasAdoptable, $listing]);
         }
 
-        self::checkForm($report, $site, 'Kim', 'KIM', '/embed-host.php?embed=kim-signup', [
+        self::checkForm($report, $site, 'Kim', 'KIM', '/embed-host.php?embed=kim-join', [
             'fanlisting_id'  => (string) $listing,
             'name'           => 'Switched Off',
             'email'          => 'switched-off@example.com',

@@ -102,7 +102,7 @@ $srcBadge = static function (string $key) use ($ct): string {
         <option value="kim-grouped"<?= $activeGroup === 'kim-grouped' ? ' selected' : '' ?>>KIM Grouped View</option>
         <option value="kim-overview"<?= $activeGroup === 'kim-overview' ? ' selected' : '' ?>>KIM List</option>
         <option value="kim-reset"<?= $activeGroup === 'kim-reset' ? ' selected' : '' ?>>KIM Reset Form</option>
-        <option value="kim-signup"<?= $activeGroup === 'kim-signup' ? ' selected' : '' ?>>KIM Sign-Up Form</option>
+        <option value="kim-signup"<?= $activeGroup === 'kim-signup' ? ' selected' : '' ?>>KIM Join Form</option>
         <option value="kim-subject"<?= $activeGroup === 'kim-subject' ? ' selected' : '' ?>>KIM Subject View</option>
         <option value="kim-update"<?= $activeGroup === 'kim-update' ? ' selected' : '' ?>>KIM Update Form</option>
         <option value="latest-joined"<?= $activeGroup === 'latest-joined' ? ' selected' : '' ?>>Latest Joined</option>
@@ -453,10 +453,10 @@ $srcBadge = static function (string $key) use ($ct): string {
           </div>
         </div>
 
-        <!-- ── KIM Sign-Up Form ── -->
+        <!-- ── KIM Join Form ── -->
         <div class="tpl-group-section" data-tpl-group="kim-signup" <?= $_grp('kim-signup') ?>>
-          <div class="section-label">KIM Sign-Up Form <?= $srcBadge('kim_signup_form_template') ?></div>
-          <p class="form-hint mb-md">Controls the layout of the KIM (Keep In Mind) sign-up form. Use the tokens on the right to arrange fields.</p>
+          <div class="section-label">KIM Join Form <?= $srcBadge('kim_signup_form_template') ?></div>
+          <p class="form-hint mb-md">Controls the layout of the KIM (Keep In Mind) join form. Use the tokens on the right to arrange fields.</p>
           <div class="field-group">
             <textarea name="kim_signup_form_template" id="kim_signup_form_template" class="form form-mono" spellcheck="false"><?= View::e($kimSignupFormVal) ?></textarea>
           </div>
@@ -1067,7 +1067,7 @@ $srcBadge = static function (string $key) use ($ct): string {
             <?= $tok('collective_success_template', '{if_aff_email}{/if_aff_email}', '{if_aff_email}...{/if_aff_email}', 'Shows only when the applicant gave an email ({if_no_aff_email} for when they didn\'t).') ?>
             <?= $tok('collective_success_template', '{listing_title}', '{listing_title}', 'The listing chosen on the adoption form. Only after an adoption application.') ?>
             <?= $tok('collective_success_template', '{listing_url}',   '{listing_url}',   'The link to the listing chosen on the adoption form. Only after an adoption application.') ?>
-            <?= $tok('collective_success_template', '{fan_name}',      '{fan_name}',      'The name typed on the KIM sign-up form. Only after a KIM sign-up.') ?>
+            <?= $tok('collective_success_template', '{fan_name}',      '{fan_name}',      'The name typed on the KIM join form. Only after a KIM sign-up.') ?>
             <?= $tok('collective_success_template', '{action}',        '{action}',        'Which moment it is: contact-sent, affiliate-apply-sent, code-submitted, adopt-submitted, kim-signed-up, kim-updated, kim-email-changed, kim-removed, kim-reset-sent, kim-reset-done, collective-update-sent, collective-updated or collective-update-removed.') ?>
           </tbody></table>
         </div>
@@ -1081,6 +1081,14 @@ $srcBadge = static function (string $key) use ($ct): string {
           <table class="et-token-table et-token-table--compact"><tbody>
             <?= $tok('collective_kim_list_overview_template', '{site_name}',                              '{site_name}',                              'The collective/site name.') ?>
             <?= $tok('collective_kim_list_overview_template', '{kim_nav}', '{kim_nav}', 'The KIM menu: View List | Join KIM | Update Details | Forgot Password, with this page in bold.') ?>
+            <?= $tok('collective_kim_list_overview_template', '{kim_list_url}', '{kim_list_url}', 'Address of the KIM list page (View List).') ?>
+            <?= $tok('collective_kim_list_overview_template', '{kim_join_url}', '{kim_join_url}', 'Address of the KIM join page (Join KIM).') ?>
+            <?= $tok('collective_kim_list_overview_template', '{kim_update_url}', '{kim_update_url}', 'Address of the KIM Update Details page.') ?>
+            <?= $tok('collective_kim_list_overview_template', '{kim_reset_url}', '{kim_reset_url}', 'Address of the KIM Forgot Password page.') ?>
+            <?= $tok('collective_kim_list_overview_template', '{if_kim_list_url}{/if_kim_list_url}', '{if_kim_list_url}...{/if_kim_list_url}', 'Shows only when the KIM list page (View List) has an address.') ?>
+            <?= $tok('collective_kim_list_overview_template', '{if_kim_join_url}{/if_kim_join_url}', '{if_kim_join_url}...{/if_kim_join_url}', 'Shows only when the KIM join page (Join KIM) has an address.') ?>
+            <?= $tok('collective_kim_list_overview_template', '{if_kim_update_url}{/if_kim_update_url}', '{if_kim_update_url}...{/if_kim_update_url}', 'Shows only when the KIM Update Details page has an address.') ?>
+            <?= $tok('collective_kim_list_overview_template', '{if_kim_reset_url}{/if_kim_reset_url}', '{if_kim_reset_url}...{/if_kim_reset_url}', 'Shows only when the KIM Forgot Password page has an address.') ?>
             <?= $tok('collective_kim_list_overview_template', '{each_kim_listing}{/each_kim_listing}', '{each_kim_listing}...{/each_kim_listing}', 'Repeats the HTML inside it once for each listing that has KIM sign-ups.') ?>
             <?= $tok('collective_kim_list_overview_template', '{listing_title}',     '{listing_title}',     'Listing display name. Use inside {each_kim_listing}.') ?>
             <?= $tok('collective_kim_list_overview_template', '{listing_subject}',   '{listing_subject}',   'What the listing is about. Use inside {each_kim_listing}.') ?>
@@ -1101,6 +1109,14 @@ $srcBadge = static function (string $key) use ($ct): string {
           <table class="et-token-table et-token-table--compact"><tbody>
             <?= $tok('collective_kim_list_subject_template', '{site_name}',                    '{site_name}',                    'The collective/site name.') ?>
             <?= $tok('collective_kim_list_subject_template', '{kim_nav}', '{kim_nav}', 'The KIM menu: View List | Join KIM | Update Details | Forgot Password. View List is in bold and goes back to the whole list.') ?>
+            <?= $tok('collective_kim_list_subject_template', '{kim_list_url}', '{kim_list_url}', 'Address of the whole KIM list (View List), the way back from this listing\'s sign-ups.') ?>
+            <?= $tok('collective_kim_list_subject_template', '{kim_join_url}', '{kim_join_url}', 'Address of the KIM join page (Join KIM).') ?>
+            <?= $tok('collective_kim_list_subject_template', '{kim_update_url}', '{kim_update_url}', 'Address of the KIM Update Details page.') ?>
+            <?= $tok('collective_kim_list_subject_template', '{kim_reset_url}', '{kim_reset_url}', 'Address of the KIM Forgot Password page.') ?>
+            <?= $tok('collective_kim_list_subject_template', '{if_kim_list_url}{/if_kim_list_url}', '{if_kim_list_url}...{/if_kim_list_url}', 'Shows only when the KIM list page (View List) has an address.') ?>
+            <?= $tok('collective_kim_list_subject_template', '{if_kim_join_url}{/if_kim_join_url}', '{if_kim_join_url}...{/if_kim_join_url}', 'Shows only when the KIM join page (Join KIM) has an address.') ?>
+            <?= $tok('collective_kim_list_subject_template', '{if_kim_update_url}{/if_kim_update_url}', '{if_kim_update_url}...{/if_kim_update_url}', 'Shows only when the KIM Update Details page has an address.') ?>
+            <?= $tok('collective_kim_list_subject_template', '{if_kim_reset_url}{/if_kim_reset_url}', '{if_kim_reset_url}...{/if_kim_reset_url}', 'Shows only when the KIM Forgot Password page has an address.') ?>
             <?= $tok('collective_kim_list_subject_template', '{listing_title}',                '{listing_title}',                'Listing display name.') ?>
             <?= $tok('collective_kim_list_subject_template', '{listing_subject}',              '{listing_subject}',              'The listing subject (what it is about).') ?>
             <?= $tok('collective_kim_list_subject_template', '{listing_subject_or_title}',     '{listing_subject_or_title}',     'The subject, or the title when there is no subject.') ?>
@@ -1110,15 +1126,11 @@ $srcBadge = static function (string $key) use ($ct): string {
             <?= $tok('collective_kim_list_subject_template', '{each_kim_member}{/each_kim_member}', '{each_kim_member}...{/each_kim_member}', 'Repeats the HTML inside it once for each approved KIM member.') ?>
             <?= $tok('collective_kim_list_subject_template', '{member_name}',                 '{member_name}',                 'The KIM member\'s name. Use inside {each_kim_member}.') ?>
             <?= $tok('collective_kim_list_subject_template', '{member_url}',                  '{member_url}',                  'The KIM member\'s website URL. Empty when not set. Use inside {each_kim_member}.') ?>
-            <?= $tok('collective_kim_list_subject_template', '{kim_overview_url}',             '{kim_overview_url}',             'Link back to the KIM List page.') ?>
-            <?= $tok('collective_kim_list_subject_template', '{kim_signup_url}',               '{kim_signup_url}',               'Link to the KIM sign-up form.') ?>
             <?= $tok('collective_kim_list_subject_template', '{pagination}',                   '{pagination}',                   'Pagination links (embed mode only). Empty on the direct route.') ?>
             <?= $tok('collective_kim_list_subject_template', '{if_has_kim_members}{/if_has_kim_members}', '{if_has_kim_members}...{/if_has_kim_members}', 'Shows only when this listing has at least one approved KIM member.') ?>
             <?= $tok('collective_kim_list_subject_template', '{if_no_kim_members}{/if_no_kim_members}',   '{if_no_kim_members}...{/if_no_kim_members}',   'Shows only when this listing has no approved KIM members yet.') ?>
             <?= $tok('collective_kim_list_subject_template', '{if_member_url}{/if_member_url}',           '{if_member_url}...{/if_member_url}',           'Inside {each_kim_member}, shows only when the member has a website URL.') ?>
             <?= $tok('collective_kim_list_subject_template', '{if_no_member_url}{/if_no_member_url}',     '{if_no_member_url}...{/if_no_member_url}',     'Inside {each_kim_member}, shows only when the member has no website URL.') ?>
-            <?= $tok('collective_kim_list_subject_template', '{if_kim_overview_url}{/if_kim_overview_url}', '{if_kim_overview_url}...{/if_kim_overview_url}', 'Shows only when a KIM overview URL is available.') ?>
-            <?= $tok('collective_kim_list_subject_template', '{if_kim_signup_url}{/if_kim_signup_url}',     '{if_kim_signup_url}...{/if_kim_signup_url}',     'Shows only when a KIM sign-up URL is available.') ?>
           </tbody></table>
         </div>
       </details>
@@ -1131,6 +1143,14 @@ $srcBadge = static function (string $key) use ($ct): string {
           <table class="et-token-table et-token-table--compact"><tbody>
             <?= $tok('collective_kim_list_grouped_template', '{site_name}',                         '{site_name}',                         'The collective/site name.') ?>
             <?= $tok('collective_kim_list_grouped_template', '{kim_nav}', '{kim_nav}', 'The KIM menu: View List | Join KIM | Update Details | Forgot Password, with this page in bold.') ?>
+            <?= $tok('collective_kim_list_grouped_template', '{kim_list_url}', '{kim_list_url}', 'Address of the KIM list page (View List).') ?>
+            <?= $tok('collective_kim_list_grouped_template', '{kim_join_url}', '{kim_join_url}', 'Address of the KIM join page (Join KIM).') ?>
+            <?= $tok('collective_kim_list_grouped_template', '{kim_update_url}', '{kim_update_url}', 'Address of the KIM Update Details page.') ?>
+            <?= $tok('collective_kim_list_grouped_template', '{kim_reset_url}', '{kim_reset_url}', 'Address of the KIM Forgot Password page.') ?>
+            <?= $tok('collective_kim_list_grouped_template', '{if_kim_list_url}{/if_kim_list_url}', '{if_kim_list_url}...{/if_kim_list_url}', 'Shows only when the KIM list page (View List) has an address.') ?>
+            <?= $tok('collective_kim_list_grouped_template', '{if_kim_join_url}{/if_kim_join_url}', '{if_kim_join_url}...{/if_kim_join_url}', 'Shows only when the KIM join page (Join KIM) has an address.') ?>
+            <?= $tok('collective_kim_list_grouped_template', '{if_kim_update_url}{/if_kim_update_url}', '{if_kim_update_url}...{/if_kim_update_url}', 'Shows only when the KIM Update Details page has an address.') ?>
+            <?= $tok('collective_kim_list_grouped_template', '{if_kim_reset_url}{/if_kim_reset_url}', '{if_kim_reset_url}...{/if_kim_reset_url}', 'Shows only when the KIM Forgot Password page has an address.') ?>
             <?= $tok('collective_kim_list_grouped_template', '{each_kim_listing}{/each_kim_listing}', '{each_kim_listing}...{/each_kim_listing}', 'Repeats the HTML inside it once for each listing with approved KIM members on this page.') ?>
             <?= $tok('collective_kim_list_grouped_template', '{listing_title}',                     '{listing_title}',                     'Listing display name. Use inside {each_kim_listing}.') ?>
             <?= $tok('collective_kim_list_grouped_template', '{listing_subject}',                   '{listing_subject}',                   'What the listing is about. Use inside {each_kim_listing}.') ?>
@@ -1153,14 +1173,22 @@ $srcBadge = static function (string $key) use ($ct): string {
         </div>
       </details>
 
-      <!-- ── KIM Sign-Up Form ───────────────────────── -->
+      <!-- ── KIM Join Form ───────────────────────── -->
       <details class="card chevron" data-token-card data-tpl-group="kim-signup" <?= $_grp('kim-signup') ?>>
-        <summary class="chevron-head">KIM Sign-Up Form Tokens</summary>
+        <summary class="chevron-head">KIM Join Form Tokens</summary>
         <div class="chevron-body">
-          <p class="form-hint mb-md" data-token-search-help>Controls the layout of the KIM sign-up form. Leave the template blank to use the built-in form. Field tokens output the full label + input block; <code>_input</code> variants output just the raw input element.</p>
+          <p class="form-hint mb-md" data-token-search-help>Controls the layout of the KIM join form. Leave the template blank to use the built-in form. Field tokens output the full label + input block; <code>_input</code> variants output just the raw input element.</p>
           <table class="et-token-table et-token-table--compact"><tbody>
             <?= $tok('kim_signup_form_template', '{site_name}',                   '{site_name}',                   'The collective/site name.') ?>
             <?= $tok('kim_signup_form_template', '{kim_nav}', '{kim_nav}', 'The KIM menu: View List | Join KIM | Update Details | Forgot Password, with this page in bold.') ?>
+            <?= $tok('kim_signup_form_template', '{kim_list_url}', '{kim_list_url}', 'Address of the KIM list page (View List).') ?>
+            <?= $tok('kim_signup_form_template', '{kim_join_url}', '{kim_join_url}', 'Address of the KIM join page (Join KIM).') ?>
+            <?= $tok('kim_signup_form_template', '{kim_update_url}', '{kim_update_url}', 'Address of the KIM Update Details page.') ?>
+            <?= $tok('kim_signup_form_template', '{kim_reset_url}', '{kim_reset_url}', 'Address of the KIM Forgot Password page.') ?>
+            <?= $tok('kim_signup_form_template', '{if_kim_list_url}{/if_kim_list_url}', '{if_kim_list_url}...{/if_kim_list_url}', 'Shows only when the KIM list page (View List) has an address.') ?>
+            <?= $tok('kim_signup_form_template', '{if_kim_join_url}{/if_kim_join_url}', '{if_kim_join_url}...{/if_kim_join_url}', 'Shows only when the KIM join page (Join KIM) has an address.') ?>
+            <?= $tok('kim_signup_form_template', '{if_kim_update_url}{/if_kim_update_url}', '{if_kim_update_url}...{/if_kim_update_url}', 'Shows only when the KIM Update Details page has an address.') ?>
+            <?= $tok('kim_signup_form_template', '{if_kim_reset_url}{/if_kim_reset_url}', '{if_kim_reset_url}...{/if_kim_reset_url}', 'Shows only when the KIM Forgot Password page has an address.') ?>
             <?= $tok('kim_signup_form_template', '{field_name}',                  '{field_name}',                  'Full label + input block for the name field.') ?>
             <?= $tok('kim_signup_form_template', '{field_name_input}',            '{field_name_input}',            'Just the name text input element.') ?>
             <?= $tok('kim_signup_form_template', '{field_url}',                   '{field_url}',                   'Full label + input block for the URL field.') ?>
@@ -1178,13 +1206,7 @@ $srcBadge = static function (string $key) use ($ct): string {
             <?= $tok('kim_signup_form_template', '{captcha_question}',            '{captcha_question}',            'The captcha question text on its own.') ?>
             <?= $tok('kim_signup_form_template', '{submit_button}',               '{submit_button}',               'The submit button.') ?>
             <?= $tok('kim_signup_form_template', '{clear_button}',                '{clear_button}',                'A reset button that clears the form.') ?>
-            <?= $tok('kim_signup_form_template', '{kim_update_url}',              '{kim_update_url}',              'URL of your KIM Update page.') ?>
-            <?= $tok('kim_signup_form_template', '{if_kim_update_url}{/if_kim_update_url}', '{if_kim_update_url}...{/if_kim_update_url}', 'Shows only when there is an Update page to link to.') ?>
-            <?= $tok('kim_signup_form_template', '{lost_password_url}',           '{lost_password_url}',           'URL of your KIM password reset page: the one saved in Collective Settings, or kim-reset.php.') ?>
-            <?= $tok('kim_signup_form_template', '{if_lost_password_url}{/if_lost_password_url}', '{if_lost_password_url}...{/if_lost_password_url}', 'Shows only when there is a Password Reset page to link to. With none saved in Collective Settings, that\'s kim-reset.php.') ?>
-            <?= $tok('kim_signup_form_template', '{kim_list_url}',                '{kim_list_url}',                'URL of your public KIM list page.') ?>
-            <?= $tok('kim_signup_form_template', '{if_kim_list_url}{/if_kim_list_url}', '{if_kim_list_url}...{/if_kim_list_url}', 'Shows only when you have saved a Public KIM List page in Collective Settings.') ?>
-            <?= $tok('kim_signup_form_template', '{if_kim_any_link}{/if_kim_any_link}', '{if_kim_any_link}...{/if_kim_any_link}', 'Shows only when at least one of the links above is available.') ?>
+            <?= $tok('kim_signup_form_template', '{if_kim_any_link}{/if_kim_any_link}', '{if_kim_any_link}...{/if_kim_any_link}', 'Shows only when the Update Details, Forgot Password or KIM list page has an address. For link rows of your own.') ?>
             <?= $tok('kim_signup_form_template', '{if_kim_link_before_list}{/if_kim_link_before_list}', '{if_kim_link_before_list}...{/if_kim_link_before_list}', 'Shows only when the Update or reset link comes before the KIM list link. Handy for a separator.') ?>
           </tbody></table>
         </div>
@@ -1198,17 +1220,21 @@ $srcBadge = static function (string $key) use ($ct): string {
           <table class="et-token-table et-token-table--compact"><tbody>
             <?= $tok('kim_update_form_template', '{site_name}',                       '{site_name}',                       'The collective/site name.') ?>
             <?= $tok('kim_update_form_template', '{kim_nav}', '{kim_nav}', 'The KIM menu: View List | Join KIM | Update Details | Forgot Password, with this page in bold.') ?>
+            <?= $tok('kim_update_form_template', '{kim_list_url}', '{kim_list_url}', 'Address of the KIM list page (View List).') ?>
+            <?= $tok('kim_update_form_template', '{kim_join_url}', '{kim_join_url}', 'Address of the KIM join page (Join KIM).') ?>
+            <?= $tok('kim_update_form_template', '{kim_update_url}', '{kim_update_url}', 'Address of the KIM Update Details page.') ?>
+            <?= $tok('kim_update_form_template', '{kim_reset_url}', '{kim_reset_url}', 'Address of the KIM Forgot Password page.') ?>
+            <?= $tok('kim_update_form_template', '{if_kim_list_url}{/if_kim_list_url}', '{if_kim_list_url}...{/if_kim_list_url}', 'Shows only when the KIM list page (View List) has an address.') ?>
+            <?= $tok('kim_update_form_template', '{if_kim_join_url}{/if_kim_join_url}', '{if_kim_join_url}...{/if_kim_join_url}', 'Shows only when the KIM join page (Join KIM) has an address.') ?>
+            <?= $tok('kim_update_form_template', '{if_kim_update_url}{/if_kim_update_url}', '{if_kim_update_url}...{/if_kim_update_url}', 'Shows only when the KIM Update Details page has an address.') ?>
+            <?= $tok('kim_update_form_template', '{if_kim_reset_url}{/if_kim_reset_url}', '{if_kim_reset_url}...{/if_kim_reset_url}', 'Shows only when the KIM Forgot Password page has an address.') ?>
             <?= $tok('kim_update_form_template', '{field_email}',                     '{field_email}',                     'Full label + input for the sign-in email field.') ?>
             <?= $tok('kim_update_form_template', '{field_email_input}',               '{field_email_input}',               'Just the email input element.') ?>
             <?= $tok('kim_update_form_template', '{field_password}',                  '{field_password}',                  'Full label + input for the sign-in password field.') ?>
             <?= $tok('kim_update_form_template', '{field_password_input}',            '{field_password_input}',            'Just the password input element.') ?>
             <?= $tok('kim_update_form_template', '{submit_button}',                   '{submit_button}',                   'The sign-in submit button.') ?>
             <?= $tok('kim_update_form_template', '{clear_button}',                    '{clear_button}',                    'A reset button that clears the form.') ?>
-            <?= $tok('kim_update_form_template', '{lost_password_url}',               '{lost_password_url}',               'URL of the KIM password reset page.') ?>
-            <?= $tok('kim_update_form_template', '{if_lost_password_url}{/if_lost_password_url}', '{if_lost_password_url}...{/if_lost_password_url}', 'Shows only when a "Forgot your password?" link is available.') ?>
-            <?= $tok('kim_update_form_template', '{kim_list_url}',                    '{kim_list_url}',                    'URL of your public KIM list page.') ?>
-            <?= $tok('kim_update_form_template', '{if_kim_list_url}{/if_kim_list_url}', '{if_kim_list_url}...{/if_kim_list_url}', 'Shows only when you have saved a Public KIM List page in Collective Settings.') ?>
-            <?= $tok('kim_update_form_template', '{if_kim_any_link}{/if_kim_any_link}', '{if_kim_any_link}...{/if_kim_any_link}', 'Shows only when the reset link or the KIM list link is available.') ?>
+            <?= $tok('kim_update_form_template', '{if_kim_any_link}{/if_kim_any_link}', '{if_kim_any_link}...{/if_kim_any_link}', 'Shows only when the Forgot Password or KIM list page has an address. For link rows of your own.') ?>
           </tbody></table>
         </div>
       </details>
@@ -1221,12 +1247,18 @@ $srcBadge = static function (string $key) use ($ct): string {
           <table class="et-token-table et-token-table--compact"><tbody>
             <?= $tok('kim_reset_form_template', '{site_name}',           '{site_name}',           'The collective/site name.') ?>
             <?= $tok('kim_reset_form_template', '{kim_nav}', '{kim_nav}', 'The KIM menu: View List | Join KIM | Update Details | Forgot Password, with this page in bold.') ?>
+            <?= $tok('kim_reset_form_template', '{kim_list_url}', '{kim_list_url}', 'Address of the KIM list page (View List).') ?>
+            <?= $tok('kim_reset_form_template', '{kim_join_url}', '{kim_join_url}', 'Address of the KIM join page (Join KIM).') ?>
+            <?= $tok('kim_reset_form_template', '{kim_update_url}', '{kim_update_url}', 'Address of the KIM Update Details page.') ?>
+            <?= $tok('kim_reset_form_template', '{kim_reset_url}', '{kim_reset_url}', 'Address of the KIM Forgot Password page.') ?>
+            <?= $tok('kim_reset_form_template', '{if_kim_list_url}{/if_kim_list_url}', '{if_kim_list_url}...{/if_kim_list_url}', 'Shows only when the KIM list page (View List) has an address.') ?>
+            <?= $tok('kim_reset_form_template', '{if_kim_join_url}{/if_kim_join_url}', '{if_kim_join_url}...{/if_kim_join_url}', 'Shows only when the KIM join page (Join KIM) has an address.') ?>
+            <?= $tok('kim_reset_form_template', '{if_kim_update_url}{/if_kim_update_url}', '{if_kim_update_url}...{/if_kim_update_url}', 'Shows only when the KIM Update Details page has an address.') ?>
+            <?= $tok('kim_reset_form_template', '{if_kim_reset_url}{/if_kim_reset_url}', '{if_kim_reset_url}...{/if_kim_reset_url}', 'Shows only when the KIM Forgot Password page has an address.') ?>
             <?= $tok('kim_reset_form_template', '{field_email}',         '{field_email}',         'Full label + input for the email field.') ?>
             <?= $tok('kim_reset_form_template', '{field_email_input}',   '{field_email_input}',   'Just the email input element.') ?>
             <?= $tok('kim_reset_form_template', '{submit_button}',       '{submit_button}',       'The submit button.') ?>
             <?= $tok('kim_reset_form_template', '{clear_button}',        '{clear_button}',        'The "Clear" reset button.') ?>
-            <?= $tok('kim_reset_form_template', '{kim_update_url}',      '{kim_update_url}',      'URL of your KIM Update page.') ?>
-            <?= $tok('kim_reset_form_template', '{if_kim_update_url}{/if_kim_update_url}', '{if_kim_update_url}...{/if_kim_update_url}', 'Shows only when there is an Update page to link to.') ?>
           </tbody></table>
         </div>
       </details>

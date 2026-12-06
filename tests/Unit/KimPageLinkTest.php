@@ -183,10 +183,10 @@ final class KimPageLinkTest extends TestCase
     public static function kimEmbeds(): array
     {
         return [
-            'signup' => ['kim-signup.php'],
+            'signup' => ['kim-join.php'],
             'update' => ['kim-update.php'],
             'reset'  => ['kim-reset.php'],
-            'list'   => ['kim-list.php'],
+            'list'   => ['kim.php'],
         ];
     }
 }

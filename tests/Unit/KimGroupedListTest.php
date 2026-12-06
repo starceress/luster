@@ -73,7 +73,7 @@ final class KimGroupedListTest extends TestCase
     /** @param array<string, mixed> $vars */
     private static function list(array $vars = [], ?string $url = null): array
     {
-        return ['do' => 'embed', 'embed' => 'kim-list', 'vars' => $vars] + ($url !== null ? ['url' => $url] : []);
+        return ['do' => 'embed', 'embed' => 'kim', 'vars' => $vars] + ($url !== null ? ['url' => $url] : []);
     }
 
     // -----------------------------------------------------------------------
@@ -105,17 +105,17 @@ final class KimGroupedListTest extends TestCase
         foreach (['Group 99 Pending', 'Hidden One', 'Group 98 Waiting', 'Waiting One', 'The Moon FL'] as $hidden) {
             self::assertStringNotContainsString($hidden, $html, "{$hidden} never shows");
         }
-        self::assertStringContainsString('href="/kim-list?page=2"', $html, "Luster's pagination to page 2");
+        self::assertStringContainsString('href="/kim?page=2"', $html, "Luster's pagination to page 2");
     }
 
     public function testTheSecondPageShowsTheRest(): void
     {
-        [[$html]] = $this->draw([self::list(self::GROUPED, 'https://fans.test/kim-list?page=2')]);
+        [[$html]] = $this->draw([self::list(self::GROUPED, 'https://fans.test/kim?page=2')]);
 
         self::assertStringContainsString('>Group 26<', $html);
         self::assertStringContainsString('>Only 28<', $html);
         self::assertStringNotContainsString('>Group 01<', $html);
-        self::assertStringContainsString('href="/kim-list?page=1"', $html);
+        self::assertStringContainsString('href="/kim?page=1"', $html);
         // The hidden ones sort after Group 26, so this is where they would show.
         foreach (['Group 99 Pending', 'Hidden One', 'Group 98 Waiting', 'Waiting One'] as $hidden) {
             self::assertStringNotContainsString($hidden, $html, "{$hidden} never shows");
@@ -155,7 +155,7 @@ final class KimGroupedListTest extends TestCase
             $html,
             'At the end of the capped group',
         );
-        self::assertMatchesRegularExpression('#<div class="fl-pagination-wrap">.*href="/kim-list\?page=2".*</div>#s', $html);
+        self::assertMatchesRegularExpression('#<div class="fl-pagination-wrap">.*href="/kim\?page=2".*</div>#s', $html);
     }
 
     public function testAHandMadeGroupedTemplateWithItsOwnLinksGetsNothingAdded(): void
@@ -185,7 +185,7 @@ final class KimGroupedListTest extends TestCase
         self::assertStringContainsString('<i>Fan 25</i>', $html);
         self::assertStringNotContainsString('<i>Fan 26</i>', $html);
         self::assertMatchesRegularExpression(
-            '#^<div class="fl-embed fl-embed--kim-list"><h3>Group 01</h3>.*<div class="fl-pagination-wrap">.*href="/kim-list\?id=3&amp;page=2".*</div></div>#s',
+            '#^<div class="fl-embed fl-embed--kim-list"><h3>Group 01</h3>.*<div class="fl-pagination-wrap">.*href="/kim\?id=3&amp;page=2".*</div></div>#s',
             $html,
             'Inside the same fl-embed box',
         );
@@ -286,8 +286,8 @@ final class KimGroupedListTest extends TestCase
     public function testTheSignUpFormPreselectsAListingItOffers(): void
     {
         [[$offered, $notOffered]] = $this->draw([
-            ['do' => 'embed', 'embed' => 'kim-signup', 'vars' => ['luster_kim_preselect_id' => 3]],
-            ['do' => 'embed', 'embed' => 'kim-signup', 'vars' => ['luster_kim_preselect_id' => 999]],
+            ['do' => 'embed', 'embed' => 'kim-join', 'vars' => ['luster_kim_preselect_id' => 3]],
+            ['do' => 'embed', 'embed' => 'kim-join', 'vars' => ['luster_kim_preselect_id' => 999]],
         ]);
 
         self::assertStringContainsString('<option value="3" selected>Group 01</option>', $offered);
@@ -299,9 +299,9 @@ final class KimGroupedListTest extends TestCase
     public function testTheFansOwnAnswerBeatsThePreselect(): void
     {
         [[, $again]] = $this->draw([
-            ['do' => 'embed', 'embed' => 'kim-signup'],
+            ['do' => 'embed', 'embed' => 'kim-join'],
             ['do' => 'session_set', 'key' => 'lstr_flash_old:kim_signup', 'value' => ['fanlisting_id' => '4'], 'keep_flashes' => true],
-            ['do' => 'embed', 'embed' => 'kim-signup', 'vars' => ['luster_kim_preselect_id' => 3]],
+            ['do' => 'embed', 'embed' => 'kim-join', 'vars' => ['luster_kim_preselect_id' => 3]],
         ]);
 
         self::assertStringContainsString('<option value="4" selected>Group 02</option>', $again);

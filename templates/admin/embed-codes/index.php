@@ -209,15 +209,15 @@ $items = [
         'desc'  => 'Renders the most recently joined active, approved listing using the Latest Joined Listing template from Admin &rarr; Collective &rarr; Templates.',
     ],
     'kim' => [
-        'label' => 'KIM Form',
+        'label' => 'KIM Join Form',
         'badge' => 'Addon',
-        'file'  => 'kim-signup.php',
-        'desc'  => 'Embeds the KIM List sign-up form. The KIM List add-on must be installed and active.',
+        'file'  => 'kim-join.php',
+        'desc'  => 'Embeds the KIM List join form. The KIM List add-on must be installed and active.',
     ],
     'kim-list' => [
         'label' => 'KIM List',
         'badge' => 'Addon',
-        'file'  => 'kim-list.php',
+        'file'  => 'kim.php',
         'desc'  => 'Displays the public KIM List — people waiting to hear about available listings.',
     ],
     'kim-update' => [
@@ -633,19 +633,19 @@ $epSafe = View::e($ep);
                         <table class="data-table">
                           <thead><tr><th class="actions-col">Setting</th><th>What it does</th></tr></thead>
                           <tbody>
-                            <tr><td class="actions-col"><code>$luster_kim_signup_url</code></td><td>Link to your KIM sign-up page (Join KIM). Use this if it is different from the one saved in Luster.</td></tr>
+                            <tr><td class="actions-col"><code>$luster_kim_signup_url</code></td><td>Link to your KIM join page (Join KIM). Use this if it is different from the one saved in Luster.</td></tr>
                             <tr><td class="actions-col"><code>$luster_kim_update_url</code></td><td>Link to your KIM update page (Update Details). Use this if it is different from the one saved in Luster.</td></tr>
                             <tr><td class="actions-col"><code>$luster_kim_reset_url</code></td><td>Link to your KIM password reset page (Forgot Password). Use this if it is different from the one saved in Luster.</td></tr>
                             <tr><td class="actions-col"><code>$luster_kim_list_url</code></td><td>Link to your public KIM list page (View List). Use this if it is different from the one saved in Luster. On the KIM list page itself, View List is that page.</td></tr>
-                            <tr><td class="actions-col"><code>$luster_kim_nav</code></td><td>Set it to <code>false</code> to leave the KIM menu off this page. For a page with the KIM list and the sign-up form on it: set it on the form, and set <code>$luster_kim_signup_url = '#fl-kim-join';</code> on the list, so the list&rsquo;s Join KIM goes down to the form. The form then stays on the page after a sign-up, under its confirmation.</td></tr>
-                            <tr><td class="actions-col"><code>$luster_kim_list_base</code></td><td><strong>kim-list.php only.</strong> URL of your KIM list host page. In overview mode, each listing link becomes this URL + <code>?id=N</code> instead of routing through Luster. In subject mode, the menu&rsquo;s View List goes back to it.</td></tr>
-                            <tr><td class="actions-col"><code>$luster_kim_subject_id</code></td><td><strong>kim-list.php only.</strong> When set to a listing ID greater than 0, the embed renders the approved KIM members for that listing (subject view) instead of the overview. Typically set from <code>$_GET[&apos;id&apos;]</code> on the host page.</td></tr>
-                            <tr><td class="actions-col"><code>$luster_kim_only_with_signups</code></td><td><strong>kim-list.php overview only.</strong> Defaults to <code>true</code>. Set it to <code>false</code> if the overview should show every eligible listing, even listings with no approved KIM sign-ups yet.</td></tr>
-                            <tr><td class="actions-col"><code>$luster_kim_group_by_subject</code></td><td><strong>kim-list.php only.</strong> Set it to <code>true</code> to show every listing&rsquo;s approved KIM members under its name instead of the overview, using the KIM Grouped View template. Only when no listing is set with <code>$luster_kim_subject_id</code>.</td></tr>
-                            <tr><td class="actions-col"><code>$luster_kim_group_limit</code></td><td><strong>kim-list.php grouped view only.</strong> How many members each listing shows (default <code>50</code>). Past that, a &ldquo;See all&rdquo; link goes to that listing&rsquo;s own KIM list.</td></tr>
-                            <tr><td class="actions-col"><code>$luster_kim_groups_per_page</code></td><td><strong>kim-list.php grouped view only.</strong> How many listings a page shows (default <code>25</code>), with page links for the rest.</td></tr>
-                            <tr><td class="actions-col"><code>$luster_kim_id_param</code></td><td><strong>kim-list.php only.</strong> The address parameter the list&rsquo;s links use for a listing (default <code>id</code>). Setting it also keeps your page&rsquo;s own address parameters in the list&rsquo;s page links. The compatibility bridges set it to <code>kim_id</code>.</td></tr>
-                            <tr><td class="actions-col"><code>$luster_kim_preselect_id</code></td><td><strong>kim-signup.php only.</strong> The ID of the listing the form picks to start with. A fan&rsquo;s own answer, back after a failed sign-up, wins.</td></tr>
+                            <tr><td class="actions-col"><code>$luster_kim_nav</code></td><td>Set it to <code>false</code> to leave the KIM menu off this page. For a page with the KIM list and the join form on it: set it on the form, and set <code>$luster_kim_signup_url = '#fl-kim-join';</code> on the list, so the list&rsquo;s Join KIM goes down to the form. The form then stays on the page after a sign-up, under its confirmation.</td></tr>
+                            <tr><td class="actions-col"><code>$luster_kim_list_base</code></td><td><strong>kim.php only.</strong> URL of your KIM list host page. In overview mode, each listing link becomes this URL + <code>?id=N</code> instead of routing through Luster. In subject mode, the menu&rsquo;s View List goes back to it.</td></tr>
+                            <tr><td class="actions-col"><code>$luster_kim_subject_id</code></td><td><strong>kim.php only.</strong> When set to a listing ID greater than 0, the embed renders the approved KIM members for that listing (subject view) instead of the overview. Typically set from <code>$_GET[&apos;id&apos;]</code> on the host page.</td></tr>
+                            <tr><td class="actions-col"><code>$luster_kim_only_with_signups</code></td><td><strong>kim.php overview only.</strong> Defaults to <code>true</code>. Set it to <code>false</code> if the overview should show every eligible listing, even listings with no approved KIM sign-ups yet.</td></tr>
+                            <tr><td class="actions-col"><code>$luster_kim_group_by_subject</code></td><td><strong>kim.php only.</strong> Set it to <code>true</code> to show every listing&rsquo;s approved KIM members under its name instead of the overview, using the KIM Grouped View template. Only when no listing is set with <code>$luster_kim_subject_id</code>.</td></tr>
+                            <tr><td class="actions-col"><code>$luster_kim_group_limit</code></td><td><strong>kim.php grouped view only.</strong> How many members each listing shows (default <code>50</code>). Past that, a &ldquo;See all&rdquo; link goes to that listing&rsquo;s own KIM list.</td></tr>
+                            <tr><td class="actions-col"><code>$luster_kim_groups_per_page</code></td><td><strong>kim.php grouped view only.</strong> How many listings a page shows (default <code>25</code>), with page links for the rest.</td></tr>
+                            <tr><td class="actions-col"><code>$luster_kim_id_param</code></td><td><strong>kim.php only.</strong> The address parameter the list&rsquo;s links use for a listing (default <code>id</code>). Setting it also keeps your page&rsquo;s own address parameters in the list&rsquo;s page links. The compatibility bridges set it to <code>kim_id</code>.</td></tr>
+                            <tr><td class="actions-col"><code>$luster_kim_preselect_id</code></td><td><strong>kim-join.php only.</strong> The ID of the listing the form picks to start with. A fan&rsquo;s own answer, back after a failed sign-up, wins.</td></tr>
                           </tbody>
                         </table>
                         </div>
@@ -1011,7 +1011,7 @@ $epSafe = View::e($ep);
                             <tr><td class="actions-col"><code>{site_name}</code></td><td>The site name in KIM sign-up templates.</td></tr>
                             <tr><td class="actions-col"><code>{field_name}</code>, <code>{field_email}</code>, <code>{field_url}</code></td><td>Common person, email, and website fields.</td></tr>
                             <tr><td class="actions-col"><code>{field_country}</code>, <code>{additional_fields}</code></td><td>Join-form country and custom fields. Empty when the listing does not use them.</td></tr>
-                            <tr><td class="actions-col"><code>{field_password}</code>, <code>{field_password_confirm}</code></td><td>Password fields for join and KIM sign-up forms.</td></tr>
+                            <tr><td class="actions-col"><code>{field_password}</code>, <code>{field_password_confirm}</code></td><td>Password fields for the Join and KIM Join forms.</td></tr>
                             <tr><td class="actions-col"><code>{field_code_image}</code>, <code>{field_submitter_name}</code>, <code>{field_submitter_email}</code>, <code>{field_submitter_url}</code></td><td>Code donation upload and donor-credit fields.</td></tr>
                             <tr><td class="actions-col"><code>{field_image}</code>, <code>{field_message}</code></td><td>Affiliate image and application/adoption message fields.</td></tr>
                             <tr><td class="actions-col"><code>{field_fanlisting_id}</code></td><td>KIM sign-up listing selector.</td></tr>

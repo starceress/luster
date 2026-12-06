@@ -197,7 +197,7 @@ $snip = static function(array $lines): string {
 
       <?php $_s = $snip([
           '<?php',
-          "require LUSTER_EMBED . '/kim-list.php';",
+          "require LUSTER_EMBED . '/kim.php';",
       ]); ?>
       <li class="es-item">
         <div class="es-item-row">
@@ -233,14 +233,14 @@ $snip = static function(array $lines): string {
 
       <?php $_s = $snip([
           '<?php',
-          "require LUSTER_EMBED . '/kim-signup.php';",
+          "require LUSTER_EMBED . '/kim-join.php';",
       ]); ?>
       <li class="es-item">
         <div class="es-item-row">
           <span class="es-item-icon"><?= View::icon('kim', ['width' => 15, 'height' => 15]) ?></span>
           <div class="es-item-meta">
-            <span class="es-item-label">KIM Signup Form</span>
-            <span class="es-item-desc">KIM List signup form. Requires the Keep In Mind (KIM) add-on.</span>
+            <span class="es-item-label">KIM Join Form</span>
+            <span class="es-item-desc">KIM List join form. Requires the Keep In Mind (KIM) add-on.</span>
           </div>
           <span class="badge badge-upcoming">Add-on</span> <span class="badge badge-info2">Form</span> ✦
           <button type="button" class="btn btn-quaternary btn-xs es-toggle" aria-expanded="false">View Code</button>

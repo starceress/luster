@@ -752,6 +752,13 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
                     $previewStats = new ReflectionMethod(\Luster\Controllers\Admin\SettingsController::class, 'coltplPreviewStats');
                     $reads[]      = (string) $previewStats->invoke(new \Luster\Controllers\Admin\SettingsController($app), (string) $step['template'], $app->getDatabase(), $app->getConfig());
                     break;
+                case 'kim_preview':
+                    // Collective -> Templates' Preview of a KIM template: "method" is the
+                    // coltplPreviewKim* one (SignupForm, UpdateForm, ResetForm, ListOverview,
+                    // ListSubject, ListGrouped).
+                    $previewKim = new ReflectionMethod(\Luster\Controllers\Admin\SettingsController::class, 'coltplPreviewKim' . $step['method']);
+                    $reads[]    = (string) $previewKim->invoke(new \Luster\Controllers\Admin\SettingsController($app), (string) $step['template'], $app->getConfig());
+                    break;
                 case 'finish_setup':
                     (new ListingController($app))->finishSetup($post([]), ['id' => (string) $listing]);
                     break;

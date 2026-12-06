@@ -236,8 +236,9 @@ if ($_lusterKimResetStep === 'confirm') {
             'step_confirm'  => false,
             'token_valid'   => false,
             'token_invalid' => false,
-            'kim_update_url' => (string) $_lusterLinkUpdate !== '',
         ]);
+        // The menu and the page addresses, with their {if_...}, before the fields go in.
+        $_lusterTplOut = KimNav::fill($_lusterTplOut, $_lusterKimNavUrls, $_lusterKimNav);
         $_lusterTokens = [
             '{site_name}'                    => View::e((string) $_lusterApp->getConfig()->get('site_name', 'Collective')),
             '{field_email}'                  => $_lusterF['email'],
@@ -245,8 +246,6 @@ if ($_lusterKimResetStep === 'confirm') {
             '{submit_button}'                => '<button type="submit" class="fl-submit">Send Reset Link</button>',
             '{clear_button}'                 => '<button type="reset" class="fl-btn-secondary">Clear</button>',
             '{reset_request_url}'            => View::e($_lusterResetRecoveryUrl),
-            '{kim_update_url}'               => View::e((string) $_lusterLinkUpdate),
-            '{kim_nav}'                      => $_lusterKimNav,
         ];
         $_lusterInner    = FormTemplateRenderer::expandTokens($_lusterTplOut, $_lusterTokens);
         $_lusterFormHtml = FormTemplateRenderer::wrapForm($_lusterInner, $_lusterRedirectToClean, $_lusterApp->getCSRF()->token(), $_lusterGuardFields, false, false, $_lusterMarker);

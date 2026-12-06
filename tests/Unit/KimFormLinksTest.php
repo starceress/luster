@@ -232,17 +232,21 @@ final class KimFormLinksTest extends TestCase
         return ['signup' => ['signup.php'], 'update' => ['update.php'], 'reset' => ['reset.php']];
     }
 
-    public function testEachEmbedFillsInTheMenuAndTheOlderLinkTokens(): void
+    /**
+     * The menu and the page tokens (old names too) go in through KimNav::fill() on every
+     * KIM page (KimNavTest draws them); the two forms whose older link rows have groups
+     * of their own still decide those.
+     */
+    public function testEachEmbedFillsInTheMenuAndDecidesTheOlderLinkGroups(): void
     {
         $root = dirname(__DIR__, 2) . '/public/embed/';
 
-        foreach (['kim-signup.php' => [['{kim_update_url}', '{lost_password_url}', '{kim_list_url}'], 'KimFormLinks::signUpConditions('],
-                  'kim-update.php' => [['{lost_password_url}', '{kim_list_url}'], 'KimFormLinks::updateConditions('],
-                  'kim-reset.php'  => [['{kim_update_url}'], "'kim_update_url' =>"]] as $file => [$tokens, $decides]) {
+        foreach (['kim-join.php' => 'KimFormLinks::signUpConditions(', 'kim-update.php' => 'KimFormLinks::updateConditions(',
+                  'kim-reset.php' => null, 'kim.php' => null] as $file => $decides) {
             $embed = (string) file_get_contents($root . $file);
-            self::assertStringContainsString($decides, $embed, "{$file} decides which older links show");
-            foreach ([...$tokens, '{kim_nav}'] as $token) {
-                self::assertStringContainsString("'{$token}'", $embed, "{$file} fills in {$token}");
+            self::assertStringContainsString('KimNav::fill(', $embed, "{$file} fills in the menu and the page tokens");
+            if ($decides !== null) {
+                self::assertStringContainsString($decides, $embed, "{$file} decides which older link groups show");
             }
         }
     }

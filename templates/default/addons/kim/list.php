@@ -6,7 +6,7 @@
  KIM List overview content fragment (Keep In Mind add-on). Displays all
  fanlistings that have KIM sign-ups, with interest counts per listing and links
  to each fanlisting's subject page. Rendered via View::renderFragment()
- from embed/kim-list.php. Supports custom overview templates.
+ from embed/kim.php. Supports custom overview templates.
 */
 
 declare(strict_types=1);

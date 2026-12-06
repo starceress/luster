@@ -6,7 +6,7 @@
  Expands {token} placeholders in admin-defined form templates and wraps the
  resulting HTML in a <form> element with CSRF protection and a honeypot field.
  Used by public form controllers and embeds (join, codes-submit, affiliate-apply,
- adopt, kim-signup, etc.) when a custom form template is configured. When no
+ adopt, kim-join, etc.) when a custom form template is configured. When no
  template is set, controllers fall back to the built-in PHP fragment templates.
 */
 

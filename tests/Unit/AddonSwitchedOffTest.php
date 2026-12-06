@@ -151,12 +151,12 @@ final class AddonSwitchedOffTest extends TestCase
     private static function kimDraws(bool $echo): array
     {
         return [
-            ['do' => 'embed', 'embed' => 'kim-signup', 'echo' => $echo],
+            ['do' => 'embed', 'embed' => 'kim-join', 'echo' => $echo],
             ['do' => 'embed', 'embed' => 'kim-update', 'echo' => $echo],
             ['do' => 'embed', 'embed' => 'kim-reset', 'echo' => $echo],
             ['do' => 'embed', 'embed' => 'kim-reset', 'kim_reset_link' => true, 'echo' => $echo],
-            ['do' => 'embed', 'embed' => 'kim-list', 'echo' => $echo],
-            ['do' => 'embed', 'embed' => 'kim-list', 'vars' => ['luster_kim_subject_id' => 1], 'echo' => $echo],
+            ['do' => 'embed', 'embed' => 'kim', 'echo' => $echo],
+            ['do' => 'embed', 'embed' => 'kim', 'vars' => ['luster_kim_subject_id' => 1], 'echo' => $echo],
         ];
     }
 
@@ -226,7 +226,7 @@ final class AddonSwitchedOffTest extends TestCase
         return [
             'sign-up' => [
                 [],
-                ['embed' => 'kim-signup'],
+                ['embed' => 'kim-join'],
                 ['name' => 'Signed Up', 'email' => 'new@x.test', 'fanlisting_id' => '1', 'captcha_answer' => '7'],
                 ['names' => ['Signed Up'], 'tokens' => 1, 'mail' => 'new@x.test', 'form_entries' => 0],
             ],
@@ -293,7 +293,7 @@ final class AddonSwitchedOffTest extends TestCase
         }
         self::assertSame($changed['tokens'] ?? count(array_keys($steps, 'kim_reset_token', true)), $r['kim_tokens'], 'Reset links out');
         self::assertSame($changed['signed_in'] ?? in_array('kim_sign_in', $steps, true), self::kimSignedIn($r), 'Signed in');
-        self::assertSame($changed['form_entries'] ?? ($draw['embed'] === 'kim-signup' ? 1 : 0), $r['form_entries'], 'Forms not used up');
+        self::assertSame($changed['form_entries'] ?? ($draw['embed'] === 'kim-join' ? 1 : 0), $r['form_entries'], 'Forms not used up');
     }
 
     /**

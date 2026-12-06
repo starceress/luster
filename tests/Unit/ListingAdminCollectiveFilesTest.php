@@ -47,7 +47,7 @@ final class ListingAdminCollectiveFilesTest extends TestCase
         foreach (['', '$fKey = 8;', '$fKey = 0;', "\$fKey = 'abc';"] as $fKey) {
             $out = $this->page([$fKey, $this->inc('kim-join'), $this->inc('kim-update'), $this->inc('kim-reset')]);
 
-            self::assertSame([['kim-signup', null], ['kim-update', null], ['kim-reset', null]], $this->drawn($out), "with '{$fKey}'");
+            self::assertSame([['kim-join', null], ['kim-update', null], ['kim-reset', null]], $this->drawn($out), "with '{$fKey}'");
             self::assertStringNotContainsString(self::bridgeErrorLine(), $out);
         }
     }
@@ -83,7 +83,7 @@ final class ListingAdminCollectiveFilesTest extends TestCase
     /** The KIM list's links use kim_id and come back to this page, its own parameters kept. */
     public function testKimMembersLinksUseKimIdAndComeBackToThePage(): void
     {
-        $seen = $this->seen($this->page(["\$_SERVER['REQUEST_URI'] = '/kim.php?theme=dark&kim_id=13';", $this->inc('kim-members')]), 'kim-list');
+        $seen = $this->seen($this->page(["\$_SERVER['REQUEST_URI'] = '/kim.php?theme=dark&kim_id=13';", $this->inc('kim-members')]), 'kim');
 
         self::assertSame('kim_id', $seen['luster_kim_id_param'] ?? null);
         self::assertSame('/kim.php?theme=dark&kim_id=13', $seen['luster_kim_list_base'] ?? null);
@@ -97,8 +97,8 @@ final class ListingAdminCollectiveFilesTest extends TestCase
     {
         $out = $this->page(["\$_SERVER['REQUEST_URI'] = '/kim.php?sort=7&theme=dark';", "\$_GET['sort'] = '7';", $this->inc('kim-members')]);
 
-        self::assertSame([['kim-list', 12]], $this->drawn($out));
-        self::assertSame('/kim.php?theme=dark', $this->seen($out, 'kim-list')['luster_kim_list_base'] ?? null);
+        self::assertSame([['kim', 12]], $this->drawn($out));
+        self::assertSame('/kim.php?theme=dark', $this->seen($out, 'kim')['luster_kim_list_base'] ?? null);
     }
 
     /** As in Listing Admin, an address value that isn't a listing number just shows the overview. */
@@ -296,8 +296,8 @@ final class ListingAdminCollectiveFilesTest extends TestCase
         $drawn = $this->drawn($out);
 
         self::assertCount(1, $drawn, "The KIM list didn't draw:\n{$out}");
-        self::assertSame('kim-list', $drawn[0][0]);
-        self::assertSame($drawn[0][1], $this->seen($out, 'kim-list')['luster_kim_subject_id']);
+        self::assertSame('kim', $drawn[0][0]);
+        self::assertSame($drawn[0][1], $this->seen($out, 'kim')['luster_kim_subject_id']);
 
         return (int) $drawn[0][1];
     }

@@ -366,7 +366,7 @@ class SiteSettingsRepo
     }
 
     /**
-     * Default KIM Sign-Up Form template used when no override is stored in the database.
+     * Default KIM Join Form template used when no override is stored in the database.
      */
     public static function defaultKimSignupFormTemplate(): string
     {
@@ -600,7 +600,7 @@ HTML;
             . '</ul>' . "\n"
             . '{/if_has_kim_members}' . "\n"
             . "\n"
-            . '{if_kim_signup_url}<p class="fl-kim-meta">Interested in adopting this fanlisting? <a href="{kim_signup_url}">Sign up to be on this list</a></p>{/if_kim_signup_url}';
+            . '{if_kim_join_url}<p class="fl-kim-meta">Interested in adopting this fanlisting? <a href="{kim_join_url}">Sign up to be on this list</a></p>{/if_kim_join_url}';
     }
 
     /**

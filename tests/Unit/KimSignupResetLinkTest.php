@@ -29,7 +29,7 @@ final class KimSignupResetLinkTest extends TestCase
     /** @param list<array<string, mixed>> $steps */
     private static function draw(array $steps, array $vars = []): array
     {
-        return ['layout' => 'owned', 'members' => [], 'steps' => [...$steps, ['do' => 'embed', 'embed' => 'kim-signup', 'vars' => $vars]]];
+        return ['layout' => 'owned', 'members' => [], 'steps' => [...$steps, ['do' => 'embed', 'embed' => 'kim-join', 'vars' => $vars]]];
     }
 
     /** @param array<string, mixed> $r */

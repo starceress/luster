@@ -186,8 +186,8 @@ final class ViaFanaticallyBridgeFileTest extends TestCase
     {
         $out = $this->bridgePage(["\$_GET['sort'] = '7';", $this->bridgeInclude('listing-admin', 'kim-members')], ['LUSTER_LA_VIA_FANATICALLY' => 'site-a']);
 
-        self::assertSame([['kim-list', 14]], $this->drawn($out), $out);
-        self::assertSame(14, $this->seen($out, 'kim-list')['luster_kim_subject_id']);
+        self::assertSame([['kim', 14]], $this->drawn($out), $out);
+        self::assertSame(14, $this->seen($out, 'kim')['luster_kim_subject_id']);
     }
 
     public function testAFailedReadIsAnError(): void
