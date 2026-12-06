@@ -340,7 +340,7 @@ $growthDiff          = $growth_this_month - $growth_last_month;
                   action="<?= $b ?>/admin/listings/<?= (int) $staleItem['listing']->id ?>/touch-updated"
                   class="todo-mark-form">
               <input type="hidden" name="_csrf" value="<?= View::e($csrf_token ?? '') ?>">
-              <button type="submit" id="btn-mark-updated" class="btn btn-success btn-xs">Update</button>
+              <button type="submit" class="btn btn-success btn-xs">Update</button>
             </form>
           </div>
         </div>

@@ -2692,9 +2692,6 @@ final class ListingController extends AdminController
         $rulesMode              = \Luster\Addons\Rules\ActiveRules::modeFrom($rulesSettings);
         $globalRulesHaveText    = trim((string) ($rulesSettings->get('rules_global_body') ?? '')) !== '';
         $forAdoption            = $adoptionAddonInstalled && $settingsRepo->getForAdoption($id);
-        $adoptionCount          = $adoptionAddonInstalled
-            ? (new \Luster\Addons\Adoption\AdoptionRepo($db))->countForListing($id, 'all')
-            : 0;
         // A listing with no member table shows its banner and no member numbers.
         $hasMemberTable     = $memberRepo->hasTable($listing->dbprefix);
         $approved           = $hasMemberTable ? $memberRepo->countApproved($listing->dbprefix) : 0;
@@ -2878,7 +2875,6 @@ final class ListingController extends AdminController
             'rules_mode'                      => $rulesMode,
             'global_has_text'                 => $globalRulesHaveText,
             'for_adoption'                   => $forAdoption,
-            'adoption_count'                 => $adoptionCount,
             'affiliate_apply_enabled'        => $affiliateApplySettings['enabled'],
             // '' (not null) is the "Use global default" sentinel the <select>
             // in edit.php compares against - passing null here left it

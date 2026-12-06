@@ -42,7 +42,6 @@ $newsfeed_addon_installed          ??= false;
 $rules_addon_installed             ??= false;
 $rules                               ??= null;
 $for_adoption                        ??= false;
-$adoption_count                      ??= 0;
 $affiliate_apply_enabled              ??= false;
 // '' is the "Use global default" sentinel the toggle-style <select>s below
 // compare against - not a real style value.
@@ -636,8 +635,6 @@ $dataExisting = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON_H
               <span class="toggle-label">Accept adoption applications</span>
             </label>
             <p class="form-hint">Make this listing available in the collective adoption form. Pending applications can be reviewed at the <a href="<?= $b ?>/admin/adoptions?listing_id=<?= (int) $listing->id ?>" class="link">Adoptions</a> page.</p>
-            <?php if (($for_adoption ?? false) && ($adoption_count ?? 0) > 0): ?>
-            <?php endif; ?>
           </div>
         </div>
         <?php endif; ?>
