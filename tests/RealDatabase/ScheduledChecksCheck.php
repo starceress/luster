@@ -10,6 +10,7 @@ use Luster\Core\UpdateChecker;
 use Luster\Repositories\ListingRepo;
 use Luster\Repositories\SiteSettingsRepo;
 use Luster\Support\CheckingLink;
+use Luster\Support\OwnListings\OwnListingsWatch;
 use Luster\Support\ScheduledChecks;
 use Luster\Support\VisitorChecks;
 
@@ -55,6 +56,7 @@ final class ScheduledChecksCheck
         CheckingLink::TOKEN, // "Make a New Link" changes it
         'stale_days',   // the Notifications form saves these too
         'overdue_days',
+        OwnListingsWatch::ENABLED, // and the warnings for your own listings, off when not ticked
     ];
 
     /** @param array<string, int|string> $ids for the embeds: the listing they draw */
