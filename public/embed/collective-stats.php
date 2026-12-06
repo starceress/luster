@@ -335,6 +335,7 @@ if ($_lusterCStatsTemplate !== null) {
         '{owned_random_url}'        => $_lusterE($_lusterOwnedRandom !== null ? $_lusterOwnedRandom->url     : ''),
         '{collective_last_updated}' => $_lusterE($luster_collective_last_updated),
         '{joined_total_cats}'       => (string) $luster_joined_total_cats,
+        '{affiliates}'              => (string) $luster_affiliates,
         '{affiliates_sitewide}'     => (string) $luster_affiliates_sitewide,
         '{affiliates_total}'        => (string) $luster_affiliates_total,
         '{tfl_url}'                 => 'https://thefanlistings.org/',

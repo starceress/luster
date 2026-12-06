@@ -921,6 +921,7 @@ $epSafe = View::e($ep);
                             <tr><td class="actions-col"><code>{members_total}</code></td><td>Total members across all your listings.</td></tr>
                             <tr><td class="actions-col"><code>{members_approved}</code></td><td>Approved members across all your listings.</td></tr>
                             <tr><td class="actions-col"><code>{members_pending}</code></td><td>Members waiting for approval across all your listings.</td></tr>
+                            <tr><td class="actions-col"><code>{affiliates}</code></td><td>Number of active site-wide affiliates (same as <code>{affiliates_sitewide}</code>).</td></tr>
                             <tr><td class="actions-col"><code>{affiliates_sitewide}</code></td><td>Number of active site-wide affiliates (not tied to a specific listing).</td></tr>
                             <tr><td class="actions-col"><code>{affiliates_total}</code></td><td>Total number of active affiliates across all listings and collective.</td></tr>
                             <tr><td class="actions-col"><code>{wishlist_granted}</code></td><td>How many wishes on your wishlist are marked granted (hidden ones aren&rsquo;t counted). 0 while the Wishlist add-on is off.</td></tr>
