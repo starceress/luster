@@ -152,7 +152,7 @@ final class KimAdminController extends AdminController
 
     /**
      * Renders the per-listing overview table showing pending, approved, and granted
-     * KIM member counts for every fanlisting. Sortable by subject or pending count.
+     * KIM member counts for every listing. Sortable by subject or pending count.
      */
     public function listings(Request $request, array $params): Response
     {
@@ -323,7 +323,7 @@ final class KimAdminController extends AdminController
     // GET /admin/kim/{fid}/show
     // -----------------------------------------------------------------------
 
-    /** Redirects to the unified member index filtered to the given fanlisting. */
+    /** Redirects to the unified member index filtered to the given listing. */
     public function show(Request $request, array $params): Response
     {
         $fanlistingId = (int) ($params['fid'] ?? 0);
@@ -336,7 +336,7 @@ final class KimAdminController extends AdminController
 
     /**
      * Shows the edit form for a KIM member (GET) or saves the submitted changes (POST).
-     * On POST the fanlisting assignment, granted flag, and optional password change
+     * On POST the listing assignment, granted flag, and optional password change
      * are all validated before calling KimMemberRepo::update().
      */
     public function edit(Request $request, array $params): Response
@@ -502,7 +502,7 @@ final class KimAdminController extends AdminController
         $activityRepo->log(
             (int) $session->get('lstr_admin_id'),
             'kim.approve',
-            "Approved KIM member #{$memberId} ({$member->email}) for fanlisting {$member->fanlistingId}",
+            "Approved KIM member #{$memberId} ({$member->email}) for listing {$member->fanlistingId}",
             $request->ip(),
         );
 
@@ -540,7 +540,7 @@ final class KimAdminController extends AdminController
         $activityRepo->log(
             (int) $session->get('lstr_admin_id'),
             'kim.delete',
-            "Deleted KIM member #{$memberId} ({$member->email}) for fanlisting {$fanlistingId}",
+            "Deleted KIM member #{$memberId} ({$member->email}) for listing {$fanlistingId}",
             $request->ip(),
         );
 
@@ -553,7 +553,7 @@ final class KimAdminController extends AdminController
     // -----------------------------------------------------------------------
 
     /**
-     * Renders the bulk email composer for a fanlisting. When selected member IDs are
+     * Renders the bulk email composer for a listing. When selected member IDs are
      * stored in the session (from a prior "Email Selected" bulk action) it enters
      * selected-only mode with a chip-removal UI; otherwise all approved members are
      * shown as recipients.
@@ -569,7 +569,7 @@ final class KimAdminController extends AdminController
         $listing     = $listingRepo->getById($fanlistingId);
 
         if ($listing === null) {
-            return Response::notFound('Fanlisting not found.');
+            return Response::notFound('Listing not found.');
         }
 
         $kimRepo     = new KimMemberRepo($db);
@@ -632,7 +632,7 @@ final class KimAdminController extends AdminController
     // -----------------------------------------------------------------------
 
     /**
-     * Sends the bulk email to all approved KIM members of a fanlisting (or to a
+     * Sends the bulk email to all approved KIM members of a listing (or to a
      * specific subset when member IDs are posted). Substitutes per-recipient KIM
      * tokens in the subject and body. Delivery failures are counted and logged but
      * do not abort remaining sends.
@@ -649,7 +649,7 @@ final class KimAdminController extends AdminController
         $listing     = $listingRepo->getById($fanlistingId);
 
         if ($listing === null) {
-            return Response::notFound('Fanlisting not found.');
+            return Response::notFound('Listing not found.');
         }
 
         $subject = trim((string) $request->post('subject', ''));
@@ -710,7 +710,7 @@ final class KimAdminController extends AdminController
         $activityRepo->log(
             (int) $session->get('lstr_admin_id'),
             'kim.bulk_email',
-            "Sent bulk email to KIM members for fanlisting {$fanlistingId}: {$sent} sent, {$failed} failed",
+            "Sent bulk email to KIM members for listing {$fanlistingId}: {$sent} sent, {$failed} failed",
             $request->ip(),
         );
 
@@ -877,7 +877,7 @@ final class KimAdminController extends AdminController
 
         $listingRepo = new ListingRepo($db, $config);
         if ($listingRepo->getById($fanlistingId) === null) {
-            return Response::notFound('Fanlisting not found.');
+            return Response::notFound('Listing not found.');
         }
 
         $action  = (string) $request->post('bulk_action', '');
@@ -903,12 +903,12 @@ final class KimAdminController extends AdminController
         match ($action) {
             'approve' => (function () use ($kimRepo, $activityRepo, $ids, $fanlistingId, $adminId, $count, $request, $session): void {
                 $approved = $this->approveEntries($ids);
-                $activityRepo->log($adminId, 'kim.bulk_approve', "Bulk approved {$approved['approved']} KIM member(s) for fanlisting {$fanlistingId}", $request->ip());
+                $activityRepo->log($adminId, 'kim.bulk_approve', "Bulk approved {$approved['approved']} KIM member(s) for listing {$fanlistingId}", $request->ip());
                 $session->set('lstr_flash_success', "Approved {$approved['approved']} member(s)." . $approved['note']);
             })(),
             'delete' => (function () use ($kimRepo, $activityRepo, $ids, $fanlistingId, $adminId, $count, $request, $session): void {
                 $kimRepo->deleteByIds($ids);
-                $activityRepo->log($adminId, 'kim.bulk_delete', "Bulk deleted {$count} KIM member(s) for fanlisting {$fanlistingId}", $request->ip());
+                $activityRepo->log($adminId, 'kim.bulk_delete', "Bulk deleted {$count} KIM member(s) for listing {$fanlistingId}", $request->ip());
                 $session->set('lstr_flash_success', "Deleted {$count} member(s).");
             })(),
             default => $session->set('lstr_flash_error', 'Unknown bulk action.'),
@@ -1018,8 +1018,8 @@ final class KimAdminController extends AdminController
     // -----------------------------------------------------------------------
 
     /**
-     * Creates a new KIM entry. Validates name, email, URL, and fanlisting assignment,
-     * rejects duplicates by email+fanlisting, and optionally approves the entry immediately.
+     * Creates a new KIM entry. Validates name, email, URL, and listing assignment,
+     * rejects duplicates by email+listing, and optionally approves the entry immediately.
      */
     public function add(Request $request, array $params): Response
     {
@@ -1074,7 +1074,7 @@ final class KimAdminController extends AdminController
         $kimRepo = new KimMemberRepo($db);
 
         if ($kimRepo->findByEmailAndFanlisting($email, $fanlistingId) !== null) {
-            $session->set('lstr_flash_error', 'This email address is already registered for that fanlisting.');
+            $session->set('lstr_flash_error', 'This email address is already registered for that listing.');
             $session->set('lstr_flash_old', ['name' => $name, 'email' => $email, 'url' => $url, 'fanlisting_id' => $fanlistingId]);
             return Response::redirect($baseUrl . '/admin/kim/add');
         }
@@ -1091,7 +1091,7 @@ final class KimAdminController extends AdminController
         $activityRepo->log(
             (int) $session->get('lstr_admin_id'),
             'kim.add',
-            "Admin added KIM entry #{$newId} ({$email}) for fanlisting {$fanlistingId}" . ($approveNow ? ' (approved immediately)' : ''),
+            "Admin added KIM entry #{$newId} ({$email}) for listing {$fanlistingId}" . ($approveNow ? ' (approved immediately)' : ''),
             $request->ip(),
         );
 

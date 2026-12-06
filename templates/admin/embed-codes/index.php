@@ -140,7 +140,7 @@ $items = [
         'label' => 'Adoption Form',
         'badge' => 'Addon',
         'file'  => 'adopt.php',
-        'desc'  => 'An adoption application form. Visitors pick which fanlisting to apply for from a dropdown. Requires the Adoption add-on.',
+        'desc'  => 'An adoption application form. Visitors pick which listing to apply for from a dropdown. Requires the Adoption add-on.',
     ],
     'rules' => [
         'label' => 'Rules',
@@ -158,13 +158,13 @@ $items = [
         'label' => 'Owned Listings',
         'badge' => 'Data',
         'file'  => 'owned.php',
-        'desc'  => 'Displays owned fanlistings. Enable browse-by-category mode to show a category index first; clicking a category then lists its listings. Edit the templates\' formats in Admin → Collective.',
+        'desc'  => 'Displays owned listings. Enable browse-by-category mode to show a category index first; clicking a category then lists its listings. Edit the templates\' formats in Admin → Collective.',
     ],
     'joined' => [
         'label' => 'Joined Listings',
         'badge' => 'Data',
         'file'  => 'joined.php',
-        'desc'  => 'Lists the fanlistings you have joined. Enable browse-by-category mode to show a category index first. Edit the templates\' formats in Admin → Collective.',
+        'desc'  => 'Lists the listings you have joined. Enable browse-by-category mode to show a category index first. Edit the templates\' formats in Admin → Collective.',
     ],
     'cstats' => [
         'label' => 'Site Statistics',
@@ -218,7 +218,7 @@ $items = [
         'label' => 'KIM List',
         'badge' => 'Addon',
         'file'  => 'kim-list.php',
-        'desc'  => 'Displays the public KIM List — people waiting to hear about available fanlistings.',
+        'desc'  => 'Displays the public KIM List — people waiting to hear about available listings.',
     ],
     'kim-update' => [
         'label' => 'KIM Update Details',
@@ -260,7 +260,7 @@ $items = [
         'label' => 'Collective Update Form',
         'badge' => 'Form',
         'file'  => 'collective-update.php',
-        'desc'  => 'Lets a visitor enter their email to receive a verification link, then update their name, URL, and country across every fanlisting they belong to in one go. Does not require a listing ID — operates at the collective/site-wide level. Edit the email-request step\'s template in Admin → Collective → Templates.',
+        'desc'  => 'Lets a visitor enter their email to receive a verification link, then update their name, URL, and country across every listing they belong to in one go. Does not require a listing ID — operates at the collective/site-wide level. Edit the email-request step\'s template in Admin → Collective → Templates.',
     ],
     'wishlist' => [
         'label' => 'Wishlist',
@@ -636,14 +636,14 @@ $epSafe = View::e($ep);
                             <tr><td class="actions-col"><code>$luster_kim_update_url</code></td><td>Link to your KIM update page. Use this if it is different from the one saved in Luster.</td></tr>
                             <tr><td class="actions-col"><code>$luster_kim_reset_url</code></td><td>Link to your KIM password reset page. Use this if it is different from the one saved in Luster.</td></tr>
                             <tr><td class="actions-col"><code>$luster_kim_list_url</code></td><td>Link to your public KIM list page. Use this if it is different from the one saved in Luster.</td></tr>
-                            <tr><td class="actions-col"><code>$luster_kim_list_base</code></td><td><strong>kim-list.php only.</strong> URL of your KIM list host page. In overview mode, each fanlisting link becomes this URL + <code>?id=N</code> instead of routing through Luster. In subject mode, used as the &ldquo;Back to KIM List&rdquo; link.</td></tr>
-                            <tr><td class="actions-col"><code>$luster_kim_subject_id</code></td><td><strong>kim-list.php only.</strong> When set to a fanlisting ID greater than 0, the embed renders the approved KIM members for that fanlisting (subject view) instead of the overview. Typically set from <code>$_GET[&apos;id&apos;]</code> on the host page.</td></tr>
+                            <tr><td class="actions-col"><code>$luster_kim_list_base</code></td><td><strong>kim-list.php only.</strong> URL of your KIM list host page. In overview mode, each listing link becomes this URL + <code>?id=N</code> instead of routing through Luster. In subject mode, used as the &ldquo;Back to KIM List&rdquo; link.</td></tr>
+                            <tr><td class="actions-col"><code>$luster_kim_subject_id</code></td><td><strong>kim-list.php only.</strong> When set to a listing ID greater than 0, the embed renders the approved KIM members for that listing (subject view) instead of the overview. Typically set from <code>$_GET[&apos;id&apos;]</code> on the host page.</td></tr>
                             <tr><td class="actions-col"><code>$luster_kim_only_with_signups</code></td><td><strong>kim-list.php overview only.</strong> Defaults to <code>true</code>. Set it to <code>false</code> if the overview should show every eligible listing, even listings with no approved KIM sign-ups yet.</td></tr>
-                            <tr><td class="actions-col"><code>$luster_kim_group_by_subject</code></td><td><strong>kim-list.php only.</strong> Set it to <code>true</code> to show every fanlisting&rsquo;s approved KIM members under its name instead of the overview, using the KIM Grouped View template. Only when no fanlisting is set with <code>$luster_kim_subject_id</code>.</td></tr>
-                            <tr><td class="actions-col"><code>$luster_kim_group_limit</code></td><td><strong>kim-list.php grouped view only.</strong> How many members each fanlisting shows (default <code>50</code>). Past that, a &ldquo;See all&rdquo; link goes to that fanlisting&rsquo;s own KIM list.</td></tr>
-                            <tr><td class="actions-col"><code>$luster_kim_groups_per_page</code></td><td><strong>kim-list.php grouped view only.</strong> How many fanlistings a page shows (default <code>25</code>), with page links for the rest.</td></tr>
-                            <tr><td class="actions-col"><code>$luster_kim_id_param</code></td><td><strong>kim-list.php only.</strong> The address parameter the list&rsquo;s links use for a fanlisting (default <code>id</code>). Setting it also keeps your page&rsquo;s own address parameters in the list&rsquo;s page links. The compatibility bridges set it to <code>kim_id</code>.</td></tr>
-                            <tr><td class="actions-col"><code>$luster_kim_preselect_id</code></td><td><strong>kim-signup.php only.</strong> A fanlisting ID to pick in the form&rsquo;s fanlisting list to start with. A fan&rsquo;s own answer, back after a failed sign-up, wins.</td></tr>
+                            <tr><td class="actions-col"><code>$luster_kim_group_by_subject</code></td><td><strong>kim-list.php only.</strong> Set it to <code>true</code> to show every listing&rsquo;s approved KIM members under its name instead of the overview, using the KIM Grouped View template. Only when no listing is set with <code>$luster_kim_subject_id</code>.</td></tr>
+                            <tr><td class="actions-col"><code>$luster_kim_group_limit</code></td><td><strong>kim-list.php grouped view only.</strong> How many members each listing shows (default <code>50</code>). Past that, a &ldquo;See all&rdquo; link goes to that listing&rsquo;s own KIM list.</td></tr>
+                            <tr><td class="actions-col"><code>$luster_kim_groups_per_page</code></td><td><strong>kim-list.php grouped view only.</strong> How many listings a page shows (default <code>25</code>), with page links for the rest.</td></tr>
+                            <tr><td class="actions-col"><code>$luster_kim_id_param</code></td><td><strong>kim-list.php only.</strong> The address parameter the list&rsquo;s links use for a listing (default <code>id</code>). Setting it also keeps your page&rsquo;s own address parameters in the list&rsquo;s page links. The compatibility bridges set it to <code>kim_id</code>.</td></tr>
+                            <tr><td class="actions-col"><code>$luster_kim_preselect_id</code></td><td><strong>kim-signup.php only.</strong> The ID of the listing the form picks to start with. A fan&rsquo;s own answer, back after a failed sign-up, wins.</td></tr>
                           </tbody>
                         </table>
                         </div>
@@ -760,7 +760,7 @@ $epSafe = View::e($ep);
                             <tr><td class="actions-col"><code>{each_listing}&hellip;{/each_listing}</code></td><td>The normal repeat box. Put one listing row inside it, and Luster repeats that row once for each listing. This is what the built-in default uses.</td></tr>
                             <tr><td class="actions-col"><code>{each_current}&hellip;{/each_current}</code>, <code>{each_upcoming}&hellip;{/each_upcoming}</code>, <code>{each_pending}&hellip;{/each_pending}</code></td><td>Optional separate repeat boxes for Current, Upcoming, and Pending sections. Use these instead of <code>{each_listing}</code> when you want headings like &ldquo;Current&rdquo; and &ldquo;Upcoming&rdquo;. This same owned-listings template is reused by owned, latest, and random listing embeds, so a sectioned layout will show everywhere that template is used.</td></tr>
                             <tr><td class="actions-col"><code>{each_closed}&hellip;{/each_closed}</code>, <code>{each_adopted_out}&hellip;{/each_adopted_out}</code></td><td>Optional repeat boxes for Closed and Adopted Out sections. These populate whenever closed/adopted-out listings are part of the current result set (for example <code>$luster_status</code> set to <code>closed</code>, <code>adopted_out</code>, <code>past</code>, or <code>all</code>). <code>$luster_show_closed</code>/<code>$luster_show_adopted_out</code> control something different &mdash; whether the &ldquo;Closed&rdquo;/&ldquo;Adopted Out&rdquo; links appear in the category nav while browsing current listings (both default to <code>false</code>; the nav shows only the combined &ldquo;Past Fanlistings&rdquo; entry unless you turn these on via the &ldquo;Closed / Adopted Out categories&rdquo; option above), not whether these loops render.</td></tr>
-                            <tr><td class="actions-col"><code>{each_past}&hellip;{/each_past}</code></td><td>A single repeat box combining Closed and Adopted Out listings together, sorted as one merged list &mdash; use this instead of separate <code>{each_closed}</code>/<code>{each_adopted_out}</code> boxes when you want one &ldquo;Past Fanlistings&rdquo; section. Rows still know their own status, so <code>{if_status_closed}</code>/<code>{if_status_adopted_out}</code> work inside it.</td></tr>
+                            <tr><td class="actions-col"><code>{each_past}&hellip;{/each_past}</code></td><td>A single repeat box combining Closed and Adopted Out listings together, sorted as one merged list &mdash; use this instead of separate <code>{each_closed}</code>/<code>{each_adopted_out}</code> boxes when you want one &ldquo;Past Listings&rdquo; section. Rows still know their own status, so <code>{if_status_closed}</code>/<code>{if_status_adopted_out}</code> work inside it.</td></tr>
                             <tr><td class="actions-col"><code>{listing_title}</code></td><td>The listing&rsquo;s display name.</td></tr>
                             <tr><td class="actions-col"><code>{listing_url}</code></td><td>Link to the listing. Empty when no URL is saved.</td></tr>
                             <tr><td class="actions-col"><code>{listing_subject}</code></td><td>What the listing is about. For example, the character, show, game, ship, or topic.</td></tr>

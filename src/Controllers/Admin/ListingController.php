@@ -1522,7 +1522,7 @@ final class ListingController extends AdminController
         $name    = $removed['listing']->title;
         $removal = $removed['removal'];
 
-        // Log (fanlisting row is gone but session identity is intact)
+        // Log (listing row is gone but session identity is intact)
         $activityRepo->log(
             (int) $session->get('lstr_admin_id'),
             'listing.delete',
@@ -4666,14 +4666,14 @@ final class ListingController extends AdminController
                 (string) file_get_contents($tplPath),
             );
         } else {
-            $body = "The following fanlistings on {$siteName} haven't been updated in {$days}+ days:\n\n"
+            $body = "The following listings on {$siteName} haven't been updated in {$days}+ days:\n\n"
                   . implode("\n", $lines)
                   . "\n\nLog in to mark them updated: {$adminUrl}";
         }
 
         try {
             $mailer = new Mailer($config);
-            $mailer->send($ownerEmail, '', '[' . $siteName . '] Overdue fanlistings', $body);
+            $mailer->send($ownerEmail, '', '[' . $siteName . '] Overdue listings', $body);
         } catch (\Throwable $e) {
             $session->set('lstr_flash_error', 'Failed to send email: ' . $e->getMessage());
             return Response::redirect($baseUrl . '/admin/settings#panel-notifications');

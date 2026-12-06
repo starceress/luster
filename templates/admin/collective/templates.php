@@ -109,7 +109,7 @@ $srcBadge = static function (string $key) use ($ct): string {
         <option value="latest-owned"<?= $activeGroup === 'latest-owned' ? ' selected' : '' ?>>Latest Owned</option>
         <option value="newsfeed"<?= $activeGroup === 'newsfeed' ? ' selected' : '' ?>>News Feed</option>
         <option value="owned"<?= $activeGroup === 'owned' ? ' selected' : '' ?>>Owned Listings</option>
-        <option value="past-owned"<?= $activeGroup === 'past-owned' ? ' selected' : '' ?>>Past Fanlistings</option>
+        <option value="past-owned"<?= $activeGroup === 'past-owned' ? ' selected' : '' ?>>Past Listings</option>
         <option value="random-joined"<?= $activeGroup === 'random-joined' ? ' selected' : '' ?>>Random Joined</option>
         <option value="random-owned"<?= $activeGroup === 'random-owned' ? ' selected' : '' ?>>Random Owned</option>
         <option value="stats"<?= $activeGroup === 'stats' ? ' selected' : '' ?>>Statistics</option>
@@ -182,10 +182,10 @@ $srcBadge = static function (string $key) use ($ct): string {
           </div>
         </div>
 
-        <!-- ── Past Fanlistings ── -->
+        <!-- ── Past Listings ── -->
         <div class="tpl-group-section" data-tpl-group="past-owned" <?= $_grp('past-owned') ?>>
-          <div class="section-label">Past Fanlistings <?= $srcBadge('past_owned_template') ?></div>
-          <p class="form-hint mb-md">Used by the Past Fanlistings view (Closed + Adopted Out combined). Independent from the Owned Listings template above, so Past can look different from your current/upcoming/pending list.</p>
+          <div class="section-label">Past Listings <?= $srcBadge('past_owned_template') ?></div>
+          <p class="form-hint mb-md">Used by the Past Listings view (Closed + Adopted Out combined). Independent from the Owned Listings template above, so Past can look different from your current/upcoming/pending list.</p>
           <div class="field-group">
             <textarea name="past_owned_template" id="past_owned_template" class="form form-mono" spellcheck="false"><?= View::e($pastOwnedVal) ?></textarea>
           </div>
@@ -287,7 +287,7 @@ $srcBadge = static function (string $key) use ($ct): string {
         <!-- ── Codes ── -->
         <div class="tpl-group-section" data-tpl-group="codes" <?= $_grp('codes') ?>>
           <div class="section-label">Codes <?= $srcBadge('collective_codes_template') ?></div>
-          <p class="form-hint mb-md">Controls how collective-wide fan codes (codes with no fanlisting assigned) are displayed. Use <code>{each_size_group}&hellip;{/each_size_group}</code> to group codes by dimensions, or a single <code>{each_code}&hellip;{/each_code}</code> loop for a flat gallery.</p>
+          <p class="form-hint mb-md">Controls how collective-wide fan codes (codes with no listing assigned) are displayed. Use <code>{each_size_group}&hellip;{/each_size_group}</code> to group codes by dimensions, or a single <code>{each_code}&hellip;{/each_code}</code> loop for a flat gallery.</p>
 
           <div class="field-row field-row--spaced">
             <label class="field-label" for="ct-cs-style">Toggle style</label>
@@ -417,7 +417,7 @@ $srcBadge = static function (string $key) use ($ct): string {
         <!-- ── KIM List ── -->
         <div class="tpl-group-section" data-tpl-group="kim-overview" <?= $_grp('kim-overview') ?>>
           <div class="section-label">KIM List <?= $srcBadge('collective_kim_list_overview_template') ?></div>
-          <p class="form-hint mb-md">Controls the layout of the public KIM list (<code>/kim/list</code>). Use <code>{each_kim_listing}&hellip;{/each_kim_listing}</code> to design each fanlisting row.</p>
+          <p class="form-hint mb-md">Controls the layout of the public KIM list (<code>/kim/list</code>). Use <code>{each_kim_listing}&hellip;{/each_kim_listing}</code> to design each listing row.</p>
           <div class="field-group">
             <textarea name="collective_kim_list_overview_template" id="collective_kim_list_overview_template" class="form form-mono" spellcheck="false"><?= View::e($kimListOverviewVal) ?></textarea>
           </div>
@@ -430,7 +430,7 @@ $srcBadge = static function (string $key) use ($ct): string {
         <!-- ── KIM Subject View ── -->
         <div class="tpl-group-section" data-tpl-group="kim-subject" <?= $_grp('kim-subject') ?>>
           <div class="section-label">KIM Subject View <?= $srcBadge('collective_kim_list_subject_template') ?></div>
-          <p class="form-hint mb-md">Controls the layout of the KIM member list for a single fanlisting (<code>/kim/list/{id}</code>). Use <code>{each_kim_member}&hellip;{/each_kim_member}</code> to design each member row.</p>
+          <p class="form-hint mb-md">Controls the layout of the KIM member list for a single listing (<code>/kim/list/{id}</code>). Use <code>{each_kim_member}&hellip;{/each_kim_member}</code> to design each member row.</p>
           <div class="field-group">
             <textarea name="collective_kim_list_subject_template" id="collective_kim_list_subject_template" class="form form-mono" spellcheck="false"><?= View::e($kimListSubjectVal) ?></textarea>
           </div>
@@ -443,7 +443,7 @@ $srcBadge = static function (string $key) use ($ct): string {
         <!-- ── KIM Grouped View ── -->
         <div class="tpl-group-section" data-tpl-group="kim-grouped" <?= $_grp('kim-grouped') ?>>
           <div class="section-label">KIM Grouped View <?= $srcBadge('collective_kim_list_grouped_template') ?></div>
-          <p class="form-hint mb-md">Controls the KIM list that shows every fanlisting&rsquo;s approved KIM members under its name, as Fanatically&rsquo;s KIM page does (<code>$luster_kim_group_by_subject = true;</code>). Use <code>{each_kim_listing}&hellip;{/each_kim_listing}</code> for each fanlisting, with <code>{each_kim_member}&hellip;{/each_kim_member}</code> inside it. A fanlisting shows up to 50 members, with a &ldquo;See all&rdquo; link past that, and 25 fanlistings a page. If the template leaves out <code>{pagination}</code> or <code>{listing_kim_more_url}</code>, Luster adds its own.</p>
+          <p class="form-hint mb-md">Controls the KIM list that shows every listing&rsquo;s approved KIM members under its name, as Fanatically&rsquo;s KIM page does (<code>$luster_kim_group_by_subject = true;</code>). Use <code>{each_kim_listing}&hellip;{/each_kim_listing}</code> for each listing, with <code>{each_kim_member}&hellip;{/each_kim_member}</code> inside it. A listing shows up to 50 members, with a &ldquo;See all&rdquo; link past that, and 25 listings a page. If the template leaves out <code>{pagination}</code> or <code>{listing_kim_more_url}</code>, Luster adds its own.</p>
           <div class="field-group">
             <textarea name="collective_kim_list_grouped_template" id="collective_kim_list_grouped_template" class="form form-mono" spellcheck="false"><?= View::e($kimListGroupedVal) ?></textarea>
           </div>
@@ -574,9 +574,9 @@ $srcBadge = static function (string $key) use ($ct): string {
             <?= $tok('owned_template', '{each_current}{/each_current}',   '{each_current}...{/each_current}',   'Repeats the HTML inside it once for each current owned listing. Use with upcoming and pending blocks for separate sections.') ?>
             <?= $tok('owned_template', '{each_upcoming}{/each_upcoming}', '{each_upcoming}...{/each_upcoming}', 'Repeats the HTML inside it once for each upcoming owned listing.') ?>
             <?= $tok('owned_template', '{each_pending}{/each_pending}',   '{each_pending}...{/each_pending}',   'Repeats the HTML inside it once for each pending owned listing.') ?>
-            <?= $tok('owned_template', '{listing_title}',      '{listing_title}',      'The fanlisting display name.') ?>
-            <?= $tok('owned_template', '{listing_url}',        '{listing_url}',        'The link to the fanlisting.') ?>
-            <?= $tok('owned_template', '{listing_subject}',    '{listing_subject}',    'What the fanlisting is for.') ?>
+            <?= $tok('owned_template', '{listing_title}',      '{listing_title}',      'The listing display name.') ?>
+            <?= $tok('owned_template', '{listing_url}',        '{listing_url}',        'The link to the listing.') ?>
+            <?= $tok('owned_template', '{listing_subject}',    '{listing_subject}',    'What the listing is for.') ?>
             <?= $tok('owned_template', '{listing_subject_or_title}', '{listing_subject_or_title}', 'The subject, or the title when the listing has no subject.') ?>
             <?= $tok('owned_template', '{listing_status}',     '{listing_status}',     'The listing status: current, upcoming, or pending.') ?>
             <?= $tok('owned_template', '{date_opened}',        '{date_opened}',        'The date this listing opened.') ?>
@@ -628,9 +628,9 @@ $srcBadge = static function (string $key) use ($ct): string {
         </div>
       </details>
 
-      <!-- ── Past Fanlistings ───────────────────────── -->
+      <!-- ── Past Listings ───────────────────────── -->
       <details class="card chevron" data-token-card data-tpl-group="past-owned" <?= $_grp('past-owned') ?>>
-        <summary class="chevron-head">Past Fanlistings Tokens</summary>
+        <summary class="chevron-head">Past Listings Tokens</summary>
         <div class="chevron-body">
           <p class="form-hint mb-md" data-token-search-help>Use {each_past} for a single combined Closed + Adopted Out list (the default). Switch to {each_closed} and {each_adopted_out} for separate sections instead.</p>
           <table class="et-token-table et-token-table--compact"><tbody>
@@ -638,9 +638,9 @@ $srcBadge = static function (string $key) use ($ct): string {
             <?= $tok('past_owned_template', '{each_past}{/each_past}',         '{each_past}...{/each_past}',         'Repeats the HTML inside it once for each Closed + Adopted Out listing, combined in one list. Rows still carry their own real status, so {if_status_closed}/{if_status_adopted_out} work inside it.') ?>
             <?= $tok('past_owned_template', '{each_closed}{/each_closed}',     '{each_closed}...{/each_closed}',     'Repeats the HTML inside it once for each Closed listing. Use with {each_adopted_out} for separate sections instead of one combined {each_past} list.') ?>
             <?= $tok('past_owned_template', '{each_adopted_out}{/each_adopted_out}', '{each_adopted_out}...{/each_adopted_out}', 'Repeats the HTML inside it once for each Adopted Out listing.') ?>
-            <?= $tok('past_owned_template', '{listing_title}',      '{listing_title}',      'The fanlisting display name.') ?>
-            <?= $tok('past_owned_template', '{listing_url}',        '{listing_url}',        'The link to the fanlisting. May be blank for archived listings.') ?>
-            <?= $tok('past_owned_template', '{listing_subject}',    '{listing_subject}',    'What the fanlisting is for.') ?>
+            <?= $tok('past_owned_template', '{listing_title}',      '{listing_title}',      'The listing display name.') ?>
+            <?= $tok('past_owned_template', '{listing_url}',        '{listing_url}',        'The link to the listing. May be blank for archived listings.') ?>
+            <?= $tok('past_owned_template', '{listing_subject}',    '{listing_subject}',    'What the listing is for.') ?>
             <?= $tok('past_owned_template', '{listing_subject_or_title}', '{listing_subject_or_title}', 'The subject, or the title when the listing has no subject.') ?>
             <?= $tok('past_owned_template', '{listing_status}',     '{listing_status}',     'The listing status: closed or adopted_out.') ?>
             <?= $tok('past_owned_template', '{date_opened}',        '{date_opened}',        'The date this listing opened.') ?>
@@ -697,9 +697,9 @@ $srcBadge = static function (string $key) use ($ct): string {
           <table class="et-token-table et-token-table--compact"><tbody>
             <?= $tok('latest_listing_template', '{site_name}',                      '{site_name}',                      'The collective/site name.') ?>
             <?= $tok('latest_listing_template', '{each_listing}{/each_listing}',   '{each_listing}...{/each_listing}',   'Wrap your row design inside this. Required for token replacement.') ?>
-            <?= $tok('latest_listing_template', '{listing_title}',      '{listing_title}',      'The fanlisting display name.') ?>
-            <?= $tok('latest_listing_template', '{listing_url}',        '{listing_url}',        'The link to the fanlisting.') ?>
-            <?= $tok('latest_listing_template', '{listing_subject}',    '{listing_subject}',    'What the fanlisting is for.') ?>
+            <?= $tok('latest_listing_template', '{listing_title}',      '{listing_title}',      'The listing display name.') ?>
+            <?= $tok('latest_listing_template', '{listing_url}',        '{listing_url}',        'The link to the listing.') ?>
+            <?= $tok('latest_listing_template', '{listing_subject}',    '{listing_subject}',    'What the listing is for.') ?>
             <?= $tok('latest_listing_template', '{listing_subject_or_title}', '{listing_subject_or_title}', 'The subject, or the title when the listing has no subject.') ?>
             <?= $tok('latest_listing_template', '{listing_status}',     '{listing_status}',     'The listing status: current, upcoming, or pending.') ?>
             <?= $tok('latest_listing_template', '{date_opened}',        '{date_opened}',        'The date this listing opened.') ?>
@@ -740,9 +740,9 @@ $srcBadge = static function (string $key) use ($ct): string {
           <table class="et-token-table et-token-table--compact"><tbody>
             <?= $tok('random_listing_template', '{site_name}',                      '{site_name}',                      'The collective/site name.') ?>
             <?= $tok('random_listing_template', '{each_listing}{/each_listing}',   '{each_listing}...{/each_listing}',   'Wrap your row design inside this. Required for token replacement.') ?>
-            <?= $tok('random_listing_template', '{listing_title}',      '{listing_title}',      'The fanlisting display name.') ?>
-            <?= $tok('random_listing_template', '{listing_url}',        '{listing_url}',        'The link to the fanlisting.') ?>
-            <?= $tok('random_listing_template', '{listing_subject}',    '{listing_subject}',    'What the fanlisting is for.') ?>
+            <?= $tok('random_listing_template', '{listing_title}',      '{listing_title}',      'The listing display name.') ?>
+            <?= $tok('random_listing_template', '{listing_url}',        '{listing_url}',        'The link to the listing.') ?>
+            <?= $tok('random_listing_template', '{listing_subject}',    '{listing_subject}',    'What the listing is for.') ?>
             <?= $tok('random_listing_template', '{listing_subject_or_title}', '{listing_subject_or_title}', 'The subject, or the title when the listing has no subject.') ?>
             <?= $tok('random_listing_template', '{listing_status}',     '{listing_status}',     'The listing status: current, upcoming, or pending.') ?>
             <?= $tok('random_listing_template', '{date_opened}',        '{date_opened}',        'The date this listing opened.') ?>
@@ -799,8 +799,8 @@ $srcBadge = static function (string $key) use ($ct): string {
             <?= $tok('joined_template', '{site_name}',                                  '{site_name}',                                  'The collective/site name.') ?>
             <?= $tok('joined_template', '{each_joined}{/each_joined}',                 '{each_joined}...{/each_joined}',                 'Repeats the HTML inside it once for each joined listing. Use this for a simple list.') ?>
             <?= $tok('joined_template', '{each_current_joined}{/each_current_joined}', '{each_current_joined}...{/each_current_joined}', 'Repeats the HTML inside it once for each joined listing, in category order.') ?>
-            <?= $tok('joined_template', '{listing_subject}',    '{listing_subject}',    'What this fanlisting is about (e.g. Archeology, Marilyn Monroe).') ?>
-            <?= $tok('joined_template', '{listing_url}',        '{listing_url}',        'The link to the joined fanlisting.') ?>
+            <?= $tok('joined_template', '{listing_subject}',    '{listing_subject}',    'What this listing is about (e.g. Archeology, Marilyn Monroe).') ?>
+            <?= $tok('joined_template', '{listing_url}',        '{listing_url}',        'The link to the joined listing.') ?>
             <?= $tok('joined_template', '{listing_category}',   '{listing_category}',   'The category saved for this joined listing.') ?>
             <?= $tok('joined_template', '{listing_image_url}',  '{listing_image_url}',  'The image URL. Empty when there is no image.') ?>
             <?= $tok('joined_template', '{listing_status}',     '{listing_status}',     'The joined listing status.') ?>
@@ -823,8 +823,8 @@ $srcBadge = static function (string $key) use ($ct): string {
           <table class="et-token-table et-token-table--compact"><tbody>
             <?= $tok('latest_joined_listing_template', '{site_name}',                  '{site_name}',                  'The collective/site name.') ?>
             <?= $tok('latest_joined_listing_template', '{each_joined}{/each_joined}', '{each_joined}...{/each_joined}', 'Wrap your row design inside this. Required for token replacement.') ?>
-            <?= $tok('latest_joined_listing_template', '{listing_subject}',    '{listing_subject}',    'What this fanlisting is about (e.g. Archeology, Marilyn Monroe).') ?>
-            <?= $tok('latest_joined_listing_template', '{listing_url}',        '{listing_url}',        'The link to the joined fanlisting.') ?>
+            <?= $tok('latest_joined_listing_template', '{listing_subject}',    '{listing_subject}',    'What this listing is about (e.g. Archeology, Marilyn Monroe).') ?>
+            <?= $tok('latest_joined_listing_template', '{listing_url}',        '{listing_url}',        'The link to the joined listing.') ?>
             <?= $tok('latest_joined_listing_template', '{listing_category}',   '{listing_category}',   'The category saved for this joined listing.') ?>
             <?= $tok('latest_joined_listing_template', '{listing_image_url}',  '{listing_image_url}',  'The image URL. Empty when there is no image.') ?>
             <?= $tok('latest_joined_listing_template', '{listing_status}',     '{listing_status}',     'The joined listing status.') ?>
@@ -843,8 +843,8 @@ $srcBadge = static function (string $key) use ($ct): string {
           <table class="et-token-table et-token-table--compact"><tbody>
             <?= $tok('random_joined_listing_template', '{site_name}',                  '{site_name}',                  'The collective/site name.') ?>
             <?= $tok('random_joined_listing_template', '{each_joined}{/each_joined}', '{each_joined}...{/each_joined}', 'Wrap your row design inside this. Required for token replacement.') ?>
-            <?= $tok('random_joined_listing_template', '{listing_subject}',    '{listing_subject}',    'What this fanlisting is about (e.g. Archeology, Marilyn Monroe).') ?>
-            <?= $tok('random_joined_listing_template', '{listing_url}',        '{listing_url}',        'The link to the joined fanlisting.') ?>
+            <?= $tok('random_joined_listing_template', '{listing_subject}',    '{listing_subject}',    'What this listing is about (e.g. Archeology, Marilyn Monroe).') ?>
+            <?= $tok('random_joined_listing_template', '{listing_url}',        '{listing_url}',        'The link to the joined listing.') ?>
             <?= $tok('random_joined_listing_template', '{listing_category}',   '{listing_category}',   'The category saved for this joined listing.') ?>
             <?= $tok('random_joined_listing_template', '{listing_image_url}',  '{listing_image_url}',  'The image URL. Empty when there is no image.') ?>
             <?= $tok('random_joined_listing_template', '{listing_status}',     '{listing_status}',     'The joined listing status.') ?>
@@ -906,7 +906,7 @@ $srcBadge = static function (string $key) use ($ct): string {
       <details class="card chevron" data-token-card data-tpl-group="codes" <?= $_grp('codes') ?>>
         <summary class="chevron-head">Codes  Tokens</summary>
         <div class="chevron-body">
-          <p class="form-hint mb-md" data-token-search-help>Use {each_size_group}...{/each_size_group} (with an inner {each_code}...{/each_code}) to group codes by dimensions, or a single {each_code}...{/each_code} loop for a flat gallery. Renders codes with no fanlisting assigned.</p>
+          <p class="form-hint mb-md" data-token-search-help>Use {each_size_group}...{/each_size_group} (with an inner {each_code}...{/each_code}) to group codes by dimensions, or a single {each_code}...{/each_code} loop for a flat gallery. Renders codes with no listing assigned.</p>
           <table class="et-token-table et-token-table--compact"><tbody>
             <?= $tok('collective_codes_template', '{site_name}',                          '{site_name}',                          'The collective/site name.') ?>
             <?= $tok('collective_codes_template', '{site_name}', '{site_name}', 'Your website&rsquo;s name (Website Name in Settings). <code>{listing_title}</code> and <code>{listing_subject_or_title}</code> show the same here, and <code>{listing_url}</code> is empty, since this page isn&rsquo;t one listing&rsquo;s.') ?>
@@ -1077,17 +1077,17 @@ $srcBadge = static function (string $key) use ($ct): string {
       <details class="card chevron" data-token-card data-tpl-group="kim-overview" <?= $_grp('kim-overview') ?>>
         <summary class="chevron-head">KIM List Tokens</summary>
         <div class="chevron-body">
-          <p class="form-hint mb-md" data-token-search-help>Shown on the public KIM list overview. Wrap each fanlisting row in {each_kim_listing}...{/each_kim_listing}.</p>
+          <p class="form-hint mb-md" data-token-search-help>Shown on the public KIM list overview. Wrap each listing row in {each_kim_listing}...{/each_kim_listing}.</p>
           <table class="et-token-table et-token-table--compact"><tbody>
             <?= $tok('collective_kim_list_overview_template', '{site_name}',                              '{site_name}',                              'The collective/site name.') ?>
-            <?= $tok('collective_kim_list_overview_template', '{each_kim_listing}{/each_kim_listing}', '{each_kim_listing}...{/each_kim_listing}', 'Repeats the HTML inside it once for each fanlisting that has KIM sign-ups.') ?>
-            <?= $tok('collective_kim_list_overview_template', '{listing_title}',     '{listing_title}',     'Fanlisting display name. Use inside {each_kim_listing}.') ?>
-            <?= $tok('collective_kim_list_overview_template', '{listing_subject}',   '{listing_subject}',   'What the fanlisting is about. Use inside {each_kim_listing}.') ?>
-            <?= $tok('collective_kim_list_overview_template', '{listing_url}',       '{listing_url}',       'Link to the fanlisting. Use inside {each_kim_listing}.') ?>
-            <?= $tok('collective_kim_list_overview_template', '{listing_kim_url}',   '{listing_kim_url}',   'Link to the KIM member list for this fanlisting. Use inside {each_kim_listing}.') ?>
-            <?= $tok('collective_kim_list_overview_template', '{listing_kim_count}', '{listing_kim_count}', 'How many approved KIM members this fanlisting has. Use inside {each_kim_listing}.') ?>
-            <?= $tok('collective_kim_list_overview_template', '{if_has_listings}{/if_has_listings}', '{if_has_listings}...{/if_has_listings}', 'Shows only when there is at least one fanlisting with KIM sign-ups.') ?>
-            <?= $tok('collective_kim_list_overview_template', '{if_no_listings}{/if_no_listings}',   '{if_no_listings}...{/if_no_listings}',   'Shows only when no fanlistings have KIM sign-ups yet.') ?>
+            <?= $tok('collective_kim_list_overview_template', '{each_kim_listing}{/each_kim_listing}', '{each_kim_listing}...{/each_kim_listing}', 'Repeats the HTML inside it once for each listing that has KIM sign-ups.') ?>
+            <?= $tok('collective_kim_list_overview_template', '{listing_title}',     '{listing_title}',     'Listing display name. Use inside {each_kim_listing}.') ?>
+            <?= $tok('collective_kim_list_overview_template', '{listing_subject}',   '{listing_subject}',   'What the listing is about. Use inside {each_kim_listing}.') ?>
+            <?= $tok('collective_kim_list_overview_template', '{listing_url}',       '{listing_url}',       'Link to the listing. Use inside {each_kim_listing}.') ?>
+            <?= $tok('collective_kim_list_overview_template', '{listing_kim_url}',   '{listing_kim_url}',   'Link to the KIM member list for this listing. Use inside {each_kim_listing}.') ?>
+            <?= $tok('collective_kim_list_overview_template', '{listing_kim_count}', '{listing_kim_count}', 'How many approved KIM members this listing has. Use inside {each_kim_listing}.') ?>
+            <?= $tok('collective_kim_list_overview_template', '{if_has_listings}{/if_has_listings}', '{if_has_listings}...{/if_has_listings}', 'Shows only when there is at least one listing with KIM sign-ups.') ?>
+            <?= $tok('collective_kim_list_overview_template', '{if_no_listings}{/if_no_listings}',   '{if_no_listings}...{/if_no_listings}',   'Shows only when no listings have KIM sign-ups yet.') ?>
           </tbody></table>
         </div>
       </details>
@@ -1096,23 +1096,23 @@ $srcBadge = static function (string $key) use ($ct): string {
       <details class="card chevron" data-token-card data-tpl-group="kim-subject" <?= $_grp('kim-subject') ?>>
         <summary class="chevron-head">KIM Subject View Tokens</summary>
         <div class="chevron-body">
-          <p class="form-hint mb-md" data-token-search-help>Shown when a visitor views KIM members for a single fanlisting. Wrap each member in {each_kim_member}...{/each_kim_member}.</p>
+          <p class="form-hint mb-md" data-token-search-help>Shown when a visitor views KIM members for a single listing. Wrap each member in {each_kim_member}...{/each_kim_member}.</p>
           <table class="et-token-table et-token-table--compact"><tbody>
             <?= $tok('collective_kim_list_subject_template', '{site_name}',                    '{site_name}',                    'The collective/site name.') ?>
-            <?= $tok('collective_kim_list_subject_template', '{listing_title}',                '{listing_title}',                'Fanlisting display name.') ?>
-            <?= $tok('collective_kim_list_subject_template', '{listing_subject}',              '{listing_subject}',              'The fanlisting subject (what it is about).') ?>
+            <?= $tok('collective_kim_list_subject_template', '{listing_title}',                '{listing_title}',                'Listing display name.') ?>
+            <?= $tok('collective_kim_list_subject_template', '{listing_subject}',              '{listing_subject}',              'The listing subject (what it is about).') ?>
             <?= $tok('collective_kim_list_subject_template', '{listing_subject_or_title}',     '{listing_subject_or_title}',     'The subject, or the title when there is no subject.') ?>
-            <?= $tok('collective_kim_list_subject_template', '{if_listing_subject}{/if_listing_subject}', '{if_listing_subject}...{/if_listing_subject}', 'Shows only when the fanlisting has a subject.') ?>
-            <?= $tok('collective_kim_list_subject_template', '{if_listing_title}{/if_listing_title}',     '{if_listing_title}...{/if_listing_title}',     'Shows only when the fanlisting has a title.') ?>
-            <?= $tok('collective_kim_list_subject_template', '{listing_url}',                  '{listing_url}',                  'Link to the fanlisting.') ?>
+            <?= $tok('collective_kim_list_subject_template', '{if_listing_subject}{/if_listing_subject}', '{if_listing_subject}...{/if_listing_subject}', 'Shows only when the listing has a subject.') ?>
+            <?= $tok('collective_kim_list_subject_template', '{if_listing_title}{/if_listing_title}',     '{if_listing_title}...{/if_listing_title}',     'Shows only when the listing has a title.') ?>
+            <?= $tok('collective_kim_list_subject_template', '{listing_url}',                  '{listing_url}',                  'Link to the listing.') ?>
             <?= $tok('collective_kim_list_subject_template', '{each_kim_member}{/each_kim_member}', '{each_kim_member}...{/each_kim_member}', 'Repeats the HTML inside it once for each approved KIM member.') ?>
             <?= $tok('collective_kim_list_subject_template', '{member_name}',                 '{member_name}',                 'The KIM member\'s name. Use inside {each_kim_member}.') ?>
             <?= $tok('collective_kim_list_subject_template', '{member_url}',                  '{member_url}',                  'The KIM member\'s website URL. Empty when not set. Use inside {each_kim_member}.') ?>
             <?= $tok('collective_kim_list_subject_template', '{kim_overview_url}',             '{kim_overview_url}',             'Link back to the KIM List page.') ?>
             <?= $tok('collective_kim_list_subject_template', '{kim_signup_url}',               '{kim_signup_url}',               'Link to the KIM sign-up form.') ?>
             <?= $tok('collective_kim_list_subject_template', '{pagination}',                   '{pagination}',                   'Pagination links (embed mode only). Empty on the direct route.') ?>
-            <?= $tok('collective_kim_list_subject_template', '{if_has_kim_members}{/if_has_kim_members}', '{if_has_kim_members}...{/if_has_kim_members}', 'Shows only when this fanlisting has at least one approved KIM member.') ?>
-            <?= $tok('collective_kim_list_subject_template', '{if_no_kim_members}{/if_no_kim_members}',   '{if_no_kim_members}...{/if_no_kim_members}',   'Shows only when this fanlisting has no approved KIM members yet.') ?>
+            <?= $tok('collective_kim_list_subject_template', '{if_has_kim_members}{/if_has_kim_members}', '{if_has_kim_members}...{/if_has_kim_members}', 'Shows only when this listing has at least one approved KIM member.') ?>
+            <?= $tok('collective_kim_list_subject_template', '{if_no_kim_members}{/if_no_kim_members}',   '{if_no_kim_members}...{/if_no_kim_members}',   'Shows only when this listing has no approved KIM members yet.') ?>
             <?= $tok('collective_kim_list_subject_template', '{if_member_url}{/if_member_url}',           '{if_member_url}...{/if_member_url}',           'Inside {each_kim_member}, shows only when the member has a website URL.') ?>
             <?= $tok('collective_kim_list_subject_template', '{if_no_member_url}{/if_no_member_url}',     '{if_no_member_url}...{/if_no_member_url}',     'Inside {each_kim_member}, shows only when the member has no website URL.') ?>
             <?= $tok('collective_kim_list_subject_template', '{if_kim_overview_url}{/if_kim_overview_url}', '{if_kim_overview_url}...{/if_kim_overview_url}', 'Shows only when a KIM overview URL is available.') ?>
@@ -1125,27 +1125,27 @@ $srcBadge = static function (string $key) use ($ct): string {
       <details class="card chevron" data-token-card data-tpl-group="kim-grouped" <?= $_grp('kim-grouped') ?>>
         <summary class="chevron-head">KIM Grouped View Tokens</summary>
         <div class="chevron-body">
-          <p class="form-hint mb-md" data-token-search-help>Shown when the KIM list puts every fanlisting&rsquo;s members under its name. Wrap each fanlisting in {each_kim_listing}...{/each_kim_listing}, with {each_kim_member}...{/each_kim_member} inside it.</p>
+          <p class="form-hint mb-md" data-token-search-help>Shown when the KIM list puts every listing&rsquo;s members under its name. Wrap each listing in {each_kim_listing}...{/each_kim_listing}, with {each_kim_member}...{/each_kim_member} inside it.</p>
           <table class="et-token-table et-token-table--compact"><tbody>
             <?= $tok('collective_kim_list_grouped_template', '{site_name}',                         '{site_name}',                         'The collective/site name.') ?>
-            <?= $tok('collective_kim_list_grouped_template', '{each_kim_listing}{/each_kim_listing}', '{each_kim_listing}...{/each_kim_listing}', 'Repeats the HTML inside it once for each fanlisting with approved KIM members on this page.') ?>
-            <?= $tok('collective_kim_list_grouped_template', '{listing_title}',                     '{listing_title}',                     'Fanlisting display name. Use inside {each_kim_listing}.') ?>
-            <?= $tok('collective_kim_list_grouped_template', '{listing_subject}',                   '{listing_subject}',                   'What the fanlisting is about. Use inside {each_kim_listing}.') ?>
+            <?= $tok('collective_kim_list_grouped_template', '{each_kim_listing}{/each_kim_listing}', '{each_kim_listing}...{/each_kim_listing}', 'Repeats the HTML inside it once for each listing with approved KIM members on this page.') ?>
+            <?= $tok('collective_kim_list_grouped_template', '{listing_title}',                     '{listing_title}',                     'Listing display name. Use inside {each_kim_listing}.') ?>
+            <?= $tok('collective_kim_list_grouped_template', '{listing_subject}',                   '{listing_subject}',                   'What the listing is about. Use inside {each_kim_listing}.') ?>
             <?= $tok('collective_kim_list_grouped_template', '{listing_subject_or_title}',          '{listing_subject_or_title}',          'The subject, or the title when there is no subject. Use inside {each_kim_listing}.') ?>
-            <?= $tok('collective_kim_list_grouped_template', '{listing_url}',                       '{listing_url}',                       'Link to the fanlisting. Use inside {each_kim_listing}.') ?>
-            <?= $tok('collective_kim_list_grouped_template', '{listing_kim_count}',                 '{listing_kim_count}',                 'How many approved KIM members this fanlisting has, all of them. Use inside {each_kim_listing}.') ?>
-            <?= $tok('collective_kim_list_grouped_template', '{listing_kim_more_url}',              '{listing_kim_more_url}',              'Link to this fanlisting\'s own KIM list, for the members past the first 50. Use inside {each_kim_listing}.') ?>
-            <?= $tok('collective_kim_list_grouped_template', '{if_listing_kim_more}{/if_listing_kim_more}', '{if_listing_kim_more}...{/if_listing_kim_more}', 'Inside {each_kim_listing}, shows only when this fanlisting has more members than the list shows.') ?>
-            <?= $tok('collective_kim_list_grouped_template', '{if_listing_subject}{/if_listing_subject}',   '{if_listing_subject}...{/if_listing_subject}',   'Inside {each_kim_listing}, shows only when the fanlisting has a subject.') ?>
-            <?= $tok('collective_kim_list_grouped_template', '{if_listing_title}{/if_listing_title}',       '{if_listing_title}...{/if_listing_title}',       'Inside {each_kim_listing}, shows only when the fanlisting has a title.') ?>
-            <?= $tok('collective_kim_list_grouped_template', '{each_kim_member}{/each_kim_member}',  '{each_kim_member}...{/each_kim_member}', 'Inside {each_kim_listing}, repeats the HTML inside it once for each of the fanlisting\'s members shown.') ?>
+            <?= $tok('collective_kim_list_grouped_template', '{listing_url}',                       '{listing_url}',                       'Link to the listing. Use inside {each_kim_listing}.') ?>
+            <?= $tok('collective_kim_list_grouped_template', '{listing_kim_count}',                 '{listing_kim_count}',                 'How many approved KIM members this listing has, all of them. Use inside {each_kim_listing}.') ?>
+            <?= $tok('collective_kim_list_grouped_template', '{listing_kim_more_url}',              '{listing_kim_more_url}',              'Link to this listing\'s own KIM list, for the members past the first 50. Use inside {each_kim_listing}.') ?>
+            <?= $tok('collective_kim_list_grouped_template', '{if_listing_kim_more}{/if_listing_kim_more}', '{if_listing_kim_more}...{/if_listing_kim_more}', 'Inside {each_kim_listing}, shows only when this listing has more members than the list shows.') ?>
+            <?= $tok('collective_kim_list_grouped_template', '{if_listing_subject}{/if_listing_subject}',   '{if_listing_subject}...{/if_listing_subject}',   'Inside {each_kim_listing}, shows only when the listing has a subject.') ?>
+            <?= $tok('collective_kim_list_grouped_template', '{if_listing_title}{/if_listing_title}',       '{if_listing_title}...{/if_listing_title}',       'Inside {each_kim_listing}, shows only when the listing has a title.') ?>
+            <?= $tok('collective_kim_list_grouped_template', '{each_kim_member}{/each_kim_member}',  '{each_kim_member}...{/each_kim_member}', 'Inside {each_kim_listing}, repeats the HTML inside it once for each of the listing\'s members shown.') ?>
             <?= $tok('collective_kim_list_grouped_template', '{member_name}',                       '{member_name}',                       'The KIM member\'s name. Use inside {each_kim_member}.') ?>
             <?= $tok('collective_kim_list_grouped_template', '{member_url}',                        '{member_url}',                        'The KIM member\'s website URL. Empty when not set. Use inside {each_kim_member}.') ?>
             <?= $tok('collective_kim_list_grouped_template', '{if_member_url}{/if_member_url}',     '{if_member_url}...{/if_member_url}',     'Inside {each_kim_member}, shows only when the member has a website URL.') ?>
             <?= $tok('collective_kim_list_grouped_template', '{if_no_member_url}{/if_no_member_url}', '{if_no_member_url}...{/if_no_member_url}', 'Inside {each_kim_member}, shows only when the member has no website URL.') ?>
-            <?= $tok('collective_kim_list_grouped_template', '{pagination}',                        '{pagination}',                        'Links to the other pages of fanlistings.') ?>
-            <?= $tok('collective_kim_list_grouped_template', '{if_has_kim_members}{/if_has_kim_members}', '{if_has_kim_members}...{/if_has_kim_members}', 'Shows only when at least one fanlisting has approved KIM members.') ?>
-            <?= $tok('collective_kim_list_grouped_template', '{if_no_kim_members}{/if_no_kim_members}',   '{if_no_kim_members}...{/if_no_kim_members}',   'Shows only when no fanlisting has approved KIM members yet.') ?>
+            <?= $tok('collective_kim_list_grouped_template', '{pagination}',                        '{pagination}',                        'Links to the other pages of listings.') ?>
+            <?= $tok('collective_kim_list_grouped_template', '{if_has_kim_members}{/if_has_kim_members}', '{if_has_kim_members}...{/if_has_kim_members}', 'Shows only when at least one listing has approved KIM members.') ?>
+            <?= $tok('collective_kim_list_grouped_template', '{if_no_kim_members}{/if_no_kim_members}',   '{if_no_kim_members}...{/if_no_kim_members}',   'Shows only when no listing has approved KIM members yet.') ?>
           </tbody></table>
         </div>
       </details>
@@ -1163,8 +1163,8 @@ $srcBadge = static function (string $key) use ($ct): string {
             <?= $tok('kim_signup_form_template', '{field_url_input}',             '{field_url_input}',             'Just the URL input element.') ?>
             <?= $tok('kim_signup_form_template', '{field_email}',                 '{field_email}',                 'Full label + input block for the email field.') ?>
             <?= $tok('kim_signup_form_template', '{field_email_input}',           '{field_email_input}',           'Just the email input element.') ?>
-            <?= $tok('kim_signup_form_template', '{field_fanlisting_id}',         '{field_fanlisting_id}',         'Full label + select block for the fanlisting selector.') ?>
-            <?= $tok('kim_signup_form_template', '{field_fanlisting_id_input}',   '{field_fanlisting_id_input}',   'Just the fanlisting select element.') ?>
+            <?= $tok('kim_signup_form_template', '{field_fanlisting_id}',         '{field_fanlisting_id}',         'Full label + select block for the listing selector.') ?>
+            <?= $tok('kim_signup_form_template', '{field_fanlisting_id_input}',   '{field_fanlisting_id_input}',   'Just the listing select element.') ?>
             <?= $tok('kim_signup_form_template', '{field_password}',              '{field_password}',              'Full label + input block for the password field.') ?>
             <?= $tok('kim_signup_form_template', '{field_password_input}',        '{field_password_input}',        'Just the password input element.') ?>
             <?= $tok('kim_signup_form_template', '{field_password_confirm}',      '{field_password_confirm}',      'Full label + input block for the confirm password field.') ?>

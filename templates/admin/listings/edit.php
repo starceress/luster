@@ -421,7 +421,7 @@ $dataExisting = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON_H
         <div class="field-row">
           <label class="field-label">Credited Owners</label>
           <div>
-            <p class="form-hint">Credit anyone who owned this fanlisting before you. Shown via the <code>{previous_owners}</code> token on the Stats template.</p>
+            <p class="form-hint">Credit anyone who owned this listing before you. Shown via the <code>{previous_owners}</code> token on the Stats template.</p>
             <?php if (!empty($fe['previous_owners'])): ?><p class="field-error"><?= View::e($fe['previous_owners'][0]) ?></p><?php endif; ?>
             <?php if (($previous_owners ?? []) !== [] && empty($stats_template_has_previous_owners_token)): ?>
               <p class="form-hint text-warn">Saved, but not currently shown until a previous-owner token is added to the Stats template.</p>
@@ -541,7 +541,7 @@ $dataExisting = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON_H
                 <option value="tafl" <?= $ab === 'tafl' ? 'selected' : '' ?>>Approved by TAFL</option>
               </select>
             </div>
-            <p class="form-hint">Mark whether this fanlisting is officially approved by The Fanlistings Network (TFL) or The Anime Fanlistings Network (TAFL).</p>
+            <p class="form-hint">Mark whether this listing is officially approved by The Fanlistings Network (TFL) or The Anime Fanlistings Network (TAFL).</p>
           </div>
         </div>
 
@@ -563,7 +563,7 @@ $dataExisting = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON_H
                       title="Force a fresh fetch instead of reusing cached results for up to 24 hours">Clear cache</button>
             </div>
             <p class="form-hint" id="fl-tfl-lookup-hint">
-              The specific TFL or TAFL page where this fanlisting is listed. Used for the <code>{tfl_url}</code> / <code>{tafl_url}</code> stats token. Click &ldquo;Look up&rdquo; to search the network by this listing&rsquo;s subject, then save to confirm. If results seem out of date, click &ldquo;Clear cache&rdquo; to force a fresh fetch.
+              The TFL or TAFL page where your listing appears. Used for the <code>{tfl_url}</code> / <code>{tafl_url}</code> stats token. Click &ldquo;Look up&rdquo; to search the network by this listing&rsquo;s subject, then save to confirm. If results seem out of date, click &ldquo;Clear cache&rdquo; to force a fresh fetch.
             </p>
             <div id="fl-tfl-lookup-result" style="display:none;margin-top:.5rem"></div>
           </div>
@@ -1409,7 +1409,7 @@ $_tplCsrf = View::e($csrf_token ?? '');
           <p class="form-hint form-hint--spaced" data-token-search-help>Arrange and label every field of the contact form. Each field token has a "_input" version that prints just the bare input (no label/wrapper) for custom layouts.</p>
           <table class="et-token-table et-token-table--compact"><tbody>
             <?= $ltok('contact_form_template', '{listing_title}',         '{listing_title}',         'The listing\'s display name.') ?>
-            <?= $ltok('contact_form_template', '{listing_subject}',       '{listing_subject}',       'What this fanlisting is about (e.g. "Archeology", "Marilyn Monroe").') ?>
+            <?= $ltok('contact_form_template', '{listing_subject}',       '{listing_subject}',       'What this listing is about (e.g. "Archeology", "Marilyn Monroe").') ?>
             <?= $ltok('contact_form_template', '{listing_url}',           '{listing_url}',           'The link to the listing.') ?>
             <?= $ltok('contact_form_template', '{field_name}',            '{field_name}',            'The Name field, with label and wrapper.') ?>
             <?= $ltok('contact_form_template', '{field_name_input}',      '{field_name_input}',      'Just the Name input, no label or wrapper.') ?>
@@ -1599,7 +1599,7 @@ $_tplCsrf = View::e($csrf_token ?? '');
                 <span class="toggle-label">No</span>
               </label>
             </div>
-            <p class="form-hint">Be mindful of TFL and TAFL rules, as additional required fields are usually not permitted for fanlistings.</p>
+            <p class="form-hint">Be mindful of TFL and TAFL rules, which usually don&rsquo;t allow extra required fields.</p>
           </div>
         </div>
       </div>

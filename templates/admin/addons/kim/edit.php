@@ -67,7 +67,7 @@ $b = rtrim(View::e($base_url), '/');
       </div>
 
       <div class="field-row">
-        <label class="field-label" for="kim-fanlisting">Fanlisting <span class="req">*</span></label>
+        <label class="field-label" for="kim-fanlisting">Listing <span class="req">*</span></label>
         <div>
           <div class="select-wrap">
             <select id="kim-fanlisting" name="fanlisting_id"  required>

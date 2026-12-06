@@ -96,8 +96,8 @@ $typeHints = [
     EmailTemplateRepo::TYPE_KIM_APPROVED       => 'Sent to the KIM member after you approve their sign-up.',
     EmailTemplateRepo::TYPE_KIM_UPDATE         => 'Sent to the KIM member after their entry details are updated.',
     EmailTemplateRepo::TYPE_KIM_RESET          => 'Sent when a KIM member requests a password reset. Keep {reset_url} in this email.',
-    EmailTemplateRepo::TYPE_COLLECTIVE_UPDATE  => 'Sent when a fan requests a secure link to update their info across every {site_name} fanlisting they belong to. Keep {verify_url} in this email.',
-    EmailTemplateRepo::TYPE_COLLECTIVE_UPDATE_CONFIRM => 'Sent after a fan successfully applies changes across one or more fanlistings via the collective update form. Keep {membership_list} in this email.',
+    EmailTemplateRepo::TYPE_COLLECTIVE_UPDATE  => 'Sent when a fan requests a secure link to update their info across every {site_name} listing they belong to. Keep {verify_url} in this email.',
+    EmailTemplateRepo::TYPE_COLLECTIVE_UPDATE_CONFIRM => 'Sent after a fan successfully applies changes across one or more listings via the collective update form. Keep {membership_list} in this email.',
 ];
 
 $allTokenDesc = [
@@ -135,7 +135,7 @@ $allTokenDesc = [
     '{kim_password}'       => "Not recommended. Puts the KIM member's password in the email, where it stays. Only filled in on the sign-up email",
     '{kim_update_url}'     => "Link to the KIM update form",
     '{verify_url}'         => "The secure, single-use link the fan clicks to update their info",
-    '{membership_list}'    => "Bullet list of the fanlistings this email is registered for, one per line as \"- Title (Subject)\"",
+    '{membership_list}'    => "Bullet list of the listings this email is registered for, one per line as \"- Title (Subject)\"",
 ];
 
 $commonTokens = ['{fan_name}', '{fan_email}', '{fan_url}', '{fan_country}', '{listing_title}', '{listing_subject}', '{listing_subject_or_title}', '{listing_type}', '{listing_url}', '{listing_email}', '{join_url}', '{update_url}', '{site_name}', '{site_url}', '{owner_name}', '{owner_email}'];
@@ -192,7 +192,7 @@ $typeExtraHints = [
     EmailTemplateRepo::TYPE_COLLECTIVE_UPDATE => 'This email needs {verify_url}. Without it, the fan will not have a link to click to update their memberships. There is no per-fan name token since one email address can match several memberships at once.',
     EmailTemplateRepo::TYPE_NOTIFY_KIM_UPDATE => "{kim_name}, {kim_email} and {kim_url} are the details on the entries in this email. If they differ between entries, each one is shown, separated by commas.",
     EmailTemplateRepo::TYPE_NOTIFY_COLL_UPDATE => "{fan_name} is the name this fan uses on the listings in this email. If they use more than one, each one is shown, separated by commas.",
-    EmailTemplateRepo::TYPE_COLLECTIVE_UPDATE_CONFIRM => 'Uses {membership_list} to show which fanlistings were actually changed. There is no per-fan name token since one email address can match several memberships at once.',
+    EmailTemplateRepo::TYPE_COLLECTIVE_UPDATE_CONFIRM => 'Uses {membership_list} to show which listings were actually changed. There is no per-fan name token since one email address can match several memberships at once.',
 ];
 
 $bulkTokens = [

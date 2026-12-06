@@ -15,7 +15,7 @@ require_once __DIR__ . '/../_css_assets.php';
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Luster &#10022; Fanlisting Management System &mdash; Sign in</title>
+  <title>Luster &#10022; Fanlisting Management Script &mdash; Sign in</title>
   <link rel="icon" type="image/svg+xml" href="<?= rtrim(View::e($base_url ?? ''), '/') ?>/assets/images/logo16.svg">
   <?= lusterAdminCssLinks(rtrim(View::e($base_url ?? ''), '/') . '/assets/css', LUSTER_BASE . '/public/assets/css', $selected_skin ?? '') . PHP_EOL ?>
   <?php $themeInitV = filemtime(LUSTER_BASE . '/public/assets/js/theme-init.js') ?: 0; ?>

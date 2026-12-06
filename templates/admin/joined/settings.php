@@ -3,8 +3,8 @@
  Luster -- https://luster.nu | https://github.com/starceress/luster
  Copyright (c) 2026 Star (https://dreamesque.net)
 
- Admin joined fanlistings display settings page. Controls how joined
- fanlistings are grouped and paginated in the admin table, including display
+ Admin joined listings display settings page. Controls how joined
+ listings are grouped and paginated in the admin table, including display
  mode and items-per-page configuration.
 */
 declare(strict_types=1);
@@ -32,7 +32,7 @@ $b = rtrim(View::e($base_url), '/');
       <div class="panel-header-icon"><?= View::icon('gear') ?></div>
       <div class="panel-header-meta">
         <div class="panel-header-title">Display Settings</div>
-        <div class="panel-header-sub">Controls how joined fanlistings are grouped and paginated in the admin table.</div>
+        <div class="panel-header-sub">Controls how joined listings are grouped and paginated in the admin table.</div>
       </div>
     </div>
 
@@ -51,7 +51,7 @@ $b = rtrim(View::e($base_url), '/');
               <option value="status"<?=   ($display_mode ?? 'all') === 'status'   ? ' selected' : '' ?>>Group by Status</option>
             </select>
           </div>
-          <p class="form-hint">Choose how the joined fanlistings table is grouped in the admin view.</p>
+          <p class="form-hint">Choose how the joined listings table is grouped in the admin view.</p>
         </div>
       </div>
 

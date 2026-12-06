@@ -733,7 +733,7 @@ $_grp = static fn(string $g) => ($activeGroup !== 'all' && $activeGroup !== $g) 
           <p class="form-hint form-hint--spaced" data-token-search-help>Arrange and label every field of the contact form. Each field token has a "_input" version that prints just the bare input (no label/wrapper) for custom layouts.</p>
           <table class="et-token-table et-token-table--compact"><tbody>
             <?= $tok('listing_default_contact_form_template', '{listing_title}',         '{listing_title}',         'The listing\'s display name.') ?>
-            <?= $tok('listing_default_contact_form_template', '{listing_subject}',       '{listing_subject}',       'What this fanlisting is about (e.g. &ldquo;Archeology&rdquo;, &ldquo;Marilyn Monroe&rdquo;).') ?>
+            <?= $tok('listing_default_contact_form_template', '{listing_subject}',       '{listing_subject}',       'What this listing is about (e.g. &ldquo;Archeology&rdquo;, &ldquo;Marilyn Monroe&rdquo;).') ?>
             <?= $tok('listing_default_contact_form_template', '{listing_url}',           '{listing_url}',           'The link to the listing.') ?>
             <?= $tok('listing_default_contact_form_template', '{field_name}',            '{field_name}',            'The Name field, with label and wrapper.') ?>
             <?= $tok('listing_default_contact_form_template', '{field_name_input}',      '{field_name_input}',      'Just the Name input, no label or wrapper.') ?>

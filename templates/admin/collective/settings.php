@@ -80,7 +80,7 @@ $_affiliateOn = ($site_settings['collective_affiliate_apply_enabled'] ?? '1') ==
     <div class="card-body">
       <div class="section-label">Affiliate Applications</div>
 
-      <p>Lets other sites apply to affiliate with your whole collective. This is separate from affiliate applications for one specific fanlisting.</p>
+      <p>Lets other sites apply to affiliate with your whole collective. This is separate from affiliate applications for one specific listing.</p>
 
       <div class="field-row">
         <label class="field-label"></label>

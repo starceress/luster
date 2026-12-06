@@ -581,7 +581,7 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
                   <input id="s-embed-url" type="url" name="embed_base_url" class="form" maxlength="500"
                          value="<?= View::e($_embedBaseUrl) ?>">
                   <?php if (!empty($fe['embed_base_url'])): ?><p class="field-error"><?= View::e($fe['embed_base_url'][0]) ?></p><?php endif; ?>
-                  <p class="form-hint">Most sites never need to change this. Only change it if your public fanlisting pages are on a different domain or subdirectory than where Luster itself is installed.</p>
+                  <p class="form-hint">Most sites never need to change this. Only change it if your public listing pages are on a different domain or subdirectory than where Luster itself is installed.</p>
                 </div>
               </div>
             </details>

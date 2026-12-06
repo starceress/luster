@@ -483,7 +483,7 @@ final class WishlistWatchJobTest extends TestCase
         $run = $this->runner()->run('visitor');
 
         self::assertSame(['wishlist_watch' => 'done', 'overdue' => 'sent'], $run['ran'], 'the watcher was due first');
-        self::assertSame(['[Test Site] Overdue fanlistings'], $this->sent);
+        self::assertSame(['[Test Site] Overdue listings'], $this->sent);
     }
 
     // -----------------------------------------------------------------------

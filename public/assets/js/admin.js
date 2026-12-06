@@ -2337,7 +2337,7 @@ function lstrTodayIso() {
     owned: {
       fields: [
         { id: 'display_mode', label: 'How should visitors browse?', type: 'select', opts: [['browse','List view'],['','Dropdown view'],['none','No categories']], hint: 'List view: visitors click a category name to see its listings. Dropdown view: a dropdown menu lets visitors filter by category. No categories: just show all listings.' },
-        { id: 'status',             label: 'Listings shown',        type: 'select', opts: [['','Current only'],['upcoming','Upcoming only'],['pending','Pending only'],['past','Past fanlistings'],['all','All statuses']], hint: '' },
+        { id: 'status',             label: 'Listings shown',        type: 'select', opts: [['','Current only'],['upcoming','Upcoming only'],['pending','Pending only'],['past','Past listings'],['all','All statuses']], hint: '' },
         { id: 'exclude_pending',    label: 'Pending listings',        type: 'select', opts: [['','Hide when showing all'],['false','Show when showing all']], hint: 'Only matters when "Listings shown" is All statuses.' },
         { id: 'archived_categories', label: 'Closed / Adopted Out categories', type: 'select',
           opts: [['','Hide (default — Past Fanlistings only)'],['closed','Show Closed'],['adopted_out','Show Adopted Out'],['both','Show both']],
@@ -2440,7 +2440,7 @@ function lstrTodayIso() {
     },
     'col-update': {
       fields: [],
-      note: 'Does not require a listing selection -- it looks up every fanlisting the entered email belongs to.',
+      note: 'Does not require a listing selection -- it looks up every listing the entered email belongs to.',
     },
     wishlist: {
       fields: [
@@ -2487,9 +2487,9 @@ function lstrTodayIso() {
     },
     'kim-list': {
       fields: [
-        { id: 'only_with_signups', label: 'Listings to show', type: 'select', opts: [['','Only with sign-ups'],['false','All listings']], hint: 'By default, only fanlistings that have at least one approved KIM member are shown.' },
+        { id: 'only_with_signups', label: 'Listings to show', type: 'select', opts: [['','Only with sign-ups'],['false','All listings']], hint: 'By default, only listings that have at least one approved KIM member are shown.' },
         { id: 'per_page', label: 'Entries per page', type: 'number', ph: '25',
-          hint: 'Members shown per page when viewing a single fanlisting\'s KIM list.' },
+          hint: 'Members shown per page when viewing a single listing\'s KIM list.' },
       ],
       note: 'Set your KIM page links in Settings first. After that, this snippet is ready to copy.',
     },
@@ -4859,7 +4859,7 @@ function adminWireFilterPanel(btnId, panelId, htmlClass) {
   var coltplSpinner  = document.getElementById('coltpl-prev-spinner');
 
   var COLTPL_LABELS = {
-    owned: 'Owned Listings Preview', past_owned: 'Past Fanlistings Preview', random: 'Random Listing Preview',
+    owned: 'Owned Listings Preview', past_owned: 'Past Listings Preview', random: 'Random Listing Preview',
     latest: 'Latest Listing Preview', joined: 'Joined Listings Preview',
     'random-joined': 'Random Joined Listing Preview', 'latest-joined': 'Latest Joined Listing Preview',
     collective_affiliates_section: 'Affiliates Preview', collective_stats: 'Statistics Preview',
@@ -8115,12 +8115,12 @@ document.addEventListener('click', function (e) {
         }
 
         var html = '';
-        // The clickable link shown per match is always the fanlisting's own
+        // The clickable link shown per match is always the listing's own
         // URL, exactly as it appears on the network — so the admin can click
         // through and visually confirm this is really their own site before
         // trusting the match. The "Use" button writes data.network_url
         // instead (the network's own category page): {tfl_url}/{tafl_url}
-        // render on this fanlisting's own stats page, so the saved Approval
+        // render on this listing's own stats page, so the saved Approval
         // Page URL needs to point AT the network, not back at this same site.
         var useLabel = 'Use ' + network.toUpperCase() + ' Page URL';
 

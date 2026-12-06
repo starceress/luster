@@ -150,7 +150,7 @@ $snip = static function(array $lines): string {
           <span class="es-item-icon"><?= View::icon('notes', ['width' => 15, 'height' => 15]) ?></span>
           <div class="es-item-meta">
             <span class="es-item-label">Collective Update Form</span>
-            <span class="es-item-desc">Lets a visitor update their name, URL, and country across every fanlisting they belong to in one go via an emailed verification link.</span>
+            <span class="es-item-desc">Lets a visitor update their name, URL, and country across every listing they belong to in one go via an emailed verification link.</span>
           </div>
           <span class="badge badge-info2">Form</span> ✦
           <button type="button" class="btn btn-quaternary btn-xs es-toggle" aria-expanded="false">View Code</button>
@@ -348,7 +348,7 @@ $snip = static function(array $lines): string {
         <div class="es-item-row">
           <span class="es-item-icon"><?= View::icon('timer', ['width' => 15, 'height' => 15]) ?></span>
           <div class="es-item-meta">
-            <span class="es-item-label">Past Fanlistings</span>
+            <span class="es-item-label">Past Listings</span>
             <span class="es-item-desc">Shows closed and adopted-out listings together, in one merged list.</span>
           </div>
           <span class="badge badge-info">Data</span> ✦

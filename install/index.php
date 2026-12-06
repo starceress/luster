@@ -1978,7 +1978,7 @@ function renderStep3(string $csrf, array $stored): void
         <input type="url" id="site_url" name="site_url" class="form"
                value="<?= e($currentSiteUrl) ?>" required
                placeholder="https://example.com">
-        <p class="form-hint">Your public website (collective, fanlisting, etc.) URL.</p>
+        <p class="form-hint">Your public website (collective, listing, etc.) URL.</p>
       </div>
     </div>
 

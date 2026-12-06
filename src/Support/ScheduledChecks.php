@@ -570,12 +570,12 @@ final class ScheduledChecks
                 (string) file_get_contents($tplPath),
             );
         } else {
-            $body = "The following fanlistings on {$siteName} haven't been updated in {$days}+ days:\n\n"
+            $body = "The following listings on {$siteName} haven't been updated in {$days}+ days:\n\n"
                   . implode("\n", $lines)
                   . "\n\nLog in to mark them updated: {$adminUrl}";
         }
 
-        $this->sendEmail($to, '[' . $siteName . '] Overdue fanlistings', $body);
+        $this->sendEmail($to, '[' . $siteName . '] Overdue listings', $body);
         $this->settings->set('overdue_notify_last_emailed', (string) ($this->now)());
         $this->activity->log($this->adminId, 'overdue_notification', 'Overdue notification sent for ' . count($stale) . ' listing(s)', $this->ip());
 

@@ -262,7 +262,7 @@ final class WatchEmailTest extends TestCase
         $run = $this->runner()->run('visitor');
 
         self::assertSame(['wishlist_watch' => 'done', 'overdue' => 'sent'], $run['ran']);
-        self::assertSame(['[Test Site] Overdue fanlistings'], array_column($this->sent, 'subject'));
+        self::assertSame(['[Test Site] Overdue listings'], array_column($this->sent, 'subject'));
     }
 
     // -----------------------------------------------------------------------

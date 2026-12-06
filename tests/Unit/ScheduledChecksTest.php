@@ -109,7 +109,7 @@ final class ScheduledChecksTest extends TestCase
 
         self::assertSame(['overdue' => 'sent'], $first['ran']);
         self::assertSame([], $second['ran'], 'the second finds the day already claimed');
-        self::assertSame(['[Test Site] Overdue fanlistings'], $this->subjects());
+        self::assertSame(['[Test Site] Overdue listings'], $this->subjects());
     }
 
     /** Another request claims the timer between this one's read and its claim. */
@@ -527,7 +527,7 @@ final class ScheduledChecksTest extends TestCase
         $counts = array_count_values($this->subjects());
         self::assertSame(1, $counts['[Test Site] Luster 99.0.0 is available'] ?? 0);
         self::assertGreaterThanOrEqual(4, $counts['[Test Site] Pending items digest'] ?? 0);
-        self::assertGreaterThanOrEqual(20, $counts['[Test Site] Overdue fanlistings'] ?? 0);
+        self::assertGreaterThanOrEqual(20, $counts['[Test Site] Overdue listings'] ?? 0);
         self::assertCount(30, $this->sent, 'one email on every visit');
     }
 

@@ -3,8 +3,8 @@
  Luster -- https://luster.nu | https://github.com/starceress/luster
  Copyright (c) 2026 Star (https://dreamesque.net)
 
- Admin joined fanlisting add/edit form. Provides fields for adding or editing
- a joined fanlisting entry, including subject, URL, image, category
+ Admin joined listing add/edit form. Provides fields for adding or editing
+ a joined listing entry, including subject, URL, image, category
  assignment, status, and sort order. Shared by both add and edit routes.
 */
 use Luster\Core\View;
@@ -188,7 +188,7 @@ $dataExist      = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON
       <div class="field-row">
         <label class="field-label" for="jf-description">Description</label>
         <div>
-          <textarea id="jf-description" name="description" class="form" rows="3" maxlength="2000" placeholder="What this fanlisting is about, or why you joined it."><?= View::e($val('description', $joined, 'description')) ?></textarea>
+          <textarea id="jf-description" name="description" class="form" rows="3" maxlength="2000" placeholder="What this listing is about, or why you joined it."><?= View::e($val('description', $joined, 'description')) ?></textarea>
           <p class="form-hint">Private admin note &mdash; never shown on the public joined-listings page.</p>
         </div>
       </div>

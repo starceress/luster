@@ -97,7 +97,7 @@ $dataExisting = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON_H
       <div class="panel-header-icon"><?= View::icon('wishlist') ?></div>
       <div class="panel-header-meta">
         <div class="panel-header-title"><?= $isEdit ? 'Edit Wishlist Entry' : 'Add Wishlist Entry' ?></div>
-        <div class="panel-header-sub"><?= $isEdit ? 'Update the details for this wishlist entry.' : 'Add a fanlisting subject to your wishlist.' ?></div>
+        <div class="panel-header-sub"><?= $isEdit ? 'Update the details for this wishlist entry.' : 'Add a subject to your wishlist.' ?></div>
       </div>
     </div>
 
@@ -111,7 +111,7 @@ $dataExisting = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON_H
         <div>
           <input id="wl-subject" type="text" name="subject" class="form" maxlength="255"
                  value="<?= View::e((string) $val('subject')) ?>" required>
-          <p class="form-hint">The fanlisting subject or topic you want to join.</p>
+          <p class="form-hint">The subject or topic you want to join.</p>
         </div>
       </div>
 
@@ -121,7 +121,7 @@ $dataExisting = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON_H
           <input id="wl-url" type="url" name="url" class="form" maxlength="255"
                  placeholder="https://"
                  value="<?= View::e((string) $val('url')) ?>">
-          <p class="form-hint">Link to the fanlisting (if it exists already).</p>
+          <p class="form-hint">Link to the listing (if it exists already).</p>
         </div>
       </div>
 
