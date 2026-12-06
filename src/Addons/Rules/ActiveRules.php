@@ -18,7 +18,7 @@ use Luster\Core\Application;
 use Luster\Repositories\SiteSettingsRepo;
 
 /**
- * Which rules apply (Join Rules plan, docs/PLAN_join-rules-2026-11-30.md):
+ * Which rules apply (Join Rules plan, docs/archive/PLAN_join-rules-2026-11-30.md):
  *
  *  1. The Rules add-on is switched off, or the every-listing switch (rules_mode) says
  *     "No listing has rules" (off): none. Nothing saved changes, so switching back

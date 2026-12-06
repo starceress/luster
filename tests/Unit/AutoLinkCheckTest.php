@@ -18,7 +18,7 @@ use RuntimeException;
 
 /**
  * The automatic link check's runner (L1b of
- * docs/PLAN_auto-link-check-deep-backlinks-2026-11-22.md): slices, the one state
+ * docs/archive/PLAN_auto-link-check-deep-backlinks-2026-11-22.md): slices, the one state
  * setting claimed on every save, a record's results saved with the claim that
  * moves the place past it, letting go after a caught error, and the skip after
  * two cut-offs on the same record.

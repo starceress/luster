@@ -15,7 +15,7 @@ use ReflectionProperty;
 
 /**
  * Visitors starting the owner's own emails (S-A of the reminder emails plan,
- * docs/PLAN_scheduled-emails-2026-11-13.md): whether something is due, the script
+ * docs/archive/PLAN_scheduled-emails-2026-11-13.md): whether something is due, the script
  * tag an embed adds, and public/cron/visit.php's answer.
  */
 final class VisitorChecksTest extends TestCase

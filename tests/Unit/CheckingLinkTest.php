@@ -14,7 +14,7 @@ use PHPUnit\Framework\TestCase;
 use ReflectionProperty;
 
 /**
- * The checking link (S-B of the reminder emails plan, docs/PLAN_scheduled-emails-2026-11-13.md):
+ * The checking link (S-B of the reminder emails plan, docs/archive/PLAN_scheduled-emails-2026-11-13.md):
  * public/cron/run.php?token=... runs the owner's own emails when a scheduling site opens
  * it. Only with the right token, only a GET, never with a session; a new token turns
  * the old link away. And the words Settings shows for when the checks last ran.

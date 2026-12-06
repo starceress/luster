@@ -18,7 +18,7 @@ use ReflectionProperty;
 
 /**
  * The one runner for the owner's own emails (S-0 of the reminder emails plan,
- * docs/PLAN_scheduled-emails-2026-11-13.md): claims that let only one request send
+ * docs/archive/PLAN_scheduled-emails-2026-11-13.md): claims that let only one request send
  * an email, the digest's 6-hourly look at an empty queue, the update check and
  * email, oldest due first, the time budget and a visitor's one email per request.
  *
