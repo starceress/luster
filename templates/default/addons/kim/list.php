@@ -22,10 +22,12 @@ $_linkListBase = isset($link_list_base) && $link_list_base !== '' ? $link_list_b
 <?php return; ?>
 <?php endif; ?>
 <div class="fl-embed fl-embed--kim-list"><div class="fl-kim">
+  <?= $kim_nav ?? '' ?>
+
   <h2 class="fl-heading">KIM List</h2>
-  <p class="fl-form-intro">
-    <?php if ($_linkSignup !== null): ?><a href="<?= View::e($_linkSignup) ?>">Sign up</a> to add your name to a fanlisting's list.<?php endif; ?>
-  </p>
+  <?php if ($_linkSignup !== null): ?>
+  <p class="fl-form-intro">Sign up with Join KIM to add your name to a listing's list.</p>
+  <?php endif; ?>
 
   <?php if (empty($fanlistings_with_counts)): ?>
     <p class="fl-empty">No fanlistings with sign-ups yet.</p>
@@ -49,11 +51,5 @@ $_linkListBase = isset($link_list_base) && $link_list_base !== '' ? $link_list_b
         </li>
       <?php endforeach; ?>
     </ul>
-  <?php endif; ?>
-
-  <?php if ($_linkSignup !== null): ?>
-  <p class="fl-kim-meta">
-    <a href="<?= View::e($_linkSignup) ?>">Sign up for the KIM list</a>
-  </p>
   <?php endif; ?>
 </div></div>

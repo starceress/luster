@@ -171,7 +171,9 @@ final class KimPageLinkTest extends TestCase
         // The embeds boot from the live config, so they can't be run from here.
         $embed = (string) file_get_contents(dirname(__DIR__, 2) . '/public/embed/' . $file);
 
-        self::assertStringContainsString('KimPageLink::to(', $embed);
+        // Through the KIM menu's one rule (KimNav::urls(), which asks KimPageLink::to()).
+        self::assertMatchesRegularExpression('/KimPageLink::to\(|KimNav::urls\(/', $embed);
+        self::assertStringContainsString('KimPageLink::to(', (string) file_get_contents(dirname(__DIR__, 2) . '/src/Addons/Kim/KimNav.php'));
         self::assertStringNotContainsString('parse_url(', $embed, 'splitting up the Website Public URL is what lost the folder');
     }
 

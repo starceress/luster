@@ -1115,6 +1115,12 @@
   --fl: ; /* KIM outer wrapper */
 }
 
+/* The menu at the top of every KIM page; the page you're on is in bold */
+.fl-kim-nav {
+  text-align: center;
+  margin: 0 0 1em;
+}
+
 .fl-kim-heading {
   --fl: ; /* Styled with the other sub-headings, under FORMS (.fl-heading) */
 }

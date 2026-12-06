@@ -16,7 +16,7 @@
 
 declare(strict_types=1);
 
-use Luster\Addons\Kim\KimPageLink;
+use Luster\Addons\Kim\KimNav;
 use Luster\Core\TemplateEngine;
 use Luster\Core\View;
 use Luster\Repositories\SiteSettingsRepo;
@@ -124,13 +124,6 @@ $_lusterSession->remove('lstr_flash_success_html:' . $_lusterMarker);
 $_lusterSession->remove('lstr_flash_error:' . $_lusterMarker);
 $_lusterSession->remove('lstr_flash_old_email:' . $_lusterMarker);
 
-if ($_lusterSuccess !== '') {
-    $_lusterSuccess .= \Luster\Support\VisitorChecks::tag($_lusterApp);
-    if ($luster_return ?? false) { return $_lusterSuccess; }
-    echo $_lusterSuccess;
-    return;
-}
-
 // ---------------------------------------------------------------------------
 // Load KIM page URLs from settings (allow host-page override)
 // ---------------------------------------------------------------------------
@@ -144,10 +137,28 @@ $_lusterKimUrls = $_lusterSiteSettings->getMany([
 $_lusterKimConfig  = $_lusterApp->getConfig();
 $_lusterKimSiteUrl = ((string) $_lusterKimConfig->get('site_url', '')) ?: (string) $_lusterKimConfig->get('app_url', '');
 
-$_lusterLinkSignup = $luster_kim_signup_url ?? KimPageLink::to($_lusterKimUrls['kim_url_signup'] ?? null, $_lusterKimSiteUrl);
-$_lusterLinkUpdate = $luster_kim_update_url ?? KimPageLink::to($_lusterKimUrls['kim_url_update'] ?? null, $_lusterKimSiteUrl, 'kim-update.php');
-$_lusterLinkReset  = $luster_kim_reset_url  ?? KimPageLink::to($_lusterKimUrls['kim_url_reset'] ?? null, $_lusterKimSiteUrl);
-$_lusterLinkList   = $luster_kim_list_url   ?? KimPageLink::to($_lusterKimUrls['kim_url_list'] ?? null, $_lusterKimSiteUrl);
+// Every KIM page's address, one rule for all of them (KimNav), for the KIM menu and the
+// link tokens.
+$_lusterKimNavUrls = KimNav::urls($_lusterKimUrls, $_lusterKimSiteUrl, [
+    'list'   => $luster_kim_list_url ?? null,
+    'signup' => $luster_kim_signup_url ?? null,
+    'update' => $luster_kim_update_url ?? null,
+    'reset'  => $luster_kim_reset_url ?? null,
+]);
+// $luster_kim_nav = false leaves the menu out.
+$_lusterKimNav     = ($luster_kim_nav ?? true) === false ? '' : KimNav::html($_lusterKimNavUrls, 'reset');
+$_lusterLinkSignup = $_lusterKimNavUrls['signup'];
+$_lusterLinkUpdate = $_lusterKimNavUrls['update'];
+$_lusterLinkReset  = $_lusterKimNavUrls['reset'];
+$_lusterLinkList   = $_lusterKimNavUrls['list'];
+
+// The confirmation after a reset request or a new password, under the menu like every KIM page.
+if ($_lusterSuccess !== '') {
+    $_lusterSuccess = $_lusterKimNav . $_lusterSuccess . \Luster\Support\VisitorChecks::tag($_lusterApp);
+    if ($luster_return ?? false) { return $_lusterSuccess; }
+    echo $_lusterSuccess;
+    return;
+}
 
 // ---------------------------------------------------------------------------
 // 3. Render fragment (no layout wrapper)
@@ -206,6 +217,7 @@ if ($_lusterKimResetStep === 'confirm') {
         'form_html'   => $_lusterFormHtml,
         'form_marker'       => $_lusterMarker,
         'reset_request_url' => $_lusterResetRecoveryUrl,
+        'kim_nav'           => $_lusterKimNav,
         'base_url'          => $_lusterBaseUrl,
     ]);
 } else {
@@ -234,6 +246,7 @@ if ($_lusterKimResetStep === 'confirm') {
             '{clear_button}'                 => '<button type="reset" class="fl-btn-secondary">Clear</button>',
             '{reset_request_url}'            => View::e($_lusterResetRecoveryUrl),
             '{kim_update_url}'               => View::e((string) $_lusterLinkUpdate),
+            '{kim_nav}'                      => $_lusterKimNav,
         ];
         $_lusterInner    = FormTemplateRenderer::expandTokens($_lusterTplOut, $_lusterTokens);
         $_lusterFormHtml = FormTemplateRenderer::wrapForm($_lusterInner, $_lusterRedirectToClean, $_lusterApp->getCSRF()->token(), $_lusterGuardFields, false, false, $_lusterMarker);
@@ -252,6 +265,7 @@ if ($_lusterKimResetStep === 'confirm') {
         'base_url'    => $_lusterBaseUrl,
         'theme_path'  => $_lusterBaseUrl . '/assets/default/',
         'link_update' => $_lusterLinkUpdate,
+        'kim_nav'     => $_lusterKimNav,
     ]);
 }
 

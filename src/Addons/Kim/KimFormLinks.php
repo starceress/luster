@@ -3,9 +3,10 @@
  Luster — https://luster.nu | https://github.com/starceress/luster
  Copyright (c) 2026 Star (https://dreamesque.net)
 
- The links under the KIM sign-up, update and reset forms ("Already signed up?",
- "Back to Update" and so on). They live in each form's template, so an owner
- can reword, move, restyle or delete them. Pure strings and one pure function.
+ The links between the KIM pages in the KIM form templates. Since Dec 2026 they're
+ the KIM menu ({kim_nav}, Addons\Kim\KimNav) at the top of each form, which an owner
+ can move or delete in the template; templates saved with the older link rows under
+ the form keep them and still work. Pure strings and pure functions.
 */
 
 declare(strict_types=1);
@@ -34,41 +35,15 @@ final class KimFormLinks
     /** Pack field: true when the pack's KIM templates hold their own links. */
     public const PACK_MARKER = 'kim_links_in_templates';
 
-    public const SIGNUP = '{if_kim_any_link}' . "
-"
-        . '<p class="fl-form-links">' . "
-"
-        . 'Already signed up?' . "
-"
-        . '{if_kim_update_url}<a href="{kim_update_url}">Update your entry</a>{/if_kim_update_url}' . "
-"
-        . '{if_lost_password_url}{if_kim_update_url}&middot; {/if_kim_update_url}<a href="{lost_password_url}">Forgot your password?</a>{/if_lost_password_url}' . "
-"
-        . '{if_kim_list_url}{if_kim_link_before_list}&middot; {/if_kim_link_before_list}<a href="{kim_list_url}">View the KIM list</a>{/if_kim_list_url}' . "
-"
-        . '</p>' . "
-"
-        . '{/if_kim_any_link}';
+    /** What a KIM template is given to link to the other KIM pages: the KIM menu. */
+    public const NAV = '{kim_nav}';
 
-    public const RESET = '{if_kim_update_url}<p class="fl-form-links"><a href="{kim_update_url}">&larr; Back to Update</a></p>{/if_kim_update_url}';
-
-    public const UPDATE = '{if_kim_any_link}' . "
-"
-        . '<p class="fl-form-links">' . "
-"
-        . '{if_lost_password_url}<a href="{lost_password_url}">Forgot your password?</a>{/if_lost_password_url}' . "
-"
-        . '{if_kim_list_url}{if_lost_password_url}&middot; {/if_lost_password_url}<a href="{kim_list_url}">View the KIM list</a>{/if_kim_list_url}' . "
-"
-        . '</p>' . "
-"
-        . '{/if_kim_any_link}';
-
-    /** For a saved Update template that already has a "Forgot your password?" link of its own. */
-    public const UPDATE_LIST_ONLY = '{if_kim_list_url}<p class="fl-form-links"><a href="{kim_list_url}">View the KIM list</a></p>{/if_kim_list_url}';
+    /** The tokens of the link rows templates had before the menu, which still work. */
+    private const OLD_LINK_TOKENS = ['{kim_update_url}', '{kim_list_url}'];
 
     /**
-     * What decides which links show on the sign-up form. Pass '' for a page there's no link to.
+     * What decides which links show on the sign-up form, for a template saved with the
+     * older link rows. Pass '' for a page there's no link to.
      *
      * @return array<string, bool>
      */
@@ -84,7 +59,8 @@ final class KimFormLinks
     }
 
     /**
-     * What decides which links show on the update form's sign-in step.
+     * What decides which links show on the update form's sign-in step, for a template
+     * saved with the older link rows.
      *
      * @return array<string, bool>
      */
@@ -135,22 +111,24 @@ final class KimFormLinks
     }
 
     /**
-     * Adds the links to a saved template. A template with any of the link tokens
-     * already has them, and a blank one has nothing to add them to.
+     * Adds the KIM menu to the top of a saved template. A template with the menu, or
+     * with the older link rows, already links to the other pages, and a blank one has
+     * nothing to add it to.
      */
     public static function addTo(string $templateKey, string $template): string
     {
-        if (trim($template) === '' || str_contains($template, '{kim_update_url}') || str_contains($template, '{kim_list_url}')) {
+        if (!in_array($templateKey, self::TEMPLATE_KEYS, true)) {
+            throw new \InvalidArgumentException('Not a KIM form template: ' . $templateKey);
+        }
+        if (trim($template) === '' || str_contains($template, self::NAV)) {
             return $template;
         }
+        foreach (self::OLD_LINK_TOKENS as $token) {
+            if (str_contains($template, $token)) {
+                return $template;
+            }
+        }
 
-        $links = match ($templateKey) {
-            'kim_signup_form_template' => self::SIGNUP,
-            'kim_reset_form_template'  => self::RESET,
-            'kim_update_form_template' => str_contains($template, '{lost_password_url}') ? self::UPDATE_LIST_ONLY : self::UPDATE,
-            default                    => throw new \InvalidArgumentException('Not a KIM form template: ' . $templateKey),
-        };
-
-        return rtrim($template) . "\n\n" . $links;
+        return self::NAV . "\n" . ltrim($template);
     }
 }

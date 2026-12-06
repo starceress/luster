@@ -214,14 +214,14 @@ final class KimGroupedListTest extends TestCase
         ]);
 
         self::assertStringContainsString('href="kim.php?id=3"', $overview);
-        self::assertStringContainsString('<a href="kim-join.php">Sign up</a>', $overview, 'with nothing saved, Sign Up is kim-join.php');
+        self::assertStringContainsString('<a href="kim-join.php">Join KIM</a>', $overview, 'with nothing saved, Join KIM is kim-join.php');
         self::assertStringContainsString('href="/kim.php?id=3&amp;page=2"', $subject);
-        self::assertStringContainsString('<a href="kim.php">&larr; Back to KIM List</a>', $subject);
+        self::assertStringContainsString('<a href="kim.php"><strong>View List</strong></a>', $subject, "the menu's View List goes back to the list");
     }
 
     /**
      * C18: with $luster_kim_id_param (the bridge's kim_id) every link uses that name,
-     * and the page's own parameters survive "See all", pagination and "Back to KIM List".
+     * and the page's own parameters survive "See all", pagination and the KIM menu's View List.
      */
     public function testABridgePageKeepsItsOwnParametersInEveryLink(): void
     {
@@ -240,7 +240,7 @@ final class KimGroupedListTest extends TestCase
         self::assertStringContainsString('href="/kim.php?theme=dark&amp;page=2"', $grouped);
 
         self::assertStringContainsString('href="/kim.php?theme=dark&amp;kim_id=3&amp;page=1"', $subject, 'Back a page');
-        self::assertStringContainsString('<a href="/kim.php?theme=dark">&larr; Back to KIM List</a>', $subject);
+        self::assertStringContainsString('<a href="/kim.php?theme=dark"><strong>View List</strong></a>', $subject);
         self::assertDoesNotMatchRegularExpression('/[?;]id=/', $subject, 'Never a plain id=');
 
         self::assertStringContainsString('href="/kim.php?theme=dark&amp;kim_id=3"', $overview);

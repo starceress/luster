@@ -14,7 +14,6 @@ declare(strict_types=1);
 use Luster\Core\View;
 
 $b = rtrim(View::e($base_url), '/');
-$_linkUpdate = (($link_update ?? null) !== null && $link_update !== '') ? $link_update : null;
 
 if (($success_html ?? '') !== '') {
     echo '<div class="fl-embed fl-embed--kim-reset"><div class="fl-kim">' . $success_html . '</div></div>';
@@ -32,6 +31,8 @@ if (isset($form_html) && $form_html !== null) {
 }
 ?>
 <div class="fl-embed fl-embed--kim-reset"><div class="fl-kim">
+  <?= $kim_nav ?? '' ?>
+
   <?php if ($errors !== ''): ?>
     <div class="fl-errors"><?= $errors ?></div>
   <?php endif; ?>
@@ -55,10 +56,4 @@ if (isset($form_html) && $form_html !== null) {
       <button class="fl-btn-secondary" type="reset">Clear</button>
     </div>
   </form>
-
-  <?php if ($_linkUpdate !== null): ?>
-  <p class="fl-form-links">
-    <a href="<?= View::e($_linkUpdate) ?>">&larr; Back to Update</a>
-  </p>
-  <?php endif; ?>
 </div></div>

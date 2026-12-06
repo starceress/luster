@@ -459,22 +459,23 @@ final class CompatBridgesCheck
             $sorted->excerpt(600) . "\n---\n" . $overview->excerpt(400) . "\n---\n" . $unlinked->excerpt(400),
         );
 
-        // Unit 6-6: "Back to KIM List" from a ?sort= page goes back to the overview, with
-        // the page's own parameters.
+        // Unit 6-6: the KIM menu's View List (it was a "Back to KIM List" link) on a
+        // ?sort= page goes back to the overview, with the page's own parameters.
         $sortedDark = $get('kim-list.php?sort=3&theme=dark');
         $back       = '/old-listing-admin/kim-list.php?theme=dark';
         $backPage   = $site->browser->get($back);
         $report->check(
-            'Listing Admin: "Back to KIM List" from a ?sort= page goes back to the overview, keeping the page\'s own parameters',
-            $sortedDark->contains('Bridge Kim One') && $sortedDark->contains('href="' . $back . '">&larr; Back to KIM List</a>')
+            'Listing Admin: the KIM menu\'s View List on a ?sort= page goes back to the overview, keeping the page\'s own parameters',
+            $sortedDark->contains('Bridge Kim One') && $sortedDark->contains('href="' . $back . '"><strong>View List</strong></a>')
                 && $backPage->contains('fl-embed--kim-list') && !$backPage->contains('Bridge Kim One'),
             $sortedDark->excerpt(400) . "\n---\n" . $backPage->excerpt(400),
         );
 
         $page = $get('kim-join.php');
         $report->check(
-            'Listing Admin: kim-join.php shows the KIM sign-up form, with no listing on the page',
-            $page->contains('fl-embed--kim-signup') && $page->contains('_luster_embed_form') && !$page->contains(self::ERROR_LINE),
+            'Listing Admin: kim-join.php shows the KIM sign-up form, with no listing on the page, under the KIM menu',
+            $page->contains('fl-embed--kim-signup') && $page->contains('_luster_embed_form') && !$page->contains(self::ERROR_LINE)
+                && substr_count($page->body, 'class="fl-kim-nav"') === 1 && $page->contains('<strong aria-current="page">Join KIM</strong>'),
             $page->excerpt(600),
         );
 
@@ -1324,6 +1325,18 @@ final class CompatBridgesCheck
             $ownId->contains('fl-embed--kim-list') && $ownId->contains('>' . $catsName . '<') && !$ownId->contains('<option value="' . $kimCats . '" selected>')
                 && $listing->contains('Bridge Kim One') && $listing->contains('<option value="' . $kimCats . '" selected>'),
             $ownId->excerpt(400) . "\n---\n" . $listing->excerpt(400),
+        );
+        // One page, so one KIM menu (the list's), and its Join KIM is the form further down.
+        $oneMenu = static fn(Page $page): bool => $page->status === 200
+            && substr_count($page->body, 'class="fl-kim-nav"') === 1
+            && substr_count($page->body, '<a href="#fl-kim-join">Join KIM</a>') === 1
+            && substr_count($page->body, 'id="fl-kim-join"') === 1
+            && strpos($page->body, 'href="#fl-kim-join"') < strpos($page->body, 'id="fl-kim-join"')
+            && strpos($page->body, 'id="fl-kim-join"') < strpos($page->body, '_luster_embed_form');
+        $report->check(
+            "Fanatically: the KIM page has one KIM menu, and its Join KIM goes to the sign-up form on the same page",
+            $oneMenu($grouped) && $oneMenu($listing) && $oneMenu($seeAll),
+            $grouped->excerpt(400) . "\n---\n" . $listing->excerpt(400),
         );
 
         self::checkKimAtScale($report, $site, $get, $catsName);

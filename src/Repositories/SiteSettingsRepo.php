@@ -370,7 +370,8 @@ class SiteSettingsRepo
      */
     public static function defaultKimSignupFormTemplate(): string
     {
-        return '<h2 class="fl-heading">KIM List &mdash; Sign Up</h2>' . "\n"
+        return KimFormLinks::NAV . "\n"
+             . '<h2 class="fl-heading">KIM List &mdash; Sign Up</h2>' . "\n"
              . '<p class="fl-form-intro">Want to be kept in mind if a listing becomes available '
              . 'for adoption? Sign up below.</p>' . "\n"
              . '<div class="fl-form-fields">' . "\n"
@@ -386,8 +387,7 @@ class SiteSettingsRepo
              . '<div class="fl-form-actions">' . "\n"
              . '{submit_button}' . "\n"
              . '{clear_button}' . "\n"
-             . '</div>' . "\n\n"
-             . KimFormLinks::SIGNUP;
+             . '</div>';
     }
 
     /**
@@ -570,7 +570,8 @@ HTML;
      */
     public static function defaultCollectiveKimListOverviewTemplate(): string
     {
-        return '<h2 class="fl-heading">KIM List</h2>' . "\n"
+        return KimFormLinks::NAV . "\n"
+            . '<h2 class="fl-heading">KIM List</h2>' . "\n"
             . '{if_no_listings}<p class="fl-empty">No fanlistings with sign-ups yet.</p>{/if_no_listings}' . "\n"
             . "\n"
             . '{if_has_listings}' . "\n"
@@ -587,9 +588,8 @@ HTML;
      */
     public static function defaultCollectiveKimListSubjectTemplate(): string
     {
-        return '<h2 class="fl-heading">KIM List &mdash; {listing_subject}</h2>' . "\n"
-            . '{if_kim_overview_url}<p class="fl-kim-meta"><a href="{kim_overview_url}">&larr; Back to KIM List</a></p>{/if_kim_overview_url}' . "\n"
-            . "\n"
+        return KimFormLinks::NAV . "\n"
+            . '<h2 class="fl-heading">KIM List &mdash; {listing_subject}</h2>' . "\n"
             . '{if_no_kim_members}<p class="fl-empty">No one has signed up yet.</p>{/if_no_kim_members}' . "\n"
             . "\n"
             . '{if_has_kim_members}' . "\n"
@@ -609,7 +609,8 @@ HTML;
      */
     public static function defaultCollectiveKimListGroupedTemplate(): string
     {
-        return '<h2 class="fl-heading">KIM List</h2>' . "\n"
+        return KimFormLinks::NAV . "\n"
+            . '<h2 class="fl-heading">KIM List</h2>' . "\n"
             . '{if_no_kim_members}<p class="fl-empty">No one has signed up yet.</p>{/if_no_kim_members}' . "\n"
             . "\n"
             . '{if_has_kim_members}' . "\n"
@@ -633,7 +634,8 @@ HTML;
      */
     public static function defaultKimUpdateFormTemplate(): string
     {
-        return '<h2 class="fl-heading">KIM List &mdash; Update or Remove Information</h2>' . "\n"
+        return KimFormLinks::NAV . "\n"
+            . '<h2 class="fl-heading">KIM List &mdash; Update or Remove Information</h2>' . "\n"
             . '<p class="fl-form-intro">Enter the email and password you signed up with to '
             . 'update your Keep In Mind info.</p>' . "\n"
             . '<div class="fl-form-fields">' . "\n"
@@ -644,8 +646,7 @@ HTML;
             . '<div class="fl-form-actions">' . "\n"
             . '{submit_button}' . "\n"
             . '{clear_button}' . "\n"
-            . '</div>' . "\n\n"
-            . KimFormLinks::UPDATE;
+            . '</div>';
     }
 
     /**
@@ -660,7 +661,8 @@ HTML;
      */
     public static function defaultKimResetFormTemplate(): string
     {
-        return '<h2 class="fl-heading">KIM List &mdash; Reset Password</h2>' . "\n"
+        return KimFormLinks::NAV . "\n"
+            . '<h2 class="fl-heading">KIM List &mdash; Reset Password</h2>' . "\n"
             . '<p class="fl-form-intro">Enter the email you signed up with and we\'ll send you a '
             . 'link to reset your Keep In Mind password.</p>' . "\n"
             . '<div class="fl-form-fields">' . "\n"
@@ -670,8 +672,7 @@ HTML;
             . '<div class="fl-form-actions">' . "\n"
             . '{submit_button}' . "\n"
             . '{clear_button}' . "\n"
-            . '</div>' . "\n\n"
-            . KimFormLinks::RESET;
+            . '</div>';
     }
 
     /**

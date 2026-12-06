@@ -14,6 +14,7 @@ declare(strict_types=1);
 
 namespace Luster\Controllers\Admin;
 
+use Luster\Addons\Kim\KimNav;
 use Luster\Addons\Rules\RulesGate;
 use Luster\Core\Application;
 use Luster\Core\Countries;
@@ -559,6 +560,7 @@ final class EmbedCodesController
                 'form_marker'  => '',
                 'link_reset'   => null,
                 'link_list'    => null,
+                'kim_nav'      => KimNav::html(array_fill_keys(array_keys(KimNav::PAGES), '#'), 'update'),
                 'base_url'     => $this->app->getBaseUrl(),
                 'theme_path'   => $this->app->getBaseUrl() . '/assets/default/',
             ]);
@@ -603,6 +605,7 @@ final class EmbedCodesController
                 'save_form_marker' => '',
                 'link_reset'         => null,
                 'link_list'          => null,
+                'kim_nav'            => KimNav::html(array_fill_keys(array_keys(KimNav::PAGES), '#'), 'update'),
                 'base_url'           => $this->app->getBaseUrl(),
                 'theme_path'         => $this->app->getBaseUrl() . '/assets/default/',
             ]);

@@ -97,7 +97,7 @@ final class TemplateContracts
         // the page's own tokens. Each listing's are in its {each_kim_listing} block, where
         // the member loop is (ROWS).
         'collective_kim_list_grouped_template' => [
-            'values'       => ['site_name', 'pagination'],
+            'values'       => ['site_name', 'pagination', 'kim_nav'],
             'conditions'   => ['has_kim_members', 'no_kim_members'],
             'needs'        => [],
             'needs_one_of' => ['each_kim_listing'],
@@ -107,7 +107,7 @@ final class TemplateContracts
         // public/embed/kim-list.php's subject view: one listing's sign-ups
         'collective_kim_list_subject_template' => [
             'values'       => ['site_name', 'listing_title', 'listing_subject', 'listing_subject_or_title', 'listing_url',
-                               'kim_overview_url', 'kim_signup_url', 'pagination'],
+                               'kim_overview_url', 'kim_signup_url', 'pagination', 'kim_nav'],
             'conditions'   => ['has_kim_members', 'no_kim_members', 'kim_overview_url', 'kim_signup_url', 'listing_subject', 'listing_title'],
             'needs'        => [],
             'needs_one_of' => ['each_kim_member'],

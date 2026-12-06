@@ -17,7 +17,7 @@ declare(strict_types=1);
 
 use Luster\Addons\Kim\KimFormLinks;
 use Luster\Addons\Kim\KimMemberRepo;
-use Luster\Addons\Kim\KimPageLink;
+use Luster\Addons\Kim\KimNav;
 use Luster\Addons\Kim\KimSignIn;
 use Luster\Core\Request;
 use Luster\Core\TemplateEngine;
@@ -160,8 +160,18 @@ $_lusterKimUrls = $_lusterSiteSettings->getMany([
 $_lusterKimConfig  = $_lusterApp->getConfig();
 $_lusterKimSiteUrl = ((string) $_lusterKimConfig->get('site_url', '')) ?: (string) $_lusterKimConfig->get('app_url', '');
 
-$_lusterLinkReset = $luster_kim_reset_url ?? KimPageLink::to($_lusterKimUrls['kim_url_reset'] ?? null, $_lusterKimSiteUrl, 'kim-reset.php');
-$_lusterLinkList  = $luster_kim_list_url  ?? KimPageLink::to($_lusterKimUrls['kim_url_list'] ?? null, $_lusterKimSiteUrl);
+// Every KIM page's address, one rule for all of them (KimNav), for the KIM menu and the
+// link tokens.
+$_lusterKimNavUrls = KimNav::urls($_lusterKimUrls, $_lusterKimSiteUrl, [
+    'list'   => $luster_kim_list_url ?? null,
+    'signup' => $luster_kim_signup_url ?? null,
+    'update' => $luster_kim_update_url ?? null,
+    'reset'  => $luster_kim_reset_url ?? null,
+]);
+// $luster_kim_nav = false leaves the menu out.
+$_lusterKimNav    = ($luster_kim_nav ?? true) === false ? '' : KimNav::html($_lusterKimNavUrls, 'update');
+$_lusterLinkReset = $_lusterKimNavUrls['reset'];
+$_lusterLinkList  = $_lusterKimNavUrls['list'];
 
 $_lusterBaseUrl = $_lusterApp->getBaseUrl();
 $_lusterAuthedEmail = KimSignIn::email($_lusterSession);
@@ -224,6 +234,7 @@ if ($_lusterAuthedEmail !== '') {
             'save_form_marker'   => 'kim_update_save',
             'link_reset'         => $_lusterLinkReset,
             'link_list'          => $_lusterLinkList,
+            'kim_nav'            => $_lusterKimNav,
             'base_url'           => $_lusterBaseUrl,
             'theme_path'         => $_lusterBaseUrl . '/assets/css/default/',
         ]);
@@ -247,7 +258,7 @@ $_lusterF = $_lusterApp->getFormFieldBuilder()->build([
 $_lusterFormHtml = null;
 $_lusterUpdateTpl = $_lusterSiteSettings->get('kim_update_form_template') ?? '';
 if ($_lusterUpdateTpl !== '') {
-    $_lusterLostPwUrl = $_lusterLinkReset ?? $_lusterBaseUrl . '/kim/reset';
+    $_lusterLostPwUrl = $_lusterLinkReset;
     $_lusterTplOut    = TemplateEngine::conditionals($_lusterUpdateTpl, KimFormLinks::updateConditions(
         (string) $_lusterLostPwUrl,
         (string) $_lusterLinkList,
@@ -262,6 +273,7 @@ if ($_lusterUpdateTpl !== '') {
         '{clear_button}'                     => '<button type="reset" class="fl-btn-secondary">Clear</button>',
         '{lost_password_url}'                => View::e((string) $_lusterLostPwUrl),
         '{kim_list_url}'                     => View::e((string) $_lusterLinkList),
+        '{kim_nav}'                          => $_lusterKimNav,
     ];
     $_lusterInner    = FormTemplateRenderer::expandTokens($_lusterTplOut, $_lusterTokens);
     $_lusterFormHtml = FormTemplateRenderer::wrapForm($_lusterInner, $_lusterRedirectTo, $_lusterApp->getCSRF()->token(), $_lusterGuardFields, false, false, 'kim_update_auth');
@@ -280,6 +292,7 @@ $_lusterHtml = $_lusterApp->getView()->render('default/addons/kim/update.php', [
     'form_marker' => 'kim_update_auth',
     'link_reset'  => $_lusterLinkReset,
     'link_list'   => $_lusterLinkList,
+    'kim_nav'     => $_lusterKimNav,
     'base_url'    => $_lusterBaseUrl,
     'theme_path'  => $_lusterBaseUrl . '/assets/css/default/',
 ]);

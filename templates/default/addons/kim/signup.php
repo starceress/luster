@@ -8,7 +8,11 @@
  with name, email, URL, fanlisting selector, password, and CAPTCHA fields.
  Rendered as an embeddable fragment
  via View::renderFragment() from embed/kim-signup.php. Supports custom form
- templates.
+ templates. Its box's id, fl-kim-join, is where a Join KIM link on the same page
+ goes (Fanatically's KIM page shows the list, then this form); on such a page
+ ($luster_kim_nav = false) a sign-up's confirmation ($confirmation_html: the
+ Collective Success Message's HTML, its values escaped by SuccessRenderer) shows
+ above the form.
 */
 
 declare(strict_types=1);
@@ -16,13 +20,11 @@ declare(strict_types=1);
 use Luster\Core\View;
 
 $b = rtrim(View::e($base_url), '/');
-$_linkUpdate = ($link_update !== null && $link_update !== '') ? $link_update : null;
-$_linkReset  = ($link_reset  !== null && $link_reset  !== '') ? $link_reset  : null;
-$_linkList   = ($link_list   !== null && $link_list   !== '') ? $link_list   : null;
 
 if (isset($form_html) && $form_html !== null) {
     ?>
-<div class="fl-embed fl-embed--kim-signup"><div class="fl-kim">
+<div class="fl-embed fl-embed--kim-signup" id="fl-kim-join"><div class="fl-kim">
+  <?= $confirmation_html ?? '' ?>
   <?php if (($errors ?? '') !== ''): ?><div class="fl-errors"><?= $errors ?></div><?php endif; ?>
   <?= $form_html ?>
 </div></div>
@@ -30,7 +32,10 @@ if (isset($form_html) && $form_html !== null) {
     return;
 }
 ?>
-<div class="fl-embed fl-embed--kim-signup"><div class="fl-kim">
+<div class="fl-embed fl-embed--kim-signup" id="fl-kim-join"><div class="fl-kim">
+    <?= $kim_nav ?? '' ?>
+    <?= $confirmation_html ?? '' ?>
+
     <?php if ($errors !== ''): ?>
       <div class="fl-errors"><?= $errors ?></div>
     <?php endif; ?>
@@ -60,16 +65,4 @@ if (isset($form_html) && $form_html !== null) {
         <button class="fl-btn-secondary" type="reset">Clear</button>
       </div>
     </form>
-
-    <?php
-    $_metaLinks = [];
-    if ($_linkUpdate !== null) $_metaLinks[] = '<a href="' . View::e($_linkUpdate) . '">Update your entry</a>';
-    if ($_linkReset  !== null) $_metaLinks[] = '<a href="' . View::e($_linkReset)  . '">Forgot your password?</a>';
-    if ($_linkList   !== null) $_metaLinks[] = '<a href="' . View::e($_linkList)   . '">View the KIM list</a>';
-    ?>
-    <?php if (!empty($_metaLinks)): ?>
-    <p class="fl-form-links">
-      Already signed up? <?= implode(' &middot; ', $_metaLinks) ?>
-    </p>
-    <?php endif; ?>
 </div></div>

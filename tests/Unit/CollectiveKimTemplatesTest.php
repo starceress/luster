@@ -106,8 +106,9 @@ final class CollectiveKimTemplatesTest extends TestCase
         self::assertStringContainsString('{field_email}', $tpl);
         self::assertStringContainsString('{field_password}', $tpl);
         self::assertStringContainsString('{submit_button}', $tpl);
-        self::assertStringContainsString('{if_lost_password_url}', $tpl);
-        self::assertStringContainsString('{lost_password_url}', $tpl);
+        // Forgot Password is in the KIM menu at the top, like the other KIM pages.
+        self::assertStringStartsWith('{kim_nav}', $tpl);
+        self::assertStringNotContainsString('{lost_password_url}', $tpl);
         // Old all-in-one fields are no longer in the default template (two-step flow)
         self::assertStringNotContainsString('{field_name}', $tpl);
         self::assertStringNotContainsString('{field_current_email}', $tpl);

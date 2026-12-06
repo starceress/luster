@@ -18,8 +18,8 @@
 declare(strict_types=1);
 
 use Luster\Addons\Kim\KimFormLinks;
+use Luster\Addons\Kim\KimNav;
 use Luster\Addons\Kim\KimMemberRepo;
-use Luster\Addons\Kim\KimPageLink;
 use Luster\Core\TemplateEngine;
 use Luster\Core\View;
 use Luster\Repositories\ListingRepo;
@@ -122,13 +122,6 @@ $_lusterSession->remove('lstr_flash_success_html:' . $_lusterMarker);
 $_lusterSession->remove('lstr_flash_error:' . $_lusterMarker);
 $_lusterSession->remove('lstr_flash_old:' . $_lusterMarker);
 
-if ($_lusterSuccess !== '') {
-    $_lusterSuccess .= \Luster\Support\VisitorChecks::tag($_lusterApp);
-    if ($luster_return ?? false) { return $_lusterSuccess; }
-    echo $_lusterSuccess;
-    return;
-}
-
 // ---------------------------------------------------------------------------
 // Load KIM page URLs from settings (allow host-page override)
 // ---------------------------------------------------------------------------
@@ -142,16 +135,38 @@ $_lusterKimUrls = $_lusterSiteSettings->getMany([
 $_lusterKimConfig  = $_lusterApp->getConfig();
 $_lusterKimSiteUrl = ((string) $_lusterKimConfig->get('site_url', '')) ?: (string) $_lusterKimConfig->get('app_url', '');
 
-$_lusterLinkSignup = $luster_kim_signup_url ?? KimPageLink::to($_lusterKimUrls['kim_url_signup'] ?? null, $_lusterKimSiteUrl);
-$_lusterLinkUpdate = $luster_kim_update_url ?? KimPageLink::to($_lusterKimUrls['kim_url_update'] ?? null, $_lusterKimSiteUrl, 'kim-update.php');
-// $_lusterLinkReset is for the visible "Forgot your password?" link on this form only.
+// Every KIM page's address, one rule for all of them (KimNav), for the KIM menu and the
+// link tokens.
+$_lusterKimNavUrls = KimNav::urls($_lusterKimUrls, $_lusterKimSiteUrl, [
+    'list'   => $luster_kim_list_url ?? null,
+    'signup' => $luster_kim_signup_url ?? null,
+    'update' => $luster_kim_update_url ?? null,
+    'reset'  => $luster_kim_reset_url ?? null,
+]);
+// $luster_kim_nav = false leaves the menu out: this form shares its page with the KIM
+// list, whose menu has Join KIM going down to it (#fl-kim-join).
+$_lusterKimNavOff  = ($luster_kim_nav ?? true) === false;
+$_lusterKimNav     = $_lusterKimNavOff ? '' : KimNav::html($_lusterKimNavUrls, 'signup');
+$_lusterLinkSignup = $_lusterKimNavUrls['signup'];
+$_lusterLinkUpdate = $_lusterKimNavUrls['update'];
+// $_lusterLinkReset is for the visible Forgot Password links on this page only.
 // The emailed setup-link URL is resolved by KimSignupController::issuePasswordSetupUrl()
 // from the saved kim_url_reset setting — not from this per-page override. Design intent:
 // per-page overrides control visible links; the emailed URL must be a single canonical
 // address (the configured setting) valid for all users across all host pages.
 // With nothing saved it's kim-reset.php, the same page the KIM Update form and every KIM email use.
-$_lusterLinkReset  = $luster_kim_reset_url  ?? KimPageLink::to($_lusterKimUrls['kim_url_reset'] ?? null, $_lusterKimSiteUrl, 'kim-reset.php');
-$_lusterLinkList   = $luster_kim_list_url   ?? KimPageLink::to($_lusterKimUrls['kim_url_list'] ?? null, $_lusterKimSiteUrl);
+$_lusterLinkReset  = $_lusterKimNavUrls['reset'];
+$_lusterLinkList   = $_lusterKimNavUrls['list'];
+
+// The confirmation after a sign-up, under the menu like every KIM page. A form that
+// shares its page with the list stays under its confirmation instead, so the list's
+// Join KIM always has the form to go to (and a fan can sign up for another listing).
+if ($_lusterSuccess !== '' && !$_lusterKimNavOff) {
+    $_lusterSuccess = $_lusterKimNav . $_lusterSuccess . \Luster\Support\VisitorChecks::tag($_lusterApp);
+    if ($luster_return ?? false) { return $_lusterSuccess; }
+    echo $_lusterSuccess;
+    return;
+}
 
 // ---------------------------------------------------------------------------
 // 4. Render fragment (no layout wrapper)
@@ -226,6 +241,7 @@ if ($_lusterKimSignupTpl !== '') {
         '{kim_update_url}'                    => View::e((string) $_lusterLinkUpdate),
         '{lost_password_url}'                 => View::e((string) $_lusterLinkReset),
         '{kim_list_url}'                      => View::e((string) $_lusterLinkList),
+        '{kim_nav}'                           => $_lusterKimNav,
     ];
     $_lusterKimTplOut = TemplateEngine::conditionals($_lusterKimSignupTpl, KimFormLinks::signUpConditions(
         (string) $_lusterLinkUpdate,
@@ -252,6 +268,9 @@ $_lusterHtml = $_lusterApp->getView()->render('default/addons/kim/signup.php', [
     'link_update' => $_lusterLinkUpdate,
     'link_reset'  => $_lusterLinkReset,
     'link_list'   => $_lusterLinkList,
+    'kim_nav'     => $_lusterKimNav,
+    // Only on a form that shares its page with the list (above).
+    'confirmation_html' => $_lusterSuccess,
 ]);
 
 

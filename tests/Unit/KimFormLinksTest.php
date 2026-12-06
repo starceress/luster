@@ -10,37 +10,59 @@ use Luster\Repositories\SiteSettingsRepo;
 use PHPUnit\Framework\TestCase;
 
 /**
- * The links under the KIM forms live in each form's template, so an owner can
- * reword, move, restyle or delete them. Templates saved before that was true
- * get them added once, by Migration 112.
+ * The KIM forms link to the other KIM pages from their templates, so an owner can
+ * move, restyle or delete the links: the KIM menu ({kim_nav}) at the top of each.
+ * Templates saved before Migration 112 get it added once; templates saved with the
+ * older link rows under the form keep them, and those still work.
  */
 final class KimFormLinksTest extends TestCase
 {
+    /**
+     * The link rows Migration 112 put under saved templates, before the menu. Saved
+     * templates can still hold them, so the conditions that drive them still matter.
+     */
+    private const OLD_SIGNUP_ROW = '{if_kim_any_link}<p class="fl-kim-meta">Already signed up?'
+        . ' {if_kim_update_url}<a href="{kim_update_url}">Update your entry</a>{/if_kim_update_url}'
+        . ' {if_lost_password_url}{if_kim_update_url}&middot; {/if_kim_update_url}<a href="{lost_password_url}">Forgot password?</a>{/if_lost_password_url}'
+        . ' {if_kim_list_url}{if_kim_link_before_list}&middot; {/if_kim_link_before_list}<a href="{kim_list_url}">View the KIM list</a>{/if_kim_list_url}'
+        . '</p>{/if_kim_any_link}';
+
+    private const OLD_UPDATE_ROW = '{if_kim_any_link}<p class="fl-kim-meta">'
+        . '{if_lost_password_url}<a href="{lost_password_url}">Forgot password?</a>{/if_lost_password_url}'
+        . ' {if_kim_list_url}{if_lost_password_url}&middot; {/if_lost_password_url}<a href="{kim_list_url}">View the KIM list</a>{/if_kim_list_url}'
+        . '</p>{/if_kim_any_link}';
+
     private const UPDATE_LINK = '<a href="u">Update your entry</a>';
-    private const RESET_LINK  = '<a href="r">Forgot your password?</a>';
+    private const RESET_LINK  = '<a href="r">Forgot password?</a>';
     private const LIST_LINK   = '<a href="l">View the KIM list</a>';
 
     /**
-     * @return array<string, array{0: string, 1: string}>
+     * @return array<string, array{0: string}>
      */
     public static function forms(): array
     {
         return [
-            'signup' => ['kim_signup_form_template', KimFormLinks::SIGNUP],
-            'update' => ['kim_update_form_template', KimFormLinks::UPDATE],
-            'reset'  => ['kim_reset_form_template',  KimFormLinks::RESET],
+            'signup' => ['kim_signup_form_template'],
+            'update' => ['kim_update_form_template'],
+            'reset'  => ['kim_reset_form_template'],
         ];
     }
 
     /**
      * @dataProvider forms
      */
-    public function testAnUneditedSavedTemplateEndsUpExactlyLikeTheNewDefault(string $key, string $links): void
+    public function testEachDefaultStartsWithTheMenu(string $key): void
     {
-        $default = SiteSettingsRepo::collectiveDefaults()[$key];
-        self::assertStringEndsWith("\n\n" . $links, $default);
+        self::assertStringStartsWith(KimFormLinks::NAV . "\n<h2 ", SiteSettingsRepo::collectiveDefaults()[$key]);
+    }
 
-        $savedBefore = substr($default, 0, -strlen("\n\n" . $links));
+    /**
+     * @dataProvider forms
+     */
+    public function testAnUneditedSavedTemplateEndsUpExactlyLikeTheDefault(string $key): void
+    {
+        $default     = SiteSettingsRepo::collectiveDefaults()[$key];
+        $savedBefore = substr($default, strlen(KimFormLinks::NAV . "\n"));
 
         self::assertSame($default, KimFormLinks::addTo($key, $savedBefore));
     }
@@ -48,39 +70,44 @@ final class KimFormLinksTest extends TestCase
     /**
      * @dataProvider forms
      */
-    public function testTheLinksGoAfterAnOwnersTemplate(string $key, string $links): void
+    public function testTheMenuGoesAtTheTopOfAnOwnersTemplate(string $key): void
     {
-        $result = KimFormLinks::addTo($key, '<div class="mine">{submit_button}</div>' . "\n");
+        $result = KimFormLinks::addTo($key, "\n<div class=\"mine\">{submit_button}</div>\n");
 
-        self::assertStringStartsWith('<div class="mine">{submit_button}</div>' . "\n\n", $result);
-        self::assertStringContainsString('fl-form-links', $result);
+        self::assertSame(KimFormLinks::NAV . "\n<div class=\"mine\">{submit_button}</div>\n", $result);
     }
 
     /**
      * @dataProvider forms
      */
-    public function testTheLinksAreOnlyAddedOnce(string $key, string $links): void
+    public function testTheMenuIsOnlyAddedOnce(string $key): void
     {
         $once = KimFormLinks::addTo($key, '{submit_button}');
 
         self::assertSame($once, KimFormLinks::addTo($key, $once));
+        self::assertSame('<p>Mine</p>{kim_nav}{submit_button}', KimFormLinks::addTo($key, '<p>Mine</p>{kim_nav}{submit_button}'), 'wherever the owner put it');
     }
 
     /**
      * @dataProvider forms
      */
-    public function testABlankTemplateIsLeftAlone(string $key, string $links): void
+    public function testABlankTemplateIsLeftAlone(string $key): void
     {
         self::assertSame('', KimFormLinks::addTo($key, ''));
         self::assertSame("  \n", KimFormLinks::addTo($key, "  \n"));
     }
 
-    public function testAnUpdateTemplateWithItsOwnForgotLinkDoesNotGetASecondOne(): void
+    /**
+     * A template saved with the older link rows already links to the other pages: it
+     * keeps its rows and gets no menu on top.
+     *
+     * @dataProvider forms
+     */
+    public function testATemplateWithTheOlderLinkRowsIsLeftAlone(string $key): void
     {
-        $saved  = '{if_lost_password_url}<a href="{lost_password_url}">Lost it?</a>{/if_lost_password_url}';
-        $result = KimFormLinks::addTo('kim_update_form_template', $saved);
-
-        self::assertSame($saved . "\n\n" . KimFormLinks::UPDATE_LIST_ONLY, $result);
+        foreach (['{submit_button}' . self::OLD_SIGNUP_ROW, '{submit_button}' . self::OLD_UPDATE_ROW, '<a href="{kim_update_url}">Back</a>'] as $saved) {
+            self::assertSame($saved, KimFormLinks::addTo($key, $saved));
+        }
     }
 
     public function testAnUnknownTemplateIsRefused(): void
@@ -92,9 +119,9 @@ final class KimFormLinksTest extends TestCase
     /**
      * @dataProvider signUpLinks
      */
-    public function testTheSignUpLineShowsEachAvailableLinkOnItsOwn(string $update, string $reset, string $list, string $expected): void
+    public function testAnOlderSignUpRowStillShowsEachAvailableLinkOnItsOwn(string $update, string $reset, string $list, string $expected): void
     {
-        $html = self::fill(KimFormLinks::SIGNUP, KimFormLinks::signUpConditions($update, $reset, $list), [
+        $html = self::fill(self::OLD_SIGNUP_ROW, KimFormLinks::signUpConditions($update, $reset, $list), [
             'kim_update_url' => $update, 'lost_password_url' => $reset, 'kim_list_url' => $list,
         ]);
 
@@ -106,17 +133,17 @@ final class KimFormLinksTest extends TestCase
      */
     public static function signUpLinks(): array
     {
-        $open = '<p class="fl-form-links"> Already signed up? ';
+        $open = '<p class="fl-kim-meta">Already signed up? ';
         $dot  = ' &middot; ';
 
         return [
-            'all three'         => ['u', 'r', 'l', $open . self::UPDATE_LINK . $dot . self::RESET_LINK . $dot . self::LIST_LINK . ' </p>'],
+            'all three'         => ['u', 'r', 'l', $open . self::UPDATE_LINK . $dot . self::RESET_LINK . $dot . self::LIST_LINK . '</p>'],
             'update and reset'  => ['u', 'r', '', $open . self::UPDATE_LINK . $dot . self::RESET_LINK . ' </p>'],
-            'update and list'   => ['u', '', 'l', $open . self::UPDATE_LINK . $dot . self::LIST_LINK . ' </p>'],
+            'update and list'   => ['u', '', 'l', $open . self::UPDATE_LINK . $dot . self::LIST_LINK . '</p>'],
             'update only'       => ['u', '', '', $open . self::UPDATE_LINK . ' </p>'],
-            'no update link'    => ['', 'r', 'l', $open . self::RESET_LINK . $dot . self::LIST_LINK . ' </p>'],
+            'no update link'    => ['', 'r', 'l', $open . self::RESET_LINK . $dot . self::LIST_LINK . '</p>'],
             'reset only'        => ['', 'r', '', $open . self::RESET_LINK . ' </p>'],
-            'list only'         => ['', '', 'l', $open . self::LIST_LINK . ' </p>'],
+            'list only'         => ['', '', 'l', $open . self::LIST_LINK . '</p>'],
             'none'              => ['', '', '', ''],
         ];
     }
@@ -124,9 +151,9 @@ final class KimFormLinksTest extends TestCase
     /**
      * @dataProvider updateLinks
      */
-    public function testASavedUpdateTemplateWithNoForgotLinkShowsEachAvailableLinkOnItsOwn(string $reset, string $list, string $expected): void
+    public function testAnOlderUpdateRowStillShowsEachAvailableLinkOnItsOwn(string $reset, string $list, string $expected): void
     {
-        $html = self::fill(KimFormLinks::addTo('kim_update_form_template', 'FORM'), KimFormLinks::updateConditions($reset, $list), [
+        $html = self::fill('FORM ' . self::OLD_UPDATE_ROW, KimFormLinks::updateConditions($reset, $list), [
             'lost_password_url' => $reset, 'kim_list_url' => $list,
         ]);
 
@@ -138,23 +165,23 @@ final class KimFormLinksTest extends TestCase
      */
     public static function updateLinks(): array
     {
-        $open = 'FORM <p class="fl-form-links"> ';
+        $open = 'FORM <p class="fl-kim-meta">';
 
         return [
-            'both'       => ['r', 'l', $open . self::RESET_LINK . ' &middot; ' . self::LIST_LINK . ' </p>'],
+            'both'       => ['r', 'l', $open . self::RESET_LINK . ' &middot; ' . self::LIST_LINK . '</p>'],
             'reset only' => ['r', '', $open . self::RESET_LINK . ' </p>'],
-            'list only'  => ['', 'l', $open . self::LIST_LINK . ' </p>'],
+            'list only'  => ['', 'l', $open . ' ' . self::LIST_LINK . '</p>'],
             'none'       => ['', '', 'FORM'],
         ];
     }
 
-    public function testAnOldPackGetsTheLinksAndNothingElseChanges(): void
+    public function testAnOldPackGetsTheMenuAndNothingElseChanges(): void
     {
         $templates = ['kim_signup_form_template' => 'MINE', 'owned_template' => 'OWNED', 'kim_reset_form_template' => null];
 
         $result = KimFormLinks::addToOldPack(['luster_version' => '1.0.0-5'], $templates);
 
-        self::assertSame(KimFormLinks::addTo('kim_signup_form_template', 'MINE'), $result['kim_signup_form_template']);
+        self::assertSame(KimFormLinks::NAV . "\nMINE", $result['kim_signup_form_template']);
         self::assertSame('OWNED', $result['owned_template']);
         self::assertNull($result['kim_reset_form_template']);
     }
@@ -166,7 +193,7 @@ final class KimFormLinksTest extends TestCase
         self::assertSame($templates, KimFormLinks::addToOldPack([KimFormLinks::PACK_MARKER => true], $templates));
     }
 
-    public function testOnlyHistoryFromBeforeTheMoveGetsTheLinks(): void
+    public function testOnlyHistoryFromBeforeTheMoveGetsTheMenu(): void
     {
         $key = 'kim_reset_form_template';
 
@@ -178,9 +205,12 @@ final class KimFormLinksTest extends TestCase
     }
 
     /**
+     * A saved template draws the form on its own: the built-in page adds no menu and no
+     * link row around it (the menu is the template's {kim_nav}).
+     *
      * @dataProvider fragments
      */
-    public function testATemplatedFormNoLongerGetsAnAutomaticLine(string $fragment): void
+    public function testATemplatedFormGetsNothingAddedAroundIt(string $fragment): void
     {
         $source = (string) file_get_contents(dirname(__DIR__, 2) . '/templates/default/addons/kim/' . $fragment);
 
@@ -191,6 +221,7 @@ final class KimFormLinksTest extends TestCase
         self::assertStringContainsString('<?= $form_html ?>', $templated);
         self::assertStringNotContainsString('fl-kim-meta', $templated);
         self::assertStringNotContainsString('fl-form-links', $templated);
+        self::assertStringNotContainsString('kim_nav', $templated);
     }
 
     /**
@@ -201,7 +232,7 @@ final class KimFormLinksTest extends TestCase
         return ['signup' => ['signup.php'], 'update' => ['update.php'], 'reset' => ['reset.php']];
     }
 
-    public function testEachEmbedFillsInItsLinkTokens(): void
+    public function testEachEmbedFillsInTheMenuAndTheOlderLinkTokens(): void
     {
         $root = dirname(__DIR__, 2) . '/public/embed/';
 
@@ -209,8 +240,8 @@ final class KimFormLinksTest extends TestCase
                   'kim-update.php' => [['{lost_password_url}', '{kim_list_url}'], 'KimFormLinks::updateConditions('],
                   'kim-reset.php'  => [['{kim_update_url}'], "'kim_update_url' =>"]] as $file => [$tokens, $decides]) {
             $embed = (string) file_get_contents($root . $file);
-            self::assertStringContainsString($decides, $embed, "{$file} decides which links show");
-            foreach ($tokens as $token) {
+            self::assertStringContainsString($decides, $embed, "{$file} decides which older links show");
+            foreach ([...$tokens, '{kim_nav}'] as $token) {
                 self::assertStringContainsString("'{$token}'", $embed, "{$file} fills in {$token}");
             }
         }

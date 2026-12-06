@@ -465,7 +465,9 @@ final class FanaticallyBridgeFileTest extends TestCase
         self::assertSame(15, $list['luster_kim_subject_id'], "The wrapper's own listing beats the page's");
         self::assertSame('kim_id', $list['luster_kim_id_param']);
         self::assertSame('/kim.php?theme=dark', $list['luster_kim_list_base'], 'Its links come back to this page');
+        self::assertSame('#fl-kim-join', $list['luster_kim_signup_url'], "The KIM menu's Join KIM goes down to the form");
         self::assertSame(15, $this->seen($out, 'kim-signup')['luster_kim_preselect_id']);
+        self::assertFalse($this->seen($out, 'kim-signup')['luster_kim_nav'], 'One page, one KIM menu: the list has it');
     }
 
     /** With no listing: every listing's sign-ups in groups, then the sign-up form with nothing picked. */
@@ -479,7 +481,9 @@ final class FanaticallyBridgeFileTest extends TestCase
             self::assertTrue($list['luster_kim_group_by_subject']);
             self::assertArrayNotHasKey('luster_kim_subject_id', $list);
             self::assertSame('kim_id', $list['luster_kim_id_param']);
+            self::assertSame('#fl-kim-join', $list['luster_kim_signup_url'], $line);
             self::assertArrayNotHasKey('luster_kim_preselect_id', $this->seen($out, 'kim-signup'));
+            self::assertFalse($this->seen($out, 'kim-signup')['luster_kim_nav'], $line);
         }
     }
 

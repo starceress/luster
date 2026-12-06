@@ -91,7 +91,7 @@ final class ListingAdminCollectiveFilesTest extends TestCase
 
     /**
      * Unit 6-6: ?sort= picks a listing too, so the list's way back (its
-     * base, which "Back to KIM List" is made from) leaves it out and keeps the rest.
+     * base, which the KIM menu's View List is made from) leaves it out and keeps the rest.
      */
     public function testKimMembersWayBackLeavesListingAdminsSortOut(): void
     {

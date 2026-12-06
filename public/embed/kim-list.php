@@ -26,9 +26,11 @@
 
 declare(strict_types=1);
 
+use Luster\Addons\Kim\KimFormLinks;
 use Luster\Addons\Kim\KimGroupedList;
 use Luster\Addons\Kim\KimGroups;
 use Luster\Addons\Kim\KimMemberRepo;
+use Luster\Addons\Kim\KimNav;
 use Luster\Addons\Kim\KimPageLink;
 use Luster\Core\Pagination;
 use Luster\Core\TemplateEngine;
@@ -116,15 +118,28 @@ $_lusterKimUrls      = $_lusterSiteSettings->getMany([
 $_lusterKimConfig  = $_lusterApp->getConfig();
 $_lusterKimSiteUrl = ((string) $_lusterKimConfig->get('site_url', '')) ?: (string) $_lusterKimConfig->get('app_url', '');
 
-$_lusterLinkSignup = $luster_kim_signup_url ?? KimPageLink::to($_lusterKimUrls['kim_url_signup'] ?? null, $_lusterKimSiteUrl, 'kim-join.php');
-$_lusterListBase   = $_lusterListBaseOverride ?? KimPageLink::to($_lusterKimUrls['kim_url_list'] ?? null, $_lusterKimSiteUrl, 'kim.php');
+// Every KIM page's address, one rule for all of them (KimNav); this page is the list,
+// so the menu's View List is this page's own list (below).
+$_lusterKimNavUrls = KimNav::urls($_lusterKimUrls, $_lusterKimSiteUrl, [
+    'signup' => $luster_kim_signup_url ?? null,
+    'update' => $luster_kim_update_url ?? null,
+    'reset'  => $luster_kim_reset_url ?? null,
+]);
+$_lusterLinkSignup = $_lusterKimNavUrls['signup'];
+$_lusterListBase   = $_lusterListBaseOverride ?? KimPageLink::to($_lusterKimUrls['kim_url_list'] ?? null, $_lusterKimSiteUrl, KimNav::DEFAULT_PAGES['list']);
 
-// A listing's own list ("See all", the overview's links), and "Back to KIM List",
-// which leaves the listing (and the page number) out.
+// A listing's own list ("See all", the overview's links), and the whole list (the KIM
+// menu's View List), which leaves the listing (and the page number) out.
 $_lusterKimUrl  = static fn(int $listingId): string => $_lusterListBase !== null
     ? KimPageLink::withParams($_lusterListBase, [$_lusterIdParam => $listingId], ['page'])
     : '#';
 $_lusterBackUrl = $_lusterListBase !== null ? KimPageLink::withParams($_lusterListBase, [], [$_lusterIdParam, 'page']) : null;
+// The KIM menu: View List is the whole list (this page without a listing or a page
+// number). On one listing's sign-ups it's still in bold, and a link back to the list.
+$_lusterKimNavUrls['list'] = (string) ($_lusterBackUrl ?? '');
+// $luster_kim_nav = false leaves the menu out.
+$_lusterKimNavShown = ($luster_kim_nav ?? true) !== false;
+$_lusterKimNav = $_lusterKimNavShown ? KimNav::html($_lusterKimNavUrls, 'list') : '';
 $_lusterPaginationTemplate = (string) ($_lusterSiteSettings->get('collective_pagination_template') ?? '');
 
 // ---------------------------------------------------------------------------
@@ -188,9 +203,16 @@ if ($_lusterSubjectId > 0) {
         );
     }
 
+    // One listing's sign-ups are part of the list: View List is in bold, and a link back.
+    $_lusterKimNav     = $_lusterKimNavShown ? KimNav::html($_lusterKimNavUrls, 'list', linkCurrent: true) : '';
     $_lusterSubjectTpl = $_lusterSiteSettings->get('collective_kim_list_subject_template') ?? '';
     if ($_lusterSubjectTpl !== '') {
-        $_lusterSubjectTpl = str_replace('{site_name}', htmlspecialchars((string) $_lusterApp->getConfig()->get('site_name', 'Collective'), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'), $_lusterSubjectTpl);
+        // The shell's own tokens first, before any sign-up's name is put in.
+        $_lusterSubjectTpl = str_replace(
+            ['{site_name}', KimFormLinks::NAV],
+            [htmlspecialchars((string) $_lusterApp->getConfig()->get('site_name', 'Collective'), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'), $_lusterKimNav],
+            $_lusterSubjectTpl,
+        );
     }
     $_lusterSubjectTemplateHtml = null;
     if ($_lusterSubjectTpl !== '') {
@@ -250,6 +272,7 @@ if ($_lusterSubjectId > 0) {
         'theme_path'               => $_lusterBaseUrl . '/assets/default/',
         'link_list'                => $_lusterBackUrl,
         'link_signup'              => $_lusterLinkSignup,
+        'kim_nav'                  => $_lusterKimNav,
         'kim_member_template_html' => $_lusterKimMemberHtml,
         'subject_template_html'    => $_lusterSubjectTemplateHtml,
         'pagination'               => $_lusterPagination,
@@ -284,8 +307,10 @@ if ($_lusterSubjectId > 0) {
     }
 
     $_lusterGroupedTpl = (string) ($_lusterSiteSettings->get('collective_kim_list_grouped_template') ?? '');
+    $_lusterGroupedTpl = $_lusterGroupedTpl !== '' ? $_lusterGroupedTpl : SiteSettingsRepo::defaultCollectiveKimListGroupedTemplate();
     $_lusterHtml       = '<div class="fl-embed fl-embed--kim-list">' . KimGroupedList::render(
-        $_lusterGroupedTpl !== '' ? $_lusterGroupedTpl : SiteSettingsRepo::defaultCollectiveKimListGroupedTemplate(),
+        // The menu goes in first, before any listing's or sign-up's words are put in.
+        str_replace(KimFormLinks::NAV, $_lusterKimNav, $_lusterGroupedTpl),
         $_lusterGroups,
         Pagination::render($_lusterPage, $_lusterGroupPages, $_lusterPageBase, $_lusterPaginationTemplate),
         (string) $_lusterApp->getConfig()->get('site_name', 'Collective'),
@@ -317,7 +342,12 @@ if ($_lusterSubjectId > 0) {
 
     $_lusterOverviewTpl = $_lusterSiteSettings->get('collective_kim_list_overview_template') ?? '';
     if ($_lusterOverviewTpl !== '') {
-        $_lusterOverviewTpl = str_replace('{site_name}', htmlspecialchars((string) $_lusterApp->getConfig()->get('site_name', 'Collective'), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'), $_lusterOverviewTpl);
+        // The shell's own tokens first, before any listing's words are put in.
+        $_lusterOverviewTpl = str_replace(
+            ['{site_name}', KimFormLinks::NAV],
+            [htmlspecialchars((string) $_lusterApp->getConfig()->get('site_name', 'Collective'), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'), $_lusterKimNav],
+            $_lusterOverviewTpl,
+        );
     }
     $_lusterOverviewTemplateHtml = null;
     if ($_lusterOverviewTpl !== '') {
@@ -350,6 +380,7 @@ if ($_lusterSubjectId > 0) {
         'theme_path'              => $_lusterBaseUrl . '/assets/default/',
         'link_signup'             => $_lusterLinkSignup,
         'link_list_base'          => $_lusterListBase,
+        'kim_nav'                 => $_lusterKimNav,
         'overview_template_html'  => $_lusterOverviewTemplateHtml,
     ]);
 }

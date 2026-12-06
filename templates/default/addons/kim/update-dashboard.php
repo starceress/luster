@@ -15,16 +15,15 @@ declare(strict_types=1);
 
 use Luster\Core\View;
 
-$b          = rtrim(View::e($base_url), '/');
-$_linkReset = (($link_reset ?? null) !== null && $link_reset !== '') ? $link_reset : null;
-$_linkList  = (($link_list  ?? null) !== null && $link_list  !== '') ? $link_list  : null;
+$b = rtrim(View::e($base_url), '/');
 
 if (($success_html ?? '') !== '') {
-    echo '<div class="fl-embed fl-embed--kim-update"><div class="fl-kim">' . $success_html . '</div></div>';
+    echo '<div class="fl-embed fl-embed--kim-update"><div class="fl-kim">' . ($kim_nav ?? '') . $success_html . '</div></div>';
     return;
 }
 ?>
 <div class="fl-embed fl-embed--kim-update"><div class="fl-kim">
+  <?= $kim_nav ?? '' ?>
 
   <?php if (($errors ?? '') !== ''): ?>
     <div class="fl-errors"><?= $errors ?></div>
@@ -35,9 +34,6 @@ if (($success_html ?? '') !== '') {
   <p class="fl-form-intro">
     Signed in as <strong><?= View::e($auth_email) ?></strong>.
     <a href="<?= View::e($sign_out_url) ?>">Not you?</a>
-    <?php if ($_linkList !== null): ?>
-    &middot; <a href="<?= View::e($_linkList) ?>">View the KIM list</a>
-    <?php endif; ?>
   </p>
 
   <p class="fl-form-intro">
@@ -47,7 +43,7 @@ if (($success_html ?? '') !== '') {
   </p>
   <p class="fl-hint">
     Only entries that use the password you signed in with are shown here. To manage any
-    others, sign in with that entry's password, or use the "Forgot your password?" link,
+    others, sign in with that entry's password, or use Forgot Password at the top,
     which emails a link for each approved entry at your address.
   </p>
 
@@ -102,12 +98,7 @@ if (($success_html ?? '') !== '') {
 
     <div class="fl-form-actions">
       <button class="fl-submit fl-btn" type="submit">Save Changes</button>
-      <button class="fl-btn" type="reset">Clear</button>
+      <button class="fl-btn-secondary" type="reset">Clear</button>
     </div>
   </form>
-
-  <?php if ($_linkReset !== null): ?>
-  <p class="fl-form-links"><a href="<?= View::e($_linkReset) ?>">Forgot your password?</a></p>
-  <?php endif; ?>
-
 </div></div>

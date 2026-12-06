@@ -28,6 +28,8 @@ if (isset($form_html) && $form_html !== null) {
 }
 ?>
 <div class="fl-embed fl-embed--kim-reset"><div class="fl-kim">
+  <?= $kim_nav ?? '' ?>
+
   <h2 class="fl-heading">KIM List &mdash; Reset Password</h2>
 
   <?php if (!$token_valid): ?>

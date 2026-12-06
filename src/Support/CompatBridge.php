@@ -118,8 +118,8 @@ final class CompatBridge
      * Stands for the page itself (its path and query, KimPageLink::thisPage()), in
      * a file's own fixed options: the KIM list's links come back to the same old page.
      * Names after it, comma-separated, are left out of the query: an old script's own
-     * parameter that picks a listing (Listing Admin's ?sort=), so "Back to KIM List"
-     * really goes back.
+     * parameter that picks a listing (Listing Admin's ?sort=), so the KIM menu's View
+     * List really goes back.
      */
     private const THIS_PAGE = "\0this-page:";
 
@@ -132,6 +132,12 @@ final class CompatBridge
 
     /** The KIM list on a bridge page: its links use KIM_ID and come back to the page itself. */
     private const KIM_LINKS = ['luster_kim_id_param' => self::KIM_ID, 'luster_kim_list_base' => self::THIS_PAGE];
+
+    /**
+     * The KIM list on a page that shows the sign-up form under it (Fanatically's KIM
+     * page): the menu's Join KIM goes down to the form (its id, in kim/signup.php).
+     */
+    private const KIM_ON_ONE_PAGE = ['luster_kim_signup_url' => '#fl-kim-join'] + self::KIM_LINKS;
 
     /**
      * Starts a lookup's message that asks the owner for a setting: run() shows
@@ -178,12 +184,13 @@ final class CompatBridge
             'lostpass'          => [self::LISTING, [['reset', []]]],
             'rules'             => [self::LISTING, [['rules-gate', []]]],
             // A listing's sign-ups, else every listing's in groups, then the sign-up form
-            // (fanaticallyKim(), which also reads the list's own ?kim_id= links).
+            // (fanaticallyKim(), which also reads the list's own ?kim_id= links). One page,
+            // so one KIM menu, the list's: its Join KIM goes down to the form below.
             'kim'               => [self::LISTING_OR_COLLECTIVE, [
-                ['kim-list', ['luster_kim_subject_id' => self::FOUND_LISTING] + self::KIM_LINKS, self::WHEN_LISTING],
-                ['kim-list', ['luster_kim_group_by_subject' => true] + self::KIM_LINKS, self::WHEN_COLLECTIVE],
-                ['kim-signup', ['luster_kim_preselect_id' => self::FOUND_LISTING], self::WHEN_LISTING],
-                ['kim-signup', [], self::WHEN_COLLECTIVE],
+                ['kim-list', ['luster_kim_subject_id' => self::FOUND_LISTING] + self::KIM_ON_ONE_PAGE, self::WHEN_LISTING],
+                ['kim-list', ['luster_kim_group_by_subject' => true] + self::KIM_ON_ONE_PAGE, self::WHEN_COLLECTIVE],
+                ['kim-signup', ['luster_kim_preselect_id' => self::FOUND_LISTING, 'luster_kim_nav' => false], self::WHEN_LISTING],
+                ['kim-signup', ['luster_kim_nav' => false], self::WHEN_COLLECTIVE],
             ]],
             'affiliates'        => [self::LISTING_OR_COLLECTIVE, [['affiliates', []]]],
             'codes'             => [self::LISTING_OR_COLLECTIVE, [['codes', ['luster_append_submit' => true]]]],
@@ -328,17 +335,21 @@ final class CompatBridge
         ],
         'kim-list'              => [
             'luster_kim_group_by_subject', 'luster_kim_group_limit', 'luster_kim_groups_per_page', 'luster_kim_list_base',
-            'luster_kim_only_with_signups', 'luster_kim_signup_url', 'luster_per_page',
+            'luster_kim_nav', 'luster_kim_only_with_signups', 'luster_kim_reset_url', 'luster_kim_signup_url',
+            'luster_kim_update_url', 'luster_per_page',
         ],
         'kim-reset'             => [
-            'luster_kim_list_url', 'luster_kim_reset_url', 'luster_kim_signup_url', 'luster_kim_update_url',
-            'luster_redirect_url',
+            'luster_kim_list_url', 'luster_kim_nav', 'luster_kim_reset_url', 'luster_kim_signup_url',
+            'luster_kim_update_url', 'luster_redirect_url',
         ],
         'kim-signup'            => [
-            'luster_kim_list_url', 'luster_kim_reset_url', 'luster_kim_signup_url', 'luster_kim_update_url',
-            'luster_redirect_url',
+            'luster_kim_list_url', 'luster_kim_nav', 'luster_kim_reset_url', 'luster_kim_signup_url',
+            'luster_kim_update_url', 'luster_redirect_url',
         ],
-        'kim-update'            => ['luster_kim_list_url', 'luster_kim_reset_url', 'luster_redirect_url'],
+        'kim-update'            => [
+            'luster_kim_list_url', 'luster_kim_nav', 'luster_kim_reset_url', 'luster_kim_signup_url',
+            'luster_kim_update_url', 'luster_redirect_url',
+        ],
         'latest-joined-listing' => ['luster_date_format'],
         'latest-listing'        => ['luster_date_format'],
         'members'               => ['luster_date_format', 'luster_per_page', 'luster_show_search', 'luster_sort_by'],

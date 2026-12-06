@@ -5,7 +5,8 @@
 
  KIM List subject page content fragment (Keep In Mind add-on). Shows approved
  KIM members for a single fanlisting, with interest count, member names/URLs,
- pagination, and links back to the overview and sign-up pages. Served as a full
+ pagination, the KIM menu (its View List goes back to the overview) and a sign-up
+ line. Served as a full
  page as an embeddable fragment via
  View::renderFragment() from embed/kim-list.php. Supports custom member and
  subject templates.
@@ -16,7 +17,6 @@ declare(strict_types=1);
 use Luster\Core\View;
 
 $b           = rtrim(View::e($base_url), '/');
-$_linkList   = isset($link_list) && $link_list !== '' ? $link_list : null;
 $_linkSignup = isset($link_signup) && $link_signup !== '' ? $link_signup : null;
 ?>
 <?php if (isset($subject_template_html) && $subject_template_html !== null): ?>
@@ -24,11 +24,9 @@ $_linkSignup = isset($link_signup) && $link_signup !== '' ? $link_signup : null;
 <?php return; ?>
 <?php endif; ?>
 <div class="fl-embed fl-embed--kim-list"><div class="fl-kim">
-  <h2 class="fl-heading fl-kim-subject-heading">KIM List &mdash; <?= View::e($listing->subject) ?></h2>
+  <?= $kim_nav ?? '' ?>
 
-  <p class="fl-kim-meta">
-    <?php if ($_linkList !== null): ?><a href="<?= View::e($_linkList) ?>">&larr; Back to KIM List</a><?php endif; ?>
-  </p>
+  <h2 class="fl-heading fl-kim-subject-heading">KIM List &mdash; <?= View::e($listing->subject) ?></h2>
 
   <?php if (isset($kim_member_template_html) && $kim_member_template_html !== null): ?>
     <?= $kim_member_template_html ?>

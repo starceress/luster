@@ -14,12 +14,10 @@ declare(strict_types=1);
 
 use Luster\Core\View;
 
-$b          = rtrim(View::e($base_url), '/');
-$_linkReset = (($link_reset ?? null) !== null && $link_reset !== '') ? $link_reset : null;
-$_linkList  = (($link_list  ?? null) !== null && $link_list  !== '') ? $link_list  : null;
+$b = rtrim(View::e($base_url), '/');
 
 if (($success_html ?? '') !== '') {
-    echo '<div class="fl-embed fl-embed--kim-update"><div class="fl-kim">' . $success_html . '</div></div>';
+    echo '<div class="fl-embed fl-embed--kim-update"><div class="fl-kim">' . ($kim_nav ?? '') . $success_html . '</div></div>';
     return;
 }
 
@@ -34,6 +32,8 @@ if (isset($form_html) && $form_html !== null) {
 }
 ?>
 <div class="fl-embed fl-embed--kim-update"><div class="fl-kim">
+  <?= $kim_nav ?? '' ?>
+
   <?php if ($errors !== ''): ?>
     <div class="fl-errors"><?= $errors ?></div>
   <?php endif; ?>
@@ -58,15 +58,4 @@ if (isset($form_html) && $form_html !== null) {
       <button class="fl-btn-secondary" type="reset">Clear</button>
     </div>
   </form>
-
-  <?php
-  $_metaLinks = [];
-  if ($_linkReset !== null) $_metaLinks[] = '<a href="' . View::e($_linkReset) . '">Forgot your password?</a>';
-  if ($_linkList  !== null) $_metaLinks[] = '<a href="' . View::e($_linkList)  . '">View the KIM list</a>';
-  ?>
-  <?php if (!empty($_metaLinks)): ?>
-  <p class="fl-form-links">
-    <?= implode(' &middot; ', $_metaLinks) ?>
-  </p>
-  <?php endif; ?>
 </div></div>

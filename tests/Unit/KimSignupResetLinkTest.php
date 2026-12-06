@@ -8,7 +8,8 @@ use Luster\Tests\Unit\Support\RunsMemberAuthHarness;
 use PHPUnit\Framework\TestCase;
 
 /**
- * The KIM Sign Up form's "Forgot password?" link. With no Password Reset page saved in
+ * The KIM Sign Up form's reset link (the KIM menu's Forgot Password, or a saved
+ * template's own "Forgot password?"). With no Password Reset page saved in
  * Collective Settings it goes to kim-reset.php, the same page the KIM Update form and
  * every KIM email use, instead of not showing at all. A saved page wins, and a host
  * page's own $luster_kim_reset_url wins over both.
@@ -38,7 +39,8 @@ final class KimSignupResetLinkTest extends TestCase
         $html = (string) end($r['embeds'])['html'];
         self::assertStringContainsString('kim-email', $html, $label . ': the form was drawn');
 
-        return preg_match('#<a[^>]*href="([^"]*)"[^>]*>Forgot (?:your )?password\?</a>#', $html, $m) === 1 ? html_entity_decode($m[1]) : null;
+        // The KIM menu's "Forgot Password", or a saved template's own "Forgot password?" link.
+        return preg_match('#<a[^>]*href="([^"]*)"[^>]*>Forgot (?:your )?[Pp]assword\??</a>#', $html, $m) === 1 ? html_entity_decode($m[1]) : null;
     }
 
     public function testTheLinkGoesWhereItShould(): void

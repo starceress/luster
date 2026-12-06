@@ -17,6 +17,8 @@ declare(strict_types=1);
 
 namespace Luster\Controllers\Admin;
 
+use Luster\Addons\Kim\KimFormLinks;
+use Luster\Addons\Kim\KimNav;
 use Luster\Addons\Newsfeed\NewsfeedRepo;
 use Luster\Addons\Wishlist\WishlistRepo;
 use Luster\Controllers\Public\CollectiveUpdateController;
@@ -1081,8 +1083,15 @@ final class SettingsController extends AdminController
         return FormTemplateRenderer::wrapForm($inner, '#', $this->app->getCSRF()->token(), $guardFields, false, preview: true);
     }
 
+    /** The KIM menu as the previews show it: every page there, going nowhere. */
+    private static function previewKimNav(string $current, bool $linkCurrent = false): string
+    {
+        return KimNav::html(array_fill_keys(array_keys(KimNav::PAGES), '#'), $current, $linkCurrent);
+    }
+
     private function coltplPreviewKimSignupForm(string $tpl, Config $config): string
     {
+        $tpl = str_replace(KimFormLinks::NAV, self::previewKimNav('signup'), $tpl);
         $fb       = $this->app->getFormFieldBuilder();
         $siteName = (string) $config->get('site_name', 'Collective');
 
@@ -1135,6 +1144,7 @@ final class SettingsController extends AdminController
 
     private function coltplPreviewKimListOverview(string $tpl, Config $config): string
     {
+        $tpl = str_replace(KimFormLinks::NAV, self::previewKimNav('list'), $tpl);
         $tpl = str_replace('{site_name}', htmlspecialchars((string) $config->get('site_name', 'Collective'), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'), $tpl);
         $sampleListings = [
             ['title' => 'Sample Listing A', 'subject' => 'Archeology', 'url' => '#', 'kim_url' => '#', 'count' => 4],
@@ -1170,6 +1180,7 @@ final class SettingsController extends AdminController
      */
     private function coltplPreviewKimListGrouped(string $tpl, Config $config): string
     {
+        $tpl = str_replace(KimFormLinks::NAV, self::previewKimNav('list'), $tpl);
         $member = static fn(string $name, string $url): object => (object) ['name' => $name, 'url' => $url];
 
         return \Luster\Addons\Kim\KimGroupedList::render($tpl, [
@@ -1187,6 +1198,7 @@ final class SettingsController extends AdminController
 
     private function coltplPreviewKimListSubject(string $tpl, Config $config): string
     {
+        $tpl = str_replace(KimFormLinks::NAV, self::previewKimNav('list', linkCurrent: true), $tpl);
         $tpl = str_replace('{site_name}', htmlspecialchars((string) $config->get('site_name', 'Collective'), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'), $tpl);
         $sampleMembers = [
             (object) ['name' => 'Alice', 'url' => 'https://alice.example.com'],
@@ -1236,6 +1248,7 @@ final class SettingsController extends AdminController
 
     private function coltplPreviewKimUpdateForm(string $tpl, Config $config): string
     {
+        $tpl = str_replace(KimFormLinks::NAV, self::previewKimNav('update'), $tpl);
         $fb = $this->app->getFormFieldBuilder();
 
         // --- Step 1: sign-in form (custom template)
@@ -1295,6 +1308,7 @@ final class SettingsController extends AdminController
             . '</tbody></table>';
 
         $step2Html = '<div class="fl-kim">'
+            . self::previewKimNav('update')
             . '<h2 class="fl-heading">KIM List &mdash; Update or Remove Information</h2>'
             . '<p class="fl-form-intro">Signed in as <strong>' . $_e('fan@example.com') . '</strong>.'
             . ' <a href="#">Not you?</a></p>'
@@ -1317,6 +1331,7 @@ final class SettingsController extends AdminController
      */
     private function coltplPreviewKimResetForm(string $tpl, Config $config): string
     {
+        $tpl = str_replace(KimFormLinks::NAV, self::previewKimNav('reset'), $tpl);
         $fb = $this->app->getFormFieldBuilder();
 
         $fEmail = $fb->build([
