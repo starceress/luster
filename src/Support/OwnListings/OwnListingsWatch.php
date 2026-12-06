@@ -15,11 +15,12 @@ use Luster\Core\Config;
 use Luster\Core\Database;
 use Luster\Models\Listing;
 use Luster\Repositories\ListingRepo;
-use Luster\Repositories\ListingSettingsRepo;
 use Luster\Repositories\SiteSettingsRepo;
 use Luster\Support\NetworkUpdates\NetworkUpdatesRepo;
+use Luster\Support\NetworkUpdates\UpdateMention;
 use Luster\Support\NetworkUpdates\UpdatesListener;
 use Luster\Support\NetworkUpdates\UpdatesTurn;
+use Luster\Support\SettingClaim;
 
 /**
  * The own-listings plan (docs/PLAN_own-listings-at-risk-2026-12-03.md), unit W5b: one
@@ -36,6 +37,9 @@ final class OwnListingsWatch implements UpdatesListener
 {
     public const ENABLED        = 'own_listings_enabled';
     public const NOTE_DISMISSED = 'own_listings_note_dismissed';
+
+    /** Saved at switch-on until a check has taken the starting point; '' after. */
+    public const START_DUE = 'own_listings_start_due';
 
     /** How far back a check reads for this feature, in days. */
     public const LOOK_BACK_DAYS = 30;
@@ -70,9 +74,16 @@ final class OwnListingsWatch implements UpdatesListener
     // The switch
     // -----------------------------------------------------------------------
 
+    /** The switch, for showing things: a failed read is off. */
     public function isOn(): bool
     {
         return $this->settings->get(self::ENABLED) === '1';
+    }
+
+    /** The switch, for deciding anything about email: a failed read throws. */
+    public function isOnStrict(): bool
+    {
+        return $this->settings->getStrict(self::ENABLED) === '1';
     }
 
     /** Whether Migration 122 has run. */
@@ -117,16 +128,85 @@ final class OwnListingsWatch implements UpdatesListener
     public function record(string $foundBy, int $now): int
     {
         $this->repo->cleanUp($now - self::CUT_OFF_DAYS * 86400, $this->allListingIds());
-        $listings = $this->listings();
+        $listings = $this->listings()['checked'];
+        $this->takeStartingPointIfOwed($listings, $now);
+
+        // Every warning mention about a listing is noted the first time it's seen, and
+        // only then is its email state chosen: waiting when an automatic check finds it
+        // deciding a warning right now, else not needed (Check Now: the owner is looking).
+        [$warnings, $pairs] = $this->judgeAll($listings, $now);
+        $deciding = [];
+        foreach ($warnings as $w) {
+            $deciding[OwnListingsRepo::alertKey($w->listingId, $w->network, $w->mentionId)] = true;
+        }
 
         $new = 0;
-        foreach ($this->judge($listings['checked'], $now) as $warning) {
-            if ($this->repo->recordFound($warning, $foundBy, $now)) {
+        foreach ($pairs as [$listing, $mention]) {
+            $key   = OwnListingsRepo::alertKey($listing->id, $listing->network, $mention->id);
+            $state = $foundBy === 'automatic' && isset($deciding[$key]) ? OwnListingsRepo::WAITING : OwnListingsRepo::NOT_NEEDED;
+            if ($this->repo->recordPair($listing->id, $listing->network, $mention->id, self::kindOf($mention), $foundBy, $now, $state)) {
                 $new++;
             }
         }
 
         return $new;
+    }
+
+    /**
+     * The switch, as Settings saves it. Switching on (from off) first saves a starting
+     * point as owed (START_DUE: the time and a random part, so two switch-ons are never
+     * one value), then the switch: a check that sees it on always sees the debt too.
+     * Both are written strictly: a failed write throws, and when the debt can't be saved
+     * the switch stays off.
+     */
+    public function switchTo(bool $on): void
+    {
+        if ($on && !$this->isOnStrict()) {
+            $this->settings->setStrict(self::START_DUE, time() . ' ' . bin2hex(random_bytes(8)));
+        }
+        $this->settings->setStrict(self::ENABLED, $on ? '1' : '0');
+    }
+
+    /**
+     * Whether switching on has a starting point still to be taken (no email goes until it
+     * is). A failed read throws: "can't tell" is never "nothing owed".
+     */
+    public function startOwed(): bool
+    {
+        return (string) $this->settings->getStrict(self::START_DUE) !== '';
+    }
+
+    /**
+     * The starting point after switching on, taken in a check's turn, under the feed run
+     * lock every feed write holds (2.6): rows left waiting from an earlier on period are
+     * cancelled, every warning pair stored now is noted as not needing an email, and the
+     * debt is cleared with a claim on the value read, so a switch-on saved meanwhile is
+     * kept for the next turn. Only while the switch reads on: a turn that began before a
+     * switch-off and reaches here while the next switch-on is half saved (debt written,
+     * switch not yet) leaves the debt for a turn after the switch-on. True when it took one.
+     *
+     * @param list<CheckedListing> $listings
+     */
+    private function takeStartingPointIfOwed(array $listings, int $now): bool
+    {
+        $owed = SettingClaim::read($this->db, self::START_DUE);
+        if ($owed['value'] === null || $owed['value'] === '' || !$this->isOnStrict()) {
+            return false;
+        }
+
+        $this->repo->cancelWaiting('switched_off');
+        [, $pairs] = $this->judgeAll($listings, $now);
+        foreach ($pairs as [$listing, $mention]) {
+            $this->repo->recordPair($listing->id, $listing->network, $mention->id, self::kindOf($mention), 'switched_on', $now, OwnListingsRepo::NOT_NEEDED);
+        }
+        SettingClaim::take($this->db, self::START_DUE, $owed, '');
+
+        return true;
+    }
+
+    private static function kindOf(ListingMention $mention): string
+    {
+        return $mention->status === UpdateMention::AVAILABLE ? OwnWarning::REMOVED : OwnWarning::AT_RISK;
     }
 
     // -----------------------------------------------------------------------
@@ -145,6 +225,18 @@ final class OwnListingsWatch implements UpdatesListener
             return [];
         }
 
+        return $this->currentWarnings();
+    }
+
+    /**
+     * Every warning there is now, newest first, without the ones dealt with, whatever the
+     * switch says. Every read is strict: a failure throws, never an empty list, so the
+     * email job never takes "couldn't read" for "no longer true".
+     *
+     * @return list<OwnWarning>
+     */
+    public function currentWarnings(): array
+    {
         $now       = ($this->now)();
         $alerts    = $this->repo->alerts();
         $listings  = $this->listings()['checked'];
@@ -159,20 +251,20 @@ final class OwnListingsWatch implements UpdatesListener
 
     /**
      * The checked listings by id, and the current ones that can't be checked (no
-     * TFL/TAFL network saved).
+     * TFL/TAFL network saved). Read strictly: a failure throws (a listing missing from a
+     * failed read would look "no longer checked" and lose its email).
      *
      * @return array{checked: list<CheckedListing>, unchecked: list<array{id: int, title: string}>}
      */
     public function listings(): array
     {
-        $current = (new ListingRepo($this->db, $this->config))->getFiltered('current');
-        $ids     = array_map(static fn(Listing $l): int => $l->id, $current);
-        $saved   = $ids === [] ? [] : (new ListingSettingsRepo($this->db))->getRenderSettingsBatch($ids);
+        $current  = (new ListingRepo($this->db, $this->config))->getFiltered('current', strict: true);
+        $networks = $this->networksOf(array_map(static fn(Listing $l): int => $l->id, $current));
 
         $checked   = [];
         $unchecked = [];
         foreach ($current as $listing) {
-            $network = (string) ($saved[$listing->id]['approved_by'] ?? '');
+            $network = $networks[$listing->id] ?? '';
             if ($network !== 'tfl' && $network !== 'tafl') {
                 $unchecked[] = ['id' => $listing->id, 'title' => $listing->title];
                 continue;
@@ -237,23 +329,36 @@ final class OwnListingsWatch implements UpdatesListener
      */
     private function judge(array $listings, int $now): array
     {
+        return $this->judgeAll($listings, $now)[0];
+    }
+
+    /**
+     * The listings' warnings, and every warning mention about each of them (deciding or
+     * not), from one read of the candidates.
+     *
+     * @param list<CheckedListing> $listings
+     * @return array{0: list<OwnWarning>, 1: list<array{0: CheckedListing, 1: ListingMention}>}
+     */
+    private function judgeAll(array $listings, int $now): array
+    {
         if ($listings === []) {
-            return [];
+            return [[], []];
         }
 
         $candidates = $this->repo->candidates($listings, $now - self::CUT_OFF_DAYS * 86400);
         $notMine    = $this->repo->notMine();
 
-        $found = [];
+        $warnings = [];
+        $pairs    = [];
         foreach ($listings as $listing) {
-            array_push($found, ...OwnListingsJudge::warnings(
-                $listing,
-                $candidates[$listing->id] ?? [],
-                $notMine[$listing->id][$listing->network] ?? [],
-            ));
+            $mine = $notMine[$listing->id][$listing->network] ?? [];
+            array_push($warnings, ...OwnListingsJudge::warnings($listing, $candidates[$listing->id] ?? [], $mine));
+            foreach (OwnListingsJudge::matching($listing, $candidates[$listing->id] ?? [], $mine) as $mention) {
+                $pairs[] = [$listing, $mention];
+            }
         }
 
-        return $found;
+        return [$warnings, $pairs];
     }
 
     /**
@@ -266,6 +371,27 @@ final class OwnListingsWatch implements UpdatesListener
     private function allListingIds(): array
     {
         return (new ListingRepo($this->db, $this->config))->allIds();
+    }
+
+    /**
+     * Each listing's approving network as saved (approved_by), read strictly.
+     *
+     * @param list<int> $ids
+     * @return array<int, string>
+     */
+    private function networksOf(array $ids): array
+    {
+        $found = [];
+        foreach (array_chunk($ids, 400) as $chunk) {
+            $marks = implode(', ', array_fill(0, count($chunk), '?'));
+            $stmt  = $this->db->prepare("SELECT fanlisting_id, approved_by FROM lstr_fanlisting_settings WHERE fanlisting_id IN ({$marks})");
+            $stmt->execute($chunk);
+            foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+                $found[(int) $row['fanlisting_id']] = (string) ($row['approved_by'] ?? '');
+            }
+        }
+
+        return $found;
     }
 
     /** The start of the day it opened, or null for a blank or zero date. */

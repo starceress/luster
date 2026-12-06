@@ -32,15 +32,22 @@ final class FeedRunLock
 {
     private bool $held = false;
 
-    /** @param string $installId Keeps two installs on one server apart: GET_LOCK() is server-wide. */
+    /** The own-listings email's lock (OwnListingsEmail): the same kind of lock, its own name. */
+    public const EMAIL_PREFIX = 'lstr_e_';
+
+    /**
+     * @param string $installId Keeps two installs on one server apart: GET_LOCK() is server-wide.
+     * @param string $prefix    Which lock: the feed run's ('lstr_w_') unless another job asks for its own.
+     */
     public function __construct(
         private readonly Database $db,
         private readonly string $installId,
+        private readonly string $prefix = 'lstr_w_',
     ) {}
 
     public function lockName(): string
     {
-        return 'lstr_w_' . substr(hash('sha256', $this->installId), 0, 40);
+        return $this->prefix . substr(hash('sha256', $this->installId), 0, 40);
     }
 
     public function take(): bool

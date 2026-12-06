@@ -183,7 +183,7 @@ final class CheckingLinkTest extends TestCase
         self::assertSame(1, $calls);
         self::assertSame(200, $answer['status']);
         self::assertSame(
-            '{"ok":true,"ran":{"overdue":"sent"},"left":["digest"],"not_due":["update_fetch","update_email","wishlist_watch"]}',
+            '{"ok":true,"ran":{"overdue":"sent"},"left":["digest"],"not_due":["update_fetch","update_email","wishlist_watch","own_listings_email"]}',
             json_encode($answer['body']),
         );
     }

@@ -55,27 +55,7 @@ final class OwnListingsJudge
      */
     public static function warnings(CheckedListing $listing, array $mentions, array $notMine = []): array
     {
-        $address = SubjectName::address($listing->url);
-        $exact   = SubjectName::exact($listing->subject);
-
-        $linked = [];
-        $named  = [];
-        foreach ($mentions as $m) {
-            if ($m->network !== $listing->network) {
-                continue;
-            }
-            // Any link at all, a relative one ("/another-home/") included, names a
-            // particular fanlisting: the listing's own address, or someone else's.
-            if ($m->linkNorm !== '' || trim($m->linkUrl) !== '') {
-                if ($address !== '' && $m->linkNorm === $address) {
-                    $linked[$m->id] = $m;
-                }
-                continue;
-            }
-            if ($exact !== '' && self::spelledAs($m, $exact)) {
-                $named[$m->id] = $m;
-            }
-        }
+        [$linked, $named] = self::about($listing, $mentions);
         if ($linked === [] && $named === []) {
             return [];
         }
@@ -149,6 +129,34 @@ final class OwnListingsJudge
         return $warnings;
     }
 
+    /**
+     * The warning mentions (at risk, or open for application) about this listing,
+     * deciding or not, outside the categories the owner said aren't theirs: what a
+     * switch-on's starting point, and each check, notes once (2.6).
+     *
+     * @param list<ListingMention> $mentions
+     * @param list<string>         $notMine
+     * @return list<ListingMention>
+     */
+    public static function matching(CheckedListing $listing, array $mentions, array $notMine = []): array
+    {
+        [$linked, $named] = self::about($listing, $mentions);
+        $ignored = array_flip($notMine);
+
+        $found = [];
+        foreach ([...array_values($linked), ...array_values($named)] as $m) {
+            if ($m->status !== UpdateMention::AT_RISK && $m->status !== UpdateMention::AVAILABLE) {
+                continue;
+            }
+            if (!isset($linked[$m->id]) && isset($ignored[self::contextKey($m)])) {
+                continue;
+            }
+            $found[] = $m;
+        }
+
+        return $found;
+    }
+
     /** The key a mention's own category context is stored under (Not mine). */
     public static function contextKey(ListingMention $m): string
     {
@@ -173,6 +181,39 @@ final class OwnListingsJudge
         }
 
         return $words === '' ? 'no category' : $words;
+    }
+
+    /**
+     * The mentions about this listing: linked to its address, or name-only by exact().
+     *
+     * @param list<ListingMention> $mentions
+     * @return array{0: array<int, ListingMention>, 1: array<int, ListingMention>} [linked, named], by id
+     */
+    private static function about(CheckedListing $listing, array $mentions): array
+    {
+        $address = SubjectName::address($listing->url);
+        $exact   = SubjectName::exact($listing->subject);
+
+        $linked = [];
+        $named  = [];
+        foreach ($mentions as $m) {
+            if ($m->network !== $listing->network) {
+                continue;
+            }
+            // Any link at all, a relative one ("/another-home/") included, names a
+            // particular fanlisting: the listing's own address, or someone else's.
+            if ($m->linkNorm !== '' || trim($m->linkUrl) !== '') {
+                if ($address !== '' && $m->linkNorm === $address) {
+                    $linked[$m->id] = $m;
+                }
+                continue;
+            }
+            if ($exact !== '' && self::spelledAs($m, $exact)) {
+                $named[$m->id] = $m;
+            }
+        }
+
+        return [$linked, $named];
     }
 
     private static function spelledAs(ListingMention $m, string $exact): bool

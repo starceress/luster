@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace Luster\Tests\RealDatabase;
 
 use Luster\Repositories\SiteSettingsRepo;
+use Luster\Support\NetworkUpdates\FeedRunLock;
 use Luster\Support\NetworkUpdates\NetworkUpdatesRepo;
 use Luster\Support\NetworkUpdates\UpdatePost;
 use Luster\Support\NetworkUpdates\UpdatePostReader;
+use Luster\Support\OwnListings\OwnListingsEmail;
 use Luster\Support\OwnListings\OwnListingsRepo;
 use Luster\Support\OwnListings\OwnListingsWatch;
 use PDO;
@@ -120,6 +122,42 @@ final class OwnListingsCheck
                 && (int) $site->value('SELECT COUNT(*) FROM lstr_own_listing_alerts WHERE fanlisting_id = ?', [$sharp]) === 1
                 && (int) $site->value('SELECT COUNT(*) FROM lstr_own_listing_not_mine WHERE fanlisting_id = ?', [$sharp]) === 1,
             $deleted->excerpt(),
+        );
+
+        // The email (W5c): switching on takes a starting point, a warning after it waits,
+        // and the job sends it once, under its own lock.
+        $watch->switchTo(false);
+        $watch->switchTo(true);
+        $watch->record('automatic', $now);
+        $comet = self::listing($site, 'Comet FL', 'Comet');
+        $site->pdo()->prepare("UPDATE owned SET email = 'comet@example.com' WHERE listingid = ?")->execute([$comet]);
+        $p = new UpdatePost('tfl', 910004, 'Movies: Overdue', 'https://thefanlistings.org/updates/?p=910004', $now - 60, ['Movies'], '<p><strong>Overdue</strong><br />Comet</p>');
+        $repo->storePost($p, UpdatePostReader::read($p), $now);
+        $watch->record('automatic', $now);
+        $report->check(
+            'after the starting point, a new warning waits for an email and the older ones don\'t',
+            array_map('intval', array_column($site->rows("SELECT fanlisting_id FROM lstr_own_listing_alerts WHERE email_state = 'waiting'"), 'fanlisting_id')) === [$comet],
+        );
+
+        $sent  = [];
+        $email = OwnListingsEmail::for($site->luster(), $site->config());
+        $other = new FeedRunLock($site->luster(), (string) $site->config()->get('db_name', ''), FeedRunLock::EMAIL_PREFIX);
+        $report->check('another connection holding the email lock keeps the job away', $other->take() && $email->run(static function () use (&$sent): void {
+            $sent[] = 'no';
+        }, true) === 'still running' && $sent === []);
+        $other->release();
+
+        $outcome = $email->run(static function (string $to, string $subject, string $body) use (&$sent): void {
+            $sent[] = $to;
+        }, true);
+        $report->check(
+            'the job sends it to the listing\'s own email, once',
+            $outcome === 'sent 1' && $sent === ['comet@example.com']
+                && $site->value("SELECT email_state FROM lstr_own_listing_alerts WHERE fanlisting_id = ?", [$comet]) === 'sent'
+                && $email->run(static function () use (&$sent): void {
+                    $sent[] = 'again';
+                }, true) === 'nothing to send' && $email->dueAt() === null,
+            $outcome . ' ' . implode(',', $sent),
         );
 
         $errors = $site->newDatabaseErrors();

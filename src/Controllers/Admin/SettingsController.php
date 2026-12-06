@@ -2979,7 +2979,14 @@ final class SettingsController extends AdminController
         $siteSettings->set('stale_days',   (string) max(1, min(365, (int) $request->post('stale_days',   '45'))));
         $siteSettings->set('overdue_days', (string) max(1, min(365, (int) $request->post('overdue_days', '55'))));
         $siteSettings->set(VisitorChecks::SWITCH, $request->post(VisitorChecks::SWITCH) === '1' ? '1' : '0');
-        $siteSettings->set(OwnListingsWatch::ENABLED, $request->post(OwnListingsWatch::ENABLED) === '1' ? '1' : '0');
+        // Switching on also leaves a starting point owed, so nothing already on the networks
+        // is emailed. Written strictly: when it can't be saved, the warnings stay as they were.
+        $warningsSaved = true;
+        try {
+            OwnListingsWatch::for($db, $this->app->getConfig())->switchTo($request->post(OwnListingsWatch::ENABLED) === '1');
+        } catch (\Throwable) {
+            $warningsSaved = false;
+        }
 
         // A switch turned on or off moves when the next check is due.
         $this->app->scheduledChecks()->writeNextDue();
@@ -2999,6 +3006,9 @@ final class SettingsController extends AdminController
         $session->set('lstr_flash_success', $newLink
             ? 'Notification settings saved. Your checking link is new (under Advanced): give the new one to your scheduling site, because the old one no longer works.'
             : 'Notification settings saved.');
+        if (!$warningsSaved) {
+            $session->set('lstr_flash_error', 'The Network Warnings switch couldn\'t be saved, so it\'s as it was. Try again in a moment.');
+        }
         return Response::redirect($baseUrl . '/admin/settings#panel-notifications');
     }
 

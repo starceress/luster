@@ -28,6 +28,12 @@ final class OwnListingsRepo
     public const ALERTS   = 'lstr_own_listing_alerts';
     public const NOT_MINE = 'lstr_own_listing_not_mine';
 
+    /** An alert row's email_state. */
+    public const NOT_NEEDED = 'not_needed';
+    public const WAITING    = 'waiting';
+    public const SENT       = 'sent';
+    public const CANCELLED  = 'cancelled';
+
     private const CHUNK = 400;
 
     /** The most apostrophes subjectHashes() tries every mix of (2^6 = 64 hashes). */
@@ -161,15 +167,24 @@ final class OwnListingsRepo
     }
 
     /** Notes a warning W5 has found, once (a row already there is left as it is). True when it's new. */
-    public function recordFound(OwnWarning $warning, string $foundBy, int $now, string $emailState = 'not_needed'): bool
+    public function recordFound(OwnWarning $warning, string $foundBy, int $now, string $emailState = self::NOT_NEEDED): bool
+    {
+        return $this->recordPair($warning->listingId, $warning->network, $warning->mentionId, $warning->kind, $foundBy, $now, $emailState);
+    }
+
+    /**
+     * Notes a listing and a warning mention about it, once: the first time is the only
+     * time its email state is chosen. True when it's new.
+     */
+    public function recordPair(int $listingId, string $network, int $mentionId, string $kind, string $foundBy, int $now, string $emailState = self::NOT_NEEDED): bool
     {
         try {
             $this->db->prepare(
                 'INSERT INTO ' . self::ALERTS . ' (fanlisting_id, network, mention_id, kind, found_at, found_by, email_state)
                  VALUES (:id, :network, :mention, :kind, :now, :by, :state)'
             )->execute([
-                'id' => $warning->listingId, 'network' => $warning->network, 'mention' => $warning->mentionId,
-                'kind' => $warning->kind, 'now' => $now, 'by' => $foundBy, 'state' => $emailState,
+                'id' => $listingId, 'network' => $network, 'mention' => $mentionId,
+                'kind' => $kind, 'now' => $now, 'by' => $foundBy, 'state' => $emailState,
             ]);
         } catch (\PDOException $e) {
             if (SettingClaim::isDuplicateKey($e)) {
@@ -181,14 +196,107 @@ final class OwnListingsRepo
         return true;
     }
 
-    /** "Dealt with it": the row for this warning is marked, made first when there isn't one. */
+    /**
+     * The rows waiting for an email.
+     *
+     * @return list<array{id: int, fanlisting_id: int, network: string, mention_id: int, kind: string, found_at: int, dismissed_at: ?int, email_tries: int, email_last_try_at: ?int}>
+     */
+    public function waiting(): array
+    {
+        $stmt = $this->db->prepare(
+            'SELECT id, fanlisting_id, network, mention_id, kind, found_at, dismissed_at, email_tries, email_last_try_at
+               FROM ' . self::ALERTS . ' WHERE email_state = :state ORDER BY id'
+        );
+        $stmt->execute(['state' => self::WAITING]);
+
+        return array_map(static fn(array $r): array => [
+            'id'                => (int) $r['id'],
+            'fanlisting_id'     => (int) $r['fanlisting_id'],
+            'network'           => (string) $r['network'],
+            'mention_id'        => (int) $r['mention_id'],
+            'kind'              => (string) $r['kind'],
+            'found_at'          => (int) $r['found_at'],
+            'dismissed_at'      => $r['dismissed_at'] === null ? null : (int) $r['dismissed_at'],
+            'email_tries'       => (int) $r['email_tries'],
+            'email_last_try_at' => $r['email_last_try_at'] === null ? null : (int) $r['email_last_try_at'],
+        ], $stmt->fetchAll(\PDO::FETCH_ASSOC));
+    }
+
+    /**
+     * Rows still waiting become cancelled with $reason: these ids, or every waiting row
+     * when $ids is null. Rows that left 'waiting' meanwhile are left alone.
+     *
+     * @param list<int>|null $ids
+     */
+    public function cancelWaiting(string $reason, ?array $ids = null): void
+    {
+        if ($ids === null) {
+            $this->db->prepare('UPDATE ' . self::ALERTS . ' SET email_state = :cancelled, cancel_reason = :reason WHERE email_state = :waiting')
+                ->execute(['cancelled' => self::CANCELLED, 'reason' => $reason, 'waiting' => self::WAITING]);
+            return;
+        }
+        foreach (array_chunk($ids, self::CHUNK) as $chunk) {
+            $marks = implode(', ', array_fill(0, count($chunk), '?'));
+            $this->db->prepare('UPDATE ' . self::ALERTS . " SET email_state = ?, cancel_reason = ? WHERE email_state = ? AND id IN ({$marks})")
+                ->execute([self::CANCELLED, $reason, self::WAITING, ...$chunk]);
+        }
+    }
+
+    /**
+     * Before an email is sent: each of these rows still waiting counts one more try, now,
+     * and only those are returned (the email lists only them). Done first, so a request
+     * that dies while sending leaves them waiting their retry time; a row that stopped
+     * waiting meanwhile (cancelled by a switch-on's starting point, dealt with) is left
+     * out, row by row.
+     *
+     * @param list<int> $ids
+     * @return list<int> the rows claimed for this try
+     */
+    public function claimForTry(array $ids, int $now): array
+    {
+        $stmt = $this->db->prepare('UPDATE ' . self::ALERTS . ' SET email_tries = email_tries + 1, email_last_try_at = :now WHERE id = :id AND email_state = :waiting');
+        $claimed = [];
+        foreach ($ids as $id) {
+            $stmt->execute(['now' => $now, 'id' => $id, 'waiting' => self::WAITING]);
+            if ($stmt->rowCount() === 1) {
+                $claimed[] = $id;
+            }
+        }
+
+        return $claimed;
+    }
+
+    /**
+     * After an email went: these rows are sent, whatever happened to them in between
+     * (they were emailed).
+     *
+     * @param list<int> $ids
+     */
+    public function markSent(array $ids, int $now): void
+    {
+        foreach (array_chunk($ids, self::CHUNK) as $chunk) {
+            $marks = implode(', ', array_fill(0, count($chunk), '?'));
+            $this->db->prepare('UPDATE ' . self::ALERTS . " SET email_state = ?, cancel_reason = '', emailed_at = ? WHERE id IN ({$marks})")
+                ->execute([self::SENT, $now, ...$chunk]);
+        }
+    }
+
+    /**
+     * "Dealt with it": the row for this warning is marked, made first when there isn't
+     * one, and an email still waiting for it is cancelled (the owner has seen it).
+     */
     public function dismiss(OwnWarning $warning, int $now): void
     {
         $this->recordFound($warning, 'dashboard', $now);
+        $keys = ['id' => $warning->listingId, 'network' => $warning->network, 'mention' => $warning->mentionId];
         $this->db->prepare(
             'UPDATE ' . self::ALERTS . ' SET dismissed_at = :now
               WHERE fanlisting_id = :id AND network = :network AND mention_id = :mention AND dismissed_at IS NULL'
-        )->execute(['now' => $now, 'id' => $warning->listingId, 'network' => $warning->network, 'mention' => $warning->mentionId]);
+        )->execute(['now' => $now] + $keys);
+        $this->db->prepare(
+            'UPDATE ' . self::ALERTS . ' SET email_state = :cancelled, cancel_reason = :reason
+              WHERE fanlisting_id = :id AND network = :network AND mention_id = :mention AND email_state = :waiting'
+        )->execute(['cancelled' => self::CANCELLED, 'reason' => 'dismissed', 'waiting' => self::WAITING] + $keys);
     }
 
     /**

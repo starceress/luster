@@ -1202,6 +1202,8 @@ final class ListingRepo
      * @param string   $order         'asc' (the default: A to Z, oldest first) or 'desc'. Anything else is asc.
      *                                 A blank subject or date goes last either way, and listings
      *                                 with the same subject or date (or none) stay A to Z by title.
+     * @param bool     $strict        True: a failed read throws instead of giving an empty list
+     *                                 (for callers that would take "none" as a fact and act on it).
      * @return Listing[]
      */
     public function getFiltered(
@@ -1210,6 +1212,7 @@ final class ListingRepo
         bool $excludePending = false,
         string $sortBy = 'title',
         string $order = 'asc',
+        bool $strict = false,
     ): array {
         $t  = $this->table;
         $pk = $this->pkCol;
@@ -1299,8 +1302,11 @@ final class ListingRepo
             );
             $stmt->execute($params);
             $rows = $stmt->fetchAll();
-        } catch (\Throwable) {
+        } catch (\Throwable $e) {
             if ($status !== 'pending' && !($status === 'all' && $excludePending)) {
+                if ($strict) {
+                    throw $e;
+                }
                 return [];
             }
             $fallbackWhere = $status === 'pending'

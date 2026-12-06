@@ -1,0 +1,12 @@
+Hi there,
+
+TFL and TAFL posted news about your listings on {collective_name}:
+
+{warnings}
+
+Every warning is on your Dashboard, where you can mark each one dealt with:
+{admin_url}
+
+Luster finds your listings by their subject, so no warning doesn't mean the network sees no problem. You can switch these warnings off under Settings, Notifications.
+
+— Luster ✦

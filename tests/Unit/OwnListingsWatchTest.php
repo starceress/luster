@@ -321,7 +321,7 @@ final class OwnListingsWatchTest extends TestCase
 
         self::assertSame(UpdatesRun::DONE, $run->outcome);
         self::assertSame(['tfl 1', 'tafl 1', 'tfl 2', 'tafl 2'], $this->requests);
-        self::assertSame([[$moon, 'tfl', 'at_risk', 'automatic', 'not_needed']], $this->pdo->query('SELECT fanlisting_id, network, kind, found_by, email_state FROM lstr_own_listing_alerts')->fetchAll(\PDO::FETCH_NUM));
+        self::assertSame([[$moon, 'tfl', 'at_risk', 'automatic', 'waiting']], $this->pdo->query('SELECT fanlisting_id, network, kind, found_by, email_state FROM lstr_own_listing_alerts')->fetchAll(\PDO::FETCH_NUM));
 
         $this->now += 3 * 3600;
         $this->check()->checkNow();

@@ -30,7 +30,7 @@ use Luster\Repositories\SiteSettingsRepo;
 /**
  * Runs whichever of the owner's emails are due.
  *
- * Five jobs. A job is either started and run to the end, or left for the next
+ * Six jobs. A job is either started and run to the end, or left for the next
  * request; it's never stopped between its claim and its email:
  *
  *   overdue       claims overdue_notify_last_sent (a day), finds the overdue listings
@@ -52,6 +52,12 @@ use Luster\Repositories\SiteSettingsRepo;
  *                 one of their switches ($watchSwitches) is on (exactly '1': they make
  *                 outside requests). Never from an admin page, which mustn't wait on
  *                 the networks
+ *   own_listings_email  "Network warning emails" (your own listings at risk): due at
+ *                 $ownEmailDue's time (OwnListingsEmail::dueAt(): the earliest group of
+ *                 warnings ready to email; null = nothing to send), claims
+ *                 own_listings_email_claim, then $ownEmail sends one group for a
+ *                 visitor, every ready group otherwise. Never from an admin page,
+ *                 which mustn't wait on a mail server
  *
  * A claim moves one timer from the value this request read to a new one, in a single
  * statement only one request can win (claim()). Timers only ever move forward:
@@ -91,10 +97,10 @@ final class ScheduledChecks
     public const WATCH_PAGES           = 24;
 
     /** The jobs, in the order they go when they've been due for equally long. */
-    public const JOBS = ['overdue', 'digest', 'update_fetch', 'update_email', 'wishlist_watch'];
+    public const JOBS = ['overdue', 'digest', 'update_fetch', 'update_email', 'wishlist_watch', 'own_listings_email'];
 
     /** The jobs that can send an email. */
-    private const EMAIL_JOBS = ['overdue', 'digest', 'update_email', 'wishlist_watch'];
+    private const EMAIL_JOBS = ['overdue', 'digest', 'update_email', 'wishlist_watch', 'own_listings_email'];
 
     /** For the Error Log: what each job is called when it fails. */
     private const JOB_NAMES = [
@@ -103,6 +109,7 @@ final class ScheduledChecks
         'update_fetch'   => 'Update check',
         'update_email'   => 'Update notification',
         'wishlist_watch' => 'TFL/TAFL updates',
+        'own_listings_email' => 'Network warning emails',
     ];
 
     /** The Wishlist Watcher's switch: while it's on, the feed check goes by its interval. */
@@ -125,6 +132,7 @@ final class ScheduledChecks
         'wishlist_watch_catching_up',
         'wishlist_watch_page_one_at',
         'scheduled_checks_next_due',
+        'own_listings_email_claim',
     ];
 
     private readonly SiteSettingsRepo $settings;
@@ -161,6 +169,12 @@ final class ScheduledChecks
      */
     private readonly array $watchSwitches;
 
+    /** @var (\Closure(): ?int)|null when the own-listings email is next due, null for nothing to send */
+    private readonly ?\Closure $ownEmailDue;
+
+    /** @var (\Closure(\Closure, bool): string)|null the own-listings email: the runner's send, and whether every group goes */
+    private readonly ?\Closure $ownEmail;
+
     /** What started this run; null outside run(). */
     private ?string $trigger = null;
 
@@ -193,6 +207,8 @@ final class ScheduledChecks
         ?\Closure $clock = null,
         ?\Closure $watch = null,
         array $watchSwitches = [self::WATCHER_SWITCH],
+        ?\Closure $ownEmailDue = null,
+        ?\Closure $ownEmail = null,
     ) {
         $this->watch    = $watch;
         $this->settings = new SiteSettingsRepo($db);
@@ -204,6 +220,8 @@ final class ScheduledChecks
         $this->clock    = $clock ?? static fn(): float => hrtime(true) / 1e9;
 
         $this->watchSwitches = array_values(array_filter($watchSwitches, 'is_string'));
+        $this->ownEmailDue   = $ownEmailDue;
+        $this->ownEmail      = $ownEmail;
     }
 
     /**
@@ -361,6 +379,18 @@ final class ScheduledChecks
             ];
         }
 
+        if ($this->ownEmailDue !== null && $this->ownEmail !== null) {
+            $due = ($this->ownEmailDue)();
+            if ($due !== null) {
+                $plans['own_listings_email'] = [
+                    'since' => $due,
+                    'key'   => 'own_listings_email_claim',
+                    'seen'  => $s['own_listings_email_claim'],
+                    'claim' => (string) $now,
+                ];
+            }
+        }
+
         return $plans;
     }
 
@@ -401,8 +431,8 @@ final class ScheduledChecks
     /**
      * The jobs this run can start now, oldest first (equally old: in JOBS order). An
      * admin page never asks GitHub itself here; it has UpdateChecker's own check. Nor
-     * does it check the TFL/TAFL feeds, which waits for a visit, the checking link or
-     * the scheduled task.
+     * does it check the TFL/TAFL feeds or send the network warning emails, which wait
+     * for a visit, the checking link or the scheduled task.
      *
      * @param array<string, array<string, mixed>> $schedule
      * @param array<string, true>                 $looked
@@ -415,7 +445,7 @@ final class ScheduledChecks
             if (!isset($schedule[$job]) || isset($looked[$job]) || $schedule[$job]['since'] > $now) {
                 continue;
             }
-            if (($job === 'update_fetch' || $job === 'wishlist_watch') && $this->trigger === self::ADMIN) {
+            if (in_array($job, ['update_fetch', 'wishlist_watch', 'own_listings_email'], true) && $this->trigger === self::ADMIN) {
                 continue;
             }
             $due[$job] = $schedule[$job];
@@ -498,6 +528,10 @@ final class ScheduledChecks
                 'update_fetch'   => $this->fetchUpdate(),
                 'update_email'   => $this->sendUpdate((string) $plan['version'], (string) $plan['claim']),
                 'wishlist_watch' => $this->runWatch((bool) $plan['page_one'], (string) $plan['claim']),
+                'own_listings_email' => ($this->ownEmail)(
+                    fn(string $to, string $subject, string $body) => $this->sendEmail($to, $subject, $body),
+                    $this->trigger !== self::VISITOR,
+                ),
             };
         } catch (\Throwable $e) {
             $this->logFailure(self::JOB_NAMES[$job], $job, $e);

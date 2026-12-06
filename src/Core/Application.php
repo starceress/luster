@@ -29,6 +29,7 @@ use Luster\Support\Deadline;
 use Luster\Support\FormFieldBuilder;
 use Luster\Support\MemberAddressLock;
 use Luster\Support\NetworkUpdates\UpdatesCheck;
+use Luster\Support\OwnListings\OwnListingsEmail;
 use Luster\Support\OwnListings\OwnListingsWatch;
 use Luster\Support\ScheduledChecks;
 use Throwable;
@@ -522,6 +523,8 @@ final class Application
             new UpdateChecker(new SiteSettingsRepo($this->database)),
             watch: $watch,
             watchSwitches: $switches,
+            ownEmailDue: fn(): ?int => OwnListingsEmail::for($this->database, $this->config)->dueAt(),
+            ownEmail: fn(\Closure $send, bool $everyGroup): string => OwnListingsEmail::for($this->database, $this->config)->run($send, $everyGroup),
         );
     }
 
