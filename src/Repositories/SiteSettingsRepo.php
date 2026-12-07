@@ -589,7 +589,7 @@ HTML;
     public static function defaultCollectiveKimListSubjectTemplate(): string
     {
         return KimFormLinks::NAV . "\n"
-            . '<h2 class="fl-heading">KIM List &mdash; {listing_subject}</h2>' . "\n"
+            . '<h2 class="fl-heading">KIM List - {listing_subject}</h2>' . "\n"
             . '{if_no_kim_members}<p class="fl-empty">No one has signed up yet.</p>{/if_no_kim_members}' . "\n"
             . "\n"
             . '{if_has_kim_members}' . "\n"
