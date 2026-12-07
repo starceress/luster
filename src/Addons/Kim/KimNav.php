@@ -64,7 +64,8 @@ final class KimNav
 
     /**
      * Where each KIM page is: the host page's own address when it set one
-     * ($luster_kim_list_url and the like; '' leaves that page out of the menu), else
+     * ($luster_kim_list_url, $luster_kim_join_url (older name $luster_kim_signup_url),
+     * $luster_kim_update_url, $luster_kim_reset_url; '' leaves that page out of the menu), else
      * what's saved in Collective Settings, else the usual file name (KimPageLink).
      *
      * @param array<string, string|null> $saved    The four settings, by setting name.

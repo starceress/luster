@@ -1258,7 +1258,8 @@ final class TemplatePackController
         $templates = array_filter($stored, static fn(?string $v): bool => $v !== null);
 
         try {
-            $kimLinksInTemplates = $this->kimLinksAreInTemplates();
+            $kimLinksInTemplates = $this->migrationHasRun(KimFormLinks::MIGRATION);
+            $kimNavInTemplates   = $this->migrationHasRun(KimFormLinks::MENU_MIGRATION);
         } catch (\PDOException) {
             return $this->kimLinkStateUnreadable();
         }
@@ -1268,7 +1269,8 @@ final class TemplatePackController
             'luster_version'       => Version::CURRENT,
             'exported_at'          => gmdate('Y-m-d\TH:i:s\Z'),
             'scope'                => 'collective',
-            KimFormLinks::PACK_MARKER => $kimLinksInTemplates,
+            KimFormLinks::PACK_MARKER      => $kimLinksInTemplates,
+            KimFormLinks::MENU_PACK_MARKER => $kimNavInTemplates,
             'required_addons'      => $this->detectRequiredAddons($templates),
             'templates'            => $templates,
         ];
@@ -1302,7 +1304,8 @@ final class TemplatePackController
         $templates = array_filter($stored, static fn(?string $v): bool => $v !== null);
 
         try {
-            $kimLinksInTemplates = $this->kimLinksAreInTemplates();
+            $kimLinksInTemplates = $this->migrationHasRun(KimFormLinks::MIGRATION);
+            $kimNavInTemplates   = $this->migrationHasRun(KimFormLinks::MENU_MIGRATION);
         } catch (\PDOException) {
             return $this->kimLinkStateUnreadable();
         }
@@ -1312,7 +1315,8 @@ final class TemplatePackController
             'luster_version'       => Version::CURRENT,
             'exported_at'          => gmdate('Y-m-d\TH:i:s\Z'),
             'scope'                => 'collective',
-            KimFormLinks::PACK_MARKER => $kimLinksInTemplates,
+            KimFormLinks::PACK_MARKER      => $kimLinksInTemplates,
+            KimFormLinks::MENU_PACK_MARKER => $kimNavInTemplates,
             'required_addons'      => $this->detectRequiredAddons($templates),
         ];
 
@@ -1642,6 +1646,9 @@ final class TemplatePackController
     /**
      * What a collective History entry brings back. The Revert button reads this into
      * the editor and the restore endpoint saves it, so both have to get the same text.
+     * A KIM entry from before the menu came gets it (KimFormLinks::forRevision()): for
+     * the forms that's anything before Migration 112 or 123, whichever ran last, and for
+     * the list templates anything before 123.
      *
      * @param array{id: int, template_key: string, value: string|null} $revision
      * @throws \PDOException When a KIM entry's cutoff can't be read. A missing cutoff
@@ -1650,26 +1657,31 @@ final class TemplatePackController
     private function collectiveRevisionContent(array $revision): ?string
     {
         // Other templates never change here, so they don't depend on this read.
-        if (!in_array($revision['template_key'], KimFormLinks::TEMPLATE_KEYS, true)) {
+        if (!in_array($revision['template_key'], KimFormLinks::MENU_TEMPLATE_KEYS, true)) {
             return $revision['value'];
         }
 
-        $lastOld = (new SiteSettingsRepo($this->app->getDatabase()))->getStrict(KimFormLinks::LAST_OLD_REVISION_SETTING);
+        $siteRepo = new SiteSettingsRepo($this->app->getDatabase());
+        $lastOld  = (int) $siteRepo->getStrict(KimFormLinks::MENU_LAST_OLD_REVISION_SETTING);
+        if (in_array($revision['template_key'], KimFormLinks::TEMPLATE_KEYS, true)) {
+            $lastOld = max($lastOld, (int) $siteRepo->getStrict(KimFormLinks::LAST_OLD_REVISION_SETTING));
+        }
 
-        return KimFormLinks::forRevision($revision['template_key'], $revision['value'], $revision['id'], (int) $lastOld);
+        return KimFormLinks::forRevision($revision['template_key'], $revision['value'], $revision['id'], $lastOld);
     }
 
     /**
-     * Whether saved KIM templates hold their own links yet, so a new pack can say so.
+     * Whether a migration has run, so a new pack can say whether its KIM templates have
+     * their links (112) and the menu (123).
      *
      * @throws \PDOException When the migrations table can't be read. Calling that "no"
      *                       would mark a modern pack as old, and importing it would
-     *                       add back links the owner removed.
+     *                       add back a menu or links the owner removed.
      */
-    private function kimLinksAreInTemplates(): bool
+    private function migrationHasRun(int $number): bool
     {
         $stmt = $this->app->getDatabase()->prepare('SELECT COUNT(*) FROM `lstr_migrations` WHERE migration_number = :n');
-        $stmt->execute(['n' => KimFormLinks::MIGRATION]);
+        $stmt->execute(['n' => $number]);
 
         return (int) $stmt->fetchColumn() > 0;
     }

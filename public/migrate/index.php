@@ -3566,6 +3566,9 @@ try {
 // runner goes through every migration each time it's opened: an owner who deletes the links
 // afterwards would otherwise get them back. Each old template goes in its History first, and
 // the last History id is remembered: entries up to it get the links when they're brought back.
+// Since Migration 123 the links are the KIM menu, and this gives the forms exactly what 123
+// gives every KIM template (KimFormLinks::withMenu()), so an install that runs both at once
+// ends up the same as one that ran 112 first.
 try {
     if (!(int) $pdo->query('SELECT COUNT(*) FROM `lstr_migrations` WHERE migration_number = 112')->fetchColumn()) {
         $kimRead    = $pdo->prepare('SELECT setting_value FROM `lstr_site_settings` WHERE setting_key = :k');
@@ -3583,7 +3586,7 @@ try {
             if ($kimSaved === false || $kimSaved === null) {
                 continue;
             }
-            $kimNew = \Luster\Addons\Kim\KimFormLinks::addTo($kimKey, (string) $kimSaved);
+            $kimNew = \Luster\Addons\Kim\KimFormLinks::withMenu($kimKey, (string) $kimSaved);
             if ($kimNew !== (string) $kimSaved) {
                 $kimHistory->execute(['k' => $kimKey, 'v' => (string) $kimSaved]);
                 $kimWrite->execute(['k' => $kimKey, 'v' => $kimNew]);
@@ -4117,6 +4120,57 @@ try {
     }
 } catch (PDOException $e) {
     $errors[] = 'Migration 122 &mdash; ' . htmlspecialchars($e->getMessage(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+}
+
+// --- Migration 123: every saved KIM template gets the KIM menu.
+// The KIM pages link to each other with one menu at the top ({kim_nav}) since the built-in
+// templates changed in Dec 2026. Saved templates don't get it by themselves, so they get it
+// here, once: the link lines Luster used to write (the rows Migration 112 added under the
+// forms, the Update form's "Forgot your password?", one listing's "Back to KIM List") come
+// out, exactly as Luster wrote them, and {kim_nav} goes on top. A line an owner changed stays.
+// The number is checked first, as in 112: an owner who removes the menu afterwards would
+// otherwise get it back. Each old template goes in its History first, and the last History
+// id is remembered: entries up to it get the menu when they're brought back.
+try {
+    if (!(int) $pdo->query('SELECT COUNT(*) FROM `lstr_migrations` WHERE migration_number = 123')->fetchColumn()) {
+        $navRead    = $pdo->prepare('SELECT setting_value FROM `lstr_site_settings` WHERE setting_key = :k');
+        $navWrite   = $pdo->prepare('UPDATE `lstr_site_settings` SET setting_value = :v WHERE setting_key = :k');
+        $navHistory = $pdo->prepare(
+            'INSERT INTO `lstr_template_revisions` (fanlisting_id, template_key, value, saved_by_admin_id)
+             VALUES (0, :k, :v, NULL)'
+        );
+        $navChanged = 0;
+
+        $pdo->beginTransaction();
+        foreach (\Luster\Addons\Kim\KimFormLinks::MENU_TEMPLATE_KEYS as $navKey) {
+            $navRead->execute(['k' => $navKey]);
+            $navSaved = $navRead->fetchColumn();
+            if ($navSaved === false || $navSaved === null) {
+                continue;
+            }
+            $navNew = \Luster\Addons\Kim\KimFormLinks::withMenu($navKey, (string) $navSaved);
+            if ($navNew !== (string) $navSaved) {
+                $navHistory->execute(['k' => $navKey, 'v' => (string) $navSaved]);
+                $navWrite->execute(['k' => $navKey, 'v' => $navNew]);
+                $navChanged++;
+            }
+        }
+        $pdo->prepare('REPLACE INTO `lstr_site_settings` (setting_key, setting_value) VALUES (:k, :v)')->execute([
+            'k' => \Luster\Addons\Kim\KimFormLinks::MENU_LAST_OLD_REVISION_SETTING,
+            'v' => (string) (int) $pdo->query('SELECT COALESCE(MAX(id), 0) FROM `lstr_template_revisions`')->fetchColumn(),
+        ]);
+        $pdo->exec('INSERT IGNORE INTO `lstr_migrations` (migration_number) VALUES (123)');
+        $pdo->commit();
+
+        if ($navChanged > 0) {
+            $done[] = "Migration 123: your KIM pages start with the KIM menu now ({$navChanged} saved KIM template(s) updated; the old ones are in each template's History)";
+        }
+    }
+} catch (PDOException $e) {
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+    $errors[] = 'Migration 123 &mdash; ' . htmlspecialchars($e->getMessage(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
 
 // Build results HTML

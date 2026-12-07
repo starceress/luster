@@ -374,7 +374,7 @@ final class KimNavTest extends TestCase
         $page = static fn(array ...$before): array => ['layout' => 'owned', 'members' => [], 'steps' => [
             ...$before,
             // One page: the list draws first, so it keeps any confirmation for the form.
-            ['do' => 'embed', 'embed' => 'kim', 'keep_flashes' => true, 'vars' => ['luster_kim_group_by_subject' => true, 'luster_kim_signup_url' => '#fl-kim-join']],
+            ['do' => 'embed', 'embed' => 'kim', 'keep_flashes' => true, 'vars' => ['luster_kim_group_by_subject' => true, 'luster_kim_join_url' => '#fl-kim-join']],
             ['do' => 'embed', 'embed' => 'kim-join', 'vars' => ['luster_kim_nav' => false]],
         ]];
 
@@ -405,6 +405,26 @@ final class KimNavTest extends TestCase
             } else {
                 self::assertFalse($thanks, $label);
             }
+        }
+    }
+
+    /**
+     * The join page's address on a host page is $luster_kim_join_url, like its token;
+     * its older name still works, and the new one wins when a page sets both.
+     */
+    public function testTheJoinPagesAddressTakesItsNewNameAndItsOldOne(): void
+    {
+        $join = '<a href="my-join.php">Join KIM</a>';
+        foreach (['kim', 'kim-update', 'kim-reset'] as $embed) {
+            foreach ([
+                'new name' => ['luster_kim_join_url' => 'my-join.php'],
+                'old name' => ['luster_kim_signup_url' => 'my-join.php'],
+                'both'     => ['luster_kim_join_url' => 'my-join.php', 'luster_kim_signup_url' => 'old-join.php'],
+            ] as $label => $vars) {
+                self::assertStringContainsString($join, self::menuIn($this->runOne(self::draw($embed, [], $vars)), "{$embed}, {$label}"));
+            }
+            $hidden = self::menuIn($this->runOne(self::draw($embed, [], ['luster_kim_join_url' => '', 'luster_kim_signup_url' => 'old-join.php'])), "{$embed}, hidden");
+            self::assertStringNotContainsString('Join KIM', $hidden, "{$embed}: '' under the new name leaves it out");
         }
     }
 

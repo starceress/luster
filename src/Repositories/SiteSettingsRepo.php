@@ -371,7 +371,7 @@ class SiteSettingsRepo
     public static function defaultKimSignupFormTemplate(): string
     {
         return KimFormLinks::NAV . "\n"
-             . '<h2 class="fl-heading">KIM List &mdash; Sign Up</h2>' . "\n"
+             . '<h2 class="fl-heading">KIM &mdash; Join</h2>' . "\n"
              . '<p class="fl-form-intro">Want to be kept in mind if a listing becomes available '
              . 'for adoption? Sign up below.</p>' . "\n"
              . '<div class="fl-form-fields">' . "\n"

@@ -139,7 +139,7 @@ $_lusterKimSiteUrl = ((string) $_lusterKimConfig->get('site_url', '')) ?: (strin
 // link tokens.
 $_lusterKimNavUrls = KimNav::urls($_lusterKimUrls, $_lusterKimSiteUrl, [
     'list'   => $luster_kim_list_url ?? null,
-    'signup' => $luster_kim_signup_url ?? null,
+    'signup' => $luster_kim_join_url ?? $luster_kim_signup_url ?? null, // the older name still works
     'update' => $luster_kim_update_url ?? null,
     'reset'  => $luster_kim_reset_url ?? null,
 ]);
