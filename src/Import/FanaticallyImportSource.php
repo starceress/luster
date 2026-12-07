@@ -534,7 +534,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         if ($caps['has_kim'] && $options->importKim) {
             $kimZeroCount = self::previewCount($source, "SELECT COUNT(*) FROM `{$p}kim` WHERE listing_id = 0 OR listing_id IS NULL");
             if ($kimZeroCount === null) {
-                $droppedNotes[] = self::unreadNote('count the KIM entries with no fanlisting (listing_id=0), which are skipped', self::UNREAD_COUNT);
+                $droppedNotes[] = self::unreadNote('count the KIM entries with no listing (listing_id=0), which are skipped', self::UNREAD_COUNT);
             } elseif ($kimZeroCount > 0) {
                 $droppedNotes[] = "Data dropped — {$kimZeroCount} KIM entry(ies) with listing_id=0 (collective/unassigned) have no Luster target and will be skipped.";
             }
@@ -1716,7 +1716,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             if ($scope === 'malformed') {
                 $items[] = [
                     'label'  => $url !== '' ? $url : (string) ($aff['subject'] ?? '?'),
-                    'reason' => "Its list of fanlistings (listing_ids) couldn't be read, so it wasn't imported: "
+                    'reason' => "Luster couldn't read which listings it's on (listing_ids), so it wasn't imported: "
                         . mb_substr(trim((string) ($aff['listing_ids'] ?? '')), 0, 80),
                 ];
                 $read++;
@@ -3021,7 +3021,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
 
                 [$scope, $decoded] = $this->parseAffiliateListingIds($aff['listing_ids'] ?? null);
                 if ($scope === 'malformed') {
-                    $c->add($section, FanaticallyComparison::EXPECTED, '', $label, "Not in Luster: its list of fanlistings (listing_ids) in Fanatically can't be read, so the import left it out.");
+                    $c->add($section, FanaticallyComparison::EXPECTED, '', $label, "Not in Luster: which listings it's on in Fanatically (listing_ids) can't be read, so the import left it out.");
                     continue;
                 }
                 [$placements, $lost] = self::affiliatePlacements($scope, $decoded, $listingIdMap);
@@ -3157,7 +3157,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                     $email        = strtolower(trim((string) ($kim['email'] ?? '')));
                     $label        = $email !== '' ? $email : 'KIM #' . (int) ($kim['id'] ?? 0);
                     if ($srcListingId === 0) {
-                        $c->add($section, FanaticallyComparison::EXPECTED, '', $label, "Not in Luster: it's on no fanlisting in Fanatically (listing 0), so Luster has nowhere to put it.");
+                        $c->add($section, FanaticallyComparison::EXPECTED, '', $label, "Not in Luster: it's on no listing in Fanatically (listing 0), so Luster has nowhere to put it.");
                         continue;
                     }
                     $fid = $listingIdMap[$srcListingId] ?? null;
@@ -5688,13 +5688,13 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             $url   = rtrim(trim((string) ($aff['url'] ?? '')), '/');
             $key   = self::rowAddressKey($url);
 
-            // Which fanlistings this affiliate belongs to. A list Luster can't read
+            // Which listings this affiliate belongs to. A list Luster can't read
             // is skipped and reported, never turned into a site-wide affiliate.
             [$scope, $decoded] = $this->parseAffiliateListingIds($aff['listing_ids'] ?? null);
             if ($scope === 'malformed') {
                 $skippedItems[] = [
                     'label'  => $url !== '' ? $url : (string) ($aff['subject'] ?? '?'),
-                    'reason' => "Its list of fanlistings (listing_ids) couldn't be read, so it wasn't imported: "
+                    'reason' => "Luster couldn't read which listings it's on (listing_ids), so it wasn't imported: "
                         . mb_substr(trim((string) ($aff['listing_ids'] ?? '')), 0, 80),
                 ];
                 $read++;
@@ -5910,7 +5910,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
     /**
      * Reads a Fanatically affiliate's listing_ids. Empty, null and [] mean the
      * whole collective (Fanatically's own convention), as does [0]. A JSON list
-     * of whole numbers means those fanlistings (0 in the list adds a collective
+     * of whole numbers means those listings (0 in the list adds a collective
      * copy). Anything else (broken JSON, a JSON object even if empty, a bare
      * number, text or nested values) is 'malformed': the caller skips and
      * reports it rather than guessing,
@@ -5952,8 +5952,8 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
     private function malformedAffiliatesNote(int $count, bool $forPreview): string
     {
         return $forPreview
-            ? "Data dropped — {$count} affiliate(s) have a list of fanlistings (listing_ids) Luster can't read. They'll be skipped and listed on the results page, so you can add them by hand."
-            : "{$count} affiliate(s) were skipped because their list of fanlistings (listing_ids) couldn't be read. They're listed below, so you can add them by hand.";
+            ? "Data dropped — Luster can't read which listings {$count} affiliate(s) are on (listing_ids). They'll be skipped and listed on the results page, so you can add them by hand."
+            : "{$count} affiliate(s) were skipped because Luster couldn't read which listings they're on (listing_ids). They're listed below, so you can add them by hand.";
     }
 
     // -----------------------------------------------------------------------
@@ -7512,7 +7512,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
                 continue;
             }
             $srcListingId = (int) ($kim['listing_id'] ?? 0);
-            $listing      = $listingTitles[$srcListingId] ?? ($srcListingId === 0 ? 'no fanlisting' : "listing #{$srcListingId}");
+            $listing      = $listingTitles[$srcListingId] ?? ($srcListingId === 0 ? 'no listing' : "listing #{$srcListingId}");
             $lines[] = 'KIM note for ' . strtolower(trim((string) ($kim['email'] ?? '?'))) . " ({$listing}): {$note}";
         }
 

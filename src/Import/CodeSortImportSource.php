@@ -4,9 +4,9 @@
  Copyright (c) 2026 Star (https://dreamesque.net)
 
  Import adapter for CodeSort databases. CodeSort manages fan codes (small web
- graphics) across multiple fanlistings with global size/donor tables. This
+ graphics) across multiple listings with global size/donor tables. This
  adapter auto-detects the two CodeSort table naming variants (bare and prefixed),
- matches CodeSort fanlistings to Luster listings by subject name, and imports
+ matches CodeSort listings to Luster listings by subject name, and imports
  code categories, sizes, donors, and code images into Luster's per-listing code
  tables. Global CodeSort sizes and donors are expanded to per-listing rows in
  Luster's schema.
@@ -21,13 +21,13 @@ use PDO;
 /**
  * Import adapter for CodeSort databases.
  *
- * CodeSort manages fan graphic codes across multiple fanlistings using global
+ * CodeSort manages fan graphic codes across multiple listings using global
  * size and donor tables. This adapter auto-detects the two CodeSort table naming
  * conventions (bare: `codes`, `cat`, `sizes`, `donors`, `collective`; and
- * prefixed: `codes_codes`, `codes_cat`, etc.), matches CodeSort fanlistings to
+ * prefixed: `codes_codes`, `codes_cat`, etc.), matches CodeSort listings to
  * Luster listings by subject name (case-insensitive), and imports code categories,
  * sizes, donors, and code images. Global sizes and donors are expanded to
- * per-listing rows in Luster's schema. Unmatched fanlistings are skipped with a
+ * per-listing rows in Luster's schema. Unmatched listings are skipped with a
  * warning.
  *
  * Re-running is safe: sizes, donors and categories are matched before anything is
@@ -301,7 +301,7 @@ final class CodeSortImportSource implements ImportSourceInterface
 
         if (!empty($unmatchedSubjects)) {
             // Prepend unmatched warning to first result row
-            $warn = 'Unmatched fanlistings (no codes imported): ' . implode(', ', $unmatchedSubjects);
+            $warn = 'Unmatched listings (no codes imported): ' . implode(', ', $unmatchedSubjects);
             if (!empty($rows)) {
                 $rows[0]['warnings'][] = $warn;
             }
@@ -1546,7 +1546,7 @@ final class CodeSortImportSource implements ImportSourceInterface
      * the detected schema variant.
      *
      * codesort_default — no collective table exists; code_fl is a direct FK into
-     *   the fanlisting registry (owned.listingid or enth_fanlistings.id).  We match
+     *   the listing registry (owned.listingid or enth_fanlistings.id).  We match
      *   by ID first (direct passthrough when the ID exists in the Luster registry),
      *   falling back to "unmatched" for any code_fl that has no corresponding Luster
      *   listing.

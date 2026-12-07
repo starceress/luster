@@ -142,7 +142,7 @@ $b = rtrim(View::e($base_url), '/');
     </div>
     <ul class="star-list">
       <li>Blog Entries</li>
-      <li>Per-Fanlisting Assignments, matched by title</li>
+      <li>Per-Listing Assignments, matched by title</li>
     </ul>
   </a>
   <?php endif; ?>

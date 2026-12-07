@@ -129,7 +129,7 @@ final class FanaticallyCompareAffiliatesKimTest extends TestCase
 
         self::assertSame(
             [
-                "expected: : https://aff.test/bad: Not in Luster: its list of fanlistings (listing_ids) in Fanatically can't be read, so the import left it out.",
+                "expected: : https://aff.test/bad: Not in Luster: which listings it's on in Fanatically (listing_ids) can't be read, so the import left it out.",
                 "expected: : https://aff.test/far: Not on Fanatically listing #99 in Luster: that listing isn't in Luster (see Listings).",
             ],
             self::items($this->compare($src, $tgt), 'affiliates'),
@@ -163,7 +163,7 @@ final class FanaticallyCompareAffiliatesKimTest extends TestCase
 
         self::assertSame(
             [
-                "expected: : no@fans.test: Not in Luster: it's on no fanlisting in Fanatically (listing 0), so Luster has nowhere to put it.",
+                "expected: : no@fans.test: Not in Luster: it's on no listing in Fanatically (listing 0), so Luster has nowhere to put it.",
                 "expected: : far@fans.test: Not in Luster: its listing isn't in Luster (see Listings).",
                 "expected: 'Moon': kay@fans.test: On its KIM list in Fanatically more than once: the import made it one entry in Luster.",
             ],

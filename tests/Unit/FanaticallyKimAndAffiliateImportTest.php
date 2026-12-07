@@ -167,7 +167,7 @@ final class FanaticallyKimAndAffiliateImportTest extends TestCase
         $preview = $this->previewRow($src, $tgt, $opts, 'Affiliates');
         self::assertSame(1, $preview['import']);
         self::assertSame(6, $preview['skip']);
-        self::assertSomeWarningContains($preview['warnings'], "6 affiliate(s) have a list of fanlistings (listing_ids) Luster can't read");
+        self::assertSomeWarningContains($preview['warnings'], "Luster can't read which listings 6 affiliate(s) are on (listing_ids)");
 
         $row = $this->resultRow($this->runImport($src, $tgt, $opts), 'Affiliates');
         self::assertSame(1, $row['imported']);

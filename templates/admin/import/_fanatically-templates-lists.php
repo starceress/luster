@@ -27,9 +27,9 @@ $withAddresses = array_filter($rows, static fn(array $t): bool => (int) ($t['add
 <div class="card card--gradient">
   <div class="card-body">
     <?php if (!empty($afterImport)): ?>
-      <p class="form-hint">These come from fanlisting folders that weren't matched to a Luster listing, so they had nowhere to go. Upload the ZIP again and match their folders to import them.</p>
+      <p class="form-hint">These come from listing folders that weren't matched to a Luster listing, so they had nowhere to go. Upload the ZIP again and match their folders to import them.</p>
     <?php else: ?>
-      <p class="form-hint">These come from fanlisting folders that aren't matched to a Luster listing, so they have nowhere to go yet. Match the folder above to import them.</p>
+      <p class="form-hint">These come from listing folders that aren't matched to a Luster listing, so they have nowhere to go yet. Match the folder above to import them.</p>
     <?php endif; ?>
   </div>
   <div class="table-wrap">

@@ -196,7 +196,7 @@ final class FanaticallyTemplateApplyTest extends TestCase
         // the matches say which listings the Global Template won't reach.
         self::assertSame(0, substr_count($page, 'class="importable-cb"'));
         self::assertStringContainsString('<strong>Global Templates: Stats</strong>', $page);
-        self::assertStringContainsString('Save the folder matches first: 2 of your fanlisting folders have their own Stats', $page);
+        self::assertStringContainsString('Save the folder matches first: 2 of your listing folders have their own Stats', $page);
         self::assertStringContainsString('<select name="listing[0]"', $page);
         self::assertStringContainsString('<select name="listing[1]"', $page);
         self::assertStringContainsString('Save the folder matches', $page);
@@ -917,8 +917,8 @@ final class FanaticallyTemplateApplyTest extends TestCase
 
         self::assertSame($row, $this->offeredFor($controller, 'site:owned_template'));
         self::assertSame($row, $this->offeredFor($controller, 'site:past_owned_template'));
-        self::assertStringContainsString("Your owned page, made of Luster's own owned page, with your owned-listing-item.php (the site-wide one) for each fanlisting.", $page);
-        self::assertStringContainsString("Your past page, made of Luster's own past page, with your owned-listing-item.php (the site-wide one) for each fanlisting.", $page);
+        self::assertStringContainsString("Your owned page, made of Luster's own owned page, with your owned-listing-item.php (the site-wide one) for each listing.", $page);
+        self::assertStringContainsString("Your past page, made of Luster's own past page, with your owned-listing-item.php (the site-wide one) for each listing.", $page);
         $meta = json_encode($this->meta(), JSON_THROW_ON_ERROR);
         self::assertStringNotContainsString('{each_current}', $meta, 'The saved preview keeps fingerprints, not the texts');
 
@@ -998,8 +998,8 @@ final class FanaticallyTemplateApplyTest extends TestCase
         self::assertStringContainsString('fanatically/templates/display/owned-listings.php', $copySect);
         self::assertStringContainsString('Fanatically never showed this file: your collective-owned-listings.php is used instead.', $copySect);
         // The site-wide item is part of both pages, as each one's line says.
-        self::assertStringContainsString('Your owned page, made of your collective-owned-listings.php, with your owned-listing-item.php (the site-wide one) for each fanlisting.', $page);
-        self::assertStringContainsString('Your past page, made of your collective-owned-listings-past.php, with your owned-listing-item.php (the site-wide one) for each fanlisting.', $page);
+        self::assertStringContainsString('Your owned page, made of your collective-owned-listings.php, with your owned-listing-item.php (the site-wide one) for each listing.', $page);
+        self::assertStringContainsString('Your past page, made of your collective-owned-listings-past.php, with your owned-listing-item.php (the site-wide one) for each listing.', $page);
         self::assertStringNotContainsString('fanatically/templates/display/owned-listing-item.php', $copySect, 'It comes over inside both pages');
 
         $this->post($controller, $this->formForDestinations($controller, ['site:owned_template', 'site:past_owned_template']));
@@ -1287,7 +1287,7 @@ final class FanaticallyTemplateApplyTest extends TestCase
         self::assertSame($row, $this->offeredFor($controller, 'site:collective_kim_list_grouped_template'));
         self::assertSame($row, $this->offeredFor($controller, 'site:collective_kim_list_subject_template'));
         self::assertStringContainsString('Your KIM page, made of your kim.php (the site-wide one), with your kim-item.php (the site-wide one) for each KIM sign-up.', $page);
-        self::assertStringContainsString('The page links ({pagination}) and each fanlisting\'s "See all" line were added', $page);
+        self::assertStringContainsString('The page links ({pagination}) and each listing\'s "See all" line were added', $page);
 
         $this->post($controller, $this->formForDestinations($controller, ['site:collective_kim_list_grouped_template']));
 
@@ -1297,7 +1297,7 @@ final class FanaticallyTemplateApplyTest extends TestCase
     }
 
     /**
-     * A KIM pair in a fanlisting folder stays a manual copy: Luster has one grouped view
+     * A KIM pair in a listing folder stays a manual copy: Luster has one grouped view
      * and one subject view for every listing.
      *
      * @runInSeparateProcess
@@ -2382,7 +2382,7 @@ final class FanaticallyTemplateApplyTest extends TestCase
 
         $page = $this->previewPage($controller);
         self::assertStringNotContainsString('name="pick[' . $global . ']"', $page);
-        self::assertStringContainsString('Save the folder matches first: 1 of your fanlisting folders has its own Stats', html_entity_decode($page, ENT_QUOTES));
+        self::assertStringContainsString('Save the folder matches first: 1 of your listing folders has its own Stats', html_entity_decode($page, ENT_QUOTES));
         self::assertStringContainsString('name="pick[site:collective_stats_template]"', $page, 'A template no folder has its own version of doesn\'t wait');
 
         // Posted anyway, with what the page would have sent for it.
@@ -2431,7 +2431,7 @@ final class FanaticallyTemplateApplyTest extends TestCase
 
         $page = html_entity_decode($this->previewPage($controller), ENT_QUOTES);
         self::assertStringNotContainsString('name="pick[site:listing_default_stats_template]"', $page);
-        self::assertStringContainsString('1 of your fanlisting folders with its own Stats is past the 200 Luster can match from one ZIP', $page);
+        self::assertStringContainsString('1 of your listing folders with its own Stats is past the 200 Luster can match from one ZIP', $page);
         self::assertStringNotContainsString("Won't reach", $page, 'No pins are shown for a Global Template that can\'t be saved');
 
         $this->post($controller, [
@@ -2592,7 +2592,7 @@ final class FanaticallyTemplateApplyTest extends TestCase
         self::assertSame(['enabled' => 1, 'subject' => 'Updated at our place', 'body' => 'Updated, {fan_name}'], $this->email(0, 'update'));
     }
 
-    /** Fanatically's emails it sent for a fanlisting and for the collective alike (C28). */
+    /** Fanatically's emails it sent for a listing and for the collective alike (C28). */
     private const BOTH_PLACES_EMAILS = [
         'templates/email/admin-new-affiliate.txt'     => "Apply: {subject} for {listing_title}\nReview: {admin_url}",
         'templates/email/affiliate-approved.txt'      => "You're in, {subject}!\n{owner_name}",
@@ -2716,7 +2716,7 @@ final class FanaticallyTemplateApplyTest extends TestCase
         $page = html_entity_decode($this->previewPage($controller), ENT_QUOTES);
         self::assertStringContainsString("Luster doesn't email the fan then, so there's nowhere for it to go.", $page);
         self::assertStringContainsString('the email Fanatically sent you to reset your own admin password', $page);
-        self::assertStringContainsString("Luster's reminder about fanlistings that are overdue for an update isn't an email you can change", $page);
+        self::assertStringContainsString("Luster's reminder about listings that are overdue for an update isn't an email you can change", $page);
         self::assertStringNotContainsString('name="pick[', $page);
     }
 
@@ -2758,7 +2758,7 @@ final class FanaticallyTemplateApplyTest extends TestCase
         'templates/email/admin-new-affiliate.txt'     => 'offered: email:-1:affiliate_applied, email:0:affiliate_applied',
         'templates/email/admin-new-code-donation.txt' => 'offered: email:-1:notify_code, email:0:notify_code',
         'templates/email/admin-new-member.txt'        => 'offered: email:0:notify_join',
-        'templates/email/admin-overdue-listings.txt'  => "copy by hand: Luster's reminder about fanlistings that are overdue",
+        'templates/email/admin-overdue-listings.txt'  => "copy by hand: Luster's reminder about listings that are overdue",
         'templates/email/affiliate-approved.txt'      => 'offered: email:-1:affiliate_approved, email:0:affiliate_approved',
         'templates/email/approved.txt'                => 'offered: email:0:approve',
         'templates/email/donor-code-approved.txt'     => 'offered: email:0:code_approved',
@@ -3159,7 +3159,7 @@ final class FanaticallyTemplateApplyTest extends TestCase
             self::assertStringContainsString($path, $unused);
             self::assertStringNotContainsString($path . '<', $copy, $path . ' isn\'t to copy by hand');
         }
-        self::assertStringContainsString('Fanatically never reads owned-listings.php from a fanlisting\'s folder', $unused);
+        self::assertStringContainsString('Fanatically never reads owned-listings.php from a listing\'s folder', $unused);
         self::assertStringContainsString('Fanatically put this inside each page\'s head', $copy);
         self::assertSame(1, substr_count($copy, '<code class="mono-sm">' . $f . 'owned-listing-item.php</code>'), 'The item is listed once');
         self::assertStringContainsString('Part of your past page in ' . $f . 'owned-listings-past.php, which can\'t come over', $copy);
@@ -3242,7 +3242,7 @@ final class FanaticallyTemplateApplyTest extends TestCase
     /**
      * A file Luster couldn't read is what its path says, like one it could: a copy at
      * the top of Fanatically's own templates folder, or a page Fanatically only reads
-     * site-wide in a fanlisting's folder, is listed as one Fanatically didn't use, and
+     * site-wide in a listing's folder, is listed as one Fanatically didn't use, and
      * doesn't make its folder one to match. One at the top of the ZIP is still a
      * folder Luster can't tell.
      *

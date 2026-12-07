@@ -334,12 +334,12 @@ final class FanaticallyTemplateTranslatorTest extends TestCase
         self::assertSame('{if_current_listings}<h2>{current_owned_count}</h2>{each_current}' . self::ownedCopy('current', 'Current') . '{/each_current}{/if_current_listings}'
             . '{if_pending_listings}<h2>Pending</h2>{each_pending}' . self::ownedCopy('pending', 'Pending') . '{/each_pending}{/if_pending_listings}<p>{total_count} shown</p>', $r->translatedContent);
         $notes = implode(' ', $r->notes);
-        self::assertStringContainsString('Your page has no place for upcoming, closed or adopted-out fanlistings.', $notes);
+        self::assertStringContainsString('Your page has no place for upcoming, closed or adopted-out listings.', $notes);
         self::assertStringContainsString('so a heading of yours inside {if_pending_listings} or {if_upcoming_listings} shows under it', $notes);
-        self::assertStringContainsString('Fanatically grouped your fanlistings under category headings', $notes);
+        self::assertStringContainsString('Fanatically grouped your listings under category headings', $notes);
 
         $past = $this->t->composeOwned('past', '{closed_content}', self::OWNED_ITEM);
-        self::assertStringContainsString("Your past page has no place for adopted-out fanlistings, so Luster's Past view won't show them.", implode(' ', $past->notes));
+        self::assertStringContainsString("Your past page has no place for adopted-out listings, so Luster's Past view won't show them.", implode(' ', $past->notes));
     }
 
     /**
@@ -388,7 +388,7 @@ final class FanaticallyTemplateTranslatorTest extends TestCase
             'an unknown item token'   => [['{content}', '<b>{listing_email}</b>'], 'The site-wide owned-listing-item.php uses {listing_email}, which Luster has no match for.'],
             'a block twice'           => [['{current_content}{current_content}', null], 'Your page has {current_content} more than once'],
             'a block in a tag'        => [['<div title="{content}">x</div>', null], 'Your page has {content} inside an HTML tag'],
-            'no list at all'          => [['<p>{count}</p>', null], 'Luster lists your owned fanlistings with its own list blocks'],
+            'no list at all'          => [['<p>{count}</p>', null], 'Luster lists your owned listings with its own list blocks'],
             'item PHP'                => [['{content}', '<?php echo 1; ?>'], 'The site-wide owned-listing-item.php has PHP in it'],
             'item conditions crossed' => [['{content}', '{if_url}{if_image}x{/if_url}{/if_image}'], 'In the site-wide owned-listing-item.php: '],
         ];
@@ -499,7 +499,7 @@ final class FanaticallyTemplateTranslatorTest extends TestCase
         self::assertSame('joined_template', $r->targetTemplateKey);
         self::assertSame('<div class="mine">{if_current_listings}' . self::joinedList() . '{/if_current_listings}'
             . '{if_no_current_listings}<p class="fl-empty">No listings to display.</p>{/if_no_current_listings}<p>{current_count}</p></div>', $r->translatedContent);
-        self::assertStringContainsString('Fanatically grouped your joined fanlistings under category headings', implode(' ', $r->notes));
+        self::assertStringContainsString('Fanatically grouped your joined listings under category headings', implode(' ', $r->notes));
     }
 
     /**
@@ -536,7 +536,7 @@ final class FanaticallyTemplateTranslatorTest extends TestCase
             'an unknown token' => ['{content}{if_category_selected}x{/if_category_selected}', '{if_category_selected}'],
             'a block twice'    => ['{content}{content}', 'Your page has {content} more than once'],
             'a block in a tag' => ['<div title="{no_listings}">x</div>{content}', 'Your page has {no_listings} inside an HTML tag'],
-            'no list at all'   => ['<p>{current_count}</p>', 'Luster lists your joined fanlistings with its own list block'],
+            'no list at all'   => ['<p>{current_count}</p>', 'Luster lists your joined listings with its own list block'],
             'PHP'              => ['{content}<?php echo 1; ?>', ''],
             'crossed'          => ['{if_listings}{if_no_listings}{content}{/if_listings}{/if_no_listings}', "doesn't open and close in order"],
         ];
@@ -1131,8 +1131,8 @@ final class FanaticallyTemplateTranslatorTest extends TestCase
 
     public function testTheUpdateLinkIsTheUpdatePagesAddress(): void
     {
-        // Fanatically's {update_link} was the fanlisting's address; Luster's {update_url}
-        // is the Update page's, and the fanlisting's when there's none.
+        // Fanatically's {update_link} was the listing's address; Luster's {update_url}
+        // is the Update page's, and the listing's when there's none.
         foreach (['join.txt', 'approved.txt', 'update-approved.txt'] as $file) {
             $r = $this->translate('templates/email/' . $file, 'email', 'Update: {update_link}');
             self::assertStringStartsWith('Update: {update_url}', $r->translatedContent, $file);
@@ -1967,7 +1967,7 @@ final class FanaticallyTemplateTranslatorTest extends TestCase
             $r->translatedContent,
         );
         self::assertSame(
-            ['the FansFansFans badge', 'the wishlist count', 'the newest fanlisting line', 'a random joined fanlisting', "the newest fanlisting's picture"],
+            ['the FansFansFans badge', 'the wishlist count', 'the newest listing line', 'a random joined listing', "the newest listing's picture"],
             $r->leftOut,
         );
     }
@@ -2049,8 +2049,8 @@ final class FanaticallyTemplateTranslatorTest extends TestCase
         return [
             'stats'            => ['stats.php', '<p>Thanks for visiting {title}!</p>', ['the FansFansFans badge']],
             'collective stats' => ['collective-stats.php', '<p>{owned_count} and counting!</p>', [
-                'the FansFansFans badge', 'the wishlist count', 'the newest fanlisting line',
-                'the random fanlisting line', 'a random joined fanlisting', 'the newest joined fanlisting',
+                'the FansFansFans badge', 'the wishlist count', 'the newest listing line',
+                'the random listing line', 'a random joined listing', 'the newest joined listing',
             ]],
         ];
     }

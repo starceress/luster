@@ -80,7 +80,7 @@ function bbScopeChecked(array $old, string $key, bool $default = true): string {
           </select>
         </div>
         <p class="form-hint">
-          BellaBuffs manages one fanlisting per install. Pick the matching Luster listing here.
+          BellaBuffs manages one listing per install. Pick the matching Luster listing here.
           Imported members, affiliates, and codes will be attached to this listing.
         </p>
       </div>

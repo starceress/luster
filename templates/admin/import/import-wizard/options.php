@@ -292,7 +292,7 @@ $conflictMode = $old['conflict_strategy'] ?? 'skip';
         <div><strong>Order matters:</strong> Listings must be imported before Members. Member records are placed into per-listing tables created during the listings import.</div>
       </div>
       <?php elseif ($source === 'codesort'): ?>
-        <p>Fanlistings are matched by title between CodeSort and Luster. Codes for unmatched fanlistings are skipped with a warning.</p>
+        <p>Listings are matched by title between CodeSort and Luster. Codes for unmatched listings are skipped with a warning.</p>
       <?php endif; ?>
 
       <div class="import-chk-list card-body">
@@ -389,7 +389,7 @@ $conflictMode = $old['conflict_strategy'] ?? 'skip';
             <input type="checkbox" name="import_wishlist" value="1" <?= scopeChecked($old, 'import_wishlist') ?>>
             <div class="import-chk-body">
               <label class="import-chk-lbl">Wishlist</label>
-              <div class="import-chk-sub">Owner's personal wishlist of fanlistings to open. Requires the Wishlist add-on.</div>
+              <div class="import-chk-sub">Owner's personal wishlist of listings to open. Requires the Wishlist add-on.</div>
             </div>
           </div>
           <div class="import-chk">
@@ -456,7 +456,7 @@ $conflictMode = $old['conflict_strategy'] ?? 'skip';
             <input type="checkbox" name="import_wishlist" value="1" <?= scopeChecked($old, 'import_wishlist') ?>>
             <div class="import-chk-body">
               <label class="import-chk-lbl">Wishlist</label>
-              <div class="import-chk-sub">Owner's personal wishlist of fanlistings to open. Requires the Wishlist add-on.</div>
+              <div class="import-chk-sub">Owner's personal wishlist of listings to open. Requires the Wishlist add-on.</div>
             </div>
           </div>
           <div class="import-chk">

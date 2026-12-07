@@ -109,13 +109,13 @@ final class TemplateRescueReportText
             $this->hint((string) ($t['made_of'] ?? ''));
         });
 
-        $this->section('Global Templates waiting for their folders', 'These couldn\'t be picked, because a fanlisting folder with its own version of them wasn\'t matched to a listing.', $atPlace[TemplateRescueGroups::WAITING] ?? [], function (array $line): void {
+        $this->section('Global Templates waiting for their folders', 'These couldn\'t be picked, because a listing folder with its own version of them wasn\'t matched to a listing.', $atPlace[TemplateRescueGroups::WAITING] ?? [], function (array $line): void {
             $this->say($this->placeLabel($line));
             $this->say('    from ' . $this->where($this->lineRow($line)));
             $this->hint((string) ($this->destinations[(string) $line['dest']]['blocked'] ?? ''));
         });
 
-        $this->section('Not matched to a listing', 'These come from fanlisting folders that weren\'t matched to a Luster listing, so they had nowhere to go. Upload the ZIP again and match their folders to import them.', $byGroup[TemplateRescueGroups::WAITING] ?? [], function (array $line): void {
+        $this->section('Not matched to a listing', 'These come from listing folders that weren\'t matched to a Luster listing, so they had nowhere to go. Upload the ZIP again and match their folders to import them.', $byGroup[TemplateRescueGroups::WAITING] ?? [], function (array $line): void {
             $t = $this->lineRow($line);
             $this->say($this->where($t));
             if (($t['dest'] ?? null) === 'success_template') {
@@ -316,13 +316,13 @@ final class TemplateRescueReportText
                     $blocked = (string) ($destinations[(string) $line['dest']]['blocked'] ?? '');
                     $items['waiting'][] = [
                         'label'  => $report->placeLabel($line) . ', from ' . $report->where($report->lineRow($line)),
-                        'reason' => $blocked !== '' ? $blocked : 'It waited for a fanlisting folder with its own version of it to be matched to a listing.',
+                        'reason' => $blocked !== '' ? $blocked : 'It waited for a listing folder with its own version of it to be matched to a listing.',
                     ];
                     break;
                 case !$atPlace && $line['group'] === TemplateRescueGroups::WAITING:
                     $items['unmatched'][] = [
                         'label'  => $report->where($report->lineRow($line)),
-                        'reason' => 'Its fanlisting folder wasn\'t matched to a Luster listing, so it had nowhere to go.',
+                        'reason' => 'Its listing folder wasn\'t matched to a Luster listing, so it had nowhere to go.',
                     ];
                     break;
                 case !$atPlace && $line['group'] === TemplateRescueGroups::COPY:

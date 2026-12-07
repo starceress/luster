@@ -30,7 +30,7 @@ $csrf = View::e($csrf_token);
       <div class="panel-header-icon"><?= View::icon('template') ?></div>
       <div class="panel-header-meta">
         <div class="panel-header-title">Fanatically Templates</div>
-        <div class="panel-header-sub">Upload a ZIP of your Fanatically folder or templates folder. Include any fanlisting folders with custom templates. Preview the files, choose what to import, and match fanlisting templates to your listings in Luster. Nothing is saved until you confirm. You can undo changes through template History or the Emails page.</div>
+        <div class="panel-header-sub">Upload a ZIP of your Fanatically folder or templates folder. Include any listing folders with custom templates. Preview the files, choose what to import, and match each folder to one of your listings in Luster. Nothing is saved until you confirm. You can undo changes through template History or the Emails page.</div>
       </div>
     </div>
 

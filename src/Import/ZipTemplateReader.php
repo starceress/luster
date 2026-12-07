@@ -19,12 +19,12 @@ use ZipArchive;
 
 /**
  * Finds and reads every Fanatically template in a ZIP: a templates folder, a whole
- * Fanatically install, or a whole site with fanlisting folders.
+ * Fanatically install, or a whole site with listing folders.
  *
  * Where things are, relative to the install root (the folder holding
  * `templates/display/`, `templates/email/` or `admin/default-templates/`, at any
  * depth; more than one is refused; without any, a lone `templates/style.css`
- * outside a fanlisting folder, see findInstallRoot()):
+ * outside a listing folder, see findInstallRoot()):
  *   templates/display/<name>.php           site-wide page template ('site')
  *   templates/display/collective-<name>.php collective version of <name> ('collective')
  *   templates/email/<name>.txt             email
@@ -32,7 +32,7 @@ use ZipArchive;
  *   admin/default-templates/...            Fanatically's shipped defaults, read only to
  *                                          compare against, with defaults.json
  * and anywhere else:
- *   <folder>/templates/<name>.php          that fanlisting's own template ('listing'),
+ *   <folder>/templates/<name>.php          that listing's own template ('listing'),
  *                                          kept by its full folder path
  *
  * Fanatically looks names up exactly, so names are matched with their capitals.
@@ -98,7 +98,7 @@ final class ZipTemplateReader
     ];
 
     /**
-     * The page templates Fanatically looks for in a fanlisting's own folder: the ones
+     * The page templates Fanatically looks for in a listing's own folder: the ones
      * it resolves with that listing's id (`show-fanatically-*.php`). The others are
      * collective pages and never read from there.
      */
@@ -233,7 +233,7 @@ final class ZipTemplateReader
         if ($count > self::MAX_ENTRIES) {
             return $this->refuse('It has ' . number_format($count) . ' files, more than the '
                 . number_format(self::MAX_ENTRIES) . ' Luster reads. Zip your Fanatically templates folder '
-                . 'and your fanlisting folders, not the whole site.');
+                . 'and your listing folders, not the whole site.');
         }
 
         // Memory stays bounded by the caps: only names are kept until a file is read,
@@ -259,7 +259,7 @@ final class ZipTemplateReader
             }
             if (count($names) >= self::MAX_TEMPLATE_FILES) {
                 return $this->refuse('It has more than ' . number_format(self::MAX_TEMPLATE_FILES) . ' template files. '
-                    . 'Zip your Fanatically templates folder and your fanlisting folders, not the whole site.');
+                    . 'Zip your Fanatically templates folder and your listing folders, not the whole site.');
             }
             $names[$i] = $name;
         }
@@ -328,7 +328,7 @@ final class ZipTemplateReader
             $declared += $size;
             if ($declared > self::MAX_TOTAL_BYTES) {
                 return $this->refuse('Its template files add up to more than 10 MB. Zip your Fanatically '
-                    . 'templates folder and your fanlisting folders, not the whole site.');
+                    . 'templates folder and your listing folders, not the whole site.');
             }
             $toRead[$i] = $size;
         }
@@ -423,7 +423,7 @@ final class ZipTemplateReader
      *
      * Fanatically's own page, email or default files decide (rootOf()); two such
      * folders refuse the ZIP. Without any, a lone `templates/style.css` outside a
-     * fanlisting folder does: Fanatically deletes untouched templates, so an install
+     * listing folder does: Fanatically deletes untouched templates, so an install
      * may have nothing but its stylesheet left. More than one such stylesheet, and
      * Luster can't tell which is Fanatically's, so each is listed (classify()).
      *
@@ -617,13 +617,13 @@ final class ZipTemplateReader
         }
 
         // No Fanatically folder decided by its own files, and more than one stylesheet
-        // (or one inside a fanlisting folder): list them rather than guess.
+        // (or one inside a listing folder): list them rather than guess.
         if ($root === null && preg_match('#^(?:(.*)/)?templates/style\.css$#', $path, $m) === 1) {
             return self::listed('style', 'style.css', self::LEVEL_SITE, $m[1] ?? '',
                 'Luster can\'t tell whether this is Fanatically\'s stylesheet. Download it to copy any styles you want into your site\'s stylesheet.');
         }
 
-        // A fanlisting folder's own template: <folder>/templates/<name>.php.
+        // A listing folder's own template: <folder>/templates/<name>.php.
         if (preg_match('#^(?:(.*)/)?templates/([^/]+\.php)$#', $path, $m) !== 1) {
             return null;
         }
@@ -637,16 +637,16 @@ final class ZipTemplateReader
             || self::isInside($folder, $root === '' ? 'templates' : $root . '/templates'))) {
             return $folder === $root
                 ? ['unused' => true] + self::listed('display', $file, self::LEVEL_LISTING, $folder,
-                    'This is in Fanatically\'s own templates folder, not a fanlisting\'s folder. Fanatically reads its templates from templates/display/ there, so this copy wasn\'t used.')
+                    'This is in Fanatically\'s own templates folder, not a listing\'s folder. Fanatically reads its templates from templates/display/ there, so this copy wasn\'t used.')
                 : null;
         }
         if ($folder === '') {
             return self::listed('display', $file, self::LEVEL_LISTING, $folder,
-                'Luster can\'t tell which fanlisting\'s folder this came from. Zip the fanlisting\'s folder itself, with its templates folder inside.');
+                'Luster can\'t tell which listing\'s folder this came from. Zip the listing\'s folder itself, with its templates folder inside.');
         }
         if (!in_array($file, self::LISTING_NAMES, true)) {
             return ['unused' => true] + self::listed('display', $file, self::LEVEL_LISTING, $folder,
-                'Fanatically never reads ' . $file . ' from a fanlisting\'s folder, so this copy wasn\'t used.');
+                'Fanatically never reads ' . $file . ' from a listing\'s folder, so this copy wasn\'t used.');
         }
 
         return self::template('display', $file, self::LEVEL_LISTING, $folder);
@@ -654,7 +654,7 @@ final class ZipTemplateReader
 
     /**
      * What a path inside the install root is; false when it's not one of the install's
-     * own places (it may still be a fanlisting folder inside the install).
+     * own places (it may still be a listing folder inside the install).
      *
      * @return array<string, mixed>|null|false
      */

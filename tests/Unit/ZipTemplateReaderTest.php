@@ -169,7 +169,7 @@ final class ZipTemplateReaderTest extends TestCase
         self::assertSame('stats.php', $moon['kind']);
         self::assertTrue($moon['known']);
 
-        // A fanlisting folder inside the Fanatically folder is still a fanlisting folder.
+        // A listing folder inside the Fanatically folder is still a listing folder.
         $star = self::entry($reader, 'fanatically/star/templates/join.php');
         self::assertSame(ZipTemplateReader::LEVEL_LISTING, $star['level']);
         self::assertSame('fanatically/star', $star['folder']);
@@ -202,7 +202,7 @@ final class ZipTemplateReaderTest extends TestCase
         $entry = self::entry($this->readZip(['templates/stats.php' => '<p>?</p>']), 'templates/stats.php');
 
         self::assertFalse($entry['known']);
-        self::assertStringContainsString('Zip the fanlisting\'s folder itself', (string) $entry['note']);
+        self::assertStringContainsString('Zip the listing\'s folder itself', (string) $entry['note']);
     }
 
     public function testACollectivePageInAListingFolderIsListedAsNeverUsed(): void
@@ -210,7 +210,7 @@ final class ZipTemplateReaderTest extends TestCase
         $entry = self::entry($this->readZip(['moon/templates/joined.php' => '<p>j</p>']), 'moon/templates/joined.php');
 
         self::assertFalse($entry['known']);
-        self::assertStringContainsString('never reads joined.php from a fanlisting', (string) $entry['note']);
+        self::assertStringContainsString('never reads joined.php from a listing', (string) $entry['note']);
     }
 
     public function testUnknownNamesAreListedNeverDropped(): void
@@ -589,7 +589,7 @@ final class ZipTemplateReaderTest extends TestCase
     /**
      * A file too big to read keeps what its path says it is: a copy Fanatically
      * never read where it is (at the top of its own templates folder, or a page it
-     * only reads site-wide in a fanlisting's folder) stays one, with its reason.
+     * only reads site-wide in a listing's folder) stays one, with its reason.
      */
     public function testAFileTooBigToReadStillSaysWhetherFanaticallyReadIt(): void
     {

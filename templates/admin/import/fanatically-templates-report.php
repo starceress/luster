@@ -154,7 +154,7 @@ $pinned = (array) ($imported['pinned'] ?? []);
 <h2 class="section-heading">Global Templates waiting for their folders</h2>
 <div class="card card--gradient">
   <div class="card-body">
-    <p class="form-hint">These couldn't be picked yet, because a fanlisting folder with its own version of them wasn't matched to a listing. Upload the ZIP again and match every folder to import them.</p>
+    <p class="form-hint">These couldn't be picked yet, because a listing folder with its own version of them wasn't matched to a listing. Upload the ZIP again and match every folder to import them.</p>
   </div>
   <div class="table-wrap">
   <table class="data-table">

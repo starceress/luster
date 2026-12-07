@@ -62,7 +62,7 @@ final class FanaticallyKimTemplatesTest extends TestCase
         self::assertSame('collective_kim_list_grouped_template', $r->targetTemplateKey);
         self::assertTrue($r->commentsRemoved);
         self::assertSame(["the sign-up's notes"], $r->leftOut);
-        self::assertStringContainsString('The page links ({pagination}) and each fanlisting\'s "See all" line were added', implode(' ', $r->notes));
+        self::assertStringContainsString('The page links ({pagination}) and each listing\'s "See all" line were added', implode(' ', $r->notes));
         // Written into the template, where the owner sees them (the embed's own net is only for later).
         self::assertStringContainsString(
             "{/each_kim_member}\n{if_listing_kim_more}<p class=\"fl-kim-more\"><a href=\"{listing_kim_more_url}\">See all {listing_kim_count}</a></p>{/if_listing_kim_more}\n{/each_kim_listing}",
@@ -266,7 +266,7 @@ final class FanaticallyKimTemplatesTest extends TestCase
         self::assertContains('{if_items}', FanaticallyTemplateTranslator::knownTokens('display', 'kim.php'));
     }
 
-    /** One file on its own (a fanlisting folder's copy) has no destination: Luster has one of each. */
+    /** One file on its own (a listing folder's copy) has no destination: Luster has one of each. */
     public function testAKimFileOnItsOwnStaysAManualCopy(): void
     {
         $translator = new FanaticallyTemplateTranslator();

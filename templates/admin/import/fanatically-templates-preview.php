@@ -3,7 +3,7 @@
  Luster -- https://luster.nu | https://github.com/starceress/luster
  Copyright (c) 2026 Star (https://dreamesque.net)
 
- Fanatically template rescue -- step 2. First, which Luster listing each fanlisting
+ Fanatically template rescue -- step 2. First, which Luster listing each listing
  folder in the ZIP belongs to (saved on its own). Then every place in Luster the
  ZIP's templates can go, one row per place: the owner ticks a file for it, or picks
  one when two of their files could go there. A Global Template's row also lists the
@@ -64,7 +64,7 @@ foreach ($listings as $lst) {
       <label class="field-label">What Luster found</label>
       <div>
         <?php if (($install_root ?? null) === null): ?>
-          <p class="form-hint">No Fanatically folder in this ZIP, only fanlisting folders, so Fanatically's site-wide templates count as its defaults.</p>
+          <p class="form-hint">No Fanatically folder in this ZIP, only listing folders, so Fanatically's site-wide templates count as its defaults.</p>
         <?php else: ?>
           <p class="form-hint">Your Fanatically folder: <code class="mono-sm"><?= View::e($install_root === '' ? '(the top of the ZIP)' : $install_root) ?></code>.</p>
         <?php endif; ?>
@@ -77,14 +77,14 @@ foreach ($listings as $lst) {
 </div>
 
 <?php if (!empty($folders)): ?>
-<h2 class="section-heading">Your fanlisting folders</h2>
+<h2 class="section-heading">Your listing folders</h2>
 <form method="POST" action="<?= $b ?>/admin/import/fanatically/templates/folders">
   <input type="hidden" name="_csrf" value="<?= $csrf ?>">
   <?php /* The upload and folder matches this page was drawn from: saving refuses it once they change. */ ?>
   <input type="hidden" name="scope" value="<?= View::e($scope) ?>">
   <div class="card card--gradient">
     <div class="card-body">
-      <p class="form-hint">A fanlisting folder's templates go to the Luster listing you pick for it. Luster suggests the listing whose address ends in the folder's name, so check each one. A folder set to "Don't import" brings nothing over, and Luster can't keep its listing's own look when you import a site-wide template.</p>
+      <p class="form-hint">A listing folder's templates go to the Luster listing you pick for it. Luster suggests the listing whose address ends in the folder's name, so check each one. A folder set to "Don't import" brings nothing over, and Luster can't keep its listing's own look when you import a site-wide template.</p>
       <?php if ($folder_picker === 'list'): ?>
         <p class="form-hint">You have a lot of listings, so each folder has a box instead of a menu: start typing a listing's name and pick it from the list, or leave the box empty to not import that folder.</p>
       <?php endif; ?>
@@ -92,7 +92,7 @@ foreach ($listings as $lst) {
         <p class="form-hint"><strong>Save the folder matches to import these folders' templates, and any site-wide template a folder has its own version of.</strong></p>
       <?php endif; ?>
       <?php if ((int) $more_folders > 0): ?>
-        <p class="form-hint">Luster matches up to <?= (int) $max_folders ?> fanlisting folders from one ZIP, so the templates in the other <?= (int) $more_folders ?> aren't offered. Zip those folders separately to import them.</p>
+        <p class="form-hint">Luster matches up to <?= (int) $max_folders ?> listing folders from one ZIP, so the templates in the other <?= (int) $more_folders ?> aren't offered. Zip those folders separately to import them.</p>
       <?php endif; ?>
     </div>
     <div class="table-wrap">

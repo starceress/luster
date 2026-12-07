@@ -123,7 +123,7 @@ final class TemplateRescueReportTest extends TestCase
         $page    = $this->reportPage($controller)->getBody();
         $waiting = $this->sectionOf($controller, 'Global Templates waiting for their folders', $page);
         self::assertStringContainsString('Global Templates: Stats', $waiting);
-        self::assertStringContainsString('Save the folder matches first: 1 of your fanlisting folders has its own Stats', $waiting, 'Says why it waited');
+        self::assertStringContainsString('Save the folder matches first: 1 of your listing folders has its own Stats', $waiting, 'Says why it waited');
         $notMatched = $this->sectionOf($controller, 'Not matched to a listing', $page);
         self::assertStringContainsString('moon/templates/stats.php', $notMatched);
         self::assertStringContainsString('Upload the ZIP again and match their folders to import them.', $notMatched, 'The report has no folder form to point at');

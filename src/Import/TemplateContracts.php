@@ -80,7 +80,7 @@ final class TemplateContracts
             'conditions'   => ['current_listings', 'no_current_listings'],
             'needs'        => [],
             'needs_one_of' => ['each_current_joined'],
-            'why'          => "Luster lists your joined fanlistings with its own list block, and this template doesn't have one, "
+            'why'          => "Luster lists your joined listings with its own list block, and this template doesn't have one, "
                 . "because Fanatically builds that list itself. Copy your design around Luster's list by hand.",
         ],
         // public/embed/wishlist.php: a section for each kind of entry, and whether
@@ -222,7 +222,7 @@ final class TemplateContracts
                            'closed_listings', 'adopted_out_listings'],
         'needs'        => [],
         'needs_one_of' => ['each_current', 'each_upcoming', 'each_pending', 'each_closed', 'each_adopted_out', 'each_past'],
-        'why'          => "Luster lists your owned fanlistings with its own list blocks, and this template doesn't have one, "
+        'why'          => "Luster lists your owned listings with its own list blocks, and this template doesn't have one, "
             . "because Fanatically builds that list itself. Copy your design around Luster's list by hand.",
     ];
 

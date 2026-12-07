@@ -243,7 +243,7 @@ final class FanaticallySuccessImportTest extends TestCase
         ]);
 
         $page = html_entity_decode($this->previewPage($controller), ENT_QUOTES);
-        self::assertStringContainsString('Save the folder matches first: 1 of your fanlisting folders has its own Success Message, and its match tells Luster which listing to keep looking the way it did.', $page);
+        self::assertStringContainsString('Save the folder matches first: 1 of your listing folders has its own Success Message, and its match tells Luster which listing to keep looking the way it did.', $page);
         self::assertStringNotContainsString('name="pick[' . self::GLOBAL_DEST . ']"', $page);
     }
 
@@ -415,7 +415,7 @@ final class FanaticallySuccessImportTest extends TestCase
 
     /**
      * The ZIP that found it: three site-wide pages with a message, under a 900-character
-     * folder path, and 4,997 fanlisting folders each with an update.php. Every
+     * folder path, and 4,997 listing folders each with an update.php. Every
      * folder's message is made from the site's three pages too, so a preview that
      * named them by path in every folder's row (or built the whole preview before
      * checking its size) ran out of memory here.
@@ -515,7 +515,7 @@ final class FanaticallySuccessImportTest extends TestCase
     }
 
     /**
-     * A ZIP of $count fanlisting folders, each holding $folderPage as its update.php,
+     * A ZIP of $count listing folders, each holding $folderPage as its update.php,
      * and these site-wide pages under a 900-character folder path made of $fill.
      * Written straight to disk.
      *

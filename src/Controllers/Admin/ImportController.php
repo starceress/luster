@@ -265,20 +265,20 @@ final class ImportController extends AdminController
      * @var array<string, array{view: string, page: string, item: ?string, what: string, each: string, own_page?: string, own_item?: string, site_only?: bool}>
      */
     private const TPL_RESCUE_LIST_PAGES = [
-        'owned_template'      => ['view' => 'owned',    'page' => 'owned-listings.php',      'item' => 'owned-listing-item.php', 'what' => 'owned page',    'each' => 'fanlisting'],
-        'past_owned_template' => ['view' => 'past',     'page' => 'owned-listings-past.php', 'item' => 'owned-listing-item.php', 'what' => 'past page',     'each' => 'fanlisting'],
-        'joined_template'     => ['view' => 'joined',   'page' => 'joined.php',              'item' => null,                     'what' => 'joined page',   'each' => 'fanlisting'],
+        'owned_template'      => ['view' => 'owned',    'page' => 'owned-listings.php',      'item' => 'owned-listing-item.php', 'what' => 'owned page',    'each' => 'listing'],
+        'past_owned_template' => ['view' => 'past',     'page' => 'owned-listings-past.php', 'item' => 'owned-listing-item.php', 'what' => 'past page',     'each' => 'listing'],
+        'joined_template'     => ['view' => 'joined',   'page' => 'joined.php',              'item' => null,                     'what' => 'joined page',   'each' => 'listing'],
         'wishlist_template'   => ['view' => 'wishlist', 'page' => 'wishlist.php',            'item' => 'wishlist-item.php',      'what' => 'wishlist page', 'each' => 'wishlist entry'],
         // Fanatically's KIM page, which Luster draws two ways from the same two files,
         // each picked on its own: every listing's sign-ups in groups, and one listing's.
-        // A pair in a fanlisting folder stays a manual copy: Luster has one of each.
+        // A pair in a listing folder stays a manual copy: Luster has one of each.
         'collective_kim_list_grouped_template' => ['view' => 'kim_grouped', 'page' => 'kim.php', 'item' => 'kim-item.php', 'what' => 'KIM page', 'each' => 'KIM sign-up',
             'own_page' => 'Fanatically\'s default kim.php', 'own_item' => 'Fanatically\'s default kim-item.php'],
-        'collective_kim_list_subject_template' => ['view' => 'kim_subject', 'page' => 'kim.php', 'item' => 'kim-item.php', 'what' => 'KIM page for one fanlisting', 'each' => 'KIM sign-up',
+        'collective_kim_list_subject_template' => ['view' => 'kim_subject', 'page' => 'kim.php', 'item' => 'kim-item.php', 'what' => 'KIM page for one listing', 'each' => 'KIM sign-up',
             'own_page' => 'Fanatically\'s default kim.php', 'own_item' => 'Fanatically\'s default kim-item.php', 'site_only' => true],
     ];
 
-    /** Fanlisting folders matched from one ZIP at most. */
+    /** Listing folders matched from one ZIP at most. */
     private const TPL_RESCUE_MAX_FOLDERS = 200;
 
     /**
@@ -302,7 +302,7 @@ final class ImportController extends AdminController
         'collective_affiliates_section_template' => 'Affiliates',
         'collective_codes_template'   => 'Codes',
         'owned_template'              => 'Owned Listings',
-        'past_owned_template'         => 'Past Fanlistings',
+        'past_owned_template'         => 'Past Listings',
         'joined_template'             => 'Joined Listings',
         'wishlist_template'           => 'Wishlist',
         'collective_kim_list_grouped_template' => 'KIM Grouped View',
@@ -323,7 +323,7 @@ final class ImportController extends AdminController
     ];
 
     /**
-     * The emails Fanatically sent for a fanlisting and for the collective from the
+     * The emails Fanatically sent for a listing and for the collective from the
      * same file, where Luster keeps a global email and a collective one. Each such
      * file is offered for both, to tick on its own (C28). donor-code-approved.txt
      * isn't here: Fanatically never sent it for a collective code.
@@ -3278,7 +3278,7 @@ final class ImportController extends AdminController
 
         $file = (array) $file;
         if ($file['size'] > self::TPL_RESCUE_MAX_UPLOAD_BYTES) {
-            $session->set('lstr_flash_error', 'ZIP file must be 50 MB or smaller. Zip your Fanatically templates folder and your fanlisting folders, not the whole site.');
+            $session->set('lstr_flash_error', 'ZIP file must be 50 MB or smaller. Zip your Fanatically templates folder and your listing folders, not the whole site.');
             return Response::redirect($b . '/admin/import/fanatically/templates');
         }
 
@@ -3383,7 +3383,7 @@ final class ImportController extends AdminController
             $meta   = null;
             if ($tooBig) {
                 $this->tplRescueRemoveUpload($lock, $handle);
-                $session->set('lstr_flash_error', 'Luster can\'t use this ZIP. There\'s too much in it to preview at once: its file names, and the words of its messages, are too long altogether. Zip your Fanatically templates folder and your fanlisting folders, not the whole site.');
+                $session->set('lstr_flash_error', 'Luster can\'t use this ZIP. There\'s too much in it to preview at once: its file names, and the words of its messages, are too long altogether. Zip your Fanatically templates folder and your listing folders, not the whole site.');
                 return Response::redirect($b . '/admin/import/fanatically/templates');
             }
             if (!$closed) {
@@ -3545,7 +3545,7 @@ final class ImportController extends AdminController
     }
 
     /**
-     * Step 2a — saves which Luster listing each fanlisting folder in the ZIP
+     * Step 2a — saves which Luster listing each listing folder in the ZIP
      * belongs to. A folder set to "Don't import" (0) brings nothing over.
      *
      * The form says what it was drawn from (scope: tplRescueScopeFingerprint()), and
@@ -5031,7 +5031,7 @@ final class ImportController extends AdminController
      * And the list pages' files (TPL_RESCUE_LIST_PAGES), site-wide and collective,
      * readable or not, as 'lists': level => file name => half, like the halves.
      *
-     * And the pages with a thank-you message, site-wide and in each fanlisting
+     * And the pages with a thank-you message, site-wide and in each listing
      * folder, readable or not, as 'forms': place (tplRescueSuccessPlace()) => file
      * name => file, for each place's Success Message. Each file has a 'ref': 'e' and
      * its row number, or 'r' and its place in the list of files that couldn't be
@@ -5188,7 +5188,7 @@ final class ImportController extends AdminController
 
     /**
      * A place's Success Message, from the thank-you messages in the files
-     * Fanatically used there: for a fanlisting folder, each page from the folder
+     * Fanatically used there: for a listing folder, each page from the folder
      * when it has one, else the site-wide one, as Fanatically looked them up
      * (FanaticallyTemplateTranslator::composeSuccess()). Shaped like a list page's
      * output, with 'stock' when there are no words of the owner's to bring. Each
@@ -5275,7 +5275,7 @@ final class ImportController extends AdminController
 
     /**
      * Whether a file is half of one of the list pages (TPL_RESCUE_LIST_PAGES):
-     * site-wide or collective, since Fanatically never reads them from a fanlisting
+     * site-wide or collective, since Fanatically never reads them from a listing
      * folder.
      *
      * @param array<string, mixed> $entry a saved file, or one that couldn't be read
@@ -5437,7 +5437,7 @@ final class ImportController extends AdminController
      * halves: the level's own page, else (a folder, or the collective level) the
      * site-wide one, where null is Luster's own page, which uses it. A site-wide item
      * is also the item of every other level with a page of its own and no item: a
-     * fanlisting folder's page, or the collective page, draws it from there.
+     * listing folder's page, or the collective page, draws it from there.
      *
      * @param array<string, array<string, array<string, mixed>>> $halves
      * @return list<?array<string, mixed>>
@@ -5491,7 +5491,7 @@ final class ImportController extends AdminController
      * A row of Fanatically's affiliates page, which Luster joins from two files into
      * one template (FanaticallyTemplateTranslator::composeAffiliates()).
      *
-     * Each level (the site, or one fanlisting folder) has one page, drawn as
+     * Each level (the site, or one listing folder) has one page, drawn as
      * Fanatically drew it: each half from that level's file, else (a folder) the
      * site-wide one, else Fanatically's default. One row carries it: the level's
      * affiliates.php when it can be read, else its affiliate-item.php. The other file
@@ -5997,7 +5997,7 @@ final class ImportController extends AdminController
     }
 
     /**
-     * The fanlisting folders worth matching to a listing, in the order the ZIP lists
+     * The listing folders worth matching to a listing, in the order the ZIP lists
      * them, up to TPL_RESCUE_MAX_FOLDERS: ones with a template that imports, and ones
      * whose file decides how a site-wide template that imports reaches that listing
      * (Fanatically's own default, or a file that can't come over; TemplateRescueScope).
@@ -6048,7 +6048,7 @@ final class ImportController extends AdminController
 
     /**
      * Why a site-wide template can't be saved as the Global Template yet, for each
-     * one that can't. Every fanlisting folder with its own version of it decides how
+     * one that can't. Every listing folder with its own version of it decides how
      * it reaches that folder's listing (TemplateRescueScope::foldersDeciding()), so
      * it waits until the folder matches are saved. A folder past
      * TPL_RESCUE_MAX_FOLDERS can never be matched, so then it can't come from this
@@ -6067,12 +6067,12 @@ final class ImportController extends AdminController
             $beyond = count(array_diff($deciders, $folders));
             if ($beyond > 0) {
                 $blocks[$column] = $beyond === 1
-                    ? sprintf('1 of your fanlisting folders with its own %s is past the %d Luster can match from one ZIP, so Luster couldn\'t keep its listing looking the way it did. Download it from the preview to copy by hand instead.', $what, self::TPL_RESCUE_MAX_FOLDERS)
-                    : sprintf('%d of your fanlisting folders with their own %s are past the %d Luster can match from one ZIP, so Luster couldn\'t keep their listings looking the way they did. Download it from the preview to copy by hand instead.', $beyond, $what, self::TPL_RESCUE_MAX_FOLDERS);
+                    ? sprintf('1 of your listing folders with its own %s is past the %d Luster can match from one ZIP, so Luster couldn\'t keep its listing looking the way it did. Download it from the preview to copy by hand instead.', $what, self::TPL_RESCUE_MAX_FOLDERS)
+                    : sprintf('%d of your listing folders with their own %s are past the %d Luster can match from one ZIP, so Luster couldn\'t keep their listings looking the way they did. Download it from the preview to copy by hand instead.', $beyond, $what, self::TPL_RESCUE_MAX_FOLDERS);
             } elseif ($folderListings === null) {
                 $blocks[$column] = count($deciders) === 1
-                    ? sprintf('Save the folder matches first: 1 of your fanlisting folders has its own %s, and its match tells Luster which listing to keep looking the way it did.', $what)
-                    : sprintf('Save the folder matches first: %d of your fanlisting folders have their own %s, and their matches tell Luster which listings to keep looking the way they did.', count($deciders), $what);
+                    ? sprintf('Save the folder matches first: 1 of your listing folders has its own %s, and its match tells Luster which listing to keep looking the way it did.', $what)
+                    : sprintf('Save the folder matches first: %d of your listing folders have their own %s, and their matches tell Luster which listings to keep looking the way they did.', count($deciders), $what);
             }
         }
 
@@ -6148,7 +6148,7 @@ final class ImportController extends AdminController
      * listing folder that isn't matched to a listing, or a file that can't import),
      * and two for a site-wide affiliates or codes page with 'also_collective', whose
      * Global Template and collective template are picked separately. Likewise two for
-     * an email Fanatically sent for fanlistings and the collective alike
+     * an email Fanatically sent for listings and the collective alike
      * (TPL_RESCUE_EMAILS_BOTH_SCOPES).
      *
      * - site:<setting>: a collective template (history under COLLECTIVE_ID), or a

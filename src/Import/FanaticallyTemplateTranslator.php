@@ -182,7 +182,7 @@ final class FanaticallyTemplateTranslator
             . 'when you approve the update.',
         'email_reset_password' => 'This is the email Fanatically sent you to reset your own admin password. Luster\'s admin '
             . 'password reset isn\'t an email you can change, so there\'s nowhere for it to go.',
-        'email_admin_overdue'  => 'Luster\'s reminder about fanlistings that are overdue for an update isn\'t an email you can '
+        'email_admin_overdue'  => 'Luster\'s reminder about listings that are overdue for an update isn\'t an email you can '
             . 'change, so there\'s nowhere for this one to go.',
     ];
 
@@ -352,7 +352,7 @@ final class FanaticallyTemplateTranslator
         // Fanatically's own copy of the file uses; a token the send never filled went
         // out as typed, so it stops the file. {listing_title} isn't the same in every
         // email: the approvals got the subject, or the title when there's none, so
-        // there it's {listing_subject_or_title}. {update_link} was the fanlisting's
+        // there it's {listing_subject_or_title}. {update_link} was the listing's
         // address, which Luster's {update_url} falls back to when there's no Update
         // page saved.
         'email_join' => [
@@ -454,7 +454,7 @@ final class FanaticallyTemplateTranslator
         ],
 
         // Fanatically's KIM sign-up notice to the owner. {subject} and {url} are its
-        // older names for the fanlisting and the website. {notes} is left out
+        // older names for the listing and the website. {notes} is left out
         // (EMAIL_LEFT_OUT).
         'email_kim_suggestion' => [
             '{sender_name}'     => '{kim_name}',
@@ -545,7 +545,7 @@ final class FanaticallyTemplateTranslator
         ],
         'email_code_approved' => [
             [null, 'Fanatically never sent this for codes donated to the collective, so it only becomes the email for '
-                . 'fanlistings\' codes. The collective\'s keeps its own words.'],
+                . 'listings\' codes. The collective\'s keeps its own words.'],
         ],
     ];
 
@@ -578,22 +578,22 @@ final class FanaticallyTemplateTranslator
             'conditions' => [
                 'fff_collective_badge' => 'the FansFansFans badge',
                 'wishlist'             => 'the wishlist count',
-                'newest_owned'         => 'the newest fanlisting line',
-                'random_owned'         => 'the random fanlisting line',
-                'random_joined'        => 'a random joined fanlisting',
-                'latest_joined'        => 'the newest joined fanlisting',
+                'newest_owned'         => 'the newest listing line',
+                'random_owned'         => 'the random listing line',
+                'random_joined'        => 'a random joined listing',
+                'latest_joined'        => 'the newest joined listing',
             ],
             'values' => [
                 'fff_collective_badge' => 'the FansFansFans badge',
                 'wishlist_count'       => 'the wishlist count',
-                'newest_owned_image'   => "the newest fanlisting's picture",
-                'random_owned_image'   => "the random fanlisting's picture",
-                'random_joined_name'   => 'a random joined fanlisting',
-                'random_joined_url'    => 'a random joined fanlisting',
-                'random_joined_image'  => 'a random joined fanlisting',
-                'latest_joined_name'   => 'the newest joined fanlisting',
-                'latest_joined_url'    => 'the newest joined fanlisting',
-                'latest_joined_image'  => 'the newest joined fanlisting',
+                'newest_owned_image'   => "the newest listing's picture",
+                'random_owned_image'   => "the random listing's picture",
+                'random_joined_name'   => 'a random joined listing',
+                'random_joined_url'    => 'a random joined listing',
+                'random_joined_image'  => 'a random joined listing',
+                'latest_joined_name'   => 'the newest joined listing',
+                'latest_joined_url'    => 'the newest joined listing',
+                'latest_joined_image'  => 'the newest joined listing',
             ],
         ],
         'codes' => [
@@ -611,17 +611,17 @@ final class FanaticallyTemplateTranslator
         'owned_listing_item' => [
             'conditions' => [
                 'last_updated' => 'the last-updated date',
-                'affiliates'   => "each fanlisting's affiliate count",
+                'affiliates'   => "each listing's affiliate count",
                 'screenshot'   => 'the screenshot',
             ],
             'values' => [
                 'last_updated'    => 'the last-updated date',
-                'affiliate_count' => "each fanlisting's affiliate count",
+                'affiliate_count' => "each listing's affiliate count",
                 'screenshot'      => 'the screenshot',
                 'screenshot_url'  => 'the screenshot',
             ],
         ],
-        // Luster's Pending view lists the pending joined fanlistings, with this same
+        // Luster's Pending view lists the pending joined listings, with this same
         // template, through a link in its own category menu.
         'joined_listings' => [
             'conditions' => [
@@ -700,10 +700,10 @@ final class FanaticallyTemplateTranslator
         'owned_listings'      => self::OWNED_PAGE_BLOCKS,
         'owned_listings_past' => self::OWNED_PAGE_BLOCKS,
         'joined_listings'     => [
-            '{content}'              => 'its joined fanlistings',
-            '{current_content}'      => 'its joined fanlistings',
-            '{content_list}'         => 'its list of joined fanlistings',
-            '{current_content_list}' => 'its list of joined fanlistings',
+            '{content}'              => 'its joined listings',
+            '{current_content}'      => 'its joined listings',
+            '{content_list}'         => 'its list of joined listings',
+            '{current_content_list}' => 'its list of joined listings',
             '{no_listings}'          => 'its "no joined fanlistings" message',
         ],
         'wishlist'            => [
@@ -718,12 +718,12 @@ final class FanaticallyTemplateTranslator
 
     /** @var array<string, string> */
     private const OWNED_PAGE_BLOCKS = [
-        '{content}'             => 'its fanlistings',
-        '{current_content}'     => 'its current fanlistings',
-        '{pending_content}'     => 'its pending fanlistings',
-        '{upcoming_content}'    => 'its upcoming fanlistings',
-        '{closed_content}'      => 'its closed fanlistings',
-        '{adopted_out_content}' => 'its adopted-out fanlistings',
+        '{content}'             => 'its listings',
+        '{current_content}'     => 'its current listings',
+        '{pending_content}'     => 'its pending listings',
+        '{upcoming_content}'    => 'its upcoming listings',
+        '{closed_content}'      => 'its closed listings',
+        '{adopted_out_content}' => 'its adopted-out listings',
     ];
 
     /**
@@ -1644,7 +1644,7 @@ final class FanaticallyTemplateTranslator
         $original = $page ?? $item ?? '';
         $comments = false;
         $leftOut  = [];
-        $notes    = ['Fanatically grouped your fanlistings under category headings, unless you turned them off. Luster lists them without, with its own category menu above the list.'];
+        $notes    = ['Fanatically grouped your listings under category headings, unless you turned them off. Luster lists them without, with its own category menu above the list.'];
 
         $default = (string) SiteSettingsRepo::collectiveDefaults()[$key];
         $open    = '{each_' . $spec['loop'] . '}';
@@ -1720,8 +1720,8 @@ final class FanaticallyTemplateTranslator
             $names   = array_map(static fn(string $s): string => strtolower(str_replace(' ', '-', self::OWNED_STATUS_LABELS[$s])), $missing);
             $list    = count($names) > 1 ? implode(', ', array_slice($names, 0, -1)) . ' or ' . end($names) : $names[0];
             $notes[] = $view === 'past'
-                ? sprintf('Your past page has no place for %s fanlistings, so Luster\'s Past view won\'t show them.', $list)
-                : sprintf('Your page has no place for %s fanlistings. Luster uses this template for each view of your owned fanlistings, All Listings included, so they won\'t show in those views.', $list);
+                ? sprintf('Your past page has no place for %s listings, so Luster\'s Past view won\'t show them.', $list)
+                : sprintf('Your page has no place for %s listings. Luster uses this template for each view of your owned listings, All Listings included, so they won\'t show in those views.', $list);
         }
         if ($view === 'owned' && preg_match('/\{if_(pending|upcoming)_listings\}/', $working) === 1) {
             $notes[] = 'Luster\'s Pending and Upcoming views have a heading of their own, so a heading of yours inside {if_pending_listings} or {if_upcoming_listings} shows under it.';
@@ -1887,8 +1887,8 @@ final class FanaticallyTemplateTranslator
         $key      = $grouped ? 'collective_kim_list_grouped_template' : 'collective_kim_list_subject_template';
         $original = $page ?? $item ?? '';
         $notes    = [$grouped
-            ? 'Luster shows 25 fanlistings a page here, each with up to 50 sign-ups, where Fanatically showed them all at once. '
-                . 'The page links ({pagination}) and each fanlisting\'s "See all" line were added for that: move them in the editor if you like.'
+            ? 'Luster shows 25 listings a page here, each with up to 50 sign-ups, where Fanatically showed them all at once. '
+                . 'The page links ({pagination}) and each listing\'s "See all" line were added for that: move them in the editor if you like.'
             : 'Luster shows 25 sign-ups a page here, where Fanatically showed them all at once. '
                 . 'The page links ({pagination}) were added after the list: move them in the editor if you like.'];
 
@@ -2033,7 +2033,7 @@ final class FanaticallyTemplateTranslator
     {
         $type  = 'joined_listings';
         $key   = 'joined_template';
-        $notes = ['Fanatically grouped your joined fanlistings under category headings. Luster lists them without, in category order, with its own category menu above the list.'];
+        $notes = ['Fanatically grouped your joined listings under category headings. Luster lists them without, in category order, with its own category menu above the list.'];
 
         [$working, $comments] = FanaticallyPageCleanup::stripComments($type, $page);
         if ($this->detectPhp($working)) {
@@ -2292,7 +2292,7 @@ final class FanaticallyTemplateTranslator
 
     /**
      * One place's Success Message, made from the thank-you messages in the pages
-     * Fanatically used there (SUCCESS_FILES). For a fanlisting folder that's each page
+     * Fanatically used there (SUCCESS_FILES). For a listing folder that's each page
      * from the folder when it has one, else the site-wide one, as Fanatically looked
      * them up; the caller works that out. Each is given as its text, as Fanatically's
      * untouched default ('default'), or as one that couldn't be read ('unreadable').
@@ -2882,7 +2882,7 @@ final class FanaticallyTemplateTranslator
                 'wishlist_item'      => self::WISHLIST_ITEM_MAP,
                 'affiliate_item'     => self::AFFILIATE_ITEM_MAP,
                 // composeKim()'s own maps, kept out of TOKEN_MAPS: a KIM file in a
-                // fanlisting folder has no destination and stays a manual copy.
+                // listing folder has no destination and stays a manual copy.
                 'kim_item'           => self::KIM_ITEM_MAP + ['{name}' => '{member_name}'],
                 'kim_signup'         => self::KIM_PAGE_MAP,
                 default              => [],

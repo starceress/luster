@@ -1402,7 +1402,7 @@ final class ListingAdminImportSource implements ImportSourceInterface, WritesMem
                 continue;
             }
 
-            // Resolve fNiq → array of Luster fanlisting IDs (null = collective)
+            // Resolve fNiq → array of Luster listing IDs (null = collective)
             $flIds = $this->parseFNiq((string) ($row['fNiq'] ?? '0'), $listingIdMap);
 
             // Extract early so the retry branch can use it.
@@ -1516,7 +1516,7 @@ final class ListingAdminImportSource implements ImportSourceInterface, WritesMem
     }
 
     /**
-     * Parse LA's fNiq field into an array of Luster fanlisting IDs (null = collective).
+     * Parse LA's fNiq field into an array of Luster listing IDs (null = collective).
      * Formats: '0' (collective), '1' (single listing), '!1!!2!' (multi-listing)
      *
      * @param  array<int,int> $listingIdMap  LA main.id → Luster owned.listingid
@@ -2063,7 +2063,7 @@ final class ListingAdminImportSource implements ImportSourceInterface, WritesMem
     /** @return array{type:string,found:int,import:int,skip:int,warnings:string[]} */
     private function previewWishlist(PDO $source, PDO $target, string $tp): array
     {
-        $wishlistWarns = ['Owner\'s fanlisting wishlist entries. wType values are mapped to Luster\'s wanted/top/granted types.'];
+        $wishlistWarns = ['Owner\'s wishlist entries. wType values are mapped to Luster\'s wanted/top/granted types.'];
         if (!$this->wishlistAddonInstalled($target)) {
             $wishlistWarns[] = 'Wishlist add-on is not installed — running the import will install it automatically so this data is not lost.';
         }

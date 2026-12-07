@@ -123,7 +123,7 @@ final class TemplatePackController
     /** Human-readable labels for collective template keys. */
     private const COLLECTIVE_TEMPLATE_LABELS = [
         'owned_template'                           => 'Owned Listings',
-        'past_owned_template'                      => 'Past Fanlistings',
+        'past_owned_template'                      => 'Past Listings',
         'joined_template'                          => 'Joined Listings',
         'collective_stats_template'                => 'Collective Stats',
         'collective_affiliates_section_template'   => 'Affiliates Section',
