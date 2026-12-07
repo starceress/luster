@@ -371,7 +371,7 @@ class SiteSettingsRepo
     public static function defaultKimSignupFormTemplate(): string
     {
         return KimFormLinks::NAV . "\n"
-             . '<h2 class="fl-heading">KIM &mdash; Join</h2>' . "\n"
+             . '<h2 class="fl-heading">KIM - Join</h2>' . "\n"
              . '<p class="fl-form-intro">Want to be kept in mind if a listing becomes available '
              . 'for adoption? Sign up below.</p>' . "\n"
              . '<div class="fl-form-fields">' . "\n"
@@ -635,7 +635,7 @@ HTML;
     public static function defaultKimUpdateFormTemplate(): string
     {
         return KimFormLinks::NAV . "\n"
-            . '<h2 class="fl-heading">KIM List &mdash; Update or Remove Information</h2>' . "\n"
+            . '<h2 class="fl-heading">KIM - Update or Remove Information</h2>' . "\n"
             . '<p class="fl-form-intro">Enter the email and password you signed up with to '
             . 'update your Keep In Mind info.</p>' . "\n"
             . '<div class="fl-form-fields">' . "\n"
@@ -662,7 +662,7 @@ HTML;
     public static function defaultKimResetFormTemplate(): string
     {
         return KimFormLinks::NAV . "\n"
-            . '<h2 class="fl-heading">KIM List &mdash; Reset Password</h2>' . "\n"
+            . '<h2 class="fl-heading">KIM - Reset Password</h2>' . "\n"
             . '<p class="fl-form-intro">Enter the email you signed up with and we\'ll send you a '
             . 'link to reset your Keep In Mind password.</p>' . "\n"
             . '<div class="fl-form-fields">' . "\n"

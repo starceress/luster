@@ -1305,7 +1305,7 @@ final class SettingsController extends AdminController
 
         $step2Html = '<div class="fl-kim">'
             . self::previewKimNav('update')
-            . '<h2 class="fl-heading">KIM List &mdash; Update or Remove Information</h2>'
+            . '<h2 class="fl-heading">KIM - Update or Remove Information</h2>'
             . '<p class="fl-form-intro">Signed in as <strong>' . $_e('fan@example.com') . '</strong>.'
             . ' <a href="#">Not you?</a></p>'
             . '<p class="fl-form-intro">Select entries to update and fill in the fields below, or check <strong>Remove?</strong> on any row to delete that entry. Click <strong>Save Changes</strong> when done.</p>'
