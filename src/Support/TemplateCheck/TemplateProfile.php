@@ -1,0 +1,232 @@
+<?php
+/*
+ Luster — https://luster.nu | https://github.com/starceress/luster
+ Copyright (c) 2026 Star (https://dreamesque.net)
+
+ Everything the Template Checker knows about one template: what its renderer fills,
+ where, and what the template needs.
+*/
+
+declare(strict_types=1);
+
+namespace Luster\Support\TemplateCheck;
+
+/**
+ * One template's profile, written from the code that draws it.
+ *
+ * Page values and page conditions are filled anywhere in the template, loop rows
+ * included: every renderer either fills them before the loops run (while the loop
+ * bodies are still in the template) or after the rows are drawn. A loop's own values
+ * and conditions are only filled inside that loop (any depth, so a nested loop's rows
+ * get them too).
+ *
+ * Early values and conditions are page tokens the renderer settles before it looks at
+ * the template's loops at all (Members' {if_show_search}; {site_name} on the Owned
+ * page), so they're filled whichever mode the template is drawn in, and a block of
+ * an early condition that's removed takes its loops with it before any loop is
+ * looked for: before the mode is picked, and before a once-only loop's first block
+ * is found.
+ */
+final class TemplateProfile
+{
+    /** @var array<string, LoopProfile> */
+    public readonly array $loops;
+
+    /** @var array<string, string> each condition's opposite, both ways */
+    private readonly array $oppositeOf;
+
+    /**
+     * @param list<string>              $values          page values, such as 'member_count'
+     * @param list<string>              $conditions      page conditions, such as 'members'
+     * @param list<LoopProfile>         $loops
+     * @param list<TemplateMode>        $modes           empty for one mode: every loop, page tokens filled
+     * @param list<array{0: string, 1: string}> $opposites conditions that are never both on, such as
+     *                                                   ['affiliates', 'no_affiliates']
+     * @param list<Need>                $needs
+     * @param array<string, string>     $tokenTips       a Tip for a token as written, such as
+     *                                                   '{fan_email}' => 'always blank on public pages'
+     * @param list<string>              $looseConditions conditions the renderer removes with its own
+     *                                                   code, which drops a stray tag in one state and
+     *                                                   leaves it in the other (Members)
+     * @param list<string>              $earlyValues     page values filled before the mode is picked
+     * @param list<string>              $earlyConditions page conditions settled before the mode is picked
+     *                                                   and before any loop is filled
+     */
+    public function __construct(
+        /** The template's setting name, such as 'members_template'. */
+        public readonly string $key,
+        /** Its name on screen, such as 'Members List'. */
+        public readonly string $label,
+        public readonly array $values = [],
+        public readonly array $conditions = [],
+        array $loops = [],
+        public readonly array $modes = [],
+        array $opposites = [],
+        public readonly array $needs = [],
+        public readonly array $tokenTips = [],
+        public readonly array $looseConditions = [],
+        public readonly array $earlyValues = [],
+        public readonly array $earlyConditions = [],
+    ) {
+        $byName = [];
+        foreach ($loops as $loop) {
+            $byName[$loop->name] = $loop;
+        }
+        $this->loops = $byName;
+
+        $oppositeOf = [];
+        foreach ($opposites as [$a, $b]) {
+            $oppositeOf[$a] = $b;
+            $oppositeOf[$b] = $a;
+        }
+        $this->oppositeOf = $oppositeOf;
+    }
+
+    /**
+     * The mode a renderer picks: the first whose trigger is in the text, else the one
+     * without triggers. Without modes: every loop, page tokens on.
+     *
+     * Trigger loops are looked for in $text, which for TemplateChecker is the template
+     * once its early conditions are settled (Members looks for {each_member} after
+     * its search blocks are gone); a pattern is tested on the template as written
+     * ($asWritten, when that's different), as the Join Rules renderer tests it before
+     * settling {if_gate_checkbox}.
+     */
+    public function modeFor(string $text, ?string $asWritten = null): TemplateMode
+    {
+        $fallback = null;
+        foreach ($this->modes as $mode) {
+            if ($mode->isFallback()) {
+                $fallback ??= $mode;
+                continue;
+            }
+            if ($this->modeMatches($mode, $text, $asWritten)) {
+                return $mode;
+            }
+        }
+        return $fallback ?? new TemplateMode('all', [], array_keys($this->loops));
+    }
+
+    /** Whether a mode's trigger is in this text, tested the way its renderer tests it (see modeFor()). */
+    public function modeMatches(TemplateMode $mode, string $text, ?string $asWritten = null): bool
+    {
+        if ($mode->pattern !== null && preg_match($mode->pattern, $asWritten ?? $text) === 1) {
+            return true;
+        }
+        foreach ($mode->triggers as $loop) {
+            $found = $mode->triggerKind === TemplateMode::PAIR
+                ? preg_match('/\{each_' . preg_quote($loop, '/') . '\}.*?\{\/each_' . preg_quote($loop, '/') . '\}/s', $text) === 1
+                : str_contains($text, '{each_' . $loop . '}');
+            if ($found) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public function isPageValue(string $name): bool
+    {
+        return in_array($name, $this->values, true) || $this->isEarlyValue($name);
+    }
+
+    public function isPageCondition(string $name): bool
+    {
+        return in_array($name, $this->conditions, true) || $this->isEarlyCondition($name);
+    }
+
+    public function isEarlyValue(string $name): bool
+    {
+        return in_array($name, $this->earlyValues, true);
+    }
+
+    public function isEarlyCondition(string $name): bool
+    {
+        return in_array($name, $this->earlyConditions, true);
+    }
+
+    /** Whether the renderer removes this condition's tags with its own code (see $looseConditions). */
+    public function isLoose(string $name): bool
+    {
+        return in_array($name, $this->looseConditions, true);
+    }
+
+    /**
+     * The loops whose rows fill a value.
+     *
+     * @return list<string>
+     */
+    public function loopsFillingValue(string $name): array
+    {
+        $loops = [];
+        foreach ($this->loops as $loop) {
+            if (in_array($name, $loop->values, true)) {
+                $loops[] = $loop->name;
+            }
+        }
+        return $loops;
+    }
+
+    /**
+     * The loops whose rows decide a condition.
+     *
+     * @return list<string>
+     */
+    public function loopsDecidingCondition(string $name): array
+    {
+        $loops = [];
+        foreach ($this->loops as $loop) {
+            if (in_array($name, $loop->conditions, true)) {
+                $loops[] = $loop->name;
+            }
+        }
+        return $loops;
+    }
+
+    public function opposite(string $condition): ?string
+    {
+        return $this->oppositeOf[$condition] ?? null;
+    }
+
+    /**
+     * One key for a condition and its opposite, and whether this condition is the key
+     * itself (true) or its opposite (false): {if_x} on is the same as {if_no_x} off.
+     *
+     * @return array{0: string, 1: bool}
+     */
+    public function conditionKey(string $condition): array
+    {
+        $opposite = $this->opposite($condition);
+        return $opposite !== null && strcmp($opposite, $condition) < 0 ? [$opposite, false] : [$condition, true];
+    }
+
+    /**
+     * Every token this template knows, as written, for spelling suggestions: values,
+     * both tags of every condition, both tags of every loop.
+     *
+     * @return list<string>
+     */
+    public function knownTokens(): array
+    {
+        $tokens = [];
+        foreach ([...$this->values, ...$this->earlyValues] as $value) {
+            $tokens[] = '{' . $value . '}';
+        }
+        foreach ([...$this->conditions, ...$this->earlyConditions] as $condition) {
+            $tokens[] = '{if_' . $condition . '}';
+            $tokens[] = '{/if_' . $condition . '}';
+        }
+        foreach ($this->loops as $loop) {
+            $tokens[] = '{each_' . $loop->name . '}';
+            $tokens[] = '{/each_' . $loop->name . '}';
+            foreach ($loop->values as $value) {
+                $tokens[] = '{' . $value . '}';
+            }
+            foreach ($loop->conditions as $condition) {
+                $tokens[] = '{if_' . $condition . '}';
+                $tokens[] = '{/if_' . $condition . '}';
+            }
+        }
+
+        return array_values(array_unique($tokens));
+    }
+}

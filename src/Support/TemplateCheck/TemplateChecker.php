@@ -1,0 +1,1966 @@
+<?php
+/*
+ Luster — https://luster.nu | https://github.com/starceress/luster
+ Copyright (c) 2026 Star (https://dreamesque.net)
+
+ Reads a template the way its renderer will and lists what would go wrong on the
+ owner's page: tokens that show as typed, blocks that don't pair up, missing parts,
+ tags left open. It never changes the template.
+*/
+
+declare(strict_types=1);
+
+namespace Luster\Support\TemplateCheck;
+
+/**
+ * The checks, run against one template's profile. Pure: no database, no settings.
+ *
+ * What the renderers do, which these checks copy (Core\TemplateEngine and the
+ * renderers that call it):
+ * - each block name is paired on its own, lazily: an opening tag with the first
+ *   closing tag of the same name after it. So the same block inside itself pairs
+ *   wrongly, a tag without its partner is left on the page, and blocks of different
+ *   names may nest;
+ * - a name the renderer doesn't fill is never touched, so its tags are just text.
+ *   Those tags ("not live" below) are reported once each and left out of the
+ *   pairing, so one typo doesn't also look like crossed blocks;
+ * - a loop's own tokens are only filled inside it; page tokens are filled anywhere,
+ *   in the modes that fill them (TemplateProfile, TemplateMode);
+ * - early conditions (TemplateProfile) are settled before anything else.
+ *
+ * So a template is checked as the renderer will have it: once for each way its early
+ * conditions can come out, each time with them filled in the renderer's way (their
+ * blocks removed or their tags taken out) before anything else is looked at. What's
+ * found only some of those ways says when ("When {if_show_search} is off, ..."). A
+ * template without early conditions is checked once, as written.
+ *
+ * In each, the blocks are paired before any token is judged, so a token is only
+ * reported where it can show: not in a comment, not in a once-only loop's ignored
+ * block, not inside a block and its own opposite. Where a block that may be removed
+ * ends inside a comment (or a <script>, <style> or <textarea>), the rest of that
+ * comment shows when it's gone, so the text is checked again without that block
+ * (looks()).
+ *
+ * Before any of that, every way the blocks can be filled is walked for something
+ * their removal puts together from the pieces around them, or an HTML tag it breaks
+ * up (PieceCheck): a token, tag or comment marker that's only whole on the page.
+ * Nothing else read from such a template can be trusted, so that's all the check
+ * says until it's fixed.
+ */
+final class TemplateChecker
+{
+    /** The most findings one check lists; past it, a Tip says there's more. */
+    public const MAX_FINDINGS = 200;
+
+    /** The most early conditions tried in every combination; past it, the short way (earlyStates()). */
+    private const MAX_EARLY = 4;
+
+    /** The most times one template is checked, early states and looks together; past it, a Tip. */
+    private const MAX_RUNS = 16;
+
+    /** @var list<Finding> */
+    private array $findings = [];
+
+    private TemplateMode $mode;
+
+    private TemplateScan $scan;
+
+    /**
+     * Each live loop's paired blocks, by loop name.
+     *
+     * @var array<string, list<array{0: ScannedToken, 1: ScannedToken}>>
+     */
+    private array $loopSpans = [];
+
+    /**
+     * Blocks of once-only loops after the first: never filled, shown as typed. With
+     * the index of the opening tag.
+     *
+     * @var list<array{0: ScannedToken, 1: ScannedToken, 2: int}>
+     */
+    private array $deadSpans = [];
+
+    /**
+     * Each token's enclosing live loops, by the token's index in the scan.
+     *
+     * @var array<int, list<string>>
+     */
+    private array $enclosing = [];
+
+    /**
+     * Each live condition's paired blocks.
+     *
+     * @var list<array{0: ScannedToken, 1: ScannedToken}>
+     */
+    private array $conditionSpans = [];
+
+    /** @var array<int, bool> tokens inside a dead block, by index */
+    private array $inDeadSpan = [];
+
+    /** @var array<int, bool> live block tags, by index */
+    private array $live = [];
+
+    /** @var array<int, bool> values that are filled where they are, by index */
+    private array $filledValues = [];
+
+    /** @var array<string, ?string> suggestions already worked out, by token */
+    private array $suggestions = [];
+
+    /** @var list<string>|null the profile's tokens, once asked for */
+    private ?array $known = null;
+
+    /** Whether any block failed to pair cleanly. */
+    private bool $structureBroken = false;
+
+    /**
+     * The early conditions' paired blocks in the template as written, as [open, close].
+     *
+     * @var list<array{0: ScannedToken, 1: ScannedToken}>
+     */
+    private array $earlySpans = [];
+
+    /** @var array<int, bool> tokens inside a block and its own opposite, which never show, by index */
+    private array $impossible = [];
+
+    /** @var array<string, true> blocks whose removal opens up a comment, by block key ('if:x', 'each:x') */
+    private array $reveals = [];
+
+    /** @var array<string, list<array{0: ScannedToken, 1: ScannedToken}>>|null the live blocks, by block key, once asked for (cutsFor()) */
+    private ?array $byKey = null;
+
+    /**
+     * @param array<string, true> $settled block keys ('if:x', 'each:x') already filled in
+     *                                     before this text: what's left of their tags is
+     *                                     the renderer's to leave, and was reported on
+     *                                     the template as written
+     */
+    private function __construct(
+        private readonly TemplateProfile $profile,
+        private readonly string $text,
+        private readonly array $settled = [],
+    ) {
+        $this->scan = TemplateScanner::scan($text);
+    }
+
+    /**
+     * Every finding for this template, Problems first, then Checks, then Tips, each in
+     * the order it appears.
+     *
+     * @return list<Finding>
+     */
+    public static function checkProfile(TemplateProfile $profile, string $template): array
+    {
+        $text   = TextPositions::normalise($template);
+        $pieces = new PieceCheck($profile);
+
+        // The template as written: the early conditions' own tags.
+        $written = new self($profile, $text);
+        $keys    = $written->pairEarlyConditions();
+        [$states, $short] = self::earlyStates(array_keys($keys));
+
+        // Every early condition's turn is over before anything else, even one without
+        // a whole tag: one a later cut would put together is reported as such.
+        $settled = [];
+        foreach ($profile->earlyConditions as $name) {
+            $settled['if:' . $name] = true;
+        }
+
+        // What a block's removal puts together or breaks up comes first, and alone:
+        // each text once, all on and all off, then only while the work lasts (a way
+        // not walked isn't checked at all).
+        $budget = new WorkBudget();
+        $pieced = [];
+        $firsts = [];
+        $modes  = [];
+        $drawn  = [];
+        foreach ($states as $s => $state) {
+            $walk      = $s < 2 || $budget->pieces > 0;
+            $drawn[$s] = self::settle($profile, $pieces, $text, $state, $walk ? $budget : null);
+            [$stateText, $map, $notes] = $drawn[$s];
+            array_push($pieced, ...$notes['pieced']);
+            $modes[$s] = $profile->modeFor($stateText, $text);
+            $same      = $modes[$s]->name . "\n" . $stateText;
+            if ($walk && !isset($firsts[$same])) {
+                $firsts[$same] = new self($profile, $stateText, $settled);
+                $firsts[$same]->pairBlocks($modes[$s]);
+                $budget->pieces -= strlen($stateText);
+                $hit = $firsts[$same]->pieced($pieces);
+                if ($hit !== null) {
+                    $pieced[] = self::hitMapped($hit, $map);
+                }
+            }
+        }
+        if ($pieced !== []) {
+            return self::piecedResult($text, $pieced);
+        }
+        $written->reportEarlyCrossings($drawn, $text, $short);
+
+        $runs    = 0;
+        $cut     = false;
+        $sized   = false;
+        $checked = [];
+        $maps    = [];
+        $names   = [];
+        $found   = [];
+        $partial = [];
+        $done    = [];
+        foreach ($states as $s => $state) {
+            [$stateText, $map, $notes] = $drawn[$s];
+            $mode = $modes[$s];
+            // Two ways that leave the same text are checked once.
+            $same = $mode->name . "\n" . $stateText;
+            if (!isset($done[$same])) {
+                // A long template is checked all on and all off, then only while the work lasts.
+                if ($s >= 2 && ($budget->bytes <= 0 || !isset($firsts[$same]))) {
+                    $sized = true;
+                    continue;
+                }
+                $done[$same] = self::looks($profile, $pieces, $firsts[$same], $budget, $runs, $cut);
+                if ($done[$same][2] !== null) {
+                    $pieced[] = self::hitMapped($done[$same][2], $map);
+                }
+            }
+            [$list, $whole] = $done[$same];
+            if (!$whole) {
+                $partial[$s] = true;
+            }
+            $checked[$s] = $state;
+            $maps[$s]    = $map;
+            $names[$s]   = $mode->name;
+            $found[$s]   = array_map(static fn(Finding $finding): Finding => self::leftoverExplained(self::mapped($finding, $map, $text), $notes), $list);
+        }
+        if ($pieced !== []) {
+            return self::piecedResult($text, $pieced);
+        }
+        // Conditions are only named when every way they can come out was checked.
+        $every = !$short && !$sized;
+        if (count(array_unique($names)) > 1) {
+            $written->reportModeDepends($checked, $names, $keys, $every);
+        }
+
+        $findings = [...$written->findings, ...$written->withoutExplainedLeftovers(self::merged($found, $maps, $checked, $keys, $partial, $every))];
+        if ($short) {
+            $findings[] = new Finding(Finding::TIP, 'early_limit', 'This template uses more than ' . self::MAX_EARLY
+                . ' conditions that are settled before anything else, so it was only checked with them all on, all off, '
+                . 'and each one on or off by itself.');
+        }
+        if ($sized) {
+            $findings[] = new Finding(Finding::TIP, 'size_limit', 'This template is long, so to keep the check quick, the '
+                . 'conditions that are settled before anything else were only tried some of the ways they can come out, '
+                . 'starting with all on and all off.');
+        }
+        if ($cut) {
+            $findings[] = new Finding(Finding::TIP, 'look_limit', 'Blocks in this template open up more HTML comments '
+                . 'than Luster follows, so some of what they would show wasn\'t checked.');
+        }
+        if ($pieces->ranOut()) {
+            $findings[] = new Finding(Finding::TIP, 'piece_limit', 'This template has so many blocks in one place that, '
+                . 'to keep the check quick, Luster didn\'t try every way they can be filled, so it may have missed a tag '
+                . 'or token they put together.');
+        }
+
+        return $written->result($findings, $budget);
+    }
+
+    /**
+     * Checks one text (its blocks already paired: $start), then again without each
+     * block that opens up a comment (a condition that's off, a loop with nothing to
+     * list: checkSplitComments()), one block at a time, so every set of them that can
+     * be gone at once is looked at: each look settles what its blocks' removal
+     * settles, until nothing more opens up. Past MAX_RUNS looks in all, or once the
+     * work runs out, $cut. Findings come back at offsets in $start's text, with
+     * whether every look was taken, and what a look's own blocks put together or
+     * break up (PieceCheck) if one does: then nothing else counts.
+     *
+     * @return array{0: list<Finding>, 1: bool, 2: array{0: int, 1: int, 2: string}|null}
+     */
+    private static function looks(TemplateProfile $profile, PieceCheck $pieces, self $start, WorkBudget $budget, int &$runs, bool &$cut): array
+    {
+        $text  = $start->text;
+        $found = [];
+        $whole = true;
+        // Each look to take: its text, map, settled keys, what it took out, and its run once there is one.
+        $queue = [[$text, OffsetMap::identity(strlen($text)), $start->settled, [], $start]];
+        $seen  = [];
+        while ($queue !== []) {
+            [$lookText, $map, $lookSettled, $removed, $run] = array_shift($queue);
+            if ($run === null && ($runs >= self::MAX_RUNS || $budget->bytes <= 0)) {
+                $cut   = true;
+                $whole = false;
+                break;
+            }
+            $budget->bytes -= strlen($lookText);
+            if ($run === null) {
+                $run = new self($profile, $lookText, $lookSettled);
+                $run->pairBlocks($start->mode);
+                $hit = $run->pieced($pieces);
+                if ($hit !== null) {
+                    return [[], false, self::hitMapped($hit, $map)];
+                }
+            }
+            $run->runChecks($budget, $run === $start);
+            $runs++;
+            foreach ($run->findings as $finding) {
+                $found[] = self::mapped($finding, $map, $text);
+            }
+            foreach (array_keys($run->reveals) as $key) {
+                if (isset($lookSettled[$key])) {
+                    continue;
+                }
+                $took = [...$removed, $run->removalId($key)];
+                sort($took);
+                $id = implode("\n", $took);
+                if (isset($seen[$id])) {
+                    continue;
+                }
+                $seen[$id] = true;
+                [$nextText, $nextMap, $nextSettled] = $run->without($key, $map, $lookSettled);
+                $queue[] = [$nextText, $nextMap, $nextSettled, $took, null];
+            }
+        }
+        return [$found, $whole, null];
+    }
+
+    /**
+     * A stretch of a cut-down copy (PieceCheck's [start, end, message]) over the same
+     * stretch of the text it was cut from.
+     *
+     * @param array{0: int, 1: int, 2: string} $hit
+     * @return array{0: int, 1: int, 2: string}
+     */
+    private static function hitMapped(array $hit, OffsetMap $map): array
+    {
+        return [$map->toSource($hit[0]), $map->toSource($hit[1] - 1) + 1, $hit[2]];
+    }
+
+    /**
+     * What a block's removal puts together or breaks up, as the only finding: the
+     * first one in the template.
+     *
+     * @param list<array{0: int, 1: int, 2: string}> $hits at offsets in $text
+     * @return list<Finding>
+     */
+    private static function piecedResult(string $text, array $hits): array
+    {
+        usort($hits, static fn(array $a, array $b): int => $a[0] <=> $b[0]);
+        [$start, $end, $message] = $hits[0];
+        $finding = new Finding(Finding::PROBLEM, 'pieced', $message, null, $start, $end - $start, substr($text, $start, $end - $start));
+        return TextPositions::place($text, [$finding], mb_check_encoding($text, 'UTF-8'));
+    }
+
+    /**
+     * What filling this text's live blocks, any way, puts together or breaks up, or
+     * null (PieceCheck). Once its blocks are paired.
+     *
+     * @return array{0: int, 1: int, 2: string}|null
+     */
+    private function pieced(PieceCheck $pieces): ?array
+    {
+        $blocks = [];
+        foreach ([$this->conditionSpans, ...array_values($this->loopSpans)] as $list) {
+            foreach ($list as [$open, $close]) {
+                if ($open->block === ScannedToken::EACH) {
+                    $parent = ($this->profile->loops[$open->name] ?? null)?->parent;
+                    [$key, $on, $by] = ['each:' . $open->name, true, $parent === null ? [] : [$parent]];
+                } else {
+                    [$condition, $on] = $this->profile->conditionKey($open->name);
+                    [$key, $by] = ['if:' . $condition, $this->profile->loopsDecidingCondition($open->name)];
+                }
+                $blocks[] = [
+                    $open->offset,
+                    $open->offset + $open->length(),
+                    $close->offset,
+                    $close->offset + $close->length(),
+                    $open->raw,
+                    $open->block === ScannedToken::EACH,
+                    $key,
+                    $on,
+                    $by,
+                ];
+            }
+        }
+        return $blocks === [] ? null : $pieces->afterBlocks($this->text, $blocks, $this->scan->regions, $this->scan->markup);
+    }
+
+    /**
+     * A finding in a cut-down copy, over the same stretch of $source: from where its
+     * first byte came from to where its last did, with $source's text there.
+     */
+    private static function mapped(Finding $finding, OffsetMap $map, string $source): Finding
+    {
+        if ($finding->offset === null) {
+            return $finding;
+        }
+        $start = $map->toSource($finding->offset);
+        $end   = $finding->length > 0 ? $map->toSource($finding->offset + $finding->length - 1) + 1 : $start;
+        return $finding->spanning($start, $end - $start, substr($source, $start, $end - $start));
+    }
+
+    /**
+     * Pairs this text's blocks, in the mode the renderer draws it in, reporting what
+     * doesn't pair (and any PHP, as it may only come out of a comment in some texts).
+     */
+    private function pairBlocks(TemplateMode $mode): void
+    {
+        $this->mode = $mode;
+        foreach ($this->scan->php as [$offset, $found]) {
+            $this->add(Finding::PROBLEM, 'php', "PHP doesn't run in templates, so this code never runs.", null, $offset, $found);
+        }
+        $this->pairLoops();
+        $this->findEnclosingLoops();
+        $this->markLiveConditions();
+        $this->pairConditions();
+    }
+
+    /**
+     * Every other check on this text, once its blocks are paired (pairBlocks()). A
+     * first look also checks what the template needs; a later look, without a block
+     * that opens a comment up, is only about what that shows.
+     */
+    private function runChecks(WorkBudget $budget, bool $firstLook): void
+    {
+        $this->findImpossible();
+        $this->reportEarlyLeftovers();
+        $this->reportDeadBlocks();
+        $this->checkTokens();
+        $this->checkSplitComments();
+        if ($firstLook) {
+            $this->checkNeeds();
+        }
+        $this->addTips();
+        if (!$this->structureBroken) {
+            array_push($this->findings, ...HtmlBalance::check($this->profile, $this->scan->tags, $this->blocks(), $budget));
+        }
+    }
+
+    /**
+     * This text as the renderer leaves it once one block goes: a condition that's off
+     * loses its blocks and its opposite's tags; a loop with nothing to list loses its
+     * blocks. Only the live blocks this check paired; both names are settled after that.
+     *
+     * @param array<string, true> $settled
+     * @return array{0: string, 1: OffsetMap, 2: array<string, true>}
+     */
+    private function without(string $key, OffsetMap $map, array $settled): array
+    {
+        $settled[$key] = true;
+        $opposite      = $this->oppositeKey($key);
+        if ($opposite !== null) {
+            $settled[$opposite] = true;
+        }
+        [$text, $newMap] = $map->cut($this->text, $this->cutsFor($key));
+        return [$text, $newMap, $settled];
+    }
+
+    /**
+     * What filling one block takes out of this text (without()), as [start, end) ranges.
+     *
+     * @return list<array{0: int, 1: int}>
+     */
+    private function cutsFor(string $key): array
+    {
+        // Its blocks go whole, and its opposite's tags.
+        $goes     = [$key => true];
+        $opposite = $this->oppositeKey($key);
+        if ($opposite !== null) {
+            $goes[$opposite] = false;
+        }
+        if ($this->byKey === null) {
+            $this->byKey = [];
+            foreach ([$this->conditionSpans, ...array_values($this->loopSpans)] as $list) {
+                foreach ($list as $span) {
+                    $this->byKey[$span[0]->blockKey()][] = $span;
+                }
+            }
+        }
+        $cuts = [];
+        foreach ($goes as $spanKey => $whole) {
+            foreach ($this->byKey[$spanKey] ?? [] as [$open, $close]) {
+                if ($whole) {
+                    $cuts[] = [$open->offset, $close->offset + $close->length()];
+                } else {
+                    $cuts[] = [$open->offset, $open->offset + $open->length()];
+                    $cuts[] = [$close->offset, $close->offset + $close->length()];
+                }
+            }
+        }
+        return $cuts;
+    }
+
+    /** The block key of a condition's opposite ('if:no_x' for 'if:x'), or null. */
+    private function oppositeKey(string $key): ?string
+    {
+        [$block, $name] = explode(':', $key, 2);
+        $opposite       = $block === ScannedToken::IF ? $this->profile->opposite($name) : null;
+        return $opposite === null ? null : 'if:' . $opposite;
+    }
+
+    /**
+     * One name for a block going, the same for any that leaves the same text: {if_x}
+     * off is {if_no_x} on.
+     */
+    private function removalId(string $key): string
+    {
+        [$block, $name] = explode(':', $key, 2);
+        if ($block !== ScannedToken::IF) {
+            return $key;
+        }
+        [$condition, $isKey] = $this->profile->conditionKey($name);
+        return 'if:' . $condition . ($isKey ? ' off' : ' on');
+    }
+
+    /**
+     * @param list<Finding> $findings
+     * @return list<Finding>
+     */
+    private function result(array $findings, WorkBudget $budget): array
+    {
+        $valid = mb_check_encoding($this->text, 'UTF-8');
+        if (!$valid) {
+            $findings[] = new Finding(Finding::PROBLEM, 'invalid_text', "This template has characters that aren't valid text. Retype "
+                . 'them, or paste the template again from a plain text editor.');
+        }
+
+        return TextPositions::place($this->text, $this->withSuggestions(self::ordered($findings), $budget), $valid);
+    }
+
+    // ---------------------------------------------------------------------
+    // Early conditions
+    // ---------------------------------------------------------------------
+
+    /**
+     * Pairs the early conditions' tags in the template as written (the renderer fills
+     * them everywhere, comments included) and reports the ones that don't pair. Says
+     * which early conditions the template has: by key (TemplateProfile::conditionKey()),
+     * in the order the profile lists them, which is the order the renderer settles
+     * them in, each with its first tag's name and whether that name is the key's "on".
+     *
+     * @return array<string, array{0: string, 1: bool}>
+     */
+    private function pairEarlyConditions(): array
+    {
+        $byName = [];
+        $named  = [];
+        foreach ($this->scan->tokens as $i => $token) {
+            if ($token->block === ScannedToken::IF && $this->profile->isEarlyCondition($token->name)) {
+                $byName[$token->name][$i] = $token;
+                [$key, $on] = $this->profile->conditionKey($token->name);
+                $named[$key] ??= [$token->name, $on];
+            }
+        }
+        foreach ($byName as $tags) {
+            array_push($this->earlySpans, ...$this->pair($tags, true));
+        }
+
+        $keys = [];
+        foreach ($this->profile->earlyConditions as $name) {
+            $key = $this->profile->conditionKey($name)[0];
+            if (isset($named[$key])) {
+                $keys[$key] = $named[$key];
+            }
+        }
+        return $keys;
+    }
+
+    /**
+     * An early condition's tag the renderer left in this text: mostly its partner went
+     * with a block it crosses (reportEarlyCrossings() says which; leftoverExplained()
+     * words the other ways it happens, once it's mapped back). Like a stray tag, it's on the
+     * page wherever it is but in a comment (in an attribute or a script it's broken
+     * text there), or inside a block and its own opposite, which never shows
+     * (findImpossible()). One that doesn't pair as written was reported there
+     * (withoutExplainedLeftovers()).
+     */
+    private function reportEarlyLeftovers(): void
+    {
+        foreach ($this->scan->tokens as $token) {
+            if ($token->block !== ScannedToken::IF || !$this->profile->isEarlyCondition($token->name)
+                || $token->where === ScannedToken::IN_COMMENT || $this->isImpossibleAt($token->offset)) {
+                continue;
+            }
+            $this->add(Finding::PROBLEM, 'early_left', sprintf(
+                '%s loses its %s to a block it crosses, so this tag shows on your page.',
+                $token->raw,
+                $token->kind === ScannedToken::OPEN ? $token->closeTag() : $token->openTag(),
+            ), null, $token->offset, $token->raw);
+        }
+    }
+
+    /**
+     * A leftover early tag found in a settled text (mapped back onto the template),
+     * told the way the renderer came to leave it in that way (settle()'s notes): its
+     * block crossed another at the first one's turn, so its partner went with it;
+     * otherwise it never had a partner (one a cut puts together is PieceCheck's).
+     * Anything else as it is. A tag is known by where it starts: a cut takes a whole
+     * tag whole or not at all.
+     *
+     * @param array{crossings: array<string, array{0: int, 1: int, 2: string, 3: string}>, crossed: array<int, true>, pieced: list<array{0: int, 1: int, 2: string}>} $notes
+     */
+    private static function leftoverExplained(Finding $finding, array $notes): Finding
+    {
+        if ($finding->code !== 'early_left' || $finding->offset === null || isset($notes['crossed'][$finding->offset])) {
+            return $finding;
+        }
+        $tag  = $finding->seenText();
+        $name = (string) preg_replace('/^\{\/?if_(.*)\}$/', '$1', $tag);
+        return $finding->withMessage(str_starts_with($tag, '{/')
+            ? sprintf('%s has no {if_%s} before it, so this tag shows on your page.', $tag, $name)
+            : sprintf('%s has no {/if_%s} after it, so this tag shows on your page.', $tag, $name));
+    }
+
+    /**
+     * Early blocks that cross, as the renderer meets them: at the turn of the first of
+     * the two, after every cut before it (settle()), so a crossing a cut makes counts
+     * and one a cut mends doesn't. Each pair once, on the one that starts inside, for
+     * every way it happens in. Out of some of the ways only ($short), the crossings as
+     * written count too: one that only happens in a way not tried may be among them.
+     *
+     * @param list<array{0: string, 1: OffsetMap, 2: array{crossings: array<string, array{0: int, 1: int, 2: string, 3: string}>, crossed: array<int, true>, pieced: list<array{0: int, 1: int, 2: string}>}}> $drawn
+     */
+    private function reportEarlyCrossings(array $drawn, string $source, bool $short): void
+    {
+        if ($short) {
+            $this->reportCrossings($this->earlySpans);
+        }
+        $said = [];
+        foreach ($this->findings as $finding) {
+            $said[$finding->code . "\n" . $finding->offset . "\n" . $finding->message] = true;
+        }
+        foreach ($drawn as [, , $notes]) {
+            foreach ($notes['crossings'] as [$start, $end, $inner, $outer]) {
+                $message = sprintf(
+                    '{if_%s} starts inside {if_%s} but ends after it. Close {/if_%s} before {/if_%s}, or tags may show on your page.',
+                    $inner,
+                    $outer,
+                    $inner,
+                    $outer,
+                );
+                $id = "crossed\n" . $start . "\n" . $message;
+                if (isset($said[$id])) {
+                    continue;
+                }
+                $said[$id] = true;
+                $this->add(Finding::CHECK, 'crossed', $message, null, $start, substr($source, $start, $end - $start));
+            }
+        }
+    }
+
+    /**
+     * These findings without leftover early tags of a condition whose tags this
+     * template's own pairing already reported (stray, unclosed or nested).
+     *
+     * @param list<Finding> $findings
+     * @return list<Finding>
+     */
+    private function withoutExplainedLeftovers(array $findings): array
+    {
+        $name   = static fn(string $tag): string => (string) preg_replace('/^\{\/?if_(.*)\}$/', '$1', $tag);
+        $broken = [];
+        foreach ($this->findings as $finding) {
+            if (in_array($finding->code, ['stray_close', 'unclosed', 'nested_same'], true)) {
+                $broken[$name($finding->text)] = true;
+            }
+        }
+        return array_values(array_filter(
+            $findings,
+            static fn(Finding $finding): bool => $finding->code !== 'early_left' || !isset($broken[$name($finding->text)]),
+        ));
+    }
+
+    /**
+     * Every way the early conditions can come out, as [key => on]: every combination
+     * up to MAX_EARLY of them; past that, all on, all off, and each one flipped from
+     * those (and true for "short").
+     *
+     * @param list<string> $keys
+     * @return array{0: list<array<string, bool>>, 1: bool}
+     */
+    private static function earlyStates(array $keys): array
+    {
+        if ($keys === []) {
+            return [[[]], false];
+        }
+        if (count($keys) <= self::MAX_EARLY) {
+            // All on and all off first, then the ways nearest them: a long template may
+            // only get to the first few (checkProfile()).
+            $states   = self::allStates($keys);
+            $distance = static fn(array $state): int => min(count(array_filter($state)), count($state) - count(array_filter($state)));
+            usort($states, static fn(array $a, array $b): int => $distance($a) <=> $distance($b));
+            return [$states, false];
+        }
+        $states = [array_fill_keys($keys, true), array_fill_keys($keys, false)];
+        foreach ($keys as $key) {
+            $states[] = [$key => false] + array_fill_keys($keys, true);
+            $states[] = [$key => true] + array_fill_keys($keys, false);
+        }
+        // In the keys' own order, as settle() takes them.
+        foreach ($states as $s => $state) {
+            $states[$s] = array_merge(array_fill_keys($keys, false), $state);
+        }
+        return [$states, true];
+    }
+
+    /**
+     * Every combination of on and off for these keys.
+     *
+     * @param list<string> $keys
+     * @return list<array<string, bool>>
+     */
+    private static function allStates(array $keys): array
+    {
+        $states = [];
+        for ($mask = 0; $mask < (1 << count($keys)); $mask++) {
+            $state = [];
+            foreach ($keys as $bit => $key) {
+                $state[$key] = ($mask & (1 << $bit)) !== 0;
+            }
+            $states[] = $state;
+        }
+        return $states;
+    }
+
+    /**
+     * The template as the renderer has it once the early conditions come out this way,
+     * one by one in the profile's order (the renderer's): one that's off loses its
+     * blocks (the first closing tag after each opening tag, as a lazy pattern finds
+     * them), one that's on loses its tags (only paired ones, as the engine does; every
+     * one, for a condition the renderer removes with str_replace(), which also goes
+     * together with its opposite, the off one first).
+     *
+     * With notes on how it went, all at offsets as written: the blocks that cross at
+     * the turn of the first of them (crossings, by inner and outer opening tag: where
+     * the inner one is, and both names), every tag of those blocks (crossed), and the
+     * first thing each turn puts together or breaks up (PieceCheck), if it does
+     * (pieced: [start, end, message]), when there's a budget to walk it with.
+     *
+     * @param array<string, bool> $state
+     * @return array{0: string, 1: OffsetMap, 2: array{crossings: array<string, array{0: int, 1: int, 2: string, 3: string}>, crossed: array<int, true>, pieced: list<array{0: int, 1: int, 2: string}>}}
+     */
+    private static function settle(TemplateProfile $profile, PieceCheck $pieces, string $text, array $state, ?WorkBudget $budget): array
+    {
+        $map   = OffsetMap::identity(strlen($text));
+        $notes = ['crossings' => [], 'crossed' => [], 'pieced' => []];
+        $value = static function (string $name) use ($profile, $state): ?bool {
+            [$key, $isKey] = $profile->conditionKey($name);
+            return array_key_exists($key, $state) ? $state[$key] === $isKey : null;
+        };
+        $done = [];
+        foreach ($profile->earlyConditions as $name) {
+            if (isset($done[$name]) || $value($name) === null) {
+                continue;
+            }
+            // One the renderer strips with str_replace() goes with its opposite, the off
+            // one's blocks first (MembersTemplateRenderer); any other goes by itself, in
+            // the renderer's order, as TemplateEngine::conditionals() takes them.
+            $names    = [$name];
+            $opposite = $profile->opposite($name);
+            if ($profile->isLoose($name) && $opposite !== null && $profile->isEarlyCondition($opposite)) {
+                $names = $value($name) ? [$opposite, $name] : [$name, $opposite];
+            }
+            foreach ($names as $each) {
+                $done[$each] = true;
+                $blocks      = self::blockRanges($text, $each, false);
+                if (self::holdsTags($text, $each, $blocks)) {
+                    $later = array_filter($profile->earlyConditions, static fn(string $other): bool => !isset($done[$other]) && $value($other) !== null);
+                    self::noteCrossings($text, $map, $each, $blocks, $later, $notes);
+                }
+                if (!$value($each)) {
+                    $cuts = $blocks;
+                } elseif ($profile->isLoose($each)) {
+                    $cuts = self::tagRanges($text, $each);
+                } else {
+                    $open  = strlen('{if_' . $each . '}');
+                    $close = strlen('{/if_' . $each . '}');
+                    $cuts  = [];
+                    foreach ($blocks as [$start, $end]) {
+                        $cuts[] = [$start, $start + $open];
+                        $cuts[] = [$end - $close, $end];
+                    }
+                }
+                if ($budget !== null) {
+                    $budget->pieces -= strlen($text);
+                    $hit = $pieces->afterCuts($text, $cuts, '{if_' . $each . '}');
+                    if ($hit !== null) {
+                        $notes['pieced'][] = self::hitMapped($hit, $map);
+                    }
+                }
+                [$text, $map] = $map->cut($text, $cuts);
+            }
+        }
+        return [$text, $map, $notes];
+    }
+
+    /**
+     * The blocks of one early condition, at its turn, that cross a block of one whose
+     * turn is still to come, both paired the way a lazy pattern pairs them in the text
+     * as it is then (settle()'s notes).
+     *
+     * @param list<array{0: int, 1: int}> $blocks this condition's blocks, whole
+     * @param array<int, string>          $later
+     * @param array{crossings: array<string, array{0: int, 1: int, 2: string, 3: string}>, crossed: array<int, true>, pieced: list<array{0: int, 1: int, 2: string}>} $notes
+     */
+    private static function noteCrossings(string $text, OffsetMap $map, string $name, array $blocks, array $later, array &$notes): void
+    {
+        // [where it opens, where its closing tag starts]: in order, and apart.
+        $mine = array_map(static fn(array $block): array => [$block[0], $block[1] - strlen('{/if_' . $name . '}')], $blocks);
+        $last = count($mine) - 1;
+        foreach ($later as $other) {
+            // The block of mine each of their tags is in, if any: both only move on.
+            $atOpen  = 0;
+            $atClose = 0;
+            foreach (self::lazyPairs($text, $other) as $theirs) {
+                while ($atOpen <= $last && $mine[$atOpen][1] < $theirs[0]) {
+                    $atOpen++;
+                }
+                if ($atOpen <= $last && $mine[$atOpen][0] < $theirs[0] && $mine[$atOpen][1] < $theirs[1]) {
+                    self::noteCrossing($map, $theirs, $other, $mine[$atOpen], $name, $notes);
+                }
+                while ($atClose <= $last && $mine[$atClose][1] < $theirs[1]) {
+                    $atClose++;
+                }
+                if ($atClose <= $last && $theirs[0] < $mine[$atClose][0] && $mine[$atClose][0] < $theirs[1]) {
+                    self::noteCrossing($map, $mine[$atClose], $name, $theirs, $other, $notes);
+                }
+            }
+        }
+    }
+
+    /**
+     * Whether any of these blocks has a condition's tag inside it: without one, none
+     * of them can cross anything.
+     *
+     * @param list<array{0: int, 1: int}> $blocks
+     */
+    private static function holdsTags(string $text, string $name, array $blocks): bool
+    {
+        $open  = strlen('{if_' . $name . '}');
+        $close = strlen('{/if_' . $name . '}');
+        foreach ($blocks as [$start, $end]) {
+            $at = strpos($text, 'if_', $start + $open);
+            if ($at !== false && $at < $end - $close) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * One crossing for settle()'s notes: the block that starts inside the other, and
+     * that other, each as [where it opens, where its closing tag starts] with its name.
+     *
+     * @param array{0: int, 1: int} $inner
+     * @param array{0: int, 1: int} $outer
+     * @param array{crossings: array<string, array{0: int, 1: int, 2: string, 3: string}>, crossed: array<int, true>, pieced: list<array{0: int, 1: int, 2: string}>} $notes
+     */
+    private static function noteCrossing(OffsetMap $map, array $inner, string $innerName, array $outer, string $outerName, array &$notes): void
+    {
+        $start = $map->toSource($inner[0]);
+        $end   = $map->toSource($inner[0] + strlen('{if_' . $innerName . '}') - 1) + 1;
+        $notes['crossings'][$start . "\n" . $map->toSource($outer[0])] = [$start, $end, $innerName, $outerName];
+        foreach ([...$inner, ...$outer] as $at) {
+            $notes['crossed'][$map->toSource($at)] = true;
+        }
+    }
+
+    /**
+     * Each {if_x}...{/if_x} the way a lazy pattern finds them (blockRanges()), as
+     * [where it opens, where its closing tag starts].
+     *
+     * @return list<array{0: int, 1: int}>
+     */
+    private static function lazyPairs(string $text, string $name): array
+    {
+        $open  = '{if_' . $name . '}';
+        $close = '{/if_' . $name . '}';
+        $pairs = [];
+        $at    = strpos($text, $open);
+        while ($at !== false) {
+            $end = strpos($text, $close, $at + strlen($open));
+            if ($end === false) {
+                break;
+            }
+            $pairs[] = [$at, $end];
+            $at      = strpos($text, $open, $end + strlen($close));
+        }
+        return $pairs;
+    }
+
+    /**
+     * Each {if_x}...{/if_x} the way a lazy pattern finds them: whole, or just their two
+     * tags.
+     *
+     * @return list<array{0: int, 1: int}>
+     */
+    private static function blockRanges(string $text, string $name, bool $tagsOnly): array
+    {
+        $open  = '{if_' . $name . '}';
+        $close = '{/if_' . $name . '}';
+        if (preg_match_all('/' . preg_quote($open, '/') . '.*?' . preg_quote($close, '/') . '/s', $text, $matches, PREG_OFFSET_CAPTURE) === 0) {
+            return [];
+        }
+        $ranges = [];
+        foreach ($matches[0] as [$found, $start]) {
+            $end = $start + strlen($found);
+            if ($tagsOnly) {
+                $ranges[] = [$start, $start + strlen($open)];
+                $ranges[] = [$end - strlen($close), $end];
+            } else {
+                $ranges[] = [$start, $end];
+            }
+        }
+        return $ranges;
+    }
+
+    /**
+     * Every {if_x} and {/if_x}, paired or not.
+     *
+     * @return list<array{0: int, 1: int}>
+     */
+    private static function tagRanges(string $text, string $name): array
+    {
+        $ranges = [];
+        foreach (['{if_' . $name . '}', '{/if_' . $name . '}'] as $tag) {
+            for ($at = strpos($text, $tag); $at !== false; $at = strpos($text, $tag, $at + 1)) {
+                $ranges[] = [$at, $at + strlen($tag)];
+            }
+        }
+        return $ranges;
+    }
+
+    /**
+     * A loop that picks the mode, inside an early block: some ways the template is
+     * drawn one way, other ways another. A Check on the first one, as written, saying
+     * which ways leave none of that mode's loops (when()).
+     *
+     * @param array<int, array<string, bool>>          $states the ways checked
+     * @param array<int, string>                       $modes  the mode each of them was drawn in
+     * @param array<string, array{0: string, 1: bool}> $keys   see pairEarlyConditions()
+     */
+    private function reportModeDepends(array $states, array $modes, array $keys, bool $every): void
+    {
+        $around = $this->around(array_map(static fn(array $span): array => [$span[0], $span[1], $span[0]], $this->earlySpans));
+        foreach ($this->scan->tokens as $i => $token) {
+            if ($token->block !== ScannedToken::EACH || $token->kind !== ScannedToken::OPEN || ($around[$i] ?? []) === []) {
+                continue;
+            }
+            foreach ($this->profile->modes as $mode) {
+                $without = array_keys(array_filter($modes, static fn(string $name): bool => $name !== $mode->name));
+                if (!in_array($token->name, $mode->triggers, true) || $without === [] || count($without) === count($modes)) {
+                    continue;
+                }
+                $outer = end($around[$i]);
+                $this->add(Finding::CHECK, 'mode_depends', sprintf(
+                    '%s is inside %s. %s, so Luster draws it a different way. Keep %s...%s outside %s.',
+                    $token->raw,
+                    $outer->raw,
+                    self::prefixed(self::when($without, array_keys($states), $states, $keys, $every), 'the template has no ' . $token->raw . ' left'),
+                    $token->raw,
+                    $token->closeTag(),
+                    $outer->raw,
+                ), null, $token->offset, $token->raw);
+                return;
+            }
+        }
+    }
+
+    /**
+     * The findings of every way the early conditions come out, as one list. One found
+     * only some of the ways its spot is left in says when. A way whose looks were cut
+     * short ($partial) only counts where the finding was found: missing there, it may
+     * just not have been looked for.
+     *
+     * @param array<int, list<Finding>>                 $found   by state, at offsets as written
+     * @param array<int, OffsetMap>                     $maps    by state
+     * @param array<int, array<string, bool>>           $states  the ways checked
+     * @param array<string, array{0: string, 1: bool}>  $keys    see pairEarlyConditions()
+     * @param array<int, true>                          $partial by state
+     * @param bool                                      $every   whether every way was checked (when())
+     * @return list<Finding>
+     */
+    private static function merged(array $found, array $maps, array $states, array $keys, array $partial, bool $every): array
+    {
+        $all = [];
+        foreach ($found as $s => $list) {
+            foreach ($list as $finding) {
+                // A token's Tip is given once, on its first use in any of them.
+                $id = $finding->code === 'token_tip'
+                    ? "tip\n" . $finding->text
+                    : implode("\n", [$finding->level, $finding->code, (string) $finding->offset, $finding->message]);
+                if (!isset($all[$id]) || ($finding->code === 'token_tip' && $finding->offset < $all[$id]['finding']->offset)) {
+                    $all[$id]['finding'] = $finding;
+                }
+                $all[$id]['states'][$s] = true;
+            }
+        }
+
+        $result = [];
+        foreach ($all as $entry) {
+            $finding = $entry['finding'];
+            // The HTML Tip is about the checking (the work runs out partway), not the template.
+            if (count($states) > 1 && $finding->code !== 'token_tip' && $finding->code !== 'html_branch_limit') {
+                $where = [];
+                foreach (array_keys($states) as $s) {
+                    $kept = $finding->offset === null || $maps[$s]->keeps($finding->offset);
+                    if ($kept && (!isset($partial[$s]) || isset($entry['states'][$s]))) {
+                        $where[] = $s;
+                    }
+                }
+                $in = array_keys($entry['states']);
+                sort($in);
+                if (count($in) < count($where)) {
+                    $finding = $finding->withMessage(self::prefixed(self::when($in, $where, $states, $keys, $every), $finding->message));
+                }
+            }
+            $result[] = $finding;
+        }
+        return $result;
+    }
+
+    /**
+     * "When {if_show_search} is off, ": the ways ($in) a finding is found, out of the
+     * ways that leave its spot in ($where), in the template's own words: one condition,
+     * or two together, or else just that it depends. Only when $every way was checked:
+     * out of some of them, a condition that matches may not be the one that counts.
+     *
+     * @param list<int>                                $in
+     * @param list<int>                                $where
+     * @param array<int, array<string, bool>>          $states
+     * @param array<string, array{0: string, 1: bool}> $keys
+     */
+    private static function when(array $in, array $where, array $states, array $keys, bool $every): string
+    {
+        $matches = static fn(callable $test): bool
+            => array_values(array_filter($where, static fn(int $s): bool => $test($states[$s]))) === $in;
+        $say = static fn(string $key, bool $value): string
+            => '{if_' . $keys[$key][0] . '} is ' . ($value === $keys[$key][1] ? 'on' : 'off');
+
+        $names = array_keys($keys);
+        foreach ($every ? $names : [] as $key) {
+            foreach ([true, false] as $value) {
+                if ($matches(static fn(array $state): bool => $state[$key] === $value)) {
+                    return 'When ' . $say($key, $value) . ', ';
+                }
+            }
+        }
+        foreach ($every ? $names : [] as $i => $a) {
+            foreach (array_slice($names, $i + 1) as $b) {
+                foreach ([[true, true], [true, false], [false, true], [false, false]] as [$va, $vb]) {
+                    if ($matches(static fn(array $state): bool => $state[$a] === $va && $state[$b] === $vb)) {
+                        return 'When ' . $say($a, $va) . ' and ' . $say($b, $vb) . ', ';
+                    }
+                }
+            }
+        }
+        if (count($names) > self::MAX_EARLY) {
+            return 'Sometimes, ';
+        }
+        $tags = array_map(static fn(string $key): string => '{if_' . $keys[$key][0] . '}', $names);
+        $last = array_pop($tags);
+        return 'Sometimes (it depends on ' . ($tags === [] ? $last : implode(', ', $tags) . ' and ' . $last) . '), ';
+    }
+
+    /** A message with "When ... , " in front, its first word in lower case unless it's a name. */
+    private static function prefixed(string $when, string $message): string
+    {
+        if (preg_match('/^(?:Luster|PHP)\b/', $message) !== 1) {
+            $message = lcfirst($message);
+        }
+        return $when . $message;
+    }
+
+    // ---------------------------------------------------------------------
+    // Loops
+    // ---------------------------------------------------------------------
+
+    /**
+     * Pairs the tags of every loop the renderer fills in this mode. A loop that only
+     * works inside another is paired from the tags inside that loop's blocks, so its
+     * parent is paired first; in a mode that doesn't fill the parent, it works
+     * anywhere (Codes: {each_code} inside {each_size_group}, or alone). Records which
+     * tags are live; a once-only loop's blocks after its first are dead (reportDeadBlocks()).
+     */
+    private function pairLoops(): void
+    {
+        $waiting = array_values(array_filter(
+            $this->mode->loops,
+            fn(string $name): bool => isset($this->profile->loops[$name]),
+        ));
+
+        // Each pass pairs the loops whose parent is done; a chain of parents takes one
+        // pass per step, and a parent that's never filled leaves its children unpaired.
+        $passes = count($waiting) + 1;
+        for ($pass = 0; $pass < $passes && $waiting !== []; $pass++) {
+            $stillWaiting = [];
+            foreach ($waiting as $name) {
+                $parent = $this->parentOf($name);
+                if ($parent !== null && !isset($this->loopSpans[$parent])) {
+                    $stillWaiting[] = $name;
+                    continue;
+                }
+                $this->pairLoop($name, $parent);
+            }
+            $waiting = $stillWaiting;
+        }
+    }
+
+    /** The loop this one has to be inside in this mode, or null. */
+    private function parentOf(string $loop): ?string
+    {
+        $parent = $this->profile->loops[$loop]->parent;
+        return $parent !== null && in_array($parent, $this->mode->loops, true) ? $parent : null;
+    }
+
+    private function pairLoop(string $name, ?string $parent): void
+    {
+        $tags = [];
+        foreach ($this->scan->tokens as $i => $token) {
+            if ($token->block !== ScannedToken::EACH || $token->name !== $name || isset($this->settled[$token->blockKey()])) {
+                continue;
+            }
+            if ($parent !== null && !$this->isInside($token->offset, $this->loopSpans[$parent])) {
+                continue;
+            }
+            $tags[$i] = $token;
+            $this->live[$i] = true;
+        }
+
+        $spans = $this->pair($tags, false);
+        if ($this->profile->loops[$name]->once && count($spans) > 1) {
+            $indexOf = [];
+            foreach ($tags as $i => $token) {
+                $indexOf[$token->offset] = $i;
+            }
+            foreach (array_slice($spans, 1) as [$open, $close]) {
+                $this->deadSpans[] = [$open, $close, $indexOf[$open->offset]];
+            }
+            $spans = [$spans[0]];
+        }
+        $this->loopSpans[$name] = $spans;
+    }
+
+    /**
+     * A once-only loop fills its first block, wherever it is, and leaves the rest as
+     * typed: reported where they can show.
+     */
+    private function reportDeadBlocks(): void
+    {
+        foreach ($this->deadSpans as [$open, $close, $i]) {
+            if (!$this->canShow($i, $open)) {
+                continue;
+            }
+            $this->add(Finding::PROBLEM, 'second_loop', sprintf(
+                'Only the first %s...%s is filled. This second one shows on your page exactly as typed.',
+                $open->raw,
+                $close->raw,
+            ), null, $open->offset, $open->raw);
+        }
+    }
+
+    /**
+     * Whether these blocks can all be left in at once (none is inside its own opposite).
+     *
+     * @param list<array{0: string, 1: bool, 2?: ScannedToken}> $around
+     */
+    private static function consistent(array $around): bool
+    {
+        $seen = [];
+        foreach ($around as [$key, $on]) {
+            if (isset($seen[$key]) && $seen[$key] !== $on) {
+                return false;
+            }
+            $seen[$key] = $on;
+        }
+        return true;
+    }
+
+    /** @param list<array{0: ScannedToken, 1: ScannedToken}> $spans */
+    private function isInside(int $offset, array $spans): bool
+    {
+        foreach ($spans as [$open, $close]) {
+            if ($offset >= $open->offset + $open->length() && $offset < $close->offset) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * For every token, the live loops around it (and whether it's in a once-only
+     * loop's ignored block).
+     */
+    private function findEnclosingLoops(): void
+    {
+        $spans = [];
+        foreach ($this->loopSpans as $name => $list) {
+            foreach ($list as [$open, $close]) {
+                $spans[] = [$open, $close, $name];
+            }
+        }
+        foreach ($this->deadSpans as [$open, $close]) {
+            $spans[] = [$open, $close, null];
+        }
+
+        foreach ($this->around($spans) as $i => $names) {
+            $loops = [];
+            foreach ($names as $name) {
+                if ($name === null) {
+                    $this->inDeadSpan[$i] = true;
+                } else {
+                    $loops[] = $name;
+                }
+            }
+            $this->enclosing[$i] = $loops;
+        }
+    }
+
+    /**
+     * For every token, the blocks around it, outer before inner: what's given with each
+     * block, for the blocks whose inside (after its opening tag, before its closing tag)
+     * holds the token. A sweep in offset order, so it stays quick with thousands of
+     * tokens.
+     *
+     * @template T
+     * @param list<array{0: ScannedToken, 1: ScannedToken, 2: T}> $spans
+     * @return array<int, list<T>> by the token's index, for every token
+     */
+    private function around(array $spans): array
+    {
+        usort($spans, static fn(array $a, array $b): int => $a[0]->offset <=> $b[0]->offset);
+
+        $result = [];
+        $next   = 0;
+        $active = [];
+        $count  = count($spans);
+        foreach ($this->scan->tokens as $i => $token) {
+            while ($next < $count && $spans[$next][0]->offset + $spans[$next][0]->length() <= $token->offset) {
+                $active[] = $spans[$next];
+                $next++;
+            }
+            $active = array_values(array_filter($active, static fn(array $span): bool => $span[1]->offset > $token->offset));
+            $result[$i] = array_map(static fn(array $span): mixed => $span[2], $active);
+        }
+        return $result;
+    }
+
+    // ---------------------------------------------------------------------
+    // Tokens: is each one filled where it is?
+    // ---------------------------------------------------------------------
+
+    /** A condition's tags are live where they're decided (conditionIsFilled()); early ones already are. */
+    private function markLiveConditions(): void
+    {
+        foreach ($this->scan->tokens as $i => $token) {
+            if ($token->block === ScannedToken::IF && !isset($this->settled[$token->blockKey()]) && $this->conditionIsFilled($i, $token)) {
+                $this->live[$i] = true;
+            }
+        }
+    }
+
+    /**
+     * Reports what can show as typed: values that aren't filled where they are, and
+     * block tags that aren't live there (their tags are text). One finding per block,
+     * on its opening tag; a closing tag gets one only when no opening tag of the same
+     * block was reported before it. Nothing is reported where nobody sees it, or for
+     * blocks settled before this text (their leftovers were reported as written).
+     */
+    private function checkTokens(): void
+    {
+        /** @var array<string, int> $reportedOpeners reported opening tags per block not yet matched by a closing tag */
+        $reportedOpeners = [];
+
+        foreach ($this->scan->tokens as $i => $token) {
+            if ($token->block === null) {
+                $this->checkValue($i, $token);
+                continue;
+            }
+            if (($this->live[$i] ?? false) || isset($this->settled[$token->blockKey()])) {
+                continue;
+            }
+            $key = $token->blockKey();
+            if ($token->kind === ScannedToken::CLOSE && ($reportedOpeners[$key] ?? 0) > 0) {
+                $reportedOpeners[$key]--;
+                continue;
+            }
+            if (!$this->canShow($i, $token)) {
+                continue;
+            }
+            // CSS and scripts have braces of their own; only names Luster knows count there.
+            if ($token->where === ScannedToken::IN_CODE && !$this->isKnownBlock($token)) {
+                continue;
+            }
+            if ($token->kind === ScannedToken::OPEN) {
+                $reportedOpeners[$key] = ($reportedOpeners[$key] ?? 0) + 1;
+            }
+            $this->reportUnfilledBlockTag($i, $token);
+        }
+    }
+
+    /**
+     * Whether a token can be seen on the page: not in a comment, not in a once-only
+     * loop's ignored block (that block has a finding of its own), not inside a block
+     * and its own opposite.
+     */
+    private function canShow(int $i, ScannedToken $token): bool
+    {
+        return $token->where !== ScannedToken::IN_COMMENT
+            && !($this->inDeadSpan[$i] ?? false)
+            && !($this->impossible[$i] ?? false);
+    }
+
+    /** Whether this template has the condition or loop a block tag names, anywhere. */
+    private function isKnownBlock(ScannedToken $token): bool
+    {
+        if ($token->block === ScannedToken::EACH) {
+            return isset($this->profile->loops[$token->name]);
+        }
+        return $this->profile->isPageCondition($token->name)
+            || $this->profile->loopsDecidingCondition($token->name) !== [];
+    }
+
+    private function checkValue(int $i, ScannedToken $token): void
+    {
+        $name     = $token->name;
+        $loops    = $this->profile->loopsFillingValue($name);
+        $isPage   = $this->profile->isPageValue($name);
+        $enclosed = $this->enclosedBy($i, $loops);
+
+        if (($isPage && ($this->mode->pageTokens || $this->profile->isEarlyValue($name))) || $enclosed) {
+            $this->filledValues[$i] = true;
+            return;
+        }
+        if (!$this->canShow($i, $token)) {
+            return;
+        }
+        if ($isPage) {
+            $this->add(Finding::PROBLEM, 'page_token_mode', sprintf(
+                '%s is only filled %s, so here it shows on your page exactly as typed.',
+                $token->raw,
+                $this->pageTokensOnlyWhen(),
+            ), null, $token->offset, $token->raw);
+            return;
+        }
+        if ($loops !== []) {
+            $this->add(Finding::PROBLEM, 'outside_loop', sprintf(
+                '%s is only filled inside %s, so here it shows on your page exactly as typed.',
+                $token->raw,
+                $this->loopList($loops),
+            ), null, $token->offset, $token->raw);
+            return;
+        }
+        // CSS and scripts have braces of their own; only tokens Luster knows count there.
+        if ($token->where === ScannedToken::IN_CODE) {
+            return;
+        }
+        $this->add(
+            Finding::PROBLEM,
+            'unknown_token',
+            sprintf("Luster doesn't fill %s in this template, so it shows on your page exactly as typed.", $token->raw),
+            null,
+            $token->offset,
+            $token->raw,
+        );
+    }
+
+    /** Whether a condition's tag is decided where it is: a page condition in a mode that fills them, or a row condition inside its loop. */
+    private function conditionIsFilled(int $i, ScannedToken $token): bool
+    {
+        if ($this->profile->isPageCondition($token->name) && ($this->mode->pageTokens || $this->profile->isEarlyCondition($token->name))) {
+            return true;
+        }
+        return $this->enclosedBy($i, $this->profile->loopsDecidingCondition($token->name));
+    }
+
+    /**
+     * Whether a token is inside one of these loops, or the whole template is one of
+     * their rows (Members without {each_member}).
+     *
+     * @param list<string> $loops
+     */
+    private function enclosedBy(int $i, array $loops): bool
+    {
+        if ($this->mode->rowOf !== null && in_array($this->mode->rowOf, $loops, true)) {
+            return true;
+        }
+        return array_intersect($loops, $this->enclosing[$i] ?? []) !== [];
+    }
+
+    private function reportUnfilledBlockTag(int $i, ScannedToken $token): void
+    {
+        $isIf   = $token->block === ScannedToken::IF;
+        $tag    = $token->raw;
+        // What happens to the text inside, for the end of each message.
+        $result = $token->kind === ScannedToken::CLOSE
+            ? 'so it shows on your page exactly as typed.'
+            : ($isIf
+                ? 'so here it never hides anything, and its tags show on your page exactly as typed.'
+                : "so here it doesn't repeat anything, and its tags show on your page exactly as typed.");
+
+        if ($isIf) {
+            $loops = $this->profile->loopsDecidingCondition($token->name);
+            if ($this->profile->isPageCondition($token->name)) {
+                $this->add(Finding::PROBLEM, 'page_token_mode', sprintf('%s only works %s, %s', $tag, $this->pageTokensOnlyWhen(), $result), null, $token->offset, $tag);
+                return;
+            }
+            if ($loops !== []) {
+                $this->add(Finding::PROBLEM, 'outside_loop', sprintf('%s only works inside %s, %s', $tag, $this->loopList($loops), $result), null, $token->offset, $tag);
+                return;
+            }
+            $this->add(Finding::PROBLEM, 'unknown_block', sprintf("Luster doesn't know %s in this template, %s", $tag, $result), null, $token->offset, $tag);
+            return;
+        }
+
+        $loop = $this->profile->loops[$token->name] ?? null;
+        if ($loop === null) {
+            $this->add(Finding::PROBLEM, 'unknown_block', sprintf("Luster doesn't know %s in this template, %s", $tag, $result), null, $token->offset, $tag);
+            return;
+        }
+        if (!in_array($token->name, $this->mode->loops, true)) {
+            $this->add(Finding::PROBLEM, 'loop_mode', sprintf('%s %s, %s', $tag, $this->loopModeReason($token->name), $result), null, $token->offset, $tag);
+            return;
+        }
+        // In this mode, but its parent loop isn't around it.
+        $this->add(Finding::PROBLEM, 'outside_loop', sprintf('%s only works inside %s, %s', $tag, $this->loopList([(string) $loop->parent]), $result), null, $token->offset, $tag);
+    }
+
+    /** "when the template has an {each_member} loop", from the mode, for page tokens it doesn't fill. */
+    private function pageTokensOnlyWhen(): string
+    {
+        return $this->mode->pageTokensOnlyWhen !== '' ? $this->mode->pageTokensOnlyWhen : 'in another kind of template';
+    }
+
+    /** Why a loop this profile has isn't filled in the current mode. */
+    private function loopModeReason(string $loop): string
+    {
+        foreach ($this->mode->triggers as $trigger) {
+            if (str_contains($this->text, '{each_' . $trigger . '}')) {
+                return "isn't filled in a template that uses {each_{$trigger}}";
+            }
+        }
+        foreach ($this->profile->modes as $mode) {
+            if ($mode->triggers !== [] && $mode->pattern === null && in_array($loop, $mode->loops, true)) {
+                return 'only works in a template that also uses {each_' . $mode->triggers[0] . '}';
+            }
+        }
+        return "isn't filled in this kind of template";
+    }
+
+    /**
+     * "{each_member}...{/each_member}", or "{each_a}, {each_b} or {each_c}" for a
+     * token several loops fill.
+     *
+     * @param list<string> $loops
+     */
+    private function loopList(array $loops): string
+    {
+        // The loops this mode fills say where to put it; the others would change the mode.
+        $inMode = array_values(array_intersect($loops, $this->mode->loops));
+        if ($inMode !== []) {
+            $loops = $inMode;
+        }
+        if (count($loops) === 1) {
+            return '{each_' . $loops[0] . '}...{/each_' . $loops[0] . '}';
+        }
+        $tags = array_map(static fn(string $loop): string => '{each_' . $loop . '}', $loops);
+        $last = array_pop($tags);
+        return implode(', ', $tags) . ' or ' . $last;
+    }
+
+    /**
+     * "Did you mean...?" for the unknown tokens and blocks that made the list, from
+     * each token as it was read (a finding's text may be a longer stretch of the
+     * template: Finding::spanning()). Done after the list is cut at MAX_FINDINGS, so a
+     * template full of typos only costs that many, and only while the suggestion work
+     * lasts: past it, the rest go without, with a Tip.
+     *
+     * @param list<Finding> $findings
+     * @return list<Finding>
+     */
+    private function withSuggestions(array $findings, WorkBudget $budget): array
+    {
+        $short = false;
+        foreach ($findings as $i => $finding) {
+            if ($finding->code !== 'unknown_token' && $finding->code !== 'unknown_block') {
+                continue;
+            }
+            $raw = $finding->seenText();
+            if (!array_key_exists($raw, $this->suggestions) && $budget->suggest <= 0) {
+                $short = true;
+                continue;
+            }
+            $findings[$i] = $finding->withSuggestion($this->suggest($raw, $budget));
+        }
+        if ($short) {
+            $findings[] = new Finding(Finding::TIP, 'suggest_limit', "This template has a lot of tokens Luster doesn't know, "
+                . 'so to keep the check quick, only the first ones get a "Did you mean" suggestion.');
+        }
+        return $findings;
+    }
+
+    /** Worked out once per token as read, however often it's repeated. */
+    private function suggest(string $raw, WorkBudget $budget): ?string
+    {
+        if (!array_key_exists($raw, $this->suggestions)) {
+            $this->known ??= $this->profile->knownTokens();
+            $closest = Suggestions::closest($raw, $this->known, $budget);
+            $this->suggestions[$raw] = $closest === null ? null : "Did you mean {$closest}?";
+        }
+        return $this->suggestions[$raw];
+    }
+
+    // ---------------------------------------------------------------------
+    // Blocks: do the live tags pair up?
+    // ---------------------------------------------------------------------
+
+    /**
+     * Pairs the live condition tags (loops were paired first), reports what doesn't
+     * pair, then any two blocks that cross.
+     */
+    private function pairConditions(): void
+    {
+        $byBlock = [];
+        foreach ($this->scan->tokens as $i => $token) {
+            if ($token->block === ScannedToken::IF && ($this->live[$i] ?? false)) {
+                $byBlock[$token->name][$i] = $token;
+            }
+        }
+        foreach ($byBlock as $tags) {
+            array_push($this->conditionSpans, ...$this->pair($tags, true));
+        }
+
+        $all = $this->conditionSpans;
+        foreach ($this->loopSpans as $list) {
+            array_push($all, ...$list);
+        }
+        $this->reportCrossings($all);
+    }
+
+    /**
+     * Text inside a block and its own opposite ({if_x} inside {if_no_x}, or {if_x}
+     * inside {if_x}'s opposite row condition) never shows. Its tokens aren't reported,
+     * and the inner block gets a Check of its own.
+     */
+    private function findImpossible(): void
+    {
+        $spans = [];
+        foreach ($this->conditionSpans as [$open, $close]) {
+            [$key, $on] = $this->profile->conditionKey($open->name);
+            $spans[]    = [$open, $close, [$key, $on, $open]];
+        }
+        $opens = [];
+        foreach ($this->conditionSpans as [$open]) {
+            $opens[$open->offset] = true;
+        }
+
+        foreach ($this->around($spans) as $i => $list) {
+            if (!self::consistent($list)) {
+                $this->impossible[$i] = true;
+                continue;
+            }
+            $token = $this->scan->tokens[$i];
+            if (!isset($opens[$token->offset]) || $token->block !== ScannedToken::IF) {
+                continue;
+            }
+            // A live opening tag inside blocks that can all show: is it their opposite?
+            [$key, $on] = $this->profile->conditionKey($token->name);
+            foreach (array_reverse($list) as [$outerKey, $outerOn, $outer]) {
+                if ($outerKey === $key && $outerOn !== $on) {
+                    $this->add(Finding::CHECK, 'never_shown', sprintf(
+                        '%s is inside %s, so what is inside it never shows.',
+                        $token->raw,
+                        $outer->raw,
+                    ), null, $token->offset, $token->raw);
+                    break;
+                }
+            }
+        }
+    }
+
+    /**
+     * Pairs one block's tags the way the renderer does, and reports the ones that
+     * don't pair: an opening tag with the first closing tag after it; an opening tag
+     * before that closing tag is inside its own block (reported, and the closing tag
+     * it leaves over isn't reported again); a closing tag with nothing open, and an
+     * opening tag never closed.
+     *
+     * @param array<int, ScannedToken> $tags one block's tags, in order
+     * @return list<array{0: ScannedToken, 1: ScannedToken}>
+     */
+    private function pair(array $tags, bool $isCondition): array
+    {
+        $spans     = [];
+        $open      = null;
+        $inner     = [];
+        $explained = 0;
+        foreach ($tags as $tag) {
+            if ($tag->kind === ScannedToken::OPEN) {
+                if ($open === null) {
+                    $open = $tag;
+                } else {
+                    $inner[] = $tag;
+                }
+                continue;
+            }
+            if ($open !== null) {
+                $spans[] = [$open, $tag];
+                foreach ($inner as $nested) {
+                    $this->reportNested($nested);
+                }
+                $explained += count($inner);
+                $open  = null;
+                $inner = [];
+                continue;
+            }
+            if ($explained > 0) {
+                $explained--;
+                continue;
+            }
+            $this->reportStray($tag, $isCondition);
+        }
+        if ($open !== null) {
+            $this->reportUnclosed($open, $isCondition);
+            foreach ($inner as $unclosed) {
+                $this->reportUnclosed($unclosed, $isCondition);
+            }
+        }
+
+        return $spans;
+    }
+
+    private function reportNested(ScannedToken $tag): void
+    {
+        $this->structureBroken = true;
+        $this->add(Finding::PROBLEM, 'nested_same', sprintf(
+            'This %s is inside another %s. The first %s ends the outer one, so a tag is left over and shows on your page.',
+            $tag->raw,
+            $tag->raw,
+            $tag->closeTag(),
+        ), null, $tag->offset, $tag->raw);
+    }
+
+    private function reportStray(ScannedToken $tag, bool $isCondition): void
+    {
+        // Inside a comment it stays hidden, whatever the renderer does with it.
+        if ($tag->where === ScannedToken::IN_COMMENT) {
+            return;
+        }
+        $this->structureBroken = true;
+        $shows = $isCondition && $this->isLoose($tag) ? 'may show' : 'shows';
+        $this->add(Finding::PROBLEM, 'stray_close', sprintf(
+            '%s has no %s before it, so this tag %s on your page.',
+            $tag->raw,
+            $tag->openTag(),
+            $shows,
+        ), null, $tag->offset, $tag->raw);
+    }
+
+    private function reportUnclosed(ScannedToken $tag, bool $isCondition): void
+    {
+        // Inside a comment it stays hidden, whatever the renderer does with it.
+        if ($tag->where === ScannedToken::IN_COMMENT) {
+            return;
+        }
+        $this->structureBroken = true;
+        if (!$isCondition) {
+            $message = sprintf(
+                '%s has no %s after it, so nothing is repeated: this tag shows on your page, with the tokens after it as typed.',
+                $tag->raw,
+                $tag->closeTag(),
+            );
+        } elseif ($this->isLoose($tag)) {
+            $message = sprintf('%s has no %s after it, so this tag may show on your page, and so may the text it should hide.', $tag->raw, $tag->closeTag());
+        } else {
+            $message = sprintf('%s has no %s after it, so this tag shows on your page, and so does the text it should hide.', $tag->raw, $tag->closeTag());
+        }
+        $this->add(Finding::PROBLEM, 'unclosed', $message, null, $tag->offset, $tag->raw);
+    }
+
+    private function isLoose(ScannedToken $tag): bool
+    {
+        return in_array($tag->name, $this->profile->looseConditions, true);
+    }
+
+    /**
+     * Two blocks cross when one starts inside the other and ends after it. Reported
+     * once per pair, on the one that starts inside.
+     *
+     * @param list<array{0: ScannedToken, 1: ScannedToken}> $spans
+     */
+    private function reportCrossings(array $spans): void
+    {
+        usort($spans, static fn(array $a, array $b): int => $a[0]->offset <=> $b[0]->offset);
+        $active = [];
+        foreach ($spans as $span) {
+            $start  = $span[0]->offset;
+            $active = array_values(array_filter($active, static fn(array $a): bool => $a[1]->offset > $start));
+            foreach ($active as $outer) {
+                if ($outer[1]->offset < $span[1]->offset) {
+                    $this->structureBroken = true;
+                    $this->add(Finding::CHECK, 'crossed', sprintf(
+                        '%s starts inside %s but ends after it. Close %s before %s, or tags may show on your page.',
+                        $span[0]->raw,
+                        $outer[0]->raw,
+                        $span[1]->raw,
+                        $outer[1]->raw,
+                    ), null, $span[0]->offset, $span[0]->raw);
+                }
+            }
+            $active[] = $span;
+        }
+    }
+
+    /**
+     * A block that may be removed (a condition that's off, a loop with nothing to
+     * list) and that starts outside a comment but ends inside one takes the comment's
+     * "<!--" with it: the rest of the comment shows. One that starts inside and ends
+     * outside takes the "-->", so what follows is hidden, and so does one that ends in
+     * another kind of place (a comment's "-->" and a <script>'s "<script>" both go).
+     * The same goes for <script>, <style> and <textarea>; a block from one comment to
+     * another (or one script to another) leaves one comment, which is fine, and so
+     * does a comment whose start and end both go with blocks that are removed together
+     * (only the first is reported: what was inside shows). Each gets a Check; the first
+     * kind also means another look without the block (looks()).
+     */
+    private function checkSplitComments(): void
+    {
+        $all = $this->conditionSpans;
+        foreach ($this->loopSpans as $list) {
+            array_push($all, ...$list);
+        }
+        $splits = [];
+        $opened = [];
+        foreach ($all as [$open, $close]) {
+            $start = $this->container($open->offset);
+            $end   = $this->container($close->offset);
+            if ($start === $end || ($start !== null && $end !== null && $start[3] === $end[3])) {
+                continue;
+            }
+            // Blocks removed together: a condition and its opposite never are.
+            $together = $open->block === ScannedToken::IF
+                ? implode(':', $this->profile->conditionKey($open->name))
+                : $open->blockKey();
+            $splits[] = [$open, $close, $start, $end, $together];
+            if ($start === null) {
+                $opened[$together . "\n" . $end[0]] = true;
+            }
+        }
+
+        foreach ($splits as [$open, $close, $start, $end, $together]) {
+            if ($start !== null && isset($opened[$together . "\n" . $start[0]])) {
+                continue;
+            }
+            $when = $open->block === ScannedToken::IF ? "When {$open->raw} is off" : "When {$open->raw} has nothing to list";
+
+            if ($start === null) {
+                $this->reveals[$open->blockKey()] = true;
+                $message = sprintf(
+                    '%s starts outside %s and ends inside it. %s, the %s is removed with it, so what comes after %s shows on your page.',
+                    $open->raw,
+                    self::placeName($end[3]),
+                    $when,
+                    self::placeOpens($end[3]),
+                    $close->raw,
+                );
+            } else {
+                $ends    = $end === null ? 'outside it' : 'inside ' . self::placeName($end[3]);
+                $result  = $start[3] === 'textarea' ? 'goes into the text box as text' : 'is hidden too';
+                $message = sprintf(
+                    '%s starts inside %s and ends %s. %s, the %s is removed with it, so what comes after %s %s.',
+                    $open->raw,
+                    self::placeName($start[3]),
+                    $ends,
+                    $when,
+                    self::placeCloses($start[3]),
+                    $close->raw,
+                    $result,
+                );
+            }
+            $this->add(Finding::CHECK, 'comment_split', $message, null, $open->offset, $open->raw);
+        }
+    }
+
+    /** "an HTML comment", "a <script>". */
+    private static function placeName(string $what): string
+    {
+        return $what === 'comment' ? 'an HTML comment' : 'a <' . $what . '>';
+    }
+
+    private static function placeOpens(string $what): string
+    {
+        return $what === 'comment' ? '<!--' : '<' . $what . '>';
+    }
+
+    private static function placeCloses(string $what): string
+    {
+        return $what === 'comment' ? '-->' : '</' . $what . '>';
+    }
+
+    /**
+     * The comment, <script>, <style> or <textarea> an offset is in (not a style=""
+     * attribute), or null.
+     *
+     * @return array{0: int, 1: int, 2: string, 3: string}|null
+     */
+    private function container(int $offset): ?array
+    {
+        $region = $this->scan->regionAt($offset);
+        return $region !== null && $region[3] !== 'attribute' ? $region : null;
+    }
+
+    // ---------------------------------------------------------------------
+    // Needs, Tips
+    // ---------------------------------------------------------------------
+
+    private function checkNeeds(): void
+    {
+        foreach ($this->profile->needs as $need) {
+            if ($need->modes !== [] && !in_array($this->mode->name, $need->modes, true)) {
+                continue;
+            }
+            if ($this->needIsMet($need)) {
+                continue;
+            }
+
+            // A token that would have done it, but is somewhere nobody sees it.
+            foreach ($this->scan->tokens as $i => $token) {
+                $why = in_array($token->raw, $need->anyOf, true) ? $this->whyNotSeen($i, $token) : null;
+                if ($why !== null) {
+                    $this->add($need->level, 'needs:' . $need->id, $need->message . ' ' . sprintf('(%s is %s.)', $token->raw, $why), null, $token->offset, $token->raw);
+                    continue 2;
+                }
+            }
+            $this->add($need->level, 'needs:' . $need->id, $need->message);
+        }
+    }
+
+    /**
+     * A need is met by a token or hand-written tag that's in the page's visible text:
+     * not in a comment, a script or style, an HTML tag's attributes, or a block that
+     * never shows. A loop counts when its opening tag is live there.
+     */
+    private function needIsMet(Need $need): bool
+    {
+        foreach ($need->anyOf as $wanted) {
+            if (str_starts_with($wanted, '{each_')) {
+                $name = substr($wanted, 6, -1);
+                foreach ($this->loopSpans[$name] ?? [] as [$open]) {
+                    if ($this->isVisible($open) && !$this->isImpossibleAt($open->offset)) {
+                        return true;
+                    }
+                }
+                continue;
+            }
+            foreach ($this->scan->tokens as $i => $token) {
+                if ($token->raw === $wanted && ($this->filledValues[$i] ?? false) && $this->isVisible($token) && !($this->impossible[$i] ?? false)) {
+                    return true;
+                }
+            }
+        }
+        if ($need->orHtml !== null && preg_match_all($need->orHtml, $this->text, $matches, PREG_OFFSET_CAPTURE) > 0) {
+            foreach ($matches[0] as [, $offset]) {
+                if ($this->scan->isTagStart($offset) && $this->scan->whereAt($offset) === ScannedToken::IN_TEXT && !$this->isImpossibleAt($offset)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** In the page's text, between tags, and not inside a text box. */
+    private function isVisible(ScannedToken $token): bool
+    {
+        return $token->where === ScannedToken::IN_TEXT && !$token->inTag && $this->scan->regionAt($token->offset) === null;
+    }
+
+    /** Whether an offset is inside a block and its own opposite. */
+    private function isImpossibleAt(int $offset): bool
+    {
+        $around = [];
+        foreach ($this->conditionSpans as [$open, $close]) {
+            if ($offset >= $open->offset + $open->length() && $offset < $close->offset) {
+                [$key, $on] = $this->profile->conditionKey($open->name);
+                $around[]   = [$key, $on];
+            }
+        }
+        return !self::consistent($around);
+    }
+
+    /** Why nobody sees this token, for a need's finding, or null when it's seen (or isn't filled at all). */
+    private function whyNotSeen(int $i, ScannedToken $token): ?string
+    {
+        $region = $this->scan->regionAt($token->offset);
+        return match (true) {
+            $token->where === ScannedToken::IN_COMMENT => 'inside an HTML comment, which hides it',
+            $region !== null && $region[3] === 'attribute' => 'inside a style="" attribute, where it isn\'t shown',
+            $region !== null && $region[3] === 'textarea' => 'inside a <textarea>, where it\'s only text in the box',
+            $region !== null => 'inside a <' . $region[3] . '>, where it isn\'t shown',
+            $token->inTag => 'inside an HTML tag, where it isn\'t shown',
+            $this->impossible[$i] ?? false => 'inside blocks that never show',
+            default => null,
+        };
+    }
+
+    private function addTips(): void
+    {
+        if ($this->mode->tip !== '') {
+            $this->add(Finding::TIP, 'mode:' . $this->mode->name, $this->mode->tip);
+        }
+        $tipped = [];
+        foreach ($this->scan->tokens as $i => $token) {
+            $tip = $this->profile->tokenTips[$token->raw] ?? null;
+            if ($tip === null || isset($tipped[$token->raw]) || $token->where === ScannedToken::IN_COMMENT) {
+                continue;
+            }
+            $tipped[$token->raw] = true;
+            $this->add(Finding::TIP, 'token_tip', $tip, null, $token->offset, $token->raw);
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Results
+    // ---------------------------------------------------------------------
+
+    /**
+     * Every live block, for HtmlBalance: from just after its opening tag to its closing tag.
+     *
+     * @return list<array{block: string, name: string, innerStart: int, innerEnd: int}>
+     */
+    private function blocks(): array
+    {
+        $blocks = [];
+        foreach ($this->conditionSpans as [$open, $close]) {
+            $blocks[] = ['block' => ScannedToken::IF, 'name' => $open->name, 'innerStart' => $open->offset + $open->length(), 'innerEnd' => $close->offset];
+        }
+        foreach ($this->loopSpans as $list) {
+            foreach ($list as [$open, $close]) {
+                $blocks[] = ['block' => ScannedToken::EACH, 'name' => $open->name, 'innerStart' => $open->offset + $open->length(), 'innerEnd' => $close->offset];
+            }
+        }
+        return $blocks;
+    }
+
+    private function add(string $level, string $code, string $message, ?string $suggestion = null, ?int $offset = null, string $text = ''): void
+    {
+        $this->findings[] = new Finding($level, $code, $message, $suggestion, $offset, strlen($text), $text);
+    }
+
+    /**
+     * Problems, then Checks, then Tips; within each, ones without a spot first, then
+     * in the order they appear. Cut at MAX_FINDINGS, with a Tip saying so.
+     *
+     * @param list<Finding> $findings
+     * @return list<Finding>
+     */
+    private static function ordered(array $findings): array
+    {
+        usort($findings, static fn(Finding $a, Finding $b): int =>
+            [Finding::LEVEL_ORDER[$a->level], $a->offset ?? -1] <=> [Finding::LEVEL_ORDER[$b->level], $b->offset ?? -1]);
+
+        if (count($findings) <= self::MAX_FINDINGS) {
+            return $findings;
+        }
+        $findings   = array_slice($findings, 0, self::MAX_FINDINGS);
+        $findings[] = new Finding(Finding::TIP, 'too_many', 'Only the first ' . self::MAX_FINDINGS
+            . ' things found are listed. Fix these, then press Check again.');
+        return $findings;
+    }
+}
