@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Luster\Tests\RealDatabase;
 
 use Luster\Addons\Kim\KimFormLinks;
+use Luster\Support\ListingWordingUpgrade;
 use Luster\Tests\Unit\Support\KimTemplatesV6;
 
 /**
@@ -16,7 +17,8 @@ use Luster\Tests\Unit\Support\KimTemplatesV6;
  *
  * - each saved template has the menu on top and the link lines Luster used to write gone
  *   (KimTemplatesV6::withMenu()), with its own line breaks; the owner's own lines stay;
- *   a blank one and one never saved stay as they were;
+ *   a blank one and one never saved stay as they were; the KIM list for one listing also gets
+ *   Migration 124's new words ("listing", not "fanlisting"), which the same page runs;
  * - every template it changed has its old text in History, and the cutoff for bringing
  *   old History back is the last of those;
  * - running the page again changes nothing, and a menu the owner then removes stays gone;
@@ -57,12 +59,13 @@ final class KimMenuUpgradeCheck
         $run = $site->runMigrations();
         $report->check('the migrations run with no errors', $run['errors'] === [], implode(' | ', $run['errors']));
 
-        // 1. What each saved template became.
+        // 1. What each saved template became. Migration 124 runs on the same page and gives the
+        // untouched KIM list for one listing its new words too.
         $expected = [
             'kim_signup_form_template'              => KimTemplatesV6::withMenu()['kim_signup_form_template'],
             'kim_update_form_template'              => str_replace("\n", "\r\n", KimTemplatesV6::withMenu()['kim_update_form_template']),
             'kim_reset_form_template'               => KimFormLinks::NAV . "\n" . self::OWN_RESET,
-            'collective_kim_list_subject_template'  => KimTemplatesV6::withMenu()['collective_kim_list_subject_template'],
+            'collective_kim_list_subject_template'  => strtr(KimTemplatesV6::withMenu()['collective_kim_list_subject_template'], ListingWordingUpgrade::SWAPS),
             'collective_kim_list_overview_template' => '',
         ];
         $wrong = [];
