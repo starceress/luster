@@ -164,7 +164,7 @@ $collLastDate = $latest_coll !== null
           </td>
         </tr>
         <?php endif; ?>
-<!-- ──── PER-FANLISTING ROWS ────────────────────────────────────────── -->
+<!-- ──── PER-LISTING ROWS ────────────────────────────────────────────── -->
         <?php foreach ($listings as $listing): ?>
           <?php
             $fid      = (int) $listing->id;
