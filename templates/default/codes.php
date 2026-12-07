@@ -34,7 +34,7 @@ $_hasDonors     = !empty($donors);
 $_showHeadings  = count($grouped) > 1;
 ?>
 <div class="fl-embed fl-embed--codes">
-<h2 class="fl-heading">Codes</h2>
+<h1 class="fl-heading">Codes</h1>
 <?php if (empty($codes)): ?>
 <p class="fl-empty">No codes yet.</p>
 <?php if (($codes_submit_toggle ?? '') !== '' || ($codes_submit_form ?? '') !== ''): ?>
@@ -48,7 +48,7 @@ $_showHeadings  = count($grouped) > 1;
 
   <div class="fl-code-group">
     <?php if ($_showHeadings): ?>
-      <h3 class="fl-code-group-label"><?= View::e($_group['label']) ?></h3>
+      <h2 class="fl-code-group-label"><?= View::e($_group['label']) ?></h2>
     <?php endif; ?>
 
     <ul class="fl-code-list">

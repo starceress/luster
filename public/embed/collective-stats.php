@@ -345,7 +345,7 @@ if ($_lusterCStatsTemplate !== null) {
     // Built-in default layout
     ob_start();
     ?>
-<h2 class="fl-heading">Statistics</h2>
+<h1 class="fl-heading">Statistics</h1>
 <div class="fl-cstats">
   <dl class="fl-cstats-grid">
     <dt>Owned listings</dt>
@@ -366,7 +366,7 @@ if ($_lusterCStatsTemplate !== null) {
 
   <?php if (!empty($_lusterOwnedNewest)): ?>
   <div class="fl-cstats-newest">
-    <h3 class="fl-cstats-heading">Newest Listings</h3>
+    <h2 class="fl-cstats-heading">Newest Listings</h2>
     <ul>
       <?php foreach ($_lusterOwnedNewest as $_lusterListing): ?>
       <li>
@@ -382,7 +382,7 @@ if ($_lusterCStatsTemplate !== null) {
 
   <?php if ($_lusterOwnedRandom !== null): ?>
   <div class="fl-cstats-random">
-    <h3 class="fl-cstats-heading">Featured Listing</h3>
+    <h2 class="fl-cstats-heading">Featured Listing</h2>
     <p>
       <a href="<?= $_lusterE($_lusterOwnedRandom->url) ?>"><?= $_lusterE($_lusterOwnedRandom->title) ?></a>
       <?php if ($_lusterOwnedRandom->subject !== ''): ?>
@@ -394,7 +394,7 @@ if ($_lusterCStatsTemplate !== null) {
 
   <?php if (!empty($_lusterCategories)): ?>
   <div class="fl-cstats-categories">
-    <h3 class="fl-cstats-heading">Categories</h3>
+    <h2 class="fl-cstats-heading">Categories</h2>
     <ul>
       <?php foreach ($_lusterCategories as $_lusterCat): ?>
         <?php if ($_lusterCat['count'] > 0): ?>

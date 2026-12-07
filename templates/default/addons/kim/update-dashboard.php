@@ -29,7 +29,7 @@ if (($success_html ?? '') !== '') {
     <div class="fl-errors"><?= $errors ?></div>
   <?php endif; ?>
 
-  <h2 class="fl-heading">KIM - Update or Remove Information</h2>
+  <h1 class="fl-heading">KIM - Update or Remove Information</h1>
 
   <p class="fl-form-intro">
     Signed in as <strong><?= View::e($auth_email) ?></strong>.

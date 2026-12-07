@@ -29,7 +29,7 @@ if (isset($newsfeed_template_html) && $newsfeed_template_html !== null) {
 }
 ?>
 <div class="fl-embed fl-embed--newsfeed">
-<h2 class="fl-heading">News Feed</h2>
+<h1 class="fl-heading">News Feed</h1>
 <?php if (empty($updates)): ?>
 <p class="fl-empty">No entries yet.</p>
 <?php else: ?>
@@ -37,7 +37,7 @@ if (isset($newsfeed_template_html) && $newsfeed_template_html !== null) {
 <div class="fl-newsfeed-list">
 <?php foreach ($updates as $u): ?>
 <div class="fl-newsfeed-item">
-  <h3 class="fl-newsfeed-title"><?= View::e($u->title) ?></h3>
+  <h2 class="fl-newsfeed-title"><?= View::e($u->title) ?></h2>
   <div class="fl-newsfeed-meta">
     <span class="fl-newsfeed-date"><b>Date Posted:</b> <time datetime="<?= View::e(substr($u->postedAt, 0, 10)) ?>"><?= View::e(date('F j, Y', strtotime($u->postedAt))) ?></time></span>
     <?php // The post's author as NewsfeedAuthor shows it; a post with none shows the Owner Name, as it always did. ?>

@@ -24,7 +24,7 @@ $_linkListBase = isset($link_list_base) && $link_list_base !== '' ? $link_list_b
 <div class="fl-embed fl-embed--kim-list"><div class="fl-kim">
   <?= $kim_nav ?? '' ?>
 
-  <h2 class="fl-heading">KIM List</h2>
+  <h1 class="fl-heading">KIM List</h1>
   <?php if ($_linkSignup !== null): ?>
   <p class="fl-form-intro">Sign up with Join KIM to add your name to a listing's list.</p>
   <?php endif; ?>

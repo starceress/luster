@@ -33,7 +33,7 @@ if (isset($form_html)) {
 
 <?php if (!$signed_in): ?>
 
-  <h2 class="fl-heading">Update or Remove Information</h2>
+  <h1 class="fl-heading">Update or Remove Information</h1>
   <p class="fl-form-intro">If you are an existing member and would like to update your information or remove your membership entirely, log in with your current email address and password below.</p>
 
   <!-- ── Step 1: Sign in ──────────────────────────────────────────────── -->
@@ -62,7 +62,7 @@ if (isset($form_html)) {
 <?php else: ?>
 
   <!-- ── Step 2: Update form ──────────────────────────────────────────── -->
-  <h2 class="fl-heading">Update or Remove Information</h2>
+  <h1 class="fl-heading">Update or Remove Information</h1>
   <p class="fl-form-intro">
     Signed in as <strong><?= View::e($field_email) ?></strong>.
     <a href="<?= View::e($sign_out_url) ?>">Not you?</a>

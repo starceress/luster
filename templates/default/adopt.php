@@ -35,7 +35,7 @@ if (isset($form_html)) {
   <div class="fl-errors"><?= $errors ?></div>
 <?php endif; ?>
 
-<h2 class="fl-heading">Adoption Application</h2>
+<h1 class="fl-heading">Adoption Application</h1>
 <p class="fl-form-intro">Want to adopt a listing? Fill out the form below.</p>
 
 <form class="fl-form fl-form-adopt" method="POST" action="<?= View::e($form_action) ?>">

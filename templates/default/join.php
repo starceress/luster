@@ -27,7 +27,7 @@ use Luster\Core\View;
   <div class="fl-errors"><?= $errors ?></div>
 <?php endif; ?>
 
-<h2 class="fl-heading">Join Form</h2>
+<h1 class="fl-heading">Join Form</h1>
 <p class="fl-form-intro">Want to join? Fill out the form below.</p>
 
 <form class="fl-form fl-form-join" method="POST" action="<?= View::e($form_action) ?>">

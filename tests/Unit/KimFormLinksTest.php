@@ -55,7 +55,7 @@ final class KimFormLinksTest extends TestCase
      */
     public function testEachDefaultStartsWithTheMenu(string $key): void
     {
-        self::assertStringStartsWith(KimFormLinks::NAV . "\n<h2 ", SiteSettingsRepo::collectiveDefaults()[$key]);
+        self::assertStringStartsWith(KimFormLinks::NAV . "\n<h1 ", SiteSettingsRepo::collectiveDefaults()[$key]);
     }
 
     /**

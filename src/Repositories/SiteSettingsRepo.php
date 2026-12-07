@@ -230,7 +230,7 @@ class SiteSettingsRepo
                                . "\n"
                                . '{/each_joined}' . "\n"
                                . '</div>',
-            'collective_stats_template' => '<h2 class="fl-heading">Statistics</h2>' . "\n"
+            'collective_stats_template' => '<h1 class="fl-heading">Statistics</h1>' . "\n"
                                          . '<div class="fl-cstats">' . "\n"
                                          . '<div class="fl-cstats-grid">' . "\n"
                                          . '<b>Owned listings:</b> {owned_active} open{if_owned_upcoming}, {owned_upcoming} upcoming{/if_owned_upcoming}{if_owned_pending}, {owned_pending} pending{/if_owned_pending}<br>' . "\n"
@@ -238,7 +238,7 @@ class SiteSettingsRepo
                                          . '<b>Total members:</b> {members_approved} approved{if_pending}, {members_pending} pending{/if_pending}<br>' . "\n"
                                          . '</div>' . "\n"
                                          . '</div>',
-            'collective_affiliates_section_template' => '<h2 class="fl-heading">Affiliates</h2>' . "\n"
+            'collective_affiliates_section_template' => '<h1 class="fl-heading">Affiliates</h1>' . "\n"
                                                     . '<div class="fl-affiliates-section">' . "\n"
                                                     . '{if_no_affiliates}<p class="fl-empty">No affiliates yet.</p>{/if_no_affiliates}' . "\n"
                                                     . "\n"
@@ -256,7 +256,7 @@ class SiteSettingsRepo
                                                     . '{affiliate_apply_form}',
             // Single-listing embeds — each has its own separate template so site
             // owners can style them independently from the full owned-listings list.
-            'random_listing_template' => '<h2 class="fl-heading">Random Listing</h2>' . "\n"
+            'random_listing_template' => '<h1 class="fl-heading">Random Listing</h1>' . "\n"
                                       . '<div class="fl-random-listing">' . "\n"
                                       . '{each_listing}' . "\n"
                                       . "\n"
@@ -272,7 +272,7 @@ class SiteSettingsRepo
                                       . '</div>' . "\n"
                                       . '{/each_listing}' . "\n"
                                       . '</div>',
-            'latest_listing_template' => '<h2 class="fl-heading">Latest Listing</h2>' . "\n"
+            'latest_listing_template' => '<h1 class="fl-heading">Latest Listing</h1>' . "\n"
                                       . '<div class="fl-latest-listing">' . "\n"
                                       . '{each_listing}' . "\n"
                                       . "\n"
@@ -291,7 +291,7 @@ class SiteSettingsRepo
             // Single-listing joined embeds — mirror random_listing_template /
             // latest_listing_template above, but for lstr_joined rows via
             // JoinedListingRowRenderer.
-            'random_joined_listing_template' => '<h2 class="fl-heading">Random Joined Listing</h2>' . "\n"
+            'random_joined_listing_template' => '<h1 class="fl-heading">Random Joined Listing</h1>' . "\n"
                                               . '<div class="fl-random-joined-listing">' . "\n"
                                               . '{each_joined}' . "\n"
                                               . "\n"
@@ -307,7 +307,7 @@ class SiteSettingsRepo
                                               . '</div>' . "\n"
                                               . '{/each_joined}' . "\n"
                                               . '</div>',
-            'latest_joined_listing_template' => '<h2 class="fl-heading">Latest Joined Listing</h2>' . "\n"
+            'latest_joined_listing_template' => '<h1 class="fl-heading">Latest Joined Listing</h1>' . "\n"
                                               . '<div class="fl-latest-joined-listing">' . "\n"
                                               . '{each_joined}' . "\n"
                                               . "\n"
@@ -348,7 +348,7 @@ class SiteSettingsRepo
      */
     public static function defaultCollectiveAffiliateApplyFormTemplate(): string
     {
-        return '<h2 class="fl-heading">Apply to Affiliate</h2>' . "\n"
+        return '<h1 class="fl-heading">Apply to Affiliate</h1>' . "\n"
              . '<p class="fl-form-intro">Want to affiliate? Fill out the form below.</p>' . "\n"
              . '<div class="fl-form-fields">' . "\n"
              . '{field_name}' . "\n"
@@ -371,7 +371,7 @@ class SiteSettingsRepo
     public static function defaultKimSignupFormTemplate(): string
     {
         return KimFormLinks::NAV . "\n"
-             . '<h2 class="fl-heading">KIM - Join</h2>' . "\n"
+             . '<h1 class="fl-heading">KIM - Join</h1>' . "\n"
              . '<p class="fl-form-intro">Want to be kept in mind if a listing becomes available '
              . 'for adoption? Sign up below.</p>' . "\n"
              . '<div class="fl-form-fields">' . "\n"
@@ -399,11 +399,11 @@ class SiteSettingsRepo
     public static function defaultWishlistTemplate(): string
     {
         return <<<'HTML'
-<h2 class="fl-heading">Wishlist</h2>
+<h1 class="fl-heading">Wishlist</h1>
 {if_no_items}<p class="fl-empty">No wishlist entries yet.</p>{/if_no_items}
 
 {if_has_top}
-<h3 class="fl-wishlist-group-label">Top Wanted</h3>
+<h2 class="fl-wishlist-group-label">Top Wanted</h2>
 {each_wishlist_item_top}
 <div class="fl-wishlist-item">
 {if_item_url}<a class="fl-wishlist-subject" href="{item_url}" title="{item_subject}">{if_item_image}<img src="{item_image_url}" alt="{item_subject}">{/if_item_image}</a>{/if_item_url}
@@ -418,7 +418,7 @@ class SiteSettingsRepo
 {/if_has_top}
 
 {if_has_wanted}
-<h3 class="fl-wishlist-group-label">Wanted</h3>
+<h2 class="fl-wishlist-group-label">Wanted</h2>
 {each_wishlist_item_wanted}
 <div class="fl-wishlist-item">
 {if_item_url}<a class="fl-wishlist-subject" href="{item_url}" title="{item_subject}">{if_item_image}<img src="{item_image_url}" alt="{item_subject}">{/if_item_image}</a>{/if_item_url}
@@ -433,7 +433,7 @@ class SiteSettingsRepo
 {/if_has_wanted}
 
 {if_has_granted}
-<h3 class="fl-wishlist-group-label">Granted</h3>
+<h2 class="fl-wishlist-group-label">Granted</h2>
 {each_wishlist_item_granted}
 <div class="fl-wishlist-item">
 {if_item_url}<a class="fl-wishlist-subject" href="{item_url}" title="{item_subject}">{if_item_image}<img src="{item_image_url}" alt="{item_subject}">{/if_item_image}</a>{/if_item_url}
@@ -457,7 +457,7 @@ HTML;
      */
     public static function defaultCollectiveNewsfeedTemplate(): string
     {
-        return '<h2 class="fl-heading">News Feed</h2>' . "\n"
+        return '<h1 class="fl-heading">News Feed</h1>' . "\n"
             . '<div class="fl-newsfeed-list">' . "\n"
             . '{if_no_newsfeed}<p class="fl-empty">No entries yet.</p>{/if_no_newsfeed}' . "\n"
             . "\n"
@@ -465,7 +465,7 @@ HTML;
             . "\n"
             . '{each_newsfeed_entry}' . "\n"
             . '<div class="fl-newsfeed-item">' . "\n"
-            . '<h3 class="fl-newsfeed-title">{newsfeed_title}</h3>' . "\n"
+            . '<h2 class="fl-newsfeed-title">{newsfeed_title}</h2>' . "\n"
             . '<div class="fl-newsfeed-meta">' . "\n"
             . '<span class="fl-newsfeed-date"><b>Date Posted:</b> {newsfeed_date}</span>'
             . '{if_author} by <span class="fl-newsfeed-author">{newsfeed_author}</span>{/if_author}<br>' . "\n"
@@ -487,7 +487,7 @@ HTML;
      */
     public static function defaultCollectiveCodesTemplate(): string
     {
-        return '<h2 class="fl-heading">Codes</h2>' . "\n"
+        return '<h1 class="fl-heading">Codes</h1>' . "\n"
             . '{if_no_codes}<p class="fl-empty">No codes yet.</p>{/if_no_codes}' . "\n"
             . "\n"
             . '{if_codes}' . "\n"
@@ -495,7 +495,7 @@ HTML;
             . '{each_size_group}' . "\n"
             . "\n"
             . '<div class="fl-code-group">' . "\n"
-            . '<h3 class="fl-code-group-label">{group_size}</h3>' . "\n"
+            . '<h2 class="fl-code-group-label">{group_size}</h2>' . "\n"
             . "\n"
             . '<ul class="fl-code-list">' . "\n"
             . '{each_code}' . "\n"
@@ -527,7 +527,7 @@ HTML;
      */
     public static function defaultCollectiveCodesSubmitFormTemplate(): string
     {
-        return '<h2 class="fl-heading">Donate a Code</h2>' . "\n"
+        return '<h1 class="fl-heading">Donate a Code</h1>' . "\n"
             . '<p class="fl-form-intro">Made a code? Send it in with the form below.</p>' . "\n"
             . '<div class="fl-form-fields">' . "\n"
             . '{field_submitter_name}' . "\n"
@@ -548,7 +548,7 @@ HTML;
      */
     public static function defaultCollectiveAdoptionFormTemplate(): string
     {
-        return '<h2 class="fl-heading">Adoption Application</h2>' . "\n"
+        return '<h1 class="fl-heading">Adoption Application</h1>' . "\n"
             . '<p class="fl-form-intro">Want to adopt a listing? Fill out the form below.</p>' . "\n"
             . '<div class="fl-form-fields">' . "\n"
             . '{field_name}' . "\n"
@@ -571,7 +571,7 @@ HTML;
     public static function defaultCollectiveKimListOverviewTemplate(): string
     {
         return KimFormLinks::NAV . "\n"
-            . '<h2 class="fl-heading">KIM List</h2>' . "\n"
+            . '<h1 class="fl-heading">KIM List</h1>' . "\n"
             . '{if_no_listings}<p class="fl-empty">No listings with sign-ups yet.</p>{/if_no_listings}' . "\n"
             . "\n"
             . '{if_has_listings}' . "\n"
@@ -589,7 +589,7 @@ HTML;
     public static function defaultCollectiveKimListSubjectTemplate(): string
     {
         return KimFormLinks::NAV . "\n"
-            . '<h2 class="fl-heading">KIM List - {listing_subject}</h2>' . "\n"
+            . '<h1 class="fl-heading">KIM List - {listing_subject}</h1>' . "\n"
             . '{if_no_kim_members}<p class="fl-empty">No one has signed up yet.</p>{/if_no_kim_members}' . "\n"
             . "\n"
             . '{if_has_kim_members}' . "\n"
@@ -610,13 +610,13 @@ HTML;
     public static function defaultCollectiveKimListGroupedTemplate(): string
     {
         return KimFormLinks::NAV . "\n"
-            . '<h2 class="fl-heading">KIM List</h2>' . "\n"
+            . '<h1 class="fl-heading">KIM List</h1>' . "\n"
             . '{if_no_kim_members}<p class="fl-empty">No one has signed up yet.</p>{/if_no_kim_members}' . "\n"
             . "\n"
             . '{if_has_kim_members}' . "\n"
             . '{each_kim_listing}' . "\n"
             . '<div class="fl-kim-group">' . "\n"
-            . '<h3 class="fl-kim-heading">{listing_subject_or_title}</h3>' . "\n"
+            . '<h2 class="fl-kim-heading">{listing_subject_or_title}</h2>' . "\n"
             . '<ul class="fl-kim-member-list">' . "\n"
             . '{each_kim_member}' . "\n"
             . '<li class="fl-kim-member-item">{if_member_url}<a class="fl-kim-member-name" href="{member_url}" rel="noopener noreferrer" target="_blank">{member_name}</a>{/if_member_url}{if_no_member_url}<span class="fl-kim-member-name">{member_name}</span>{/if_no_member_url}</li>' . "\n"
@@ -635,7 +635,7 @@ HTML;
     public static function defaultKimUpdateFormTemplate(): string
     {
         return KimFormLinks::NAV . "\n"
-            . '<h2 class="fl-heading">KIM - Update or Remove Information</h2>' . "\n"
+            . '<h1 class="fl-heading">KIM - Update or Remove Information</h1>' . "\n"
             . '<p class="fl-form-intro">Enter the email and password you signed up with to '
             . 'update your Keep In Mind info.</p>' . "\n"
             . '<div class="fl-form-fields">' . "\n"
@@ -662,7 +662,7 @@ HTML;
     public static function defaultKimResetFormTemplate(): string
     {
         return KimFormLinks::NAV . "\n"
-            . '<h2 class="fl-heading">KIM - Reset Password</h2>' . "\n"
+            . '<h1 class="fl-heading">KIM - Reset Password</h1>' . "\n"
             . '<p class="fl-form-intro">Enter the email you signed up with and we\'ll send you a '
             . 'link to reset your Keep In Mind password.</p>' . "\n"
             . '<div class="fl-form-fields">' . "\n"
@@ -680,7 +680,7 @@ HTML;
      */
     public static function defaultCollectiveContactFormTemplate(): string
     {
-        return '<h2 class="fl-heading">Contact Form</h2>' . "\n"
+        return '<h1 class="fl-heading">Contact Form</h1>' . "\n"
             . '<p class="fl-form-intro">Have a question or comment? Send a message with the form below.</p>' . "\n"
             . '<div class="fl-form-fields">' . "\n"
             . '{field_name}' . "\n"
@@ -703,7 +703,7 @@ HTML;
      */
     public static function defaultCollectiveUpdateFormTemplate(): string
     {
-        return '<h2 class="fl-heading">Update or Remove Information</h2>' . "\n"
+        return '<h1 class="fl-heading">Update or Remove Information</h1>' . "\n"
             . '<p class="fl-form-intro">Joined more than one {site_name} listing? Enter the '
             . 'email address you joined with below to receive a secure link for updating your '
             . 'information across every matching membership.</p>' . "\n"

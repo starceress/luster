@@ -34,7 +34,7 @@ use Luster\Support\DateFormatter;
   $old        = is_array($old ?? null) ? $old : [];
   $keptIds    = array_key_exists('listing_ids', $old) ? array_map('intval', (array) $old['listing_ids']) : null;
 ?>
-<h2 class="fl-heading">Update or Remove Information</h2>
+<h1 class="fl-heading">Update or Remove Information</h1>
 <form class="fl-form fl-collective-update-form" method="post" action="<?= View::e($form_action) ?>">
   <input type="hidden" name="_csrf" value="<?= View::e($csrf_token) ?>">
   <input type="hidden" name="_luster_embed_form" value="collective_update">

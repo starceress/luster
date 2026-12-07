@@ -79,7 +79,7 @@ final class JoinedEmbedCategoryByIdsTest extends TestCase
         self::assertStringContainsString('class="fl-category-back"', $linked, 'The back link, not the index');
         self::assertStringNotContainsString('class="fl-category-list"', $linked);
         self::assertStringContainsString('<option value="Anime" selected>', $linked);
-        self::assertStringContainsString('<h3 class="fl-cat-heading">Anime (2)</h3>', $linked, "Its count is what's shown, the child's too");
+        self::assertStringContainsString('<h2 class="fl-cat-heading">Anime (2)</h2>', $linked, "Its count is what's shown, the child's too");
 
         // Browse mode really is on: with nothing picked, the index and no listings.
         self::assertStringContainsString('class="fl-category-list"', $index);
@@ -113,10 +113,10 @@ final class JoinedEmbedCategoryByIdsTest extends TestCase
             self::assertShowsAnime($html, $label);
             self::assertStringNotContainsString('<option value="all" selected', $html, $label . ': All Listings isn\'t picked');
             self::assertStringContainsString('<option value="" disabled selected>', $html, $label . ": 'all' isn't one of the options");
-            self::assertStringNotContainsString('All Listings (3)</h3>', $html, $label);
+            self::assertStringNotContainsString('All Listings (3)</h2>', $html, $label);
         }
         self::assertStringContainsString('class="fl-category-back"', $browse);
-        self::assertStringContainsString('<h3 class="fl-cat-heading">all (2)</h3>', $browse);
+        self::assertStringContainsString('<h2 class="fl-cat-heading">all (2)</h2>', $browse);
     }
 
     public function testLustersOwnCatStillWinsInBrowseMode(): void
@@ -127,6 +127,6 @@ final class JoinedEmbedCategoryByIdsTest extends TestCase
 
         self::assertStringContainsString('Other Joined', $html);
         self::assertStringNotContainsString('Moon Joined', $html);
-        self::assertStringContainsString('<h3 class="fl-cat-heading">Books (1)</h3>', $html);
+        self::assertStringContainsString('<h2 class="fl-cat-heading">Books (1)</h2>', $html);
     }
 }

@@ -24,12 +24,12 @@ if (isset($wishlist_template_html) && $wishlist_template_html !== null) {
 }
 
 if (empty($entries)) {
-    echo '<div class="fl-embed fl-embed--wishlist"><h2 class="fl-heading">Wishlist</h2><p class="fl-empty">No wishlist entries yet.</p></div>';
+    echo '<div class="fl-embed fl-embed--wishlist"><h1 class="fl-heading">Wishlist</h1><p class="fl-empty">No wishlist entries yet.</p></div>';
     return;
 }
 
 echo '<div class="fl-embed fl-embed--wishlist">';
-echo '<h2 class="fl-heading">Wishlist</h2>';
+echo '<h1 class="fl-heading">Wishlist</h1>';
 
 $typeLabels = [
     'top'     => 'Top Wanted',
@@ -49,7 +49,7 @@ if ($filter_type === 'all') {
             continue;
         }
         echo '<div class="fl-wishlist-group fl-wishlist-group--' . htmlspecialchars($type, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '">';
-        echo '<h3 class="fl-wishlist-group-label">' . htmlspecialchars($typeLabels[$type] ?? $type, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</h3>';
+        echo '<h2 class="fl-wishlist-group-label">' . htmlspecialchars($typeLabels[$type] ?? $type, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</h2>';
         echo '<ul class="fl-wishlist-list">';
         foreach ($groupEntries as $entry) {
             echo '<li class="fl-wishlist-item fl-wishlist-item--' . htmlspecialchars($entry->type, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '">';

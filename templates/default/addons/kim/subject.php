@@ -26,7 +26,7 @@ $_linkSignup = isset($link_signup) && $link_signup !== '' ? $link_signup : null;
 <div class="fl-embed fl-embed--kim-list"><div class="fl-kim">
   <?= $kim_nav ?? '' ?>
 
-  <h2 class="fl-heading fl-kim-subject-heading">KIM List - <?= View::e($listing->subject) ?></h2>
+  <h1 class="fl-heading fl-kim-subject-heading">KIM List - <?= View::e($listing->subject) ?></h1>
 
   <?php if (isset($kim_member_template_html) && $kim_member_template_html !== null): ?>
     <?= $kim_member_template_html ?>

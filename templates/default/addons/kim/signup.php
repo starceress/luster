@@ -40,7 +40,7 @@ if (isset($form_html) && $form_html !== null) {
       <div class="fl-errors"><?= $errors ?></div>
     <?php endif; ?>
 
-    <h2 class="fl-heading">KIM - Join</h2>
+    <h1 class="fl-heading">KIM - Join</h1>
     <p class="fl-form-intro">Want to be kept in mind if a listing becomes available for adoption? Sign up below.</p>
 
     <form class="fl-form fl-form-kim-signup" method="POST" action="<?= View::e($form_action) ?>">

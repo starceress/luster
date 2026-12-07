@@ -440,7 +440,7 @@ final class ListingSettingsRepo
      */
     public static function defaultAdoptFormTemplate(): string
     {
-        return '<h2 class="fl-heading">Adoption Application</h2>' . "\n"
+        return '<h1 class="fl-heading">Adoption Application</h1>' . "\n"
              . '<p class="fl-form-intro">Want to adopt this listing? Fill out the form below.</p>' . "\n"
              . '<div class="fl-form-fields">' . "\n"
              . '{field_name}' . "\n"
@@ -481,7 +481,7 @@ final class ListingSettingsRepo
      */
     public static function defaultContactFormTemplate(): string
     {
-        return '<h2 class="fl-heading">Contact Form</h2>' . "\n"
+        return '<h1 class="fl-heading">Contact Form</h1>' . "\n"
              . '<p class="fl-form-intro">Have a question or comment? Send a message with the form below.</p>' . "\n"
              . '<div class="fl-form-fields">' . "\n"
              . '{field_name}' . "\n"
@@ -615,7 +615,7 @@ final class ListingSettingsRepo
      */
     public static function defaultUpdateFormTemplate(): string
     {
-        return '<h2 class="fl-heading">Update or Remove Information</h2>' . "\n"
+        return '<h1 class="fl-heading">Update or Remove Information</h1>' . "\n"
             . '<p class="fl-form-intro">If you are an existing member and would like to update your information or remove your membership entirely, log in with your current email address and password below.</p>' . "\n"
             . '<div class="fl-form-fields">' . "\n"
             . '{field_signin_email}' . "\n"
@@ -642,7 +642,7 @@ final class ListingSettingsRepo
      */
     public static function defaultResetFormTemplate(): string
     {
-        return '<h2 class="fl-heading">Reset Password</h2>' . "\n"
+        return '<h1 class="fl-heading">Reset Password</h1>' . "\n"
             . '<p class="fl-form-intro">Forgot your password? Enter your email address and a link will be sent to reset your password.</p>' . "\n"
             . '<div class="fl-form-fields">' . "\n"
             . '{field_email}' . "\n"
@@ -711,7 +711,7 @@ final class ListingSettingsRepo
      */
     public static function defaultStatsTemplate(): string
     {
-        return '<h2 class="fl-heading">Statistics</h2>' . "\n"
+        return '<h1 class="fl-heading">Statistics</h1>' . "\n"
             . '<div class="fl-stats">' . "\n"
             . '<div class="fl-stats-grid">' . "\n"
             . '<span class="fl-stats-label">Members:</span><span class="fl-stats-value">{stat_approved} total{if_stat_pending} (+{stat_pending} pending){/if_stat_pending}</span>' . "\n"
@@ -734,7 +734,7 @@ final class ListingSettingsRepo
      */
     public static function defaultMembersListTemplate(): string
     {
-        return '<h2 class="fl-heading">Members</h2>' . "\n"
+        return '<h1 class="fl-heading">Members</h1>' . "\n"
             . '{if_show_search}' . "\n"
             . '<div class="fl-member-controls">' . "\n"
             . '<p class="fl-member-sort">Sort by: {sort_link_date} | {sort_link_name} | {sort_link_country}</p>' . "\n"
@@ -949,7 +949,7 @@ final class ListingSettingsRepo
      */
     public static function defaultMembersTemplate(): string
     {
-        return '<h2 class="fl-heading">Members</h2>' . "\n"
+        return '<h1 class="fl-heading">Members</h1>' . "\n"
             . '{if_show_search}' . "\n"
             . '<div class="fl-member-controls">' . "\n"
             . '<p class="fl-member-sort">Sort by: {sort_link_date} | {sort_link_name} | {sort_link_country}</p>' . "\n"
@@ -995,7 +995,7 @@ final class ListingSettingsRepo
      */
     public static function defaultAffiliatesSectionTemplate(): string
     {
-        return '<h2 class="fl-heading">Affiliates</h2>' . "\n"
+        return '<h1 class="fl-heading">Affiliates</h1>' . "\n"
             . '<div class="fl-affiliates-section">' . "\n"
             . '{if_no_affiliates}<p class="fl-empty">No affiliates yet.</p>{/if_no_affiliates}' . "\n"
             . "\n"
@@ -1022,7 +1022,7 @@ final class ListingSettingsRepo
      */
     public static function defaultNewsfeedTemplate(): string
     {
-        return '<h2 class="fl-heading">News Feed</h2>' . "\n"
+        return '<h1 class="fl-heading">News Feed</h1>' . "\n"
             . '<div class="fl-newsfeed-list">' . "\n"
             . '{if_no_newsfeed}<p class="fl-empty">No entries yet.</p>{/if_no_newsfeed}' . "\n"
             . "\n"
@@ -1030,7 +1030,7 @@ final class ListingSettingsRepo
             . "\n"
             . '{each_newsfeed_entry}' . "\n"
             . '<div class="fl-newsfeed-item">' . "\n"
-            . '<h3 class="fl-newsfeed-title">{newsfeed_title}</h3>' . "\n"
+            . '<h2 class="fl-newsfeed-title">{newsfeed_title}</h2>' . "\n"
             . '<div class="fl-newsfeed-meta">' . "\n"
             . '<span class="fl-newsfeed-date"><b>Date Posted:</b> {newsfeed_date}</span>'
             . '{if_author} by <span class="fl-newsfeed-author">{newsfeed_author}</span>{/if_author}<br>' . "\n"
@@ -1053,7 +1053,7 @@ final class ListingSettingsRepo
      */
     public static function defaultCodesTemplate(): string
     {
-        return '<h2 class="fl-heading">Codes</h2>' . "\n"
+        return '<h1 class="fl-heading">Codes</h1>' . "\n"
             . '{if_no_codes}<p class="fl-empty">No codes yet.</p>{/if_no_codes}' . "\n"
             . "\n"
             . '{if_codes}' . "\n"
@@ -1061,7 +1061,7 @@ final class ListingSettingsRepo
             . '{each_size_group}' . "\n"
             . "\n"
             . '<div class="fl-code-group">' . "\n"
-            . '<h3 class="fl-code-group-label">{group_size}</h3>' . "\n"
+            . '<h2 class="fl-code-group-label">{group_size}</h2>' . "\n"
             . "\n"
             . '<ul class="fl-code-list">' . "\n"
             . '{each_code}' . "\n"
@@ -1094,7 +1094,7 @@ final class ListingSettingsRepo
      */
     public static function defaultJoinFormTemplate(): string
     {
-        return '<h2 class="fl-heading">Join Form</h2>' . "\n"
+        return '<h1 class="fl-heading">Join Form</h1>' . "\n"
             . '<p class="fl-form-intro">Want to join? Fill out the form below.</p>' . "\n"
             . '<div class="fl-form-fields">' . "\n"
             . '{field_name}' . "\n"
@@ -1126,7 +1126,7 @@ final class ListingSettingsRepo
      */
     public static function defaultAffiliateApplyFormTemplate(): string
     {
-        return '<h2 class="fl-heading">Apply to Affiliate</h2>' . "\n"
+        return '<h1 class="fl-heading">Apply to Affiliate</h1>' . "\n"
             . '<p class="fl-form-intro">Want to affiliate? Fill out the form below.</p>' . "\n"
             . '<div class="fl-form-fields">' . "\n"
             . '{field_name}' . "\n"
@@ -1148,7 +1148,7 @@ final class ListingSettingsRepo
      */
     public static function defaultCodesSubmitFormTemplate(): string
     {
-        return '<h2 class="fl-heading">Donate a Code</h2>' . "\n"
+        return '<h1 class="fl-heading">Donate a Code</h1>' . "\n"
             . '<p class="fl-form-intro">Made a code? Send it in with the form below.</p>' . "\n"
             . '<div class="fl-form-fields">' . "\n"
             . '{field_submitter_name}' . "\n"

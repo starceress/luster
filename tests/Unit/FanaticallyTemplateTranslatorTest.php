@@ -588,7 +588,7 @@ final class FanaticallyTemplateTranslatorTest extends TestCase
         }
         self::assertStringContainsString('{each_wishlist_item_granted}<p class="w-granted">{item_subject} (Granted) done</p>{/each_wishlist_item_granted}', $r->translatedContent);
         // Luster's own section headings stay; its page heading doesn't, the page has its own.
-        self::assertStringContainsString('<h3 class="fl-wishlist-group-label">Top Wanted</h3>', $r->translatedContent);
+        self::assertStringContainsString('<h2 class="fl-wishlist-group-label">Top Wanted</h2>', $r->translatedContent);
         self::assertStringNotContainsString('fl-heading', $r->translatedContent);
         $notes = implode(' ', $r->notes);
         self::assertStringContainsString('Luster shows 25 wishlist entries a page', $notes);

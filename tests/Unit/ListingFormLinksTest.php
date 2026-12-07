@@ -104,7 +104,7 @@ final class ListingFormLinksTest extends TestCase
         $reset  = '<a href="' . self::LISTING_URL . 'reset.php">Forgot your password?</a>';
         foreach (['built-in', 'template'] as $label) {
             $html = self::html($results[$label], $label);
-            self::assertStringContainsString('<h2 class="fl-heading">Join Form</h2>', $html, $label);
+            self::assertStringContainsString('<h1 class="fl-heading">Join Form</h1>', $html, $label);
             self::assertStringContainsString('Already a member?', $html, $label);
             self::assertStringContainsString($update, $html, $label);
             self::assertStringContainsString($reset, $html, $label);
@@ -140,7 +140,7 @@ final class ListingFormLinksTest extends TestCase
 
         foreach (['built-in', 'template'] as $label) {
             $html = self::html($results[$label], $label);
-            self::assertStringContainsString('<h2 class="fl-heading">Update or Remove Information</h2>', $html, $label);
+            self::assertStringContainsString('<h1 class="fl-heading">Update or Remove Information</h1>', $html, $label);
             self::assertStringContainsString('<p class="fl-form-links"><a href="' . self::LISTING_URL . 'reset.php">Forgot your password?</a></p>', $html, $label);
         }
         $leftOut = self::html($results['template, left out'], 'left out');
@@ -162,7 +162,7 @@ final class ListingFormLinksTest extends TestCase
 
         foreach (['built-in', 'template'] as $label) {
             $html = self::html($results[$label], $label);
-            self::assertStringContainsString('<h2 class="fl-heading">Reset Password</h2>', $html, $label);
+            self::assertStringContainsString('<h1 class="fl-heading">Reset Password</h1>', $html, $label);
             self::assertStringContainsString('<p class="fl-form-links"><a href="' . self::LISTING_URL . 'update.php">&larr; Back to Update</a></p>', $html, $label);
         }
         self::assertStringContainsString('href="https://mine.test/u.php">&larr; Back to Update', self::html($results['built-in, host'], 'host'));

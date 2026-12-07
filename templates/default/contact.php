@@ -28,7 +28,7 @@ use Luster\Core\View;
   <div class="fl-errors"><?= $errors ?></div>
 <?php endif; ?>
 
-<h2 class="fl-heading">Contact Form</h2>
+<h1 class="fl-heading">Contact Form</h1>
 <p class="fl-form-intro">Have a question or comment? Send a message with the form below.</p>
 
 <form class="fl-form fl-form-contact" method="POST" action="<?= View::e($form_action) ?>">

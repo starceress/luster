@@ -151,7 +151,7 @@ final class PublicFormConsistencyTest extends TestCase
     }
 
     /**
-     * The classes in the shared sub-heading rule (bold, the host page's h3 size), read
+     * The classes in the shared sub-heading rule (bold, the host page's h2 size), read
      * from the stylesheet itself.
      *
      * @return list<string>
@@ -170,9 +170,10 @@ final class PublicFormConsistencyTest extends TestCase
     }
 
     /**
-     * Every heading a public page draws has a class: an embed's own heading is an h2
-     * with fl-heading, and a sub-heading has a class the shared sub-heading rule
-     * styles, so the host page's own h3 rules can't make one look different.
+     * Every heading a public page draws has a class: an embed's own heading is an h1
+     * with fl-heading, and a sub-heading (h2, or h3 under one) has a class the shared
+     * sub-heading rule styles, so the host page's own h2 rules can't make one look
+     * different. The first heading is the h1 and no level is skipped going down.
      */
     public function testEveryPublicHeadingHasAClass(): void
     {
@@ -204,14 +205,18 @@ final class PublicFormConsistencyTest extends TestCase
         $found = 0;
         foreach ($sources as $where => $source) {
             preg_match_all('/<h([1-6])\b[^>]*>/', $source, $headings, PREG_SET_ORDER);
+            $previous = 0;
             foreach ($headings as [$tag, $level]) {
                 $found++;
-                self::assertNotSame('1', $level, $where . ': ' . $tag . ' (embeds start at h2)');
+                $level = (int) $level;
+                self::assertLessThanOrEqual($previous + 1, $level, $where . ': ' . $tag . ' (embeds start at h1 and skip no level)');
+                $previous = $level;
                 self::assertSame(1, preg_match('/class="([^"]*)"/', $tag, $class), $where . ': ' . $tag . ' has a class');
                 $classes = preg_split('/\s+/', trim($class[1])) ?: [];
-                if ($level === '2') {
+                if ($level === 1) {
                     self::assertContains('fl-heading', $classes, $where . ': ' . $tag);
                 } else {
+                    self::assertNotContains('fl-heading', $classes, $where . ': ' . $tag . ' (only the h1 is the page heading)');
                     self::assertNotSame([], array_intersect($classes, $shared), $where . ': ' . $tag . ' is styled by the shared sub-heading rule');
                 }
             }
@@ -251,6 +256,6 @@ final class PublicFormConsistencyTest extends TestCase
         self::assertMatchesRegularExpression('#<p class="fl-form-intro">\s*Signed in as <strong>a@x\.test</strong>\.#', $html);
         self::assertSame(1, preg_match('#<a href="([^"]*)">Not you\?</a>#', $html, $link), 'a "Not you?" link');
         self::assertStringNotContainsString('_luster_cu_token', html_entity_decode($link[1]), 'it leaves the emailed link behind');
-        self::assertStringContainsString('<h2 class="fl-heading">Update or Remove Information</h2>', $html);
+        self::assertStringContainsString('<h1 class="fl-heading">Update or Remove Information</h1>', $html);
     }
 }

@@ -47,10 +47,14 @@ CREATE TABLE lstr_rules (
 )
 SQL;
 
-    /** Today's built-in text, with "\n" line breaks. */
+    /**
+     * Today's built-in text, with "\n" line breaks and the heading levels it had when
+     * Migration 124 came in. Since Dec 7 an embed's own heading is an h1 and its
+     * sub-headings h2; 124 only changes words, so the copies it upgrades keep h2 and h3.
+     */
     private static function today(string $text): string
     {
-        return str_replace("\r\n", "\n", match ($text) {
+        return self::withHeadingLevelsBeforeH1(str_replace("\r\n", "\n", match ($text) {
             'collective_adoption_form' => SiteSettingsRepo::defaultCollectiveAdoptionFormTemplate(),
             'collective_update_form'   => SiteSettingsRepo::defaultCollectiveUpdateFormTemplate(),
             'kim_overview'             => SiteSettingsRepo::defaultCollectiveKimListOverviewTemplate(),
@@ -58,7 +62,15 @@ SQL;
             'listing_success'          => SuccessRenderer::defaultListingTemplate(),
             'collective_success'       => SuccessRenderer::defaultCollectiveTemplate(),
             'rules_body'               => RulesBodyRenderer::defaultBody(),
-        });
+        }));
+    }
+
+    /** Sub-headings back to h3, then the page heading back to h2. */
+    private static function withHeadingLevelsBeforeH1(string $text): string
+    {
+        $text = (string) preg_replace('#<h2( class="fl-[a-z-]+")>(.*?)</h2>#', '<h3$1>$2</h3>', $text);
+
+        return (string) preg_replace('#<h1( class="fl-heading[^"]*")>(.*?)</h1>#', '<h2$1>$2</h2>', $text);
     }
 
     /** @return array<string, array{0: string}> */

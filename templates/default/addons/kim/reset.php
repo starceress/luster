@@ -37,7 +37,7 @@ if (isset($form_html) && $form_html !== null) {
     <div class="fl-errors"><?= $errors ?></div>
   <?php endif; ?>
 
-  <h2 class="fl-heading">KIM - Reset Password</h2>
+  <h1 class="fl-heading">KIM - Reset Password</h1>
   <p class="fl-form-intro">Enter the email you signed up with and we'll send you a link to reset your Keep In Mind password.</p>
 
   <form class="fl-form fl-form-kim-reset" method="POST" action="<?= View::e($form_action) ?>">

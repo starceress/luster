@@ -28,7 +28,7 @@ if (isset($form_html)) {
   <div class="fl-errors"><?= $errors ?></div>
 <?php endif; ?>
 
-<h2 class="fl-heading">Reset Password</h2>
+<h1 class="fl-heading">Reset Password</h1>
 <p class="fl-form-intro">Forgot your password? Enter your email address and a link will be sent to reset your password.</p>
 
 <form class="fl-form fl-form-reset" method="POST" action="<?= View::e($form_action) ?>">

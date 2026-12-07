@@ -30,7 +30,7 @@ if (isset($form_html) && $form_html !== null) {
 <div class="fl-embed fl-embed--kim-reset"><div class="fl-kim">
   <?= $kim_nav ?? '' ?>
 
-  <h2 class="fl-heading">KIM - Reset Password</h2>
+  <h1 class="fl-heading">KIM - Reset Password</h1>
 
   <?php if (!$token_valid): ?>
     <div class="fl-errors">

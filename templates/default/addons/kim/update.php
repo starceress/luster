@@ -38,7 +38,7 @@ if (isset($form_html) && $form_html !== null) {
     <div class="fl-errors"><?= $errors ?></div>
   <?php endif; ?>
 
-  <h2 class="fl-heading">KIM - Update or Remove Information</h2>
+  <h1 class="fl-heading">KIM - Update or Remove Information</h1>
   <p class="fl-form-intro">Enter the email and password you signed up with to update your Keep In Mind info.</p>
 
   <form class="fl-form fl-form-kim-update" method="POST" action="<?= View::e($form_action) ?>">

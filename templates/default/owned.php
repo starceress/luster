@@ -26,7 +26,7 @@ $_ownedStatusNames = [
 ];
 ?>
 <div class="fl-embed fl-embed--owned">
-<h2 class="fl-heading"><?= View::e($_ownedStatusNames[$status ?? 'current'] ?? 'Owned Listings') ?></h2>
+<h1 class="fl-heading"><?= View::e($_ownedStatusNames[$status ?? 'current'] ?? 'Owned Listings') ?></h1>
 <?= $category_html ?? '' ?>
 
 <?php if ((int) ($current_category ?? 0) > 0 && !empty($categories)):
@@ -53,11 +53,11 @@ $_ownedStatusNames = [
     <noscript><button type="submit" class="fl-btn">Go</button></noscript>
   </form>
   <?php endif; ?>
-  <h3 class="fl-cat-heading"><?= View::e($_ownedCurrentCat['name']) ?> (<?= count($listings) ?>)</h3>
+  <h2 class="fl-cat-heading"><?= View::e($_ownedCurrentCat['name']) ?> (<?= count($listings) ?>)</h2>
 <?php endif; endif; ?>
 
 <?php if (isset($_ownedStatusNames[$view ?? ''])): ?>
-  <h3 class="fl-cat-heading"><?= View::e($_ownedStatusNames[$view]) ?> (<?= count($listings) ?>)</h3>
+  <h2 class="fl-cat-heading"><?= View::e($_ownedStatusNames[$view]) ?> (<?= count($listings) ?>)</h2>
 <?php endif; ?>
 
 <?php if (($browse_show_all ?? false) && !empty($categories)):
@@ -75,7 +75,7 @@ $_ownedStatusNames = [
     </select>
     <noscript><button type="submit" class="fl-btn">Go</button></noscript>
   </form>
-  <h3 class="fl-cat-heading">All Listings (<?= $_tcOwned ?>)</h3>
+  <h2 class="fl-cat-heading">All Listings (<?= $_tcOwned ?>)</h2>
 <?php endif; ?>
 
 <?php if ($show_listings ?? true): ?>

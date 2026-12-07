@@ -27,7 +27,7 @@ final class RulesBodyRenderer
     public static function defaultBody(): string
     {
         return <<<'RULES'
-<h2 class="fl-heading">Join Rules</h2>
+<h1 class="fl-heading">Join Rules</h1>
 
 <p>Only submit the join form once. If you need to change your membership details later, use the <a href="{update_url}">update form</a> instead. Memberships may be edited, declined, or removed if they are inappropriate or unsafe.</p>
 

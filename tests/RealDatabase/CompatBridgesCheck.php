@@ -1400,7 +1400,7 @@ final class CompatBridgesCheck
             $translator = new \Luster\Import\FanaticallyTemplateTranslator();
             $setups = [
                 "Luster's own templates" => [
-                    'heading'   => '<h3 class="fl-kim-heading">',
+                    'heading'   => '<h2 class="fl-kim-heading">',
                     'templates' => [],
                 ],
                 "Fanatically's imported templates" => [

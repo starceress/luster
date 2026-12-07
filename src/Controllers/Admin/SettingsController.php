@@ -1305,7 +1305,7 @@ final class SettingsController extends AdminController
 
         $step2Html = '<div class="fl-kim">'
             . self::previewKimNav('update')
-            . '<h2 class="fl-heading">KIM - Update or Remove Information</h2>'
+            . '<h1 class="fl-heading">KIM - Update or Remove Information</h1>'
             . '<p class="fl-form-intro">Signed in as <strong>' . $_e('fan@example.com') . '</strong>.'
             . ' <a href="#">Not you?</a></p>'
             . '<p class="fl-form-intro">Select entries to update and fill in the fields below, or check <strong>Remove?</strong> on any row to delete that entry. Click <strong>Save Changes</strong> when done.</p>'
@@ -1772,7 +1772,7 @@ final class SettingsController extends AdminController
             . $f2['new_password'] . $f2['new_password_confirm']
             . '</fieldset>';
         $step2Html = '<div class="fl-collective-update">'
-            . '<h2 class="fl-heading">Update or Remove Information</h2>'
+            . '<h1 class="fl-heading">Update or Remove Information</h1>'
             . '<p class="fl-form-intro">Signed in as <strong>' . $_e('fan@example.com') . '</strong>. <a href="#">Not you?</a></p>'
             . '<p class="fl-form-intro">Select the listings to apply changes to below, fill in any fields you want to change, and click "Update Memberships." Leave a field blank to keep your current value.</p>'
             . $listingsHtml

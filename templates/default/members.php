@@ -24,7 +24,7 @@ use Luster\Support\DateFormatter;
 
 <?php else: ?>
 
-<h2 class="fl-heading">Members</h2>
+<h1 class="fl-heading">Members</h1>
 
 <?php if ($show_search ?? true): ?>
   <div class="fl-member-controls">

@@ -28,7 +28,7 @@ if (isset($form_html)) {
   <div class="fl-errors"><?= $errors ?></div>
 <?php endif; ?>
 
-<h2 class="fl-heading">Reset Password</h2>
+<h1 class="fl-heading">Reset Password</h1>
 
 <?php if (!$token_valid): ?>
   <p class="fl-errors">

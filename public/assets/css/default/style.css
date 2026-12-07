@@ -271,7 +271,7 @@
 }
 
 /* Sub-headings inside an embed: categories, code sizes, wishlist groups, KIM listings, news
-   titles and the collective statistics' sections all look the same (the page's own h3 size,
+   titles and the collective statistics' sections all look the same (the page's own h2 size,
    in bold). */
 .fl-cat-heading,
 .fl-code-group-label,
@@ -1153,7 +1153,7 @@
 }
 
 .fl-kim-subject {
-  --fl: ; /* Per-fanlisting subject view wrapper */
+  --fl: ; /* Per-listing subject view wrapper */
 }
 
 .fl-kim-subject-heading {
