@@ -16,13 +16,15 @@ use Luster\Core\Application;
 use Luster\Repositories\ListingRepo;
 use Luster\Repositories\ListingSettingsRepo;
 use Luster\Support\ListingFormUrlResolver;
+use Luster\Support\ListingTypeWords;
 
 final class RulesTokens
 {
     /**
      * The token values for a listing, unescaped (RulesBodyRenderer escapes them). A
      * listing that can't be read leaves its own tokens blank rather than breaking the
-     * page the rules are on.
+     * page the rules are on. {listing_type} is the word fans read ("fanlisting",
+     * "clique"..., "listing" for Other), the same word emails use (ListingTypeWords).
      *
      * @return array{subject: string, listing_title: string, listing_type: string, listing_url: string, join_url: string, update_url: string}
      */
@@ -50,7 +52,7 @@ final class RulesTokens
         return [
             'subject'       => $listing?->subject ?? '',
             'listing_title' => $listing?->title ?? '',
-            'listing_type'  => $settingsRepo->getListingType($listingId),
+            'listing_type'  => $listing !== null ? ListingTypeWords::publicWord($settingsRepo->getPublicListingType($listing)) : '',
             'listing_url'   => $listingUrl,
             'join_url'      => $formUrl('form_url_join'),
             'update_url'    => $formUrl('form_url_update'),

@@ -261,6 +261,94 @@ final class PageDataEmbedTest extends TestCase
         self::assertStringContainsString('aVariableThatIsNotSet', (string) $r['log']);
     }
 
+    public function testTheMetaDescriptionSaysTheListingsOwnType(): void
+    {
+        // The harness saves 'fanlisting', the word an older Luster saved; it counts as 'listing'.
+        $types = [
+            'owned' => [
+                'fanlisting' => 'A fanlisting for The Moon FL',
+                'listing'    => 'A fanlisting for The Moon FL',
+                'clique'     => 'A clique for The Moon FL',
+                'collective' => 'A collective for The Moon FL',
+                'shrine'     => 'A shrine for The Moon FL',
+                'webring'    => 'A webring for The Moon FL',
+                'other'      => 'A listing for The Moon FL',
+            ],
+            'enth' => [
+                'clique' => 'A clique for The Moon FL',
+                'other'  => 'A listing for The Moon FL',
+            ],
+        ];
+        foreach ($types as $layout => $cases) {
+            foreach ($cases as $type => $expected) {
+                $vars = $this->page($layout, [
+                    ['do' => 'sql', 'sql' => "UPDATE lstr_fanlisting_settings SET listing_type = '{$type}' WHERE fanlisting_id = 1"],
+                    self::pageData(1),
+                ])['embeds'][0]['vars'];
+
+                self::assertSame($expected, $vars['luster_meta_description'], "{$layout}: {$type}");
+            }
+        }
+    }
+
+    public function testWithNoTypeSavedTheRegistrysTypeIsUsed(): void
+    {
+        $nothingSaved = [
+            'NULL'   => 'UPDATE lstr_fanlisting_settings SET listing_type = NULL WHERE fanlisting_id = 1',
+            'blank'  => "UPDATE lstr_fanlisting_settings SET listing_type = '' WHERE fanlisting_id = 1",
+            'no row' => 'DELETE FROM lstr_fanlisting_settings WHERE fanlisting_id = 1',
+        ];
+        foreach ($nothingSaved as $case => $sql) {
+            $vars = $this->page('owned', [
+                ['do' => 'sql', 'sql' => 'ALTER TABLE owned ADD COLUMN listingtype TEXT NULL'],
+                ['do' => 'sql', 'sql' => "UPDATE owned SET listingtype = 'Clique' WHERE listingid = 1"],
+                ['do' => 'sql', 'sql' => $sql],
+                self::pageData(1),
+            ])['embeds'][0]['vars'];
+
+            self::assertSame('A clique for The Moon FL', $vars['luster_meta_description'], $case);
+        }
+    }
+
+    public function testASavedTypeBeatsTheRegistrysAndTheSubjectIsEscaped(): void
+    {
+        $vars = $this->page('owned', [
+            ['do' => 'sql', 'sql' => 'ALTER TABLE owned ADD COLUMN listingtype TEXT NULL'],
+            ['do' => 'sql', 'sql' => "UPDATE owned SET listingtype = 'clique', subject = 'Moon & <Sun>' WHERE listingid = 1"],
+            ['do' => 'sql', 'sql' => "UPDATE lstr_fanlisting_settings SET listing_type = 'listing' WHERE fanlisting_id = 1"],
+            self::pageData(1),
+        ])['embeds'][0]['vars'];
+
+        self::assertSame('A fanlisting for Moon &amp; &lt;Sun&gt;', $vars['luster_meta_description']);
+    }
+
+    public function testAnOwnersDescriptionIsTheMetaDescriptionWhateverTheType(): void
+    {
+        $vars = $this->page('owned', [
+            ['do' => 'sql', 'sql' => "UPDATE lstr_fanlisting_settings SET listing_type = 'clique', description = 'All about the moon' WHERE fanlisting_id = 1"],
+            self::pageData(1),
+        ])['embeds'][0]['vars'];
+
+        self::assertSame('All about the moon', $vars['luster_meta_description']);
+    }
+
+    public function testAFailedTypeReadFallsBackToTheRegistryAndBlanksNothing(): void
+    {
+        $r = $this->page('owned', [
+            ['do' => 'sql', 'sql' => 'ALTER TABLE owned ADD COLUMN listingtype TEXT NULL'],
+            ['do' => 'sql', 'sql' => "UPDATE owned SET listingtype = 'shrine' WHERE listingid = 1"],
+            ['do' => 'sql', 'sql' => "UPDATE lstr_fanlisting_settings SET listing_type = 'clique' WHERE fanlisting_id = 1"],
+            ['do' => 'fail_on', 'regex' => '/SELECT listing_type FROM lstr_fanlisting_settings/'],
+            self::pageData(1, ['display_errors' => true]),
+        ]);
+        $drawn = $r['embeds'][0];
+
+        self::assertSame('', $drawn['printed']);
+        self::assertSame('A shrine for The Moon FL', $drawn['vars']['luster_meta_description'], "The registry's type");
+        self::assertSame('Moon FL', $drawn['vars']['luster_listing_title'], 'The rest still loads');
+        self::assertSame('current', $drawn['vars']['luster_listing_status']);
+    }
+
     public function testAFailedReadBlanksTheListingButKeepsTheSite(): void
     {
         $reads = [

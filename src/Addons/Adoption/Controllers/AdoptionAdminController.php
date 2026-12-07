@@ -28,6 +28,7 @@ use Luster\Repositories\ListingRepo;
 use Luster\Repositories\ListingSettingsRepo;
 use Luster\Repositories\SavedEmailRepo;
 use Luster\Repositories\SiteSettingsRepo;
+use Luster\Support\ListingTypeWords;
 
 /**
  * Admin management of adoption applications.
@@ -536,6 +537,7 @@ final class AdoptionAdminController
         return $this->layout('admin/addons/adoptions/email.php', 'Email Applicant', [
             'application'  => $application,
             'listing'      => $listing,
+            'listing_type' => ListingTypeWords::publicWord($listing !== null ? (new \Luster\Repositories\ListingSettingsRepo($db))->getPublicListingType($listing) : 'listing'),
             'from_name'    => $this->resolveFromName($config),
             'from_email'   => $this->resolveFromEmail($config),
             'owner_name'   => (string) $config->get('owner_name',  ''),
@@ -582,7 +584,7 @@ final class AdoptionAdminController
         }
 
         $listing     = (new ListingRepo($db, $config))->getById((int) $application['fanlisting_id']);
-        $listingType = $listing !== null ? (new \Luster\Repositories\ListingSettingsRepo($db))->getListingType($listing->id) : 'listing';
+        $listingType = $listing !== null ? (new \Luster\Repositories\ListingSettingsRepo($db))->getPublicListingType($listing) : 'listing';
         $subject = $this->applyAdoptionTokens($subject, $application, $listing, $config, $listingType);
         $body    = $this->applyAdoptionTokens($body,    $application, $listing, $config, $listingType);
 
@@ -700,10 +702,16 @@ final class AdoptionAdminController
         $session->remove('lstr_flash_old');
         $session->remove('lstr_flash_error');
 
+        $settingsRepo = new ListingSettingsRepo($db);
+
         return $this->layout('admin/addons/adoptions/email-selected.php', 'Email Applicants', [
             'applications'   => $applications,
             'applicant_names'=> $applicantNames,
             'listing_map'    => $listingMap,
+            'listing_types'  => array_map(
+                static fn($fl): string => ListingTypeWords::publicWord($settingsRepo->getPublicListingType($fl)),
+                $listingMap,
+            ),
             'recipient_count'=> count($applications),
             'from_name'      => $this->resolveFromName($config),
             'from_email'     => $this->resolveFromEmail($config),
@@ -790,7 +798,7 @@ final class AdoptionAdminController
             $seen[$email] = true;
 
             $listing = $listingRepo->getById((int) $app['fanlisting_id']);
-            $_lt     = $listing !== null ? $settingsRepo->getListingType($listing->id) : 'listing';
+            $_lt     = $listing !== null ? $settingsRepo->getPublicListingType($listing) : 'listing';
             $sub     = $this->applyAdoptionTokens($subject, $app, $listing, $config, $_lt);
             $msg     = $this->applyAdoptionTokens($body,    $app, $listing, $config, $_lt);
 
@@ -934,7 +942,7 @@ final class AdoptionAdminController
                 applicantMessage : (string) ($application['message'] ?? ''),
                 listingSubject   : $listing?->subject ?? '',
                 listingType      : $listing !== null
-                    ? (new ListingSettingsRepo($db))->getListingType($listingId)
+                    ? (new ListingSettingsRepo($db))->getPublicListingType($listing)
                     : 'listing',
             );
 
@@ -1037,7 +1045,7 @@ final class AdoptionAdminController
                 (string) ($app['status']  ?? ''),
                 $listing?->title   ?? '',
                 $listing?->subject ?? '',
-                $listingType,
+                ListingTypeWords::publicWord($listingType),
                 $listing?->url     ?? '',
                 (string) $config->get('site_name',   ''),
                 (string) $config->get('owner_name',  ''),

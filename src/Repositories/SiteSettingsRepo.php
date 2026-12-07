@@ -549,7 +549,7 @@ HTML;
     public static function defaultCollectiveAdoptionFormTemplate(): string
     {
         return '<h2 class="fl-heading">Adoption Application</h2>' . "\n"
-            . '<p class="fl-form-intro">Want to adopt a fanlisting? Fill out the form below.</p>' . "\n"
+            . '<p class="fl-form-intro">Want to adopt a listing? Fill out the form below.</p>' . "\n"
             . '<div class="fl-form-fields">' . "\n"
             . '{field_name}' . "\n"
             . '{field_email}' . "\n"
@@ -572,7 +572,7 @@ HTML;
     {
         return KimFormLinks::NAV . "\n"
             . '<h2 class="fl-heading">KIM List</h2>' . "\n"
-            . '{if_no_listings}<p class="fl-empty">No fanlistings with sign-ups yet.</p>{/if_no_listings}' . "\n"
+            . '{if_no_listings}<p class="fl-empty">No listings with sign-ups yet.</p>{/if_no_listings}' . "\n"
             . "\n"
             . '{if_has_listings}' . "\n"
             . '<ul class="fl-kim-list">' . "\n"
@@ -600,7 +600,7 @@ HTML;
             . '</ul>' . "\n"
             . '{/if_has_kim_members}' . "\n"
             . "\n"
-            . '{if_kim_join_url}<p class="fl-kim-meta">Interested in adopting this fanlisting? <a href="{kim_join_url}">Sign up to be on this list</a></p>{/if_kim_join_url}';
+            . '{if_kim_join_url}<p class="fl-kim-meta">Interested in adopting this listing? <a href="{kim_join_url}">Sign up to be on this list</a></p>{/if_kim_join_url}';
     }
 
     /**
@@ -704,7 +704,7 @@ HTML;
     public static function defaultCollectiveUpdateFormTemplate(): string
     {
         return '<h2 class="fl-heading">Update or Remove Information</h2>' . "\n"
-            . '<p class="fl-form-intro">Joined more than one {site_name} fanlisting? Enter the '
+            . '<p class="fl-form-intro">Joined more than one {site_name} listing? Enter the '
             . 'email address you joined with below to receive a secure link for updating your '
             . 'information across every matching membership.</p>' . "\n"
             . '<div class="fl-form-fields">' . "\n"

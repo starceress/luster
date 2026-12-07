@@ -190,7 +190,7 @@ final class ResetController
                     formUrlJoin:    (string) ($embedSettings['form_url_join']   ?: $globalDefaults['form_url_join']),
                     formUrlUpdate:  (string) ($embedSettings['form_url_update'] ?: $globalDefaults['form_url_update']),
                     formUrlReset:   (string) ($embedSettings['form_url_reset']  ?: $globalDefaults['form_url_reset']),
-                    listingType:    $settingsRepo->getListingType($listingId),
+                    listingType:    $settingsRepo->getPublicListingType($listing),
                 );
                 [$subject, $body] = $emailRepo->resolveForListing($listingId, EmailTemplateRepo::TYPE_RESET, $tokens);
                 if ($subject !== '') {

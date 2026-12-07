@@ -90,6 +90,7 @@ try {
                     $_lusterPageDataRead['image'],
                     $_lusterPageDataRead['lifecycle'],
                     (string) ($luster_date_format ?? ''),
+                    $_lusterPageDataRead['type'],
                 );
                 $luster_listing_title            = $_lusterListingValues['luster_listing_title'];
                 $luster_page_title               = $_lusterListingValues['luster_page_title'];

@@ -17,6 +17,7 @@ declare(strict_types=1);
 namespace Luster\Repositories;
 
 use Luster\Core\Database;
+use Luster\Support\ListingTypeWords;
 
 /**
  * Data access for the lstr_email_templates table.
@@ -955,7 +956,7 @@ final class EmailTemplateRepo
             '{listing_title}'    => $listingName,
             '{listing_subject}'  => $listingSubject,
             '{listing_subject_or_title}' => self::subjectOrTitle($listingSubject, $listingName),
-            '{listing_type}'     => $listingType,
+            '{listing_type}'     => ListingTypeWords::publicWord($listingType),
             '{listing_url}'      => $listingUrl,
             '{listing_email}'    => $listingEmail !== '' ? $listingEmail : $ownerEmail,
             '{site_name}'        => $siteName,
@@ -1017,7 +1018,7 @@ final class EmailTemplateRepo
         return [
             '{listing_title}'    => $listingName,
             '{listing_subject}'  => $listingSubject,
-            '{listing_type}'     => $listingType,
+            '{listing_type}'     => ListingTypeWords::publicWord($listingType),
             '{listing_url}'      => $listingUrl,
             '{site_name}'        => $siteName,
             '{site_url}'         => $siteUrl !== '' ? $siteUrl : self::$globalSiteUrl,
@@ -1057,7 +1058,7 @@ final class EmailTemplateRepo
         return [
             '{listing_title}'      => $listingName,
             '{listing_subject}'    => $listingSubject,
-            '{listing_type}'       => $listingType,
+            '{listing_type}'       => ListingTypeWords::publicWord($listingType),
             '{listing_url}'        => $listingUrl,
             '{site_name}'          => $siteName,
             '{site_url}'           => $siteUrl !== '' ? $siteUrl : self::$globalSiteUrl,
@@ -1096,7 +1097,7 @@ final class EmailTemplateRepo
             '{listing_title}'    => $listingName,
             '{listing_subject}'  => $listingSubject,
             '{listing_subject_or_title}' => self::subjectOrTitle($listingSubject, $listingName),
-            '{listing_type}'     => $listingType,
+            '{listing_type}'     => ListingTypeWords::publicWord($listingType),
             '{listing_url}'      => $listingUrl,
             '{site_name}'        => $siteName,
             '{site_url}'         => $siteUrl !== '' ? $siteUrl : self::$globalSiteUrl,

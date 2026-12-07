@@ -29,6 +29,7 @@ use Luster\Repositories\ListingLifecycleRepo;
 use Luster\Repositories\ListingSettingsRepo;
 use Luster\Repositories\SiteSettingsRepo;
 use Luster\Support\ApprovalEmails;
+use Luster\Support\ListingTypeWords;
 
 /**
  * Admin KIM management controller.
@@ -607,6 +608,7 @@ final class KimAdminController extends AdminController
 
         return $this->adminLayout('admin/addons/kim/bulk-email.php', 'Bulk Email', 'kim', [
             'listing'         => $listing,
+            'listing_type'    => ListingTypeWords::publicWord((new ListingSettingsRepo($db))->getPublicListingType($listing)),
             'id_email_map'    => $idEmailMap,
             'all_recipients'  => $allRecipients,
             'recipient_count' => count($recipients),
@@ -684,7 +686,7 @@ final class KimAdminController extends AdminController
                    '{listing_title}', '{listing_subject}', '{listing_type}', '{listing_url}',
                    '{site_name}', '{owner_name}', '{owner_email}'];
 
-        $listingType = (new \Luster\Repositories\ListingSettingsRepo($this->app->getDatabase()))->getListingType($listing->id);
+        $listingType = ListingTypeWords::publicWord((new \Luster\Repositories\ListingSettingsRepo($this->app->getDatabase()))->getPublicListingType($listing));
         $mailer = new Mailer($this->app->getConfig());
         $sent   = 0;
         $failed = 0;
@@ -763,6 +765,7 @@ final class KimAdminController extends AdminController
         return $this->adminLayout('admin/addons/kim/email-member.php', 'Email Keep In Mind Member', 'kim', [
             'member'       => $member,
             'listing'      => $listing,
+            'listing_type' => ListingTypeWords::publicWord($listing !== null ? (new \Luster\Repositories\ListingSettingsRepo($db))->getPublicListingType($listing) : 'listing'),
             'from_email'   => $fromEmail,
             'from_name'    => $fromName,
             'owner_name'   => (string) $config->get('owner_name',  ''),
@@ -821,7 +824,7 @@ final class KimAdminController extends AdminController
             return Response::redirect($redirectBack);
         }
 
-        $listingType = $listing ? (new \Luster\Repositories\ListingSettingsRepo($this->app->getDatabase()))->getListingType($listing->id) : 'listing';
+        $listingType = ListingTypeWords::publicWord($listing ? (new \Luster\Repositories\ListingSettingsRepo($this->app->getDatabase()))->getPublicListingType($listing) : 'listing');
         $search  = ['{name}', '{email}', '{url}', '{added_at}',
                     '{listing_title}', '{listing_subject}', '{listing_type}', '{listing_url}',
                     '{site_name}', '{owner_name}', '{owner_email}'];
@@ -1169,9 +1172,15 @@ final class KimAdminController extends AdminController
         $session->remove('lstr_flash_success');
         $session->remove('lstr_email_old');
 
+        $settingsRepo = new ListingSettingsRepo($db);
+
         return $this->adminLayout('admin/addons/kim/email-selected.php', 'Email Selected KIM Members', 'kim', [
             'id_email_map'   => $idEmailMap,
             'listing_map'    => $listingMap,
+            'listing_types'  => array_map(
+                static fn($fl): string => ListingTypeWords::publicWord($settingsRepo->getPublicListingType($fl)),
+                $listingMap,
+            ),
             'recipient_count'=> count($idEmailMap),
             'member_names'   => $memberNames,
             'from_name'      => $fromName,
@@ -1265,7 +1274,7 @@ final class KimAdminController extends AdminController
 
         foreach ($recipients as $r) {
             $fl = $listingMap[$r['fanlisting_id']] ?? null;
-            $_lt = $fl !== null ? $settingsRepo->getListingType($fl->id) : 'listing';
+            $_lt = ListingTypeWords::publicWord($fl !== null ? $settingsRepo->getPublicListingType($fl) : 'listing');
             $replace = [
                 $r['name'], $r['email'], $r['url'], $r['added_at'],
                 $fl?->title ?? '', $fl?->subject ?? '', $_lt, $fl?->url ?? '',

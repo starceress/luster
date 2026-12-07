@@ -168,6 +168,7 @@ $_lusterListingValues = PageData::listingValues(
     $_lusterImage,
     $_lusterLifecycle['lifecycle_status'] ?? null,
     $_lusterDateFmt,
+    $_lusterSettingsRepo->getPublicListingType($_lusterListing),
 );
 $luster_listing_title            = $_lusterListingValues['luster_listing_title'];
 $luster_page_title               = $_lusterListingValues['luster_page_title'];

@@ -193,7 +193,7 @@ final class AdoptPublicController
                 applicantUrl     : $url,
                 applicantMessage : $message,
                 listingSubject   : $listing->subject,
-                listingType      : (new ListingSettingsRepo($this->app->getDatabase()))->getListingType($listingId),
+                listingType      : (new ListingSettingsRepo($this->app->getDatabase()))->getPublicListingType($listing),
             );
             $notice->send(
                 $listingId,
@@ -374,7 +374,7 @@ final class AdoptPublicController
                 applicantMessage : $message,
                 listingSubject   : $listing?->subject ?? '',
                 listingType      : $listing !== null
-                    ? (new ListingSettingsRepo($this->app->getDatabase()))->getListingType($listingId)
+                    ? (new ListingSettingsRepo($this->app->getDatabase()))->getPublicListingType($listing)
                     : 'listing',
             );
             $notice->send(

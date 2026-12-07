@@ -320,6 +320,7 @@ $config = require $configPath;
 require_once __DIR__ . '/../../src/Support/CategorySeedCatalog.php';
 require_once __DIR__ . '/../../src/Support/JoinedCategories.php';
 require_once __DIR__ . '/../../src/Addons/Kim/KimFormLinks.php';
+require_once __DIR__ . '/../../src/Support/ListingWordingUpgrade.php';
 
 $dsn = sprintf(
     'mysql:host=%s;port=%d;dbname=%s;charset=%s',
@@ -4171,6 +4172,42 @@ try {
         $pdo->rollBack();
     }
     $errors[] = 'Migration 123 &mdash; ' . htmlspecialchars($e->getMessage(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+}
+
+// --- Migration 124: saved copies of the old built-in texts say "listing" instead of "fanlisting".
+// Luster's built-in texts changed their wording in Dec 2026. A box saved without changes
+// (Collective Templates, Join Rules, a copied or imported Success Message) holds a
+// word-for-word copy of the old text, so it gets the same new words here, once. Only exact
+// copies change (ListingWordingUpgrade lists every old version), and only their words:
+// line endings, updated_at and Rules versions stay, so fans who agreed to the rules don't
+// have to agree again. Runs after 123, and also matches the KIM lists as 123 left them.
+try {
+    if (!(int) $pdo->query('SELECT COUNT(*) FROM `lstr_migrations` WHERE migration_number = 124')->fetchColumn()) {
+        $lwTableCheck = $pdo->prepare(
+            'SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :t'
+        );
+        $lwHasTable = static function (string $table) use ($lwTableCheck): bool {
+            $lwTableCheck->execute(['t' => $table]);
+            $exists = (int) $lwTableCheck->fetchColumn() > 0;
+            $lwTableCheck->closeCursor();
+
+            return $exists;
+        };
+
+        $pdo->beginTransaction();
+        $lwChanged = \Luster\Support\ListingWordingUpgrade::run($pdo, $lwHasTable);
+        $pdo->exec('INSERT IGNORE INTO `lstr_migrations` (migration_number) VALUES (124)');
+        $pdo->commit();
+
+        if ($lwChanged > 0) {
+            $done[] = "Migration 124: saved copies of Luster's old wording say \"listing\" now ({$lwChanged} updated; your own edits weren't touched)";
+        }
+    }
+} catch (PDOException $e) {
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+    $errors[] = 'Migration 124 &mdash; ' . htmlspecialchars($e->getMessage(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
 
 // Build results HTML

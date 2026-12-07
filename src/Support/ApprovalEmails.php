@@ -300,7 +300,7 @@ final class ApprovalEmails
                 formUrlJoin:    (string) $embed['form_url_join'],
                 formUrlUpdate:  (string) $embed['form_url_update'],
                 formUrlReset:   (string) $embed['form_url_reset'],
-                listingType:    $settings->getListingType($listing->id),
+                listingType:    $settings->getPublicListingType($listing),
             );
 
             return $this->send($member->email, $member->name, EmailTemplateRepo::TYPE_APPROVE, $template, $link, $tokens);
@@ -334,7 +334,7 @@ final class ApprovalEmails
                 kimUrl:         $entry->url,
                 resetUrl:       $link,
                 listingSubject: $listing?->subject ?? '',
-                listingType:    $listing !== null ? (new ListingSettingsRepo($db))->getListingType($entry->fanlistingId) : 'listing',
+                listingType:    $listing !== null ? (new ListingSettingsRepo($db))->getPublicListingType($listing) : 'listing',
                 kimUpdateUrl:   KimPageLink::address(
                     (new SiteSettingsRepo($db))->get('kim_url_update') ?: 'kim-update.php',
                     ((string) $config->get('site_url', '')) ?: (string) $config->get('app_url', ''),

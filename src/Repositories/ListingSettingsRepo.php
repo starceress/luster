@@ -18,6 +18,8 @@ declare(strict_types=1);
 namespace Luster\Repositories;
 
 use Luster\Core\Database;
+use Luster\Models\Listing;
+use Luster\Support\ListingTypeWords;
 
 /**
  * Data access for the lstr_fanlisting_settings table.
@@ -439,7 +441,7 @@ final class ListingSettingsRepo
     public static function defaultAdoptFormTemplate(): string
     {
         return '<h2 class="fl-heading">Adoption Application</h2>' . "\n"
-             . '<p class="fl-form-intro">Want to adopt this fanlisting? Fill out the form below.</p>' . "\n"
+             . '<p class="fl-form-intro">Want to adopt this listing? Fill out the form below.</p>' . "\n"
              . '<div class="fl-form-fields">' . "\n"
              . '{field_name}' . "\n"
              . '{field_email}' . "\n"
@@ -1520,6 +1522,39 @@ final class ListingSettingsRepo
         }
 
         return (string) $row['listing_type'];
+    }
+
+    /**
+     * The listing type Edit Listing saved, or null when nothing is saved (no
+     * settings row, NULL or blank). Unlike getListingType(), "nothing saved"
+     * doesn't look the same as a saved Fanlisting.
+     */
+    public function findSavedListingType(int $listingId): ?string
+    {
+        $stmt = $this->db->prepare(
+            'SELECT listing_type FROM lstr_fanlisting_settings WHERE fanlisting_id = :id'
+        );
+        $stmt->execute(['id' => $listingId]);
+        $value = $stmt->fetchColumn();
+
+        return is_string($value) && trim($value) !== '' ? $value : null;
+    }
+
+    /**
+     * The type key fans' words come from (ListingTypeWords::resolve()): Edit
+     * Listing's saved type, otherwise the registry's listingtype, otherwise
+     * 'listing'. A failed read counts as nothing saved, so an email or a page
+     * title still gets a word.
+     */
+    public function getPublicListingType(Listing $listing): string
+    {
+        try {
+            $saved = $this->findSavedListingType($listing->id);
+        } catch (\PDOException) {
+            $saved = null;
+        }
+
+        return ListingTypeWords::resolve($saved, $listing->listingtype);
     }
 
     /**

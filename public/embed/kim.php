@@ -156,7 +156,7 @@ if ($_lusterSubjectId > 0) {
     $_lusterListing     = $_lusterListingRepo->getById($_lusterSubjectId);
 
     if ($_lusterListing === null) {
-        $_lusterHtml = '<p class="fl-errors">Luster embed error: that fanlisting does not exist.</p>';
+        $_lusterHtml = '<p class="fl-errors">Luster embed error: that listing does not exist.</p>';
         if ($luster_return ?? false) {
             return $_lusterHtml;
         }

@@ -313,7 +313,7 @@ final class KimSignInFlowTest extends TestCase
         self::assertNull($r['error']);
         self::assertSame('a@x.test', $r['kim']['mine']['email']);
         self::assertSame('Renamed', $r['kim']['mine']['name']);
-        self::assertContains('That email address is already registered for one or more of the selected fanlistings. Email not changed.', self::flashes($r));
+        self::assertContains('That email address is already registered for one or more of the selected listings. Email not changed.', self::flashes($r));
     }
 
     // ------------------------------------------------------------------

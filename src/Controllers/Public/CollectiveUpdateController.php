@@ -240,7 +240,7 @@ final class CollectiveUpdateController
         }
 
         if ($selectedIds === []) {
-            $session->set('lstr_flash_error:' . $marker, 'Please select at least one fanlisting to update.');
+            $session->set('lstr_flash_error:' . $marker, 'Please select at least one listing to update.');
             return Response::redirect($tokenUrl);
         }
 
@@ -642,7 +642,7 @@ final class CollectiveUpdateController
                     formUrlJoin:    (string) $_es['form_url_join'],
                     formUrlUpdate:  (string) $_es['form_url_update'],
                     formUrlReset:   (string) $_es['form_url_reset'],
-                    listingType:    (new ListingSettingsRepo($db))->getListingType($listingId),
+                    listingType:    (new ListingSettingsRepo($db))->getPublicListingType($listing),
                 );
                 [$subject, $body] = $emailRepo->resolveForListing($listingId, EmailTemplateRepo::TYPE_REMOVE, $tokens);
                 if ($subject !== '') {

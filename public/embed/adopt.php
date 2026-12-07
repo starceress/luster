@@ -164,7 +164,7 @@ if ($_lusterAdoptable === []) {
     $_lusterListingSelectHtml = '<select class="fl-select" id="' . htmlspecialchars($_lusterListingSelectId, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '" name="listing_id" required>' . $_lusterListingOptions . '</select>';
 
     $_lusterDescriptors = [
-        ['type' => 'select',   'name' => 'listing_id',     'id' => $_lusterListingSelectId, 'label' => 'Fanlisting Interested In', 'required' => true, 'raw_input' => $_lusterListingSelectHtml],
+        ['type' => 'select',   'name' => 'listing_id',     'id' => $_lusterListingSelectId, 'label' => 'Listing Interested In', 'required' => true, 'raw_input' => $_lusterListingSelectHtml],
         ['type' => 'text',     'name' => 'name',           'id' => 'adopt-name',    'label' => 'Name',    'required' => true,  'value' => (string) ($_lusterOld['name']    ?? ''), 'attrs' => ['maxlength' => '100', 'autocomplete' => 'name']],
         ['type' => 'email',    'name' => 'email',          'id' => 'adopt-email',   'label' => 'Email',   'required' => true,  'value' => (string) ($_lusterOld['email']   ?? ''), 'attrs' => ['maxlength' => '255', 'autocomplete' => 'email']],
         ['type' => 'url',      'name' => 'url',            'id' => 'adopt-url',     'label' => 'Website URL (optional)', 'required' => false, 'value' => (string) ($_lusterOld['url']  ?? ''), 'attrs' => ['maxlength' => '500', 'placeholder' => 'https://', 'autocomplete' => 'url']],
@@ -204,7 +204,7 @@ $_lusterHtml = $_lusterApp->getView()->renderFragment('adopt.php', [
     'listing'      => null,
     'listing_title' => $_lusterSiteName,
     'listing_url'  => $_lusterSiteUrl,
-    'page_title'   => 'Adopt a Fanlisting',
+    'page_title'   => 'Adopt a Listing',
     'base_url'     => $_lusterApp->getBaseUrl(),
     'theme_path'   => $_lusterApp->getBaseUrl() . '/assets/css/default/',
     'form_action'  => $_lusterFormAction,

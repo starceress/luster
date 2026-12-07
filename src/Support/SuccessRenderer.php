@@ -87,12 +87,12 @@ final class SuccessRenderer
         'kim-reset-sent'       => '<div class="fl-success"><p>If that email address is registered, you will receive a password reset link shortly. The link expires in 1 hour.</p></div>',
         'kim-reset-done'       => '<div class="fl-success"><p>Your KIM List password has been updated successfully.</p></div>',
         'kim-removed'          => '<div class="fl-success"><p>Your KIM List entries have been removed.</p></div>',
-        'adopt-submitted'      => '<div class="fl-success"><p>Thank you for your interest in adopting this fanlisting. Your application has been received.</p></div>',
+        'adopt-submitted'      => '<div class="fl-success"><p>Thank you for your interest in adopting this listing. Your application has been received.</p></div>',
         'contact-sent'         => '<div class="fl-success"><p>Your message has been sent. Thank you for getting in touch, {sender_name}!</p></div>',
         'affiliate-apply-sent' => '<div class="fl-success"><p>Your application has been received. Thank you!</p></div>',
         // The collective update form's, exactly as its controller wrote them before. The
         // lists ({changes_html}) bring their own <div class="fl-success"> boxes.
-        'collective-update-sent'    => '<p class="fl-success">If your email is registered for one or more fanlistings here, you\'ll receive a verification link shortly.</p>',
+        'collective-update-sent'    => '<p class="fl-success">If your email is registered for one or more listings here, you\'ll receive a verification link shortly.</p>',
         'collective-updated'        => '{if_no_changes}<p class="fl-success">No changes were needed — your membership details were already up to date.</p>{/if_no_changes}{changes_html}',
         'collective-update-removed' => '<p class="fl-success">Done! {changes_html}.</p>',
     ];

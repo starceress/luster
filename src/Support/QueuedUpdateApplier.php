@@ -845,7 +845,7 @@ final class QueuedUpdateApplier
                 formUrlJoin:    (string) $embed['form_url_join'],
                 formUrlUpdate:  (string) $embed['form_url_update'],
                 formUrlReset:   (string) $embed['form_url_reset'],
-                listingType:    $settings->getListingType($listingId),
+                listingType:    $settings->getPublicListingType($listing),
             );
             [$subject, $body] = (new EmailTemplateRepo($this->db))->resolveForListing($listingId, EmailTemplateRepo::TYPE_UPDATE, $tokens);
             if ($subject !== '') {

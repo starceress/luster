@@ -13,6 +13,7 @@
  *   $applications    array[]               Selected application rows
  *   $applicant_names array<string,string>  email => name
  *   $listing_map     array<int,Listing>    fanlisting_id => Listing
+ *   $listing_types   array<int,string>     fanlisting_id => type word for the preview ("fanlisting", "clique"...)
  *   $recipient_count int
  *   $from_name       string
  *   $from_email      string
@@ -262,6 +263,7 @@ $oldBody    = htmlspecialchars($old['body'] ?? '', ENT_QUOTES, 'UTF-8');
      data-listing-name="<?= View::e($listing_map[reset($applications)['fanlisting_id'] ?? 0]?->title ?? '') ?>"
      data-listing-subject=""
      data-listing-url=""
+     data-listing-type="<?= View::e($listing_types[reset($applications)['fanlisting_id'] ?? 0] ?? 'fanlisting') ?>"
      data-app-message="<?= htmlspecialchars((string) (reset($applications)['message'] ?? ''), ENT_QUOTES, 'UTF-8') ?>"
      data-site-name="<?= View::e($site_name) ?>"
      data-owner-name="<?= View::e($owner_name) ?>"

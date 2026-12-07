@@ -163,7 +163,7 @@ $listingId  = (int) ($listing->id ?? 0);
 <div class="modal-backdrop is-hidden" id="preview-modal"
      data-listing-name="<?= View::e($listing->title ?? '') ?>"
      data-listing-subject="<?= View::e($listing->subject ?? '') ?>"
-     data-listing-type="<?= View::e($listing_type ?? 'listing') ?>"
+     data-listing-type="<?= View::e($listing_type ?? 'fanlisting') ?>"
      data-listing-url="<?= View::e($listing->url ?? '') ?>"
      data-fan-name="<?= View::e($member_name ?? '') ?>"
      data-fan-email="<?= View::e($member_email ?? '') ?>"

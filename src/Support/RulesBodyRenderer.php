@@ -36,7 +36,7 @@ final class RulesBodyRenderer
   <li>Please use a real name or nickname. Offensive, impersonating, or spam-like names may be declined.</li>
   <li>A valid email address is required so your membership can be approved or updated.</li>
   <li>If you include a website URL, please make sure it is your own site or one you help maintain.</li>
-  <li>Do not direct-link images. Please save fanlisting codes and upload them to your own server.</li>
+  <li>Do not direct-link images. Please save the codes and upload them to your own server.</li>
 </ol>
 
 <p class="fl-rules-gate-checkbox">{if_gate_checkbox}{gate_checkbox}{/if_gate_checkbox}By joining, you agree to follow the rules.</p>

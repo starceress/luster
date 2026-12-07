@@ -110,7 +110,7 @@ $allTokenDesc = [
     '{listing_title}'    => "The listing's display name",
     '{listing_subject}' => "What the listing is about",
     '{listing_subject_or_title}' => "What the listing is about, or its display name when it has no subject",
-    '{listing_type}'    => "Type of listing (listing, clique, etc.)",
+    '{listing_type}'    => "Type of listing (fanlisting, clique, etc.; listing for Other)",
     '{listing_url}'     => "The listing's website link",
     '{listing_email}'   => "The listing's own Email, or your Contact Email if the listing has none",
     '{changes}'         => "What the fan changed, one thing per line. Passwords only ever say \"changed\"",
@@ -786,7 +786,7 @@ $oldBodyE    = htmlspecialchars($old_body ?? '', ENT_QUOTES, 'UTF-8');
                             data-label="<?= View::e($lst->subject) ?>"
                             data-subject="<?= View::e($lst->subject) ?>"
                             data-name="<?= View::e(\Luster\Controllers\Admin\EmailsController::listingName($lst)) ?>"
-                            data-type="<?= View::e($listing_types[$lst->id] ?? 'listing') ?>"
+                            data-type="<?= View::e($listing_types[$lst->id] ?? 'fanlisting') ?>"
                             data-url="<?= View::e($lst->url) ?>"
                             <?= ($old_listing_id ?? 0) === (int) $lst->id ? ' selected' : '' ?>>
                       <?= View::e($lst->subject) ?>

@@ -1366,8 +1366,9 @@ final class CompatBridge
      * Fanatically's head file (show-fanatically-head.php:38-55). It hands the page
      * Fanatically's $fan_* values for its own <head> code, not escaped, as
      * Fanatically did, then prints the tags its default head.php printed
-     * (templates/display/head.php:16-22), escaped, unless the page sets
-     * $luster_head_tags = false. Like Fanatically's getById(), any status counts.
+     * (templates/display/head.php:16-22), escaped, with the listing's own type word
+     * where Fanatically said "fanlisting" ("the Totoro clique"; ListingTypeWords), unless
+     * the page sets $luster_head_tags = false. Like Fanatically's getById(), any status counts.
      * $fan_image_url is the picture's address the way Luster's embeds use it
      * (?luster_img=), and $fan_listing has the keys of Fanatically's listings table
      * that Luster has a value for, with Luster's listing ID as its id.
@@ -1419,11 +1420,12 @@ final class CompatBridge
         }
 
         $title = $listing->title !== '' ? $listing->title : $listing->subject;
-        $html  = '<title>' . View::e($title) . ' // the ' . View::e($listing->subject) . " fanlisting</title>\n"
+        $type  = ListingTypeWords::publicWord($settings->getPublicListingType($listing));
+        $html  = '<title>' . View::e($title) . ' // the ' . View::e($listing->subject) . ' ' . View::e($type) . "</title>\n"
             . "<meta charset=\"utf-8\">\n"
             . "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
             . ($description !== '' ? '<meta name="description" content="' . View::e($description) . "\">\n" : '')
-            . '<meta name="keywords" content="' . View::e($listing->subject) . " fanlisting\">\n";
+            . '<meta name="keywords" content="' . View::e($listing->subject) . ' ' . View::e($type) . "\">\n";
 
         return ['html' => $html, 'exports' => $values];
     }

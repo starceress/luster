@@ -13,6 +13,7 @@
  * Variables:
  *   $id_email_map    array<int, array{id:int, fanlisting_id:int, name:string, email:string, url:string, added_at:string}>
  *   $listing_map     array<int, Listing>   fanlisting_id => Listing
+ *   $listing_types   array<int, string>    fanlisting_id => type word for the preview ("fanlisting", "clique"...)
  *   $recipient_count int
  *   $member_names    array<string, string>   email => name
  *   $from_name       string
@@ -268,6 +269,7 @@ $returnSafe = View::e($return_url);
      data-listing-name="<?= View::e($previewListing?->subject ?? '') ?>"
      data-listing-subject="<?= View::e($previewListing?->subject ?? '') ?>"
      data-listing-url="<?= View::e($previewListing?->url ?? '') ?>"
+     data-listing-type="<?= View::e($previewListing !== null ? ($listing_types[$previewListing->id] ?? 'fanlisting') : 'fanlisting') ?>"
      data-site-name="<?= View::e($site_name) ?>"
      data-owner-name="<?= View::e($owner_name) ?>"
      data-owner-email="<?= View::e($owner_email) ?>"

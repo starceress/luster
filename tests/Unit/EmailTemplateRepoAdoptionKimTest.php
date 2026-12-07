@@ -168,6 +168,9 @@ final class EmailTemplateRepoAdoptionKimTest extends TestCase
         EmailTemplateRepo::setGlobalSiteUrl('');
         $tokens = EmailTemplateRepo::buildKimTokens();
 
+        // With no type, a listing is a fanlisting, as every other builder says.
+        self::assertSame('fanlisting', $tokens['{listing_type}']);
+        unset($tokens['{listing_type}']);
         foreach ($tokens as $key => $value) {
             self::assertSame('', $value, "Token {$key} should default to empty string");
         }

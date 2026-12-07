@@ -81,13 +81,13 @@ use Luster\Support\DateFormatter;
       Permanently delete my membership(s) instead of updating them.
     </label>
     <p class="fl-field-hint">
-      This immediately and permanently removes your membership from every fanlisting you select above.
+      This immediately and permanently removes your membership from every listing you select above.
       Any changes below are ignored, and this cannot be undone.
     </p>
   </div>
 
   <fieldset class="fl-fieldset fl-collective-update-changes">
-    <legend class="fl-label">Changes to apply to selected fanlistings</legend>
+    <legend class="fl-label">Changes to apply to selected listings</legend>
     <div class="fl-field">
       <label class="fl-label" for="fl-cu-name">New Name</label>
       <input class="fl-input" type="text" id="fl-cu-name" name="name" value="<?= View::e((string) ($old['name'] ?? '')) ?>" maxlength="100" placeholder="<?= View::e($firstMember->name) ?>">
@@ -95,7 +95,7 @@ use Luster\Support\DateFormatter;
     <div class="fl-field">
       <label class="fl-label" for="fl-cu-email">New Email</label>
       <input class="fl-input" type="email" id="fl-cu-email" name="new_email" value="<?= View::e((string) ($old['new_email'] ?? '')) ?>" maxlength="255" autocomplete="email" placeholder="<?= $token_email ?>">
-      <small class="fl-field-hint">Changes the email on every fanlisting you select above.</small>
+      <small class="fl-field-hint">Changes the email on every listing you select above.</small>
     </div>
     <div class="fl-field">
       <label class="fl-label" for="fl-cu-url">New Website URL</label>

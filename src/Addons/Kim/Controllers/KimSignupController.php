@@ -155,7 +155,7 @@ final class KimSignupController
 
         if ($validationFailed) {
             $rateLimit->hit($ip, 'kim_signup', 5, 3600);
-            $session->set('lstr_flash_error:kim_signup', implode(' ', $v->allErrors()) ?: 'Please select a valid fanlisting.');
+            $session->set('lstr_flash_error:kim_signup', implode(' ', $v->allErrors()) ?: 'Please select a valid listing.');
             $session->set('lstr_flash_old:kim_signup', $oldFields);
             return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $fallbackUrl);
         }
@@ -182,7 +182,7 @@ final class KimSignupController
 
         // Duplicate check
         if ($kimRepo->findByEmailAndFanlisting($email, $fanlistingId) !== null) {
-            $session->set('lstr_flash_error:kim_signup', 'That email is already signed up for this fanlisting.');
+            $session->set('lstr_flash_error:kim_signup', 'That email is already signed up for this listing.');
             $session->set('lstr_flash_old:kim_signup', $oldFields);
             return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $fallbackUrl);
         }
@@ -254,7 +254,7 @@ final class KimSignupController
                 resetUrl:       $setupUrl,
                 listingSubject: $selectedListing->subject ?? '',
                 listingType:    $selectedListing !== null
-                    ? (new ListingSettingsRepo($this->app->getDatabase()))->getListingType((int) $selectedListing->id)
+                    ? (new ListingSettingsRepo($this->app->getDatabase()))->getPublicListingType($selectedListing)
                     : 'listing',
                 kimPassword:    $rawPassword,
                 kimUpdateUrl:   \Luster\Addons\Kim\KimPageLink::address(
@@ -288,7 +288,7 @@ final class KimSignupController
                 kimUrl         : $url,
                 listingSubject : $selectedListing?->subject ?? '',
                 listingType    : $selectedListing !== null
-                    ? (new ListingSettingsRepo($this->app->getDatabase()))->getListingType((int) $selectedListing->id)
+                    ? (new ListingSettingsRepo($this->app->getDatabase()))->getPublicListingType($selectedListing)
                     : 'listing',
                 kimUpdateUrl   : \Luster\Addons\Kim\KimPageLink::address(
                     (new SiteSettingsRepo($this->app->getDatabase()))->get('kim_url_update') ?: 'kim-update.php',

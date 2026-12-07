@@ -114,7 +114,7 @@ final class JoinController
 
         // Archived listings (Closed/Adopted Out) no longer accept new joins.
         if ((new \Luster\Repositories\ListingLifecycleRepo($this->app->getDatabase()))->getByListingId($listingId) !== null) {
-            $session->set('lstr_flash_error:' . $marker, 'This fanlisting is no longer accepting new members.');
+            $session->set('lstr_flash_error:' . $marker, 'This listing is no longer accepting new members.');
             return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $formUrl);
         }
 
@@ -321,7 +321,7 @@ final class JoinController
                     formUrlJoin:    (string) ($embedSettings['form_url_join']   ?: $globalDefaults['form_url_join']),
                     formUrlUpdate:  (string) ($embedSettings['form_url_update'] ?: $globalDefaults['form_url_update']),
                     formUrlReset:   (string) ($embedSettings['form_url_reset']  ?: $globalDefaults['form_url_reset']),
-                    listingType:    $settingsRepo->getListingType($listingId),
+                    listingType:    $settingsRepo->getPublicListingType($listing),
                 );
                 [$subject, $body] = $emailRepo->resolveForListing($listingId, EmailTemplateRepo::TYPE_JOIN, $tokens);
                 if ($subject !== '') {
@@ -352,7 +352,7 @@ final class JoinController
                 formUrlJoin:    (string) ($embedSettings['form_url_join']   ?: $globalDefaults['form_url_join']),
                 formUrlUpdate:  (string) ($embedSettings['form_url_update'] ?: $globalDefaults['form_url_update']),
                 formUrlReset:   (string) ($embedSettings['form_url_reset']  ?: $globalDefaults['form_url_reset']),
-                listingType:    $settingsRepo->getListingType($listingId),
+                listingType:    $settingsRepo->getPublicListingType($listing),
             );
             $notice->send($listingId, EmailTemplateRepo::TYPE_NOTIFY_JOIN, $notifyTokens, $notice->addressFor($listing), $listing->title, $noticeName);
         } catch (\Throwable $e) {

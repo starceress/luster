@@ -23,6 +23,7 @@ use Luster\Repositories\MemberRepo;
 use Luster\Repositories\SavedEmailRepo;
 use Luster\Support\EmailPasswordReminder;
 use Luster\Support\EmailTemplateChanges;
+use Luster\Support\ListingTypeWords;
 
 /**
  * Renders the unified Emails admin page (GET /admin/emails).
@@ -230,7 +231,7 @@ final class EmailsController extends AdminController
             $hasTable = $memberRepo->hasTable($lst->dbprefix);
             $count    = $hasTable ? $memberRepo->countApproved($lst->dbprefix) : 0;
             $listingCounts[$lst->id] = $count;
-            $listingTypes[$lst->id]  = $settingsRepo->getListingType($lst->id);
+            $listingTypes[$lst->id]  = ListingTypeWords::publicWord($settingsRepo->getPublicListingType($lst));
             if ($hasTable) {
                 foreach ($memberRepo->getApproved($lst->dbprefix) as $m) {
                     $allEmails[strtolower($m->email)] = true;
@@ -281,7 +282,7 @@ final class EmailsController extends AdminController
             'all_listings'        => $allListings,
             'scope'               => $scope,
             'listing'             => $listing,
-            'listing_type'        => $listing !== null ? $settingsRepo->getListingType($listing->id) : 'listing',
+            'listing_type'        => ListingTypeWords::publicWord($listing !== null ? $settingsRepo->getPublicListingType($listing) : 'listing'),
             'cards'               => $cards,
             'open_type'           => (string) $request->query('type', ''),
             'password_items'      => $passwordReminder->items(),

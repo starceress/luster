@@ -36,7 +36,7 @@ final class CollectiveUpdateSuccessTest extends TestCase
         . '{if_collective_updated}<p>Thanks!</p>{changes_html}{/if_collective_updated}'
         . '{if_collective_update_removed}<p>Sorry to see you go.</p>{changes_html}{/if_collective_update_removed}';
 
-    private const SENT = '<p class="fl-success">If your email is registered for one or more fanlistings here, you\'ll receive a verification link shortly.</p>';
+    private const SENT = '<p class="fl-success">If your email is registered for one or more listings here, you\'ll receive a verification link shortly.</p>';
 
     private static function section(string $intro, array $items, string $outro = ''): string
     {

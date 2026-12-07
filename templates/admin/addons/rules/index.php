@@ -14,6 +14,7 @@
 declare(strict_types=1);
 
 use Luster\Core\View;
+use Luster\Support\ListingTypeWords;
 
 /**
  * @var array<int,array{listing_id:int,listing_title:string,listing_subject:string,listing_type:string,rules_id:int|null,rules_enabled:bool|null,rules_version:int|null,rules_updated_at:string|null,fans_get:string,asks_agreement:bool}> $rows
@@ -37,14 +38,7 @@ use Luster\Core\View;
 
 $b = rtrim(View::e($base_url), '/');
 
-$_typeLabels = [
-    'listing'    => 'Fanlisting',
-    'clique'     => 'Clique',
-    'collective' => 'Collective',
-    'shrine'     => 'Shrine',
-    'webring'    => 'Webring',
-    'other'      => 'Other',
-];
+$_typeLabels = ListingTypeWords::ADMIN_LABELS;
 
 $filtersActive = $search !== '' || $type !== '';
 

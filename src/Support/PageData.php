@@ -33,11 +33,13 @@ use Luster\Repositories\ListingSettingsRepo;
 final class PageData
 {
     /**
-     * The listing, its description, picture and lifecycle status, or null when
-     * there's no listing with that ID. Any status counts: upcoming, inactive,
-     * closed and adopted-out listings are found too.
+     * The listing, its description, picture, lifecycle status and type key, or
+     * null when there's no listing with that ID. Any status counts: upcoming,
+     * inactive, closed and adopted-out listings are found too. The type is the one
+     * read that doesn't throw: a failed read gives the registry's type, then
+     * 'listing' (ListingSettingsRepo::getPublicListingType()).
      *
-     * @return array{listing: Listing, description: string, image: string, lifecycle: ?string}|null
+     * @return array{listing: Listing, description: string, image: string, lifecycle: ?string, type: string}|null
      */
     public static function readListing(Application $app, int $listingId): ?array
     {
@@ -55,6 +57,7 @@ final class PageData
             'description' => $settings->getDescriptionStrict($listingId),
             'image'       => (string) $settings->getImage($listingId),
             'lifecycle'   => $lifecycle['lifecycle_status'] ?? null,
+            'type'        => $settings->getPublicListingType($listing),
         ];
     }
 
@@ -69,9 +72,12 @@ final class PageData
      * @param string      $image       The saved picture's file name, or ''.
      * @param string|null $lifecycle   'closed' or 'adopted_out' when the listing is archived.
      * @param string      $dateFormat  The page's $luster_date_format, or '' for the default.
+     * @param string      $type        The listing's type key (ListingTypeWords): with no
+     *                                 description, the meta description says "A fanlisting
+     *                                 for ...", "A clique for ..." and so on.
      * @return array<string, string>
      */
-    public static function listingValues(Listing $listing, string $description, string $image, ?string $lifecycle, string $dateFormat): array
+    public static function listingValues(Listing $listing, string $description, string $image, ?string $lifecycle, string $dateFormat, string $type): array
     {
         $title       = self::e($listing->title);
         $description = self::e($description);
@@ -90,7 +96,7 @@ final class PageData
             'luster_listing_url'              => self::e($listing->url),
             'luster_listing_description'      => $description,
             'luster_description'              => $description,
-            'luster_meta_description'         => $description !== '' ? $description : self::e('A fanlisting for ' . $listing->subject),
+            'luster_meta_description'         => $description !== '' ? $description : self::e('A ' . ListingTypeWords::publicWord($type) . ' for ' . $listing->subject),
             'luster_stat_opened'              => self::e($opened),
             // The picture's address the way the embeds use it, as {listing_image_url} is.
             'luster_listing_image_url'        => $image !== '' ? self::e('?luster_img=listings/' . $image) : '',

@@ -12,6 +12,7 @@
  * Variables:
  *   $application   array   Application row from lstr_adoption_applications
  *   $listing       ?Listing
+ *   $listing_type  string  the listing's type word for the preview ("fanlisting", "clique"...)
  *   $from_name     string
  *   $from_email    string
  *   $owner_name    string
@@ -185,6 +186,7 @@ $oldBody    = htmlspecialchars($old['body'] ?? '', ENT_QUOTES, 'UTF-8');
      data-listing-name="<?= View::e($listing->title ?? '') ?>"
      data-listing-subject="<?= $flSubject ?>"
      data-listing-url="<?= View::e($listing->url ?? '') ?>"
+     data-listing-type="<?= View::e($listing_type ?? 'fanlisting') ?>"
      data-fan-name="<?= View::e($application['name']) ?>"
      data-fan-email="<?= View::e($application['email']) ?>"
      data-fan-url="<?= View::e($application['url'] ?? '') ?>"

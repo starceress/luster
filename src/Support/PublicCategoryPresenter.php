@@ -171,7 +171,7 @@ final class PublicCategoryPresenter
         }
         if ($showPast && $pastCount > 0) {
             $entries[] = [
-                'label'  => 'Past Fanlistings',
+                'label'  => 'Past Listings',
                 'value'  => '__past__',
                 'count'  => $pastCount,
                 'active' => $view === 'past',

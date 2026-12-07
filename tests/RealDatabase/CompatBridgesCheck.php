@@ -1021,7 +1021,7 @@ final class CompatBridgesCheck
             $page = $site->browser->post('/old-fanatically/accept-closed.php', ['_luster_embed_form' => 'join:' . $fish]);
             $report->check(
                 'Fanatically: the Closed listing turns a new member away, back on the same old page',
-                str_contains($page->url, '/old-fanatically/accept-closed.php') && $page->contains('This fanlisting is no longer accepting new members.')
+                str_contains($page->url, '/old-fanatically/accept-closed.php') && $page->contains('This listing is no longer accepting new members.')
                     && (int) $site->value("SELECT COUNT(*) FROM `{$fishTable}`") === 1,
                 $page->excerpt(900),
             );

@@ -419,7 +419,7 @@ final class CodesSubmitController
                 formUrlJoin:    (string) $forms['form_url_join'],
                 formUrlUpdate:  (string) $forms['form_url_update'],
                 formUrlReset:   (string) $forms['form_url_reset'],
-                listingType:    $settingsRepo->getListingType($listing->id),
+                listingType:    $settingsRepo->getPublicListingType($listing),
             );
             $notice->send($listing->id, EmailTemplateRepo::TYPE_NOTIFY_CODE, $tokens, $notice->addressFor($listing), $listing->title, $what);
         } catch (\Throwable $e) {

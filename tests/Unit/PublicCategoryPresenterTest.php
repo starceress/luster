@@ -328,7 +328,7 @@ final class PublicCategoryPresenterTest extends TestCase
             pastCount: 4, showPast: true,
         );
 
-        self::assertStringContainsString('Past Fanlistings', $result['html']);
+        self::assertStringContainsString('Past Listings', $result['html']);
         self::assertStringContainsString('__past__', $result['html']);
         self::assertStringContainsString('(4)', $result['html']);
     }
@@ -345,13 +345,13 @@ final class PublicCategoryPresenterTest extends TestCase
             pastCount: 4, showPast: false,
         );
 
-        self::assertStringNotContainsString('Past Fanlistings', $result['html']);
+        self::assertStringNotContainsString('Past Listings', $result['html']);
     }
 
     public function testClosedAndAdoptedOutDefaultToHiddenWhenArgsOmitted(): void
     {
         // showClosed/showAdoptedOut intentionally omitted here — must default
-        // to false (Past Fanlistings alone covers the combined view by
+        // to false (Past Listings alone covers the combined view by
         // default; Closed/Adopted Out are opt-in extras via the Embed Wizard
         // or $luster_show_closed/$luster_show_adopted_out).
         $result = PublicCategoryPresenter::renderOwned(
@@ -366,7 +366,7 @@ final class PublicCategoryPresenterTest extends TestCase
 
         self::assertStringNotContainsString('__closed__', $result['html']);
         self::assertStringNotContainsString('__adopted_out__', $result['html']);
-        self::assertStringContainsString('Past Fanlistings', $result['html']);
+        self::assertStringContainsString('Past Listings', $result['html']);
         self::assertStringContainsString('__past__', $result['html']);
     }
 

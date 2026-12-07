@@ -30,6 +30,7 @@ declare(strict_types=1);
  on MariaDB instead, because this is only ever one connection.
 */
 
+use Luster\Addons\Adoption\Controllers\AdoptionAdminController;
 use Luster\Addons\Adoption\Controllers\AdoptPublicController;
 use Luster\Addons\Kim\Controllers\KimAdminController;
 use Luster\Addons\Kim\Controllers\KimResetController;
@@ -1248,6 +1249,26 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
                         'email_enabled_' . $step['type'] => '1',
                     ]), []);
                     $pdo->upsertKey = null;
+                    break;
+
+                case 'composer_page':
+                    // An email composer as the admin opens it, read back as its HTML. "page"
+                    // names it; "id" is its address's id, a KIM entry by name or a number.
+                    $composers = [
+                        'member_email'          => [MemberController::class, 'emailMemberForm'],
+                        'member_email_selected' => [MemberController::class, 'emailSelectedForm'],
+                        'kim_email_member'      => [KimAdminController::class, 'emailMemberForm'],
+                        'adoption_email'        => [AdoptionAdminController::class, 'emailForm'],
+                    ];
+                    [$composerClass, $composerMethod] = $composers[(string) $step['page']];
+                    $opened  = new Request((array) ($step['query'] ?? []), [], ['REQUEST_METHOD' => 'GET', 'REMOTE_ADDR' => '127.0.0.1', 'HTTP_HOST' => 'luster.test'], [], []);
+                    $reads[] = (new $composerClass($app))->{$composerMethod}($opened, ['id' => (string) ($ids[$step['id']] ?? $step['id'])])->getBody();
+                    break;
+                case 'kim_email_member':
+                    (new KimAdminController($app))->emailMember($post(['subject_suffix' => (string) $step['subject'], 'body' => (string) $step['body']]), ['id' => (string) $ids[$step['entry']]]);
+                    break;
+                case 'adoption_email':
+                    (new AdoptionAdminController($app))->emailSend($post(['_csrf' => $app->getCSRF()->token(), 'subject' => (string) $step['subject'], 'body' => (string) $step['body']]), ['id' => (string) $step['id']]);
                     break;
 
                 case 'kim_admin_edit':

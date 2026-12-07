@@ -93,7 +93,7 @@ final class ContactController
 
         // Archived listings (Closed/Adopted Out) no longer accept contact messages.
         if ((new \Luster\Repositories\ListingLifecycleRepo($this->app->getDatabase()))->getByListingId($listingId) !== null) {
-            $session->set('lstr_flash_error:' . $marker, 'This fanlisting is no longer accepting messages.');
+            $session->set('lstr_flash_error:' . $marker, 'This listing is no longer accepting messages.');
             return Response::redirect($embedReturnTo !== '' ? $embedReturnTo : $fallbackUrl);
         }
 

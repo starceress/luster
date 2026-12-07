@@ -12,6 +12,7 @@
  * Variables:
  *   $member        KimMember
  *   $listing       Listing|null
+ *   $listing_type  string  the listing's type word for the preview ("fanlisting", "clique"...)
  *   $from_name     string
  *   $from_email    string
  *   $owner_name    string
@@ -193,6 +194,7 @@ $backUrl    = $listing !== null
      data-listing-name="<?= $flSubject ?>"
      data-listing-subject="<?= $flSubject ?>"
      data-listing-url="<?= View::e($listing->url ?? '') ?>"
+     data-listing-type="<?= View::e($listing_type ?? 'fanlisting') ?>"
      data-fan-name="<?= View::e($member->name) ?>"
      data-fan-email="<?= View::e($member->email) ?>"
      data-fan-url="<?= View::e($member->url) ?>"

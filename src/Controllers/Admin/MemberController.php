@@ -41,6 +41,7 @@ use Luster\Support\MemberRemoval;
 use Luster\Support\MemberStorageUnavailable;
 use Luster\Support\MemberWidths;
 use Luster\Support\QueuedUpdateApplier;
+use Luster\Support\ListingTypeWords;
 
 /**
  * Unified member management controller.
@@ -1818,7 +1819,7 @@ final class MemberController extends AdminController
                 formUrlJoin:    (string) ($embed['form_url_join']   ?: $globals['form_url_join']),
                 formUrlUpdate:  (string) ($embed['form_url_update'] ?: $globals['form_url_update']),
                 formUrlReset:   (string) ($embed['form_url_reset']  ?: $globals['form_url_reset']),
-                listingType:    $settings->getListingType($listing->id),
+                listingType:    $settings->getPublicListingType($listing),
             );
             [$subject, $body] = (new EmailTemplateRepo($db))->resolveForListing($listing->id, EmailTemplateRepo::TYPE_JOIN, $tokens);
             if ($subject === '') {
@@ -1956,7 +1957,7 @@ final class MemberController extends AdminController
 
         return $this->adminLayout('admin/members/email.php', 'Email Member', 'members', [
             'listing'        => $listing,
-            'listing_type'   => (new ListingSettingsRepo($db))->getListingType($id),
+            'listing_type'   => ListingTypeWords::publicWord((new ListingSettingsRepo($db))->getPublicListingType($listing)),
             'member_email'   => $email,
             'member_name'    => $member ? $member->name    : '',
             'member_url'     => $member ? $member->url     : '',
@@ -2030,7 +2031,7 @@ final class MemberController extends AdminController
             $listing ? $listing->title   : '',
             $listing ? $listing->subject : '',
             $listing ? $listing->subjectOrTitle() : '',
-            $listing ? (new ListingSettingsRepo($db))->getListingType($id) : 'listing',
+            ListingTypeWords::publicWord($listing ? (new ListingSettingsRepo($db))->getPublicListingType($listing) : 'listing'),
             $listing ? $listing->url     : '',
             $listing ? $listing->email   : '',
             $_formTokens['{join_url}'],
@@ -2120,6 +2121,7 @@ final class MemberController extends AdminController
 
         return $this->adminLayout('admin/members/email-selected.php', 'Email Selected Members', 'members', [
             'listing'         => $listing,
+            'listing_type'    => ListingTypeWords::publicWord((new ListingSettingsRepo($db))->getPublicListingType($listing)),
             'selected_emails' => $selectedEmails,
             'member_names'    => $memberNames,
             'saved_emails'    => $savedEmails,
@@ -2206,7 +2208,7 @@ final class MemberController extends AdminController
                         '{form_url_join}', '{form_url_update}',
                         '{site_name}', '{owner_name}', '{owner_email}'];
             $replace = [$name,        $email,        $url,        $country,
-                        $listing->title, $listing->subject, $listing->subjectOrTitle(), (new ListingSettingsRepo($db))->getListingType($id), $listing->url, $listing->email,
+                        $listing->title, $listing->subject, $listing->subjectOrTitle(), ListingTypeWords::publicWord((new ListingSettingsRepo($db))->getPublicListingType($listing)), $listing->url, $listing->email,
                         $_formTokens['{join_url}'], $_formTokens['{update_url}'], $_formTokens['{form_url_reset}'],
                         $_formTokens['{join_url}'], $_formTokens['{update_url}'],
                         $siteName,    $ownerName,    $ownerEmail];

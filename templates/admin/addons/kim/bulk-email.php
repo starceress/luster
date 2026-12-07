@@ -11,6 +11,7 @@
 /**
  * Variables:
  *   $listing          Listing
+ *   $listing_type     string     the listing's type word for the preview ("fanlisting", "clique"...)
  *   $id_email_map     array<int, array{id: int, name: string, email: string, url: string, added_at: string}>
  *                     ID-keyed map; populated only when $selected_only = true
  *   $all_recipients   array<int, array{name: string, email: string, url: string, added_at: string}>
@@ -279,6 +280,7 @@ $oldBody    = htmlspecialchars($old['body'] ?? '', ENT_QUOTES, 'UTF-8');
      data-listing-name="<?= $flSubject ?>"
      data-listing-subject="<?= $flSubject ?>"
      data-listing-url="<?= View::e($listing->url ?? '') ?>"
+     data-listing-type="<?= View::e($listing_type ?? 'fanlisting') ?>"
      data-site-name="<?= View::e($site_name) ?>"
      data-owner-name="<?= View::e($owner_name) ?>"
      data-owner-email="<?= View::e($owner_email) ?>"

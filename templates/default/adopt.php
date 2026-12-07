@@ -36,7 +36,7 @@ if (isset($form_html)) {
 <?php endif; ?>
 
 <h2 class="fl-heading">Adoption Application</h2>
-<p class="fl-form-intro">Want to adopt a fanlisting? Fill out the form below.</p>
+<p class="fl-form-intro">Want to adopt a listing? Fill out the form below.</p>
 
 <form class="fl-form fl-form-adopt" method="POST" action="<?= View::e($form_action) ?>">
   <input type="hidden" name="_csrf" value="<?= View::e($csrf_token) ?>">

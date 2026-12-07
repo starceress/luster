@@ -25,6 +25,7 @@ use Luster\Repositories\ListingRepo;
 use Luster\Repositories\ListingSettingsRepo;
 use Luster\Repositories\MemberRepo;
 use Luster\Repositories\SavedEmailRepo;
+use Luster\Support\ListingTypeWords;
 
 /**
  * Handles bulk announcement emails and the saved email template library.
@@ -343,7 +344,7 @@ final class BulkEmailController extends AdminController
                 formUrlJoin: (string) $es['form_url_join'], formUrlUpdate: (string) $es['form_url_update'], formUrlReset: (string) $es['form_url_reset'],
             );
 
-            $listingType = $settingsRepo->getListingType($listingId);
+            $listingType = $settingsRepo->getPublicListingType($listing);
             $recipients = [];
             foreach ($memberRepo->getApproved($listing->dbprefix) as $member) {
                 $recipients[$member->email] = [
@@ -376,7 +377,7 @@ final class BulkEmailController extends AdminController
                 listingName: '', listingUrl: $listing->url, siteName: '',
                 formUrlJoin: (string) $es['form_url_join'], formUrlUpdate: (string) $es['form_url_update'], formUrlReset: (string) $es['form_url_reset'],
             );
-            $listingType = $settingsRepo->getListingType((int) $listing->id);
+            $listingType = $settingsRepo->getPublicListingType($listing);
             foreach ($memberRepo->getApproved($listing->dbprefix) as $member) {
                 if (!isset($recipients[$member->email])) {
                     $recipients[$member->email] = [
@@ -405,7 +406,7 @@ final class BulkEmailController extends AdminController
      * (EmailTemplateRepo::applyTokens()), so a value that looks like a token, such as
      * a subject with {site_name} in it, is sent as it's written.
      *
-     * @param array{name:string,email:string,url:string,country:string,listing_title:string,listing_subject:string,listing_url:string,listing_email:string,form_url_join:string,form_url_update:string,form_url_reset:string} $recipient
+     * @param array{name:string,email:string,url:string,country:string,listing_title:string,listing_subject:string,listing_type:string,listing_url:string,listing_email:string,form_url_join:string,form_url_update:string,form_url_reset:string} $recipient
      */
     private function applyTokens(
         string $text,
@@ -422,7 +423,7 @@ final class BulkEmailController extends AdminController
             '{listing_title}'            => $recipient['listing_title'],
             '{listing_subject}'          => $recipient['listing_subject'],
             '{listing_subject_or_title}' => EmailTemplateRepo::subjectOrTitle($recipient['listing_subject'], $recipient['listing_title']),
-            '{listing_type}'             => $recipient['listing_type'] ?? 'listing',
+            '{listing_type}'             => ListingTypeWords::publicWord($recipient['listing_type'] ?? 'listing'),
             '{listing_url}'              => $recipient['listing_url'],
             '{listing_email}'            => $recipient['listing_email'] ?? '',
             '{join_url}'                 => $recipient['form_url_join'] ?? '',

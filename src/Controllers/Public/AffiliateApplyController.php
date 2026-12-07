@@ -524,7 +524,7 @@ final class AffiliateApplyController
             affMessage:     $affMessage,
             listingSubject: $listing !== null ? (string) $listing->subject : '',
             listingType:    $listing !== null
-                ? (new ListingSettingsRepo($this->app->getDatabase()))->getListingType($listingId)
+                ? (new ListingSettingsRepo($this->app->getDatabase()))->getPublicListingType($listing)
                 : 'listing',
         );
 

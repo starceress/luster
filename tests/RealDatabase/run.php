@@ -41,6 +41,7 @@ use Luster\Tests\RealDatabase\ImportCheck;
 use Luster\Tests\RealDatabase\JoinFormGateCheck;
 use Luster\Tests\RealDatabase\JoinRulesUpgradeCheck;
 use Luster\Tests\RealDatabase\KimMenuUpgradeCheck;
+use Luster\Tests\RealDatabase\ListingWordingUpgradeCheck;
 use Luster\Tests\RealDatabase\LusterSite;
 use Luster\Tests\RealDatabase\OwnListingsCheck;
 use Luster\Tests\RealDatabase\PageDataCheck;
@@ -90,6 +91,7 @@ try {
     BackupCheck::run($report, $server, $newSite('backups'));
     JoinRulesUpgradeCheck::run($report, $newSite('rulesupgrade'));
     KimMenuUpgradeCheck::run($report, $newSite('kimmenu'));
+    ListingWordingUpgradeCheck::run($report, $newSite('wording'));
     $watcherSite = $newSite('watcher');
     WishlistWatcherCheck::run($report, $server, $main, $watcherSite);
     OwnListingsCheck::run($report, $main, $watcherSite);

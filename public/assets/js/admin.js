@@ -1435,7 +1435,7 @@ function lstrTodayIso() {
       listing_title:    md.listingName    || '',
       listing_subject: md.listingSubject || '',
       listing_subject_or_title: (md.listingSubject || '').trim() !== '' ? md.listingSubject : (md.listingName || ''),
-      listing_type:    md.listingType    || 'listing',
+      listing_type:    md.listingType    || 'fanlisting',
       listing_url:     md.listingUrl     || '',
       listing_title:   md.listingName    || '',
       site_name:       md.siteName       || '',
@@ -1845,7 +1845,7 @@ function lstrTodayIso() {
     '{listing_title}':   'The Dark Knight',
     '{listing_subject}': 'Batman',
     '{listing_subject_or_title}': 'Batman',
-    '{listing_type}':    'listing',
+    '{listing_type}':    'fanlisting',
     '{listing_url}':     'https://waynetech.net/the-dark-knight',
     '{site_name}':       'Wayne Enterprises',
     '{site_url}':        'https://waynetech.net',
@@ -2340,8 +2340,8 @@ function lstrTodayIso() {
         { id: 'status',             label: 'Listings shown',        type: 'select', opts: [['','Current only'],['upcoming','Upcoming only'],['pending','Pending only'],['past','Past listings'],['all','All statuses']], hint: '' },
         { id: 'exclude_pending',    label: 'Pending listings',        type: 'select', opts: [['','Hide when showing all'],['false','Show when showing all']], hint: 'Only matters when "Listings shown" is All statuses.' },
         { id: 'archived_categories', label: 'Closed / Adopted Out categories', type: 'select',
-          opts: [['','Hide (default — Past Fanlistings only)'],['closed','Show Closed'],['adopted_out','Show Adopted Out'],['both','Show both']],
-          hint: 'Adds separate "Closed"/"Adopted Out" entries to the category nav, alongside the combined Past Fanlistings entry.' },
+          opts: [['','Hide (default — Past Listings only)'],['closed','Show Closed'],['adopted_out','Show Adopted Out'],['both','Show both']],
+          hint: 'Adds separate "Closed"/"Adopted Out" entries to the category nav, alongside the combined Past Listings entry.' },
         { id: 'sort_by', label: 'Sort listings by', type: 'select', opts: [['title','Title'],['subject','Subject'],['opened','Date opened']], hint: '' },
         { id: 'order',   label: 'Order', type: 'select', opts: [['asc','A to Z, or oldest first'],['desc','Z to A, or newest first']], hint: 'Blank subjects and dates always go last.' },
         { id: 'date_format', label: 'Date format', type: 'select',
@@ -2727,12 +2727,12 @@ function lstrTodayIso() {
     switch (key) {
       case 'join':
         return '<h4>Join ' + name + '</h4>'
-          + '<p class="site-sub">Fill in your details to be added to the fanlisting.</p>'
+          + '<p class="site-sub">Fill in your details to be added to the listing.</p>'
           + '<label>Name</label><input class="fld" placeholder="Your name" />'
           + '<label>Email</label><input class="fld" placeholder="you@example.com" />'
           + '<label>Website <span style="color:#a39cbb;font-weight:400">(optional)</span></label><input class="fld" placeholder="https://" />'
           + '<label>Country</label><select class="fld fld--select"><option>Japan</option><option>United States</option></select>'
-          + '<button class="site-btn">Join the fanlisting</button>';
+          + '<button class="site-btn">Join Listing</button>';
 
       case 'members': {
         var showCtrl = vals.show_search !== 'false';
@@ -2810,9 +2810,9 @@ function lstrTodayIso() {
       }
 
       case 'adopt':
-        return '<h4>Apply to Adopt a Fanlisting</h4>'
-          + '<p class="site-sub">Interested in taking over a fanlisting? Choose one and fill in your details.</p>'
-          + '<label>Fanlisting</label><select class="fld fld--select"><option>— Choose a fanlisting —</option><option>Silver Crystal</option><option>Jedi Order</option></select>'
+        return '<h4>Apply to Adopt a Listing</h4>'
+          + '<p class="site-sub">Interested in taking over a listing? Choose one and fill in your details.</p>'
+          + '<label>Listing</label><select class="fld fld--select"><option>— Choose a listing —</option><option>Silver Crystal</option><option>Jedi Order</option></select>'
           + '<label>Name</label><input class="fld" placeholder="Your name" />'
           + '<label>Email</label><input class="fld" placeholder="you@example.com" />'
           + '<label>Website</label><input class="fld" placeholder="https://" />'
@@ -2861,7 +2861,7 @@ function lstrTodayIso() {
 
       case 'col-update':
         return '<h4>Update your details</h4>'
-          + '<p class="site-sub">Enter your email and we&apos;ll send a link to update your details across every fanlisting you belong to.</p>'
+          + '<p class="site-sub">Enter your email and we&apos;ll send a link to update your details across every listing you belong to.</p>'
           + '<label>Email</label><input class="fld" placeholder="you@example.com" />'
           + '<button class="site-btn">Send update link</button>';
 
@@ -2899,7 +2899,7 @@ function lstrTodayIso() {
         var catListO = '<ul style="margin:0 0 .25rem;padding-left:18px"><li><a class="site-link" href="#">Anime (5)</a></li><li><a class="site-link" href="#">Games (3)</a></li><li><a class="site-link" href="#">Movies (2)</a></li></ul>';
         var switcherO = '<select class="fld fld--select" style="margin-bottom:.35rem"><option>Anime</option><option>Games</option><option>Movies</option></select>';
         if (modeO === 'browse') {
-          return '<h4>Owned fanlistings</h4>'
+          return '<h4>Owned listings</h4>'
             + '<div class="site-note" style="margin-bottom:.25rem">Category list:</div>'
             + catListO
             + '<div class="site-note" style="margin:.4rem 0 .2rem">After selecting a category:</div>'
@@ -2907,9 +2907,9 @@ function lstrTodayIso() {
             + rowsO + ownedDfNote;
         }
         if (modeO === 'none') {
-          return '<h4>Owned fanlistings</h4>' + rowsO + ownedDfNote;
+          return '<h4>Owned listings</h4>' + rowsO + ownedDfNote;
         }
-        return '<h4>Owned fanlistings</h4>'
+        return '<h4>Owned listings</h4>'
           + catDropdownO
           + rowsO + ownedDfNote;
       }
@@ -2925,14 +2925,14 @@ function lstrTodayIso() {
         var catList2 = '<ul style="margin:0 0 .25rem;padding-left:18px"><li><a class="site-link" href="#">Anime (12)</a></li><li><a class="site-link" href="#">Games (8)</a></li><li><a class="site-link" href="#">Movies (5)</a></li></ul>';
         var switcher2 = '<select class="fld fld--select" style="margin-bottom:.35rem"><option>Anime</option><option>Games</option><option>Movies</option></select>';
         if (mode2 === 'browse') {
-          return '<h4>Joined fanlistings</h4>'
+          return '<h4>Joined listings</h4>'
             + '<div class="site-note" style="margin-bottom:.25rem">Category index:</div>'
             + catList2
             + '<div class="site-note" style="margin:.4rem 0 .2rem">After selecting a category:</div>'
             + switcher2
             + sampleRows2 + joinedDfNote;
         }
-        return '<h4>Joined fanlistings</h4>' + catDropdown2 + sampleRows2 + joinedDfNote;
+        return '<h4>Joined listings</h4>' + catDropdown2 + sampleRows2 + joinedDfNote;
       }
 
       case 'cstats': {
@@ -2981,7 +2981,7 @@ function lstrTodayIso() {
         var rjlDfNote = vals.date_format && rjlDfMap[vals.date_format] ? '<div class="site-note">Dates: ' + rjlDfMap[vals.date_format] + '</div>' : '';
         return '<h4>' + (key === 'random-joined' ? 'Featured joined listing' : 'Latest joined listing') + '</h4>'
           + '<div class="site-row"><a class="site-link" href="#">Sailor Moon</a><span class="site-flag">Anime</span></div>'
-          + '<div class="site-note">' + (key === 'random-joined' ? 'A different joined listing each page load.' : 'The fanlisting you most recently joined.') + '</div>'
+          + '<div class="site-note">' + (key === 'random-joined' ? 'A different joined listing each page load.' : 'The listing you most recently joined.') + '</div>'
           + rjlDfNote;
       }
 
@@ -2995,7 +2995,7 @@ function lstrTodayIso() {
       case 'kim-list': {
         var kimAll = vals.only_with_signups === 'false';
         return '<h4>KIM List</h4>'
-          + '<p class="site-sub">' + (kimAll ? 'All fanlistings, including those with no sign-ups.' : 'Fanlistings that have at least one approved sign-up.') + '</p>'
+          + '<p class="site-sub">' + (kimAll ? 'All listings, including those with no sign-ups.' : 'Listings that have at least one approved sign-up.') + '</p>'
           + '<div class="site-row"><span>Usagi</span><span class="site-flag">Wanted: Sailor Moon</span></div>'
           + '<div class="site-row"><span>Misty</span><span class="site-flag">Wanted: Pokémon</span></div>'
           + (kimAll ? '<div class="site-note" style="margin-top:.35rem">+ Listings with no sign-ups also shown.</div>' : '');
@@ -3321,7 +3321,7 @@ function lstrTodayIso() {
     var listName   = meCurrListingName();
 
     var selSubject = selOpt ? (selOpt.dataset.subject || '') : '';
-    var selType    = selOpt ? (selOpt.dataset.type    || 'listing') : 'listing';
+    var selType    = selOpt ? (selOpt.dataset.type    || 'fanlisting') : 'fanlisting';
     var selUrl     = selOpt ? (selOpt.dataset.url     || '') : '';
 
     var tokens = {
@@ -5331,7 +5331,7 @@ function adminWireFilterPanel(btnId, panelId, htmlClass) {
       .replace(/\{listing_title\}/g,    sampleListingName  || sampleSite)
       .replace(/\{listing_subject\}/g,  sampleListingSubject)
       .replace(/\{listing_subject_or_title\}/g, sampleListingSubject.trim() !== '' ? sampleListingSubject : (sampleListingName || sampleSite))
-      .replace(/\{listing_type\}/g,     'listing')
+      .replace(/\{listing_type\}/g,     previewData.dataset.listingType || 'fanlisting')
       .replace(/\{listing_url\}/g,      sampleListingUrl   || sampleSiteUrl)
       .replace(/\{listing_title\}/g,    sampleListingName  || sampleSite)
       .replace(/\{site_name\}/g,        sampleSite)

@@ -1091,7 +1091,7 @@ final class AffiliateController extends AdminController
             affMessage:     $affiliate->applicationMessage ?? '',
             listingSubject: $listing->subject ?? '',
             listingType:    $affiliate->listingId !== null
-                ? (new ListingSettingsRepo($db))->getListingType($affiliate->listingId)
+                ? (new ListingSettingsRepo($db))->getPublicListingType($listing)
                 : 'listing',
         );
 

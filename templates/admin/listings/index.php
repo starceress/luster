@@ -8,6 +8,7 @@
  actions. Each row links to the listing's edit page.
 */
 use Luster\Core\View;
+use Luster\Support\ListingTypeWords;
 /** @var string                 $filter_type */
 /** @var string[]               $type_options */
 /** @var int                    $page */
@@ -205,7 +206,7 @@ $flSortUrl = static function (string $col) use ($b, $flSort, $flDir, $flTab, $se
 
     <div class="select-wrap">
     <select name="type">
-      <?php $_typeLabels = ['listing' => 'Fanlisting', 'clique' => 'Clique', 'collective' => 'Collective', 'shrine' => 'Shrine', 'webring' => 'Webring', 'other' => 'Other']; ?>
+      <?php $_typeLabels = ListingTypeWords::ADMIN_LABELS; ?>
       <?php $_typeCounts = $type_counts ?? []; $_typeTotal = array_sum($_typeCounts); ?>
       <option value=""><?= 'All Types' . ($_typeTotal > 0 ? ' (' . $_typeTotal . ')' : '') ?></option>
       <?php foreach ($type_options ?? [] as $to): ?>

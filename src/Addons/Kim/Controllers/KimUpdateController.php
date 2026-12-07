@@ -274,7 +274,7 @@ final class KimUpdateController
                 foreach ($updateTargets as $tid) {
                     $holder = $kimRepo->findByEmailAndFanlisting($newEmail, $byId[$tid]->fanlistingId);
                     if ($holder !== null && $holder->id !== $tid) {
-                        $session->set('lstr_flash_error:kim_update', 'That email address is already registered for one or more of the selected fanlistings. Email not changed.');
+                        $session->set('lstr_flash_error:kim_update', 'That email address is already registered for one or more of the selected listings. Email not changed.');
                         $newEmail = '';
                         break;
                     }
@@ -313,7 +313,7 @@ final class KimUpdateController
                 foreach ($updateTargets as $tid) {
                     $holder = $kimRepo->findByEmailAndFanlisting($newEmail, $locked[$tid]->fanlistingId);
                     if ($holder !== null && $holder->id !== $tid) {
-                        $session->set('lstr_flash_error:kim_update', 'That email address is already registered for one or more of the selected fanlistings. Email not changed.');
+                        $session->set('lstr_flash_error:kim_update', 'That email address is already registered for one or more of the selected listings. Email not changed.');
                         // Clear newEmail so the rest of the update still proceeds
                         $newEmail = '';
                         break;
@@ -385,7 +385,7 @@ final class KimUpdateController
                     kimUrl:         $newUrl !== '' ? $newUrl : ($member->url ?? ''),
                     listingSubject: $listing->subject ?? '',
                     listingType:    $listing !== null
-                        ? (new ListingSettingsRepo($this->app->getDatabase()))->getListingType((int) $listing->id)
+                        ? (new ListingSettingsRepo($this->app->getDatabase()))->getPublicListingType($listing)
                         : 'listing',
                     kimUpdateUrl:   \Luster\Addons\Kim\KimPageLink::address(
                         (new \Luster\Repositories\SiteSettingsRepo($this->app->getDatabase()))->get('kim_url_update') ?: 'kim-update.php',

@@ -686,7 +686,7 @@ final class SettingsController extends AdminController
         $past        = $listingRepo->getFiltered('past');
 
         if (empty($past)) {
-            return '<p style="font-style:italic;color:#888">No past fanlistings to preview with.</p>';
+            return '<p style="font-style:italic;color:#888">No past listings to preview with.</p>';
         }
 
         $ids = array_map(static fn($fl) => $fl->id, $past);
@@ -1050,7 +1050,7 @@ final class SettingsController extends AdminController
                            . '</select>';
 
         $descriptors = [
-            ['type' => 'select',   'name' => 'listing_id',    'id' => $listingSelectId, 'label' => 'Fanlisting Interested In',     'required' => true,  'raw_input' => $listingSelectHtml],
+            ['type' => 'select',   'name' => 'listing_id',    'id' => $listingSelectId, 'label' => 'Listing Interested In',     'required' => true,  'raw_input' => $listingSelectHtml],
             ['type' => 'text',     'name' => 'name',          'id' => 'adopt-name',    'label' => 'Name',        'required' => true,  'value' => '', 'attrs' => ['maxlength' => '100', 'autocomplete' => 'name']],
             ['type' => 'email',    'name' => 'email',         'id' => 'adopt-email',   'label' => 'Email',       'required' => true,  'value' => '', 'attrs' => ['maxlength' => '255', 'autocomplete' => 'email']],
             ['type' => 'url',      'name' => 'url',           'id' => 'adopt-url',     'label' => 'Website URL (optional)', 'required' => false, 'value' => '', 'attrs' => ['maxlength' => '500', 'placeholder' => 'https://', 'autocomplete' => 'url']],
@@ -1111,7 +1111,7 @@ final class SettingsController extends AdminController
             ['type' => 'text',     'name' => 'name',             'id' => 'kim-name',             'label' => 'Name',                    'required' => true,  'value' => '', 'attrs' => ['maxlength' => '100', 'autocomplete' => 'name']],
             ['type' => 'url',      'name' => 'url',              'id' => 'kim-url',              'label' => 'Website URL (optional)',   'required' => false, 'value' => '', 'attrs' => ['maxlength' => '500', 'placeholder' => 'https://', 'autocomplete' => 'url']],
             ['type' => 'email',    'name' => 'email',            'id' => 'kim-email',            'label' => 'Email',                   'required' => true,  'value' => '', 'attrs' => ['maxlength' => '255', 'autocomplete' => 'email']],
-            ['type' => 'select',   'name' => 'fanlisting_id',    'id' => $flSelectId,       'label' => 'Fanlisting Interested In','required' => true,  'raw_input' => $flSelectHtml],
+            ['type' => 'select',   'name' => 'fanlisting_id',    'id' => $flSelectId,       'label' => 'Listing Interested In','required' => true,  'raw_input' => $flSelectHtml],
             ['type' => 'password', 'name' => 'password',         'id' => 'kim-password',         'label' => 'Password (optional)',                'required' => false,  'attrs' => ['maxlength' => '255', 'autocomplete' => 'new-password'], 'hint' => 'Minimum 12 characters. If left blank, one will be generated for you.'],
             ['type' => 'password', 'name' => 'password_confirm', 'id' => 'kim-password-confirm', 'label' => 'Confirm Password',        'required' => false,  'attrs' => ['maxlength' => '255', 'autocomplete' => 'new-password']],
             ['type' => 'text',     'name' => 'captcha_answer',   'id' => 'kim-captcha',          'label' => 'Captcha: ' . $captchaQuestion, 'required' => true, 'attrs' => ['maxlength' => '100', 'autocomplete' => 'off']],
@@ -1730,7 +1730,7 @@ final class SettingsController extends AdminController
         $cuCountryId = \Luster\Support\FormIds::claim('cu-country');
         $f2 = $fb->build([
             ['type' => 'text',     'name' => 'name',                'id' => 'cu-name',            'label' => 'New Name',             'required' => false, 'attrs' => ['maxlength' => '100', 'placeholder' => 'Usagi']],
-            ['type' => 'email',    'name' => 'new_email',           'id' => 'cu-email',           'label' => 'New Email',            'required' => false, 'attrs' => ['maxlength' => '255', 'autocomplete' => 'email', 'placeholder' => 'fan@example.com'], 'hint' => 'Changes the email on every fanlisting you select below.'],
+            ['type' => 'email',    'name' => 'new_email',           'id' => 'cu-email',           'label' => 'New Email',            'required' => false, 'attrs' => ['maxlength' => '255', 'autocomplete' => 'email', 'placeholder' => 'fan@example.com'], 'hint' => 'Changes the email on every listing you select below.'],
             ['type' => 'url',      'name' => 'url',                 'id' => $cuUrlId,             'label' => 'New Website URL',      'required' => false,
                 'raw_input' => '<input class="fl-input" type="url" id="' . htmlspecialchars($cuUrlId, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '" name="url" value="" placeholder="https://example.com" maxlength="500">'
                     . '<label class="fl-check-label"><input type="checkbox" class="fl-checkbox" name="delete_url" value="1"> Remove my website URL</label>'],
@@ -1744,7 +1744,7 @@ final class SettingsController extends AdminController
             . '<input type="checkbox" class="fl-checkbox" id="cu-delete-membership" disabled>'
             . ' Permanently delete my membership(s) instead of updating them.'
             . '</label>'
-            . '<p class="fl-field-hint">This immediately and permanently removes your membership from every fanlisting you select above. Any changes below are ignored, and this cannot be undone.</p>'
+            . '<p class="fl-field-hint">This immediately and permanently removes your membership from every listing you select above. Any changes below are ignored, and this cannot be undone.</p>'
             . '</div>';
         $sampleRows = [
             ['title' => SampleTemplateData::LISTING_TITLE_A, 'subject' => SampleTemplateData::LISTING_SUBJECT, 'url' => SampleTemplateData::LISTING_URL, 'joined' => 'January 15th 2020'],
@@ -1767,7 +1767,7 @@ final class SettingsController extends AdminController
             . '<tbody>' . $listingRows . '</tbody>'
             . '</table></div>';
         $changesHtml = '<fieldset class="fl-fieldset fl-collective-update-changes">'
-            . '<legend class="fl-label">Changes to apply to selected fanlistings</legend>'
+            . '<legend class="fl-label">Changes to apply to selected listings</legend>'
             . $f2['name'] . $f2['new_email'] . $f2['url'] . $f2['country']
             . $f2['new_password'] . $f2['new_password_confirm']
             . '</fieldset>';

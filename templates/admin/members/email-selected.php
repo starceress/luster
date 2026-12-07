@@ -237,6 +237,7 @@ $flName     = View::e($listing->subject ?? '');
      data-listing-name="<?= View::e($listing->title ?? '') ?>"
      data-listing-subject="<?= View::e($listing->subject ?? '') ?>"
      data-listing-url="<?= View::e($listing->url ?? '') ?>"
+     data-listing-type="<?= View::e($listing_type ?? 'fanlisting') ?>"
      data-site-name="<?= View::e($site_name ?? '') ?>"
      data-owner-name="<?= View::e($owner_name ?? '') ?>"
      data-owner-email="<?= View::e($owner_email ?? '') ?>"

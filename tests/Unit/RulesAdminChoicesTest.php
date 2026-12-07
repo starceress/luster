@@ -11,6 +11,7 @@ use Luster\Addons\Rules\RuleSet;
 use Luster\Core\Application;
 use Luster\Core\Database;
 use Luster\Core\Request;
+use Luster\Support\ListingWordingUpgrade;
 use Luster\Tests\Unit\Support\TracingPdo;
 use PHPUnit\Framework\TestCase;
 
@@ -422,6 +423,44 @@ final class RulesAdminChoicesTest extends TestCase
 
         self::assertSame('3', $this->setting('rules_global_version'));
         self::assertStringNotContainsString('agreements', $this->flash('success'), 'Nobody is told their agreements were reset');
+    }
+
+    /**
+     * Listing wording plan, L2: the starter rules saved as they were (CRLF from the browser,
+     * or LF from an import), Migration 124's new words, then both pages saved again without
+     * editing. Neither version moves, so nobody has to agree again.
+     *
+     * @dataProvider lineEndings
+     */
+    public function testAnUntouchedSaveAfterMigration124KeepsBothRulesVersions(string $eol): void
+    {
+        $this->pdo->quiet('ALTER TABLE lstr_fanlisting_settings ADD COLUMN success_template TEXT NULL');
+        $this->pdo->quiet('ALTER TABLE lstr_fanlisting_settings ADD COLUMN updated_at TEXT NULL');
+        $old =str_replace("\n", $eol, ListingWordingUpgrade::oldTexts('rules_body')[0]);
+        $this->set('rules_global_body', $old);
+        $this->set('rules_global_version', '3');
+        $this->pdo->prepare('UPDATE lstr_rules SET body = ?, version = 5 WHERE fanlisting_id = 3')->execute([$old]);
+
+        self::assertSame(2, ListingWordingUpgrade::run($this->pdo, static fn(string $table): bool => true));
+        $new = (string) $this->setting('rules_global_body');
+        self::assertSame(str_replace("\n", $eol, strtr(ListingWordingUpgrade::oldTexts('rules_body')[0], ListingWordingUpgrade::SWAPS)), $new);
+        self::assertSame($new, $this->row(3)?->body);
+
+        // The browser always posts CRLF.
+        $posted = str_replace("\n", "\r\n", str_replace("\r\n", "\n", $new));
+        $this->controller()->globalSave(self::post(['body' => $posted, 'gate_type' => 'checkbox', 'gate_label' => '']), []);
+        self::assertSame('3', $this->setting('rules_global_version'));
+        self::assertStringNotContainsString('agreements', $this->flash('success'));
+
+        $this->saveListing(3, ['rules_choice' => 'custom', 'body' => $posted, 'ask_agreement_shown' => '1', 'ask_agreement' => '1',
+            'gate_type' => 'button', 'gate_label' => 'Onward']);
+        self::assertSame(5, $this->row(3)?->version);
+    }
+
+    /** @return array<string, array{0: string}> */
+    public static function lineEndings(): array
+    {
+        return ['saved from the browser (CRLF)' => ["\r\n"], 'imported (LF)' => ["\n"]];
     }
 
     public function testAChangedGlobalRulesTextStillBumpsTheVersion(): void

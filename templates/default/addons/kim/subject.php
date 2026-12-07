@@ -56,6 +56,6 @@ $_linkSignup = isset($link_signup) && $link_signup !== '' ? $link_signup : null;
   <?php endif; ?>
 
   <p class="fl-kim-meta">
-    Interested in adopting this fanlisting? <a href="<?= $_linkSignup !== null ? View::e($_linkSignup) : $b . '/kim' ?>">Sign up to be on this list</a>
+    Interested in adopting this listing? <a href="<?= $_linkSignup !== null ? View::e($_linkSignup) : $b . '/kim' ?>">Sign up to be on this list</a>
   </p>
 </div></div>

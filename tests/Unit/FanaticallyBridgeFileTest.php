@@ -664,6 +664,40 @@ final class FanaticallyBridgeFileTest extends TestCase
         self::assertNull($values['fan_listing']['opened_date'], 'No opened date');
     }
 
+    /** The title and keywords say the listing's own type; the test database above has no type column, so it's "fanlisting". */
+    public function testTheHeadTagsSayTheListingsOwnType(): void
+    {
+        $types = [
+            "listing_type = 'clique'" => 'clique',
+            "listing_type = 'other'"  => 'listing',
+            "listing_type = 'listing'" => 'fanlisting',
+        ];
+        $db = new \PDO('sqlite:' . $this->bridgeDir . '/luster.sqlite');
+        $db->exec('ALTER TABLE lstr_fanlisting_settings ADD COLUMN listing_type TEXT NULL');
+        $db->exec('INSERT INTO lstr_fanlisting_settings (fanlisting_id) VALUES (12)');
+        foreach ($types as $set => $word) {
+            $db->exec("UPDATE lstr_fanlisting_settings SET {$set} WHERE fanlisting_id = 12");
+
+            [$printed] = $this->headPage(['$fanatically_listing_id = 7;', $this->inc('head')]);
+
+            self::assertStringContainsString("<title>Other // the Other {$word}</title>\n", $printed, $set);
+            self::assertStringContainsString("<meta name=\"keywords\" content=\"Other {$word}\">\n", $printed, $set);
+        }
+        $db = null;
+    }
+
+    public function testWithNoTypeSavedTheHeadTagsUseTheRegistrysType(): void
+    {
+        $db = new \PDO('sqlite:' . $this->bridgeDir . '/luster.sqlite');
+        $db->exec('ALTER TABLE owned ADD COLUMN listingtype TEXT NULL');
+        $db->exec("UPDATE owned SET listingtype = 'Shrine' WHERE listingid = 12");
+        $db = null;
+
+        [$printed] = $this->headPage(['$fanatically_listing_id = 7;', $this->inc('head')]);
+
+        self::assertStringContainsString("<title>Other // the Other shrine</title>\n", $printed);
+    }
+
     public function testHeadTagsFalseLeavesOnlyTheValues(): void
     {
         $this->fillListingTwelve();

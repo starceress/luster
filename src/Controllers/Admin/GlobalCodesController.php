@@ -1111,7 +1111,7 @@ final class GlobalCodesController extends AdminController
                     formUrlJoin:    (string) $_es['form_url_join'],
                     formUrlUpdate:  (string) $_es['form_url_update'],
                     formUrlReset:   (string) $_es['form_url_reset'],
-                    listingType:    $settingsRepo->getListingType($listingId),
+                    listingType:    $settingsRepo->getPublicListingType($listing),
                 );
                 [$subject, $body] = $emailRepo->resolveForListing($listingId, EmailTemplateRepo::TYPE_CODE_APPROVED, $tokens);
             }
