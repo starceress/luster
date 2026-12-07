@@ -5331,7 +5331,9 @@ function adminWireFilterPanel(btnId, panelId, htmlClass) {
       .replace(/\{listing_title\}/g,    sampleListingName  || sampleSite)
       .replace(/\{listing_subject\}/g,  sampleListingSubject)
       .replace(/\{listing_subject_or_title\}/g, sampleListingSubject.trim() !== '' ? sampleListingSubject : (sampleListingName || sampleSite))
-      .replace(/\{listing_type\}/g,     previewData.dataset.listingType || 'fanlisting')
+      // Affiliate emails aren't about one of your listings and don't fill it, so that
+      // page gives no type and its Preview leaves the token as typed too.
+      .replace(/\{listing_type\}/g,     previewData.dataset.listingType === undefined ? '{listing_type}' : (previewData.dataset.listingType || 'fanlisting'))
       .replace(/\{listing_url\}/g,      sampleListingUrl   || sampleSiteUrl)
       .replace(/\{listing_title\}/g,    sampleListingName  || sampleSite)
       .replace(/\{site_name\}/g,        sampleSite)

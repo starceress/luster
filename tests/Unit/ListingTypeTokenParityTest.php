@@ -129,6 +129,10 @@ final class ListingTypeTokenParityTest extends TestCase
         foreach ($m[1] as $fallback) {
             self::assertSame('fanlisting', $fallback);
         }
+        // The affiliate composer gives no type (its emails don't fill the token), and its
+        // Preview leaves {listing_type} as typed, as the email does.
+        self::assertStringContainsString("previewData.dataset.listingType === undefined ? '{listing_type}'", $js);
+        self::assertStringNotContainsString('data-listing-type', (string) file_get_contents(dirname(__DIR__, 2) . '/templates/admin/affiliates/email.php'));
     }
 
     /**
