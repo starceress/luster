@@ -51,8 +51,8 @@ final class StatsChartTest extends TestCase
         self::assertSame([], $line->xpath('.//*[@class="stats-chart-line"]'), 'one month: no segment');
         self::assertCount(1, $line->xpath('.//*[@class="stats-chart-dot"]'));
 
-        $rows = self::xml(StatsChart::rows([], 'Nothing.'));
-        self::assertSame([], $rows->xpath('.//*[@class="stats-chart-bar"]'));
+        $bar = self::xml(StatsChart::bar(0, 0));
+        self::assertSame([], $bar->xpath('.//*[@class="stats-chart-bar"]'), 'nothing at all: the track alone');
     }
 
     public function testTheLineJoinsEveryMonthAndMarksTheLast(): void
@@ -89,37 +89,32 @@ final class StatsChartTest extends TestCase
         }
     }
 
-    /** Labels are whole: admin.css cuts them with "..." to the width there is, so wide letters fit too. */
-    public function testRowsAreLabelledWithTheirBarsAndNumbers(): void
+    /** A table cell's bar: its share of the largest over the whole track, hidden from screen readers (the number beside it is read). */
+    public function testACellsBarIsItsShareOfTheLargest(): void
     {
-        $long = str_repeat('美少女戦士セーラームーン', 4);
-        $rows = self::xml(StatsChart::rows([
-            ['label' => 'United States', 'value' => 59],
-            ['label' => $long, 'value' => 5],
-            ['label' => 'Nowhere', 'value' => 0],
-        ], 'Members by country.'));
-
-        self::assertSame('img', (string) $rows['role']);
-        self::assertSame('Members by country.', (string) $rows['aria-label']);
-        self::assertSame(['United States', $long, 'Nowhere'], self::texts($rows, 'stats-chart-label'), 'whole, as written');
-        self::assertSame(['59', '5', '0'], self::texts($rows, 'stats-chart-value'));
-        $bars = $rows->xpath('.//*[@class="stats-chart-bar"]');
-        self::assertCount(2, $bars, 'no bar for 0');
-        self::assertSame(['100%', '8.475%'], array_map(static fn($b): string => (string) $b['width'], $bars), 'shares of the largest');
-        self::assertSame(['United States: 59', $long . ': 5', 'Nowhere: 0'], array_map('strval', $rows->xpath('.//*[@class="stats-chart-row"]/@title')));
-        foreach ($rows->xpath('.//*[@class="stats-chart-track"]') as $track) {
-            self::assertSame('true', (string) $track['aria-hidden']);
+        $widths = [];
+        foreach ([[59, 59], [5, 59], [0, 59]] as [$value, $max]) {
+            $svg = self::xml(StatsChart::bar($value, $max));
+            self::assertSame('true', (string) $svg['aria-hidden']);
+            self::assertSame('false', (string) $svg['focusable']);
+            self::assertCount(1, $svg->xpath('.//*[@class="stats-bar-track"]'), 'the whole track, every row');
+            $bar      = $svg->xpath('.//*[@class="stats-chart-bar"]');
+            $widths[] = $bar === [] ? null : (string) $bar[0]['width'];
         }
+        self::assertSame(['100%', '8.475%', null], $widths, 'shares of the largest; no bar for 0');
+
+        $muted = self::xml(StatsChart::bar(2, 59, true));
+        self::assertCount(1, $muted->xpath('.//*[@class="stats-chart-bar stats-chart-bar--muted"]'), '"Everywhere else" and "No country given" are told apart');
     }
 
     /**
-     * Every row's number takes the same width, so every track (and the share of it a bar
+     * Every cell's number takes the same width, so every track (and the share of it a bar
      * fills) is the same length: "1,000" mustn't get a shorter track than "999".
      */
-    public function testEveryRowsNumberTakesTheSameWidth(): void
+    public function testEveryCellsNumberTakesTheSameWidth(): void
     {
         $css = (string) file_get_contents(dirname(__DIR__, 2) . '/public/assets/css/admin.css');
-        self::assertSame(1, preg_match('/^\.stats-chart-value \{([^}]*)\}/m', $css, $rule));
+        self::assertSame(1, preg_match('/^\.stats-bar-num \{([^}]*)\}/m', $css, $rule));
         self::assertMatchesRegularExpression('/(^|;)\s*flex:\s*none\s*;/', $rule[1]);
         self::assertMatchesRegularExpression('/(^|;)\s*width:\s*\d+ch\s*;/', $rule[1], 'a fixed width, not the width of its own digits');
         self::assertMatchesRegularExpression('/(^|;)\s*font-variant-numeric:\s*tabular-nums\s*;/', $rule[1]);
@@ -127,8 +122,8 @@ final class StatsChartTest extends TestCase
 
     public function testEverythingWrittenIsEscaped(): void
     {
-        $html = StatsChart::rows([['label' => '<b>Moon & "Co"</b>', 'value' => 1]], 'About <script>');
-        $html .= StatsChart::columns([['label' => '<i>Jan</i>', 'value' => 1]], ['<i>J</i>'], '"quoted"');
+        $html = StatsChart::columns([['label' => '<i>Jan</i>', 'value' => 1]], ['<i>J</i>'], '"quoted"');
+        $html .= StatsChart::line([['label' => '<b>Moon & "Co"</b>', 'value' => 1]], ['<b>M</b>'], 'About <script>');
 
         self::assertStringNotContainsString('<b>', $html);
         self::assertStringNotContainsString('<i>', $html);

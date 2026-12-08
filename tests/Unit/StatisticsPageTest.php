@@ -142,6 +142,14 @@ final class StatisticsPageTest extends TestCase
         }, $trs[1]);
     }
 
+    /** The summary's paragraph with this class, as the plain text it reads. */
+    private static function said(string $html, string $class): string
+    {
+        self::assertSame(1, preg_match('#<p class="' . $class . '">(.*?)</p>#s', $html, $m), "a paragraph \"{$class}\"");
+
+        return trim((string) preg_replace('/\s+/', ' ', html_entity_decode(strip_tags($m[1]), ENT_QUOTES | ENT_HTML5, 'UTF-8')));
+    }
+
     // -----------------------------------------------------------------------
     // The whole page
     // -----------------------------------------------------------------------
@@ -161,7 +169,10 @@ final class StatisticsPageTest extends TestCase
 
         $html = $this->page();
 
-        self::assertStringContainsString('Counts are memberships, not people', $html);
+        self::assertSame('5 members from 2 countries across 2 listings', self::said($html, 'stats-summary-line'), "Canada and France; no country given isn't one");
+        self::assertSame('1 member is waiting for approval. 2 joined this month so far.', self::said($html, 'stats-summary-sub'));
+        self::assertStringContainsString('<a href="https://luster.test/admin/members?status=pending" class="link">', $html, 'the waiting members are one click away');
+        self::assertStringContainsString('Counts are memberships, not people', self::said($html, 'stats-summary-note'));
         self::assertMatchesRegularExpression('#<a href="https://luster.test/admin/statistics" class="nav-item active">#', $html, 'the sidebar entry, current');
         self::assertStringContainsString('<option value="" selected>All listings</option>', $html);
         self::assertStringContainsString('<option value="' . $moon . '">Moon</option>', $html);
@@ -189,24 +200,32 @@ final class StatisticsPageTest extends TestCase
     }
 
     /** @runInSeparateProcess */
-    public function testOneListingPickedNarrowsEveryCardAndTheFormKeepsBothChoices(): void
+    public function testOneListingPickedNarrowsEveryCardAndEachChoiceKeepsTheOther(): void
     {
         $this->fixture();
-        $this->listing('moon', 'Moon');
-        $sun = $this->listing('sun', 'Sun');
+        $moon = $this->listing('moon', 'Moon');
+        $sun  = $this->listing('sun', 'Sun');
         $this->member('moon', self::thisMonth(), 'France');
         $this->member('moon', self::thisMonth(), 'France');
+        $this->member('moon', self::thisMonth(), 'France', pending: true);
         $this->member('sun', self::thisMonth(), 'Chile');
 
         $html = $this->page(['listing_id' => (string) $sun]);
 
         self::assertStringContainsString('<option value="' . $sun . '" selected>Sun</option>', $html);
+        self::assertSame('1 member from 1 country', self::said($html, 'stats-summary-line'), 'one listing: no "across 1 listing"');
+        self::assertSame("Nobody is waiting for approval. 1 joined this month so far.", self::said($html, 'stats-summary-sub'), "Moon's waiting member isn't Sun's");
         $growth = self::rows($html, 'Members who joined each month');
         self::assertSame(date('M Y', (int) strtotime(self::thisMonth())) . ' (so far) | 1 | 1', end($growth), "growth too: Sun's one, not Moon's two");
         self::assertSame(['Chile | 1 | 100%'], self::rows($html, 'Approved members by country'));
         self::assertCount(1, self::rows($html, 'Each listing'));
-        self::assertStringContainsString('<option value="12" selected>Growth: 12 months</option>', $html, 'one form holds both choices');
+        self::assertStringContainsString('<a href="https://luster.test/admin/statistics?listing_id=' . $sun . '" class="pg-link active" aria-current="page">12 months</a>', $html, 'the window links keep the listing');
+        self::assertStringContainsString('<a href="https://luster.test/admin/statistics?listing_id=' . $sun . '&amp;months=24" class="pg-link">24 months</a>', $html);
+        self::assertStringNotContainsString('name="months"', $html, '12 months is the default: the form leaves it out');
         self::assertStringContainsString('href="https://luster.test/admin/statistics" class="btn btn-quaternary btn-sm">All listings</a>', $html);
+
+        $moonPage = $this->page(['listing_id' => (string) $moon]);
+        self::assertStringContainsString('<a href="https://luster.test/admin/members?listing_id=' . $moon . '&amp;status=pending" class="link">1 member is waiting for approval</a>', $moonPage, "the link opens that listing's waiting members");
     }
 
     /** @runInSeparateProcess */
@@ -227,7 +246,7 @@ final class StatisticsPageTest extends TestCase
                 restore_error_handler();
             }
             self::assertStringContainsString('<option value="" selected>All listings</option>', $html, json_encode($query));
-            self::assertStringContainsString('<option value="12" selected>Growth: 12 months</option>', $html, json_encode($query));
+            self::assertStringContainsString('<a href="https://luster.test/admin/statistics" class="pg-link active" aria-current="page">12 months</a>', $html, json_encode($query));
             self::assertCount(12, self::rows($html, 'Members who joined each month'));
         }
     }
@@ -241,16 +260,36 @@ final class StatisticsPageTest extends TestCase
         $this->member('moon', '2001-03-09');
 
         $two = $this->page(['months' => '24']);
-        self::assertStringContainsString('<option value="24" selected>Growth: 24 months</option>', $two);
+        self::assertStringContainsString('<a href="https://luster.test/admin/statistics?months=24" class="pg-link active" aria-current="page">24 months</a>', $two);
+        self::assertStringContainsString('<input type="hidden" name="months" value="24">', $two, 'picking a listing keeps the window');
         self::assertCount(24, self::rows($two, 'Members who joined each month'));
 
         $all   = $this->page(['months' => 'all']);
         $rows  = self::rows($all, 'Members who joined each month');
-        self::assertStringContainsString('<option value="all" selected>Growth: All time</option>', $all);
+        self::assertStringContainsString('<a href="https://luster.test/admin/statistics?months=all" class="pg-link active" aria-current="page">All time</a>', $all, 'plain links: no JavaScript, every width');
+        self::assertStringContainsString('<a href="https://luster.test/admin/statistics" class="pg-link">12 months</a>', $all);
         self::assertSame('Mar 2001 | 1 | 1', $rows[0], 'all time starts at the oldest join');
         self::assertStringEndsWith(' | 1 | 2', end($rows));
         self::assertStringNotContainsString('joined before', $all);
-        self::assertStringContainsString('<select name="months" id="stats-months" class="form">', $all, 'a plain select in the GET form: no JavaScript, every width');
+        self::assertSame('2 members from 1 country across 1 listing', self::said($all, 'stats-summary-line'), 'the summary is the same whatever the window');
+    }
+
+    /** @runInSeparateProcess */
+    public function testTheSummaryWithNobodyNewThisMonthOrNobodyAtAll(): void
+    {
+        $this->fixture();
+        $this->listing('moon', 'Moon');
+        $sun = $this->listing('sun', 'Sun');
+        $this->member('moon', self::lastMonth(), 'Chile');
+        $this->member('moon', null, 'Chile');
+
+        $html = $this->page();
+        self::assertSame('2 members from 1 country across 2 listings', self::said($html, 'stats-summary-line'));
+        self::assertSame('Nobody is waiting for approval. Nobody has joined yet this month; the newest member joined on ' . date('j M Y', (int) strtotime(self::lastMonth())) . '.', self::said($html, 'stats-summary-sub'));
+
+        $empty = $this->page(['listing_id' => (string) $sun]);
+        self::assertSame('No approved members yet', self::said($empty, 'stats-summary-line'));
+        self::assertSame('Nobody is waiting for approval. Nobody has joined yet this month.', self::said($empty, 'stats-summary-sub'));
     }
 
     // -----------------------------------------------------------------------
@@ -396,27 +435,40 @@ final class StatisticsPageTest extends TestCase
         $this->fixture();
         $this->listing('moon', 'Moon');
         $this->listing('sun', 'Sun');
+        $this->listing('zephyr', 'Zephyr');
+        $this->listing('aurora', 'aurora');
         $this->listing('gone', 'Gone', table: false);
-        $this->member('moon', self::lastMonth(), 'France');
-        $this->member('moon', self::thisMonth(), 'France');
-        $this->member('sun', self::thisMonth(), 'Chile');
+        $this->member('sun', self::lastMonth(), 'France');
+        $this->member('sun', self::thisMonth(), 'France');
+        $this->member('moon', self::thisMonth(), 'Chile');
 
         $html = $this->page();
 
         preg_match_all('# role="img" aria-label="([^"]*)"#', $html, $charts);
-        self::assertCount(4, $charts[1]);
+        self::assertCount(2, $charts[1], 'the two growth charts; countries and listings draw their bars in the table');
         self::assertStringStartsWith('Members who joined each month, ', $charts[1][0]);
         self::assertStringEndsWith(': from 0 to 2 a month.', $charts[1][0]);
         self::assertStringStartsWith('Total members after each month, ', html_entity_decode($charts[1][1]));
         self::assertStringEndsWith(' 3 now.', $charts[1][1]);
-        self::assertSame('Approved members by country, most first: France has the most, 2 of 3.', $charts[1][2]);
-        self::assertSame('Approved members per listing, most first: Moon has the most, 2.', $charts[1][3]);
         self::assertStringContainsString('<title>' . date('M Y', (int) strtotime(self::thisMonth())) . ' (so far): 2</title>', $html);
-        self::assertStringNotContainsString('title="Gone: ', $html, "a listing that isn't counted has no bar");
 
         foreach (['Members who joined each month', 'Approved members by country', 'Each listing', 'Listings by status'] as $caption) {
             self::assertNotSame([], self::rows($html, $caption), "the {$caption} table is still there");
         }
+        self::assertSame(['France | 2 | 67%', 'Chile | 1 | 33%'], self::rows($html, 'Approved members by country'), 'a bar beside each number, read as the number alone');
+        self::assertSame(2, substr_count(self::table($html, 'Approved members by country'), '<svg class="stats-bar" aria-hidden="true"'), 'one hidden bar a row');
+        self::assertSame(['Sun', 'Moon', 'aurora', 'Zephyr', 'Gone'], array_map(static fn(string $r): string => explode(' | ', $r)[0], self::rows($html, 'Each listing')), "most members first, not name order; a tie goes by name, capitals aside; one that isn't counted goes last");
+        self::assertSame(4, substr_count(self::table($html, 'Each listing'), '<svg class="stats-bar"'), "a listing that isn't counted has no bar");
+        self::assertStringContainsString('<details class="form-details stats-details">', $html, 'the month by month table folds under the charts');
+    }
+
+    /** The table whose caption starts with $caption, as markup. */
+    private static function table(string $html, string $caption): string
+    {
+        $at = strpos($html, '<caption class="sr-only">' . $caption);
+        self::assertNotFalse($at, "a table captioned \"{$caption}\"");
+
+        return substr($html, $at, strpos($html, '</table>', $at) - $at);
     }
 
     // -----------------------------------------------------------------------

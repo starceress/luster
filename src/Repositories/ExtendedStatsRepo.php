@@ -136,9 +136,10 @@ final class ExtendedStatsRepo
      * Approved memberships by country: spellings merged ignoring case and surrounding
      * spaces, each shown in its most common spelling (ties: alphabetically first), the
      * top $top, then "Everywhere else". Blank, spaces and NULL are "No country given".
-     * The buckets add up to the approved memberships.
+     * The buckets add up to the approved memberships. distinct: how many countries in
+     * all, the ones in "Everywhere else" included (the page's "from 11 countries").
      *
-     * @return array{rows: list<array{country: string, count: int}>, elsewhere: int, none: int, approved: int, not_counted: array<string, list<int>>}
+     * @return array{rows: list<array{country: string, count: int}>, elsewhere: int, none: int, approved: int, distinct: int, not_counted: array<string, list<int>>}
      */
     public function countries(?int $listingId, int $top = 12): array
     {
@@ -171,7 +172,7 @@ final class ExtendedStatsRepo
         $shown     = array_slice($rows, 0, max(0, $top));
         $elsewhere = array_sum(array_column(array_slice($rows, max(0, $top)), 'count'));
 
-        return ['rows' => $shown, 'elsewhere' => $elsewhere, 'none' => $none, 'approved' => $approved, 'not_counted' => $read['not_counted']];
+        return ['rows' => $shown, 'elsewhere' => $elsewhere, 'none' => $none, 'approved' => $approved, 'distinct' => count($rows), 'not_counted' => $read['not_counted']];
     }
 
     /**

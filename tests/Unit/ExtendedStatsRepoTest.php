@@ -199,6 +199,7 @@ final class ExtendedStatsRepoTest extends TestCase
         self::assertSame(2, $c['elsewhere'], 'Japan and Peru');
         self::assertSame(3, $c['none']);
         self::assertSame(11, $c['approved']);
+        self::assertSame(4, $c['distinct'], 'France, Canada, Japan and Peru: the ones in "Everywhere else" count too, "No country given" never');
         self::assertSame($c['approved'], array_sum(array_column($c['rows'], 'count')) + $c['elsewhere'] + $c['none']);
     }
 
@@ -227,6 +228,7 @@ final class ExtendedStatsRepoTest extends TestCase
 
         self::assertSame([['country' => 'peru', 'count' => ExtendedStatsRepo::CHUNK + 5]], $c['rows'], '53 "peru" against 52 "Peru" across both chunks');
         self::assertSame(2, $c['elsewhere']);
+        self::assertSame(2, $c['distinct'], 'Peru and Chile, each once across both chunks');
     }
 
     // -----------------------------------------------------------------------

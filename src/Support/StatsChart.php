@@ -15,18 +15,20 @@ namespace Luster\Support;
 use Luster\Core\View;
 
 /**
- * Three kinds: columns (one bar per month), a line (the running total, month by
- * month) and rows (horizontal bars, labelled above them, their text plain HTML).
+ * Two charts, columns (one bar per month) and a line (the running total, month by
+ * month), and bar(): one bar inside a table cell, next to its number.
  *
- * Each chart is one role="img" (the plot <svg>, or the rows' <div>) with an aria-label
- * that says what it shows in a sentence; screen readers read the table under it
- * instead of the marks. Each month or row has the browser's own tooltip on hover (a
- * <title>, or a title attribute); the line, its dot, the gridlines and the labels let
- * the pointer through to the month under them (pointer-events="none").
+ * Each chart is one role="img" (the plot <svg>) with an aria-label that says what it
+ * shows in a sentence; screen readers read the table that goes with it instead of the
+ * marks. Each month has the browser's own tooltip on hover (a <title>); the line, its
+ * dot, the gridlines and the labels let the pointer through to the month under them
+ * (pointer-events="none"). A cell's bar is hidden from screen readers: its number is
+ * right beside it.
  *
  * Widths are percentages of the chart and everything else is pixels, so a chart
  * stretches to the card at any width while its text stays the same size. Colours
- * come from admin.css's .stats-chart rules, which use the skin's own variables.
+ * come from admin.css's .stats-chart and .stats-bar rules, which use the skin's own
+ * variables.
  */
 final class StatsChart
 {
@@ -36,6 +38,9 @@ final class StatsChart
 
     /** Room above the plot, so the top gridline and its number aren't on the edge. */
     public const TOP = 8;
+
+    /** A table cell's bar, bar(): how tall it is. */
+    public const BAR_HEIGHT = 8;
 
     /**
      * One bar per point, from 0 up.
@@ -95,31 +100,19 @@ final class StatsChart
     }
 
     /**
-     * Horizontal bars, in the order given: each row its label, then its bar and its
-     * number. The label is plain text the browser cuts with "..." to the width there
-     * is (admin.css), however wide its letters; the row's tooltip and the table keep it
-     * whole. Each bar is a small SVG whose width is the row's share of the largest.
-     *
-     * @param list<array{label: string, value: int}> $rows
+     * One bar for a table cell: the whole track, and over it $value's share of $max
+     * (the largest in the table), so the rows read as a chart. No bar for 0. $muted is
+     * for a row that isn't one of the others ("Everywhere else", "No country given").
+     * The number goes beside it in the cell, as text.
      */
-    public static function rows(array $rows, string $summary): string
+    public static function bar(int $value, int $max, bool $muted = false): string
     {
-        $max = max([0, ...array_column($rows, 'value')]);
+        $share = $max > 0 && $value > 0 ? min(100, $value / $max * 100) : 0.0;
 
-        $out = '';
-        foreach ($rows as $row) {
-            $share = $max > 0 ? $row['value'] / $max * 100 : 0.0;
-            $out  .= '<div class="stats-chart-row" title="' . View::e($row['label'] . ': ' . number_format($row['value'])) . '">'
-                . '<span class="stats-chart-label">' . View::e($row['label']) . '</span>'
-                . '<span class="stats-chart-row-line">'
-                . '<svg class="stats-chart-track" aria-hidden="true" focusable="false" width="100%" height="10">'
-                . ($share > 0 ? '<rect class="stats-chart-bar" x="0" y="0" width="' . self::pct($share) . '" height="10" rx="2"/>' : '')
-                . '</svg>'
-                . '<span class="stats-chart-value">' . View::e(number_format($row['value'])) . '</span>'
-                . '</span></div>';
-        }
-
-        return '<div class="stats-chart stats-chart--rows" role="img" aria-label="' . View::e($summary) . '">' . $out . '</div>';
+        return '<svg class="stats-bar" aria-hidden="true" focusable="false" width="100%" height="' . self::BAR_HEIGHT . '">'
+            . '<rect class="stats-bar-track" x="0" y="0" width="100%" height="' . self::BAR_HEIGHT . '" rx="3"/>'
+            . ($share > 0 ? '<rect class="stats-chart-bar' . ($muted ? ' stats-chart-bar--muted' : '') . '" x="0" y="0" width="' . self::pct($share) . '" height="' . self::BAR_HEIGHT . '" rx="3"/>' : '')
+            . '</svg>';
     }
 
     /**
