@@ -22,10 +22,10 @@ final class OwnListingsScreensTest extends TestCase
 
     public function testAWarningSaysWhoListsWhatAndWhereWithItsButtons(): void
     {
-        $html = $this->dashboard([$this->warning(section: 'Troubles: dead link', deadline: date('Y') . '-12-12')]);
+        $html = $this->dashboard([$this->warning(section: 'Troubles: Dead link', deadline: date('Y') . '-12-12')]);
 
         self::assertStringContainsString('id="own-listings"', $html);
-        self::assertMatchesRegularExpression('#TFL lists <a href="/luster/admin/listings/4/edit" class="link">Moon FL</a>\s+under &ldquo;Troubles: dead link&rdquo;#', $html);
+        self::assertMatchesRegularExpression('#TFL lists <a href="/luster/admin/listings/4/edit" class="link">Moon FL</a>\s+under &ldquo;Troubles: Dead link&rdquo;#', $html);
         self::assertStringContainsString('Date given: Dec 12.', $html);
         self::assertStringContainsString('<a href="https://thefanlistings.org/updates/?p=5" class="link" target="_blank" rel="noopener noreferrer">See the post</a>', $html);
         self::assertStringContainsString('action="/luster/admin/own-listings/dealt-with"', $html);
@@ -96,7 +96,7 @@ final class OwnListingsScreensTest extends TestCase
     public function testTheOneTimeNoteAndNothingAtAll(): void
     {
         $note = $this->dashboard([], note: true);
-        self::assertStringContainsString('New: hear when TFL or TAFL lists your listings', $note);
+        self::assertStringContainsString('<strong>New:</strong> Get notified when TFL or TAFL lists one of your listings during their updates.', $note);
         self::assertStringContainsString('href="/luster/admin/settings#panel-notifications"', $note);
         self::assertStringContainsString('action="/luster/admin/own-listings/dismiss-note"', $note);
         self::assertStringContainsString('name="_csrf" value="tok&amp;en"', $note);

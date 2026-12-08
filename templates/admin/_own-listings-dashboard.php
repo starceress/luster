@@ -73,10 +73,10 @@ use Luster\Core\View;
   <div class="actions-row reminder-banner-left">
     <span class="reminder-banner-icon"><?= View::icon('bell') ?></span>
     <div>
-      <span class="reminder-banner-title">New: hear when TFL or TAFL lists your listings</span>
+      <span class="reminder-banner-title"><strong>New:</strong> Get notified when TFL or TAFL lists one of your listings during their updates.</span>
       <span class="reminder-banner-msg">
-        Luster can read the networks' update posts and warn you when one of your listings is overdue, troubled or removed.
-        <a href="<?= $b ?>/admin/settings#panel-notifications" class="link">Switch it on in Notifications &rarr;</a>
+        Luster can read the networks' update posts and warn you when one of your listings has been officially listed as overdue, troubled, pending removal, or removed.
+        <a href="<?= $b ?>/admin/settings#panel-notifications" class="link">Switch this on in Notifications &rarr;</a>
       </span>
     </div>
   </div>
