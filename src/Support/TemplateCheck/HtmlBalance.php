@@ -288,8 +288,9 @@ final class HtmlBalance
 
     /**
      * The loops directly in a scope (inside its conditions too, not inside other loops),
-     * each with the conditions around it. A loop inside a block and its own opposite
-     * never shows, so it's left out.
+     * each with the conditions around it, and those its rows say are on
+     * (LoopProfile::$listed). A loop inside a block and its own opposite never shows,
+     * and one inside a block its rows say is off has no rows, so they're left out.
      *
      * @param list<mixed>         $items
      * @param array<string, bool> $around
@@ -303,7 +304,15 @@ final class HtmlBalance
                 continue;
             }
             if ($item['block'] === ScannedToken::EACH) {
-                $loops[] = [$item, $around];
+                $rows = $around;
+                foreach ($this->profile->loops[$item['name']]->listed ?? [] as $condition) {
+                    [$key, $on] = $this->key($condition);
+                    if (($rows[$key] ?? $on) !== $on) {
+                        continue 2;
+                    }
+                    $rows[$key] = $on;
+                }
+                $loops[] = [$item, $rows];
                 continue;
             }
             $key = $item['key'];

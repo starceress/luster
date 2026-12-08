@@ -228,6 +228,28 @@ final class TemplateCheckPieceCheckTest extends TestCase
     }
 
     /**
+     * A block decided where it is (a list's own condition inside one of its rows) only
+     * goes that way: one that's always gone is never walked into, or from inside, and
+     * one that's always filled never goes whole.
+     */
+    public function testABlockDecidedWhereItIsOnlyGoesThatWay(): void
+    {
+        $profile = new TemplateProfile('t', 'T', values: ['title'], conditions: ['x']);
+        // Whether something's found when the block goes either way, is always gone, is always filled.
+        foreach ([
+            'into it'          => ['{ti{if_x}tle}{/if_x}', [true, false, true]],
+            'from inside it'   => ['{if_x}{ti{/if_x}tle}', [true, false, true]],
+            'a tag it breaks'  => ['{if_x}<b {/if_x}a>', [true, true, false]],
+        ] as $what => [$text, $found]) {
+            foreach ([null, false, true] as $i => $fixed) {
+                $blocks = array_map(static fn(array $block): array => [...$block, 'if:x', true, [], $fixed], self::blocksIn($text));
+                $hit    = (new PieceCheck($profile))->afterBlocks($text, $blocks, ...TemplateScanner::html($text));
+                self::assertSame($found[$i], $hit !== null, $what . ', ' . var_export($fixed, true));
+            }
+        }
+    }
+
+    /**
      * Going every way can find something in more than one place that's on no page,
      * before one that is: the walk that keeps what's decided goes back to each place.
      */

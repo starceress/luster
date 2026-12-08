@@ -15,6 +15,10 @@ final class LoopProfile
     /**
      * @param list<string> $values     names its rows fill, such as 'fan_name'
      * @param list<string> $conditions names of the conditions its rows decide
+     * @param list<string> $listed     the page's conditions that are on whenever it has a
+     *                                 row, such as 'members' for 'member': inside a row,
+     *                                 they're on and their opposites off, whether the page
+     *                                 decides them before the loop or after it
      */
     public function __construct(
         /** The loop's name without "each_", such as 'member'. */
@@ -28,5 +32,6 @@ final class LoopProfile
         public readonly ?string $parent = null,
         /** Only the first block is filled (Members and Affiliates); a second shows as typed. */
         public readonly bool $once = false,
+        public readonly array $listed = [],
     ) {}
 }

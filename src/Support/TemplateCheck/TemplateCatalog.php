@@ -1,0 +1,544 @@
+<?php
+/*
+ Luster — https://luster.nu | https://github.com/starceress/luster
+ Copyright (c) 2026 Star (https://dreamesque.net)
+
+ What the Template Checker knows about every template: one profile each, written
+ from the code that draws it.
+*/
+
+declare(strict_types=1);
+
+namespace Luster\Support\TemplateCheck;
+
+/**
+ * Every template the checker knows, by its setting name.
+ *
+ * Page templates only, for now: the forms, a listing's own fields and the email
+ * templates come later.
+ *
+ * Each entry is written from the renderer that fills it (the file named above it),
+ * not from the docs or the editors' token lists, and the placement test in
+ * TemplatePlacementTest draws every token in and out of every loop, in every mode,
+ * through that renderer and compares. When a renderer changes what it fills, change
+ * its entry here and raise VERSION.
+ */
+final class TemplateCatalog
+{
+    public const VERSION = 1;
+
+    /** Fans' email addresses are only for the owner (Star's rule), so the token is always blank. */
+    private const FAN_EMAIL_TIP = '{fan_email} is always blank on public pages: fans\' email addresses are only for you.';
+
+    // ---------------------------------------------------------------------
+    // Rows of the Owned family (ListingRowRenderer::render())
+    // ---------------------------------------------------------------------
+
+    private const OWNED_ROW_VALUES = [
+        'listing_title', 'listing_url', 'listing_subject', 'listing_subject_or_title', 'listing_status',
+        'listing_email', 'listing_type', 'listing_category', 'listing_image_url', 'date_opened', 'date_updated',
+        'member_count', 'member_pending_count', 'pending_count', 'country_count', 'approved_by', 'network_name',
+        'tfl_url', 'tafl_url', 'approval_url', 'listing_description', 'adopted_to_name', 'adopted_to_url',
+        'archive_note', 'archived_at',
+    ];
+
+    private const OWNED_ROW_CONDITIONS = [
+        'listing_image', 'no_listing_image', 'listing_url', 'no_listing_url', 'countries', 'pending',
+        'listing_category', 'date_opened', 'status_current', 'status_upcoming', 'status_pending', 'status_closed',
+        'status_adopted_out', 'tfl', 'tafl', 'approved_by', 'date_updated', 'description', 'archived_at',
+        'archived_at_unknown',
+    ];
+
+    private const OWNED_SECTIONS = ['current', 'upcoming', 'pending', 'closed', 'adopted_out', 'past'];
+
+    // ---------------------------------------------------------------------
+    // The KIM list's shell (KimNav::fill(), before anything else)
+    // ---------------------------------------------------------------------
+
+    /** Each KIM page's address, old names too, in KimNav::fill()'s order: also each one's condition. */
+    private const KIM_PAGE_TOKENS = [
+        'kim_list_url', 'kim_join_url', 'kim_update_url', 'kim_reset_url', 'kim_overview_url', 'kim_signup_url', 'lost_password_url',
+    ];
+
+    /** @return list<string> every template key the catalog has */
+    public static function keys(): array
+    {
+        return array_keys(self::builders());
+    }
+
+    /** The profile for a template key, or null for one the catalog doesn't have. */
+    public static function profile(string $key): ?TemplateProfile
+    {
+        $build = self::builders()[$key] ?? null;
+        return $build === null ? null : $build();
+    }
+
+    /** @return array<string, \Closure(): TemplateProfile> */
+    private static function builders(): array
+    {
+        return [
+            'members_template'                       => static fn(): TemplateProfile => self::members('members_template', 'Members List'),
+            'listing_default_members_template'       => static fn(): TemplateProfile => self::members('listing_default_members_template', 'Members List'),
+            'stats_template'                         => static fn(): TemplateProfile => self::stats('stats_template', 'Statistics'),
+            'listing_default_stats_template'         => static fn(): TemplateProfile => self::stats('listing_default_stats_template', 'Statistics'),
+            'affiliates_section_template'            => static fn(): TemplateProfile => self::affiliates('affiliates_section_template'),
+            'listing_default_affiliates_section_template' => static fn(): TemplateProfile => self::affiliates('listing_default_affiliates_section_template'),
+            'collective_affiliates_section_template' => static fn(): TemplateProfile => self::affiliates('collective_affiliates_section_template'),
+            'codes_template'                         => static fn(): TemplateProfile => self::codes('codes_template'),
+            'listing_default_codes_template'         => static fn(): TemplateProfile => self::codes('listing_default_codes_template'),
+            'collective_codes_template'              => static fn(): TemplateProfile => self::codes('collective_codes_template'),
+            'newsfeed_template'                      => static fn(): TemplateProfile => self::newsfeed('newsfeed_template', true),
+            'listing_default_newsfeed_template'      => static fn(): TemplateProfile => self::newsfeed('listing_default_newsfeed_template', true),
+            'collective_newsfeed_template'           => static fn(): TemplateProfile => self::newsfeed('collective_newsfeed_template', false),
+            'wishlist_template'                      => static fn(): TemplateProfile => self::wishlist(),
+            'owned_template'                         => static fn(): TemplateProfile => self::owned('owned_template', 'Owned Listings'),
+            'past_owned_template'                    => static fn(): TemplateProfile => self::owned('past_owned_template', 'Past Listings'),
+            'latest_listing_template'                => static fn(): TemplateProfile => self::owned('latest_listing_template', 'Latest Owned'),
+            'random_listing_template'                => static fn(): TemplateProfile => self::owned('random_listing_template', 'Random Owned'),
+            'joined_template'                        => static fn(): TemplateProfile => self::joined('joined_template', 'Joined Listings'),
+            'latest_joined_listing_template'         => static fn(): TemplateProfile => self::joined('latest_joined_listing_template', 'Latest Joined'),
+            'random_joined_listing_template'         => static fn(): TemplateProfile => self::joined('random_joined_listing_template', 'Random Joined'),
+            'collective_stats_template'              => static fn(): TemplateProfile => self::collectiveStats(),
+            'success_template'                       => static fn(): TemplateProfile => self::success('success_template', false),
+            'listing_default_success_template'       => static fn(): TemplateProfile => self::success('listing_default_success_template', false),
+            'collective_success_template'            => static fn(): TemplateProfile => self::success('collective_success_template', true),
+            'collective_kim_list_overview_template'  => static fn(): TemplateProfile => self::kimOverview(),
+            'collective_kim_list_subject_template'   => static fn(): TemplateProfile => self::kimSubject(),
+            'collective_kim_list_grouped_template'   => static fn(): TemplateProfile => self::kimGrouped(),
+            // Join Rules live in RulesRepo, not in settings: they're checked as type 'rules'.
+            'rules_body'                             => static fn(): TemplateProfile => self::rules(),
+        ];
+    }
+
+    // ---------------------------------------------------------------------
+    // Entries
+    // ---------------------------------------------------------------------
+
+    /**
+     * MembersTemplateRenderer::render(): the search, date-sort and country-sort blocks
+     * are settled on the whole template first; then a whole
+     * {each_member}...{/each_member} (preg_match) picks the loop style, whose first
+     * block only is filled, and the page tokens after it. Without one, the whole
+     * template is one member's row. Every condition is removed with Members' own regex
+     * and str_replace, so a stray tag goes in one state and stays in the other.
+     *
+     * The country view is renderWithBody() (the view): only a template with a whole
+     * {each_member}...{/each_member} as written is used; the search blocks are settled,
+     * date sort is off, the country list takes the first whole block, and only then
+     * are the country-sort blocks settled, so a list inside {if_no_country_sort} goes
+     * with it. Then {if_members}, always on: the page only draws this view when a
+     * member gave a country (public/embed/members.php).
+     */
+    private static function members(string $key, string $label): TemplateProfile
+    {
+        $loose = [
+            'members', 'no_members', 'show_search', 'no_show_search', 'sort_date', 'no_sort_date',
+            'country_sort', 'no_country_sort', 'fan_url', 'no_fan_url', 'fan_country', 'no_fan_country',
+            'fan_additional_fields', 'no_fan_additional_fields',
+        ];
+        return new TemplateProfile(
+            $key,
+            $label,
+            values: ['join_url', 'member_count', 'stats_line', 'sort_link_date', 'sort_link_name', 'sort_link_country', 'additional_field_headers'],
+            conditions: ['members', 'no_members'],
+            loops: [new LoopProfile(
+                'member',
+                ['fan_name', 'fan_url', 'fan_email', 'fan_country', 'fan_added', 'fan_additional_fields', 'fan_additional_field_cells'],
+                ['fan_url', 'no_fan_url', 'fan_country', 'no_fan_country', 'fan_additional_fields', 'no_fan_additional_fields'],
+                once: true,
+                listed: ['members'],
+            )],
+            modes: [
+                new TemplateMode('loop', ['member'], ['member'], triggerKind: TemplateMode::PAIR),
+                new TemplateMode(
+                    'legacy',
+                    [],
+                    [],
+                    false,
+                    'when the template has an {each_member}...{/each_member} loop',
+                    'member',
+                    'This template has no {each_member}...{/each_member}, so the whole template is repeated once for each member (the old Enthusiast style). That works, but nothing around the list (a heading, the member count, sort links) can be shown.',
+                ),
+            ],
+            opposites: [
+                ['members', 'no_members'], ['show_search', 'no_show_search'], ['sort_date', 'no_sort_date'],
+                ['country_sort', 'no_country_sort'], ['fan_url', 'no_fan_url'], ['fan_country', 'no_fan_country'],
+                ['fan_additional_fields', 'no_fan_additional_fields'],
+            ],
+            tokenTips: ['{fan_email}' => self::FAN_EMAIL_TIP],
+            looseConditions: $loose,
+            earlyConditions: ['show_search', 'no_show_search', 'sort_date', 'no_sort_date', 'country_sort', 'no_country_sort'],
+            view: new TemplateView('country_sort', 'member', ['sort_date'], ['members']),
+        );
+    }
+
+    /**
+     * public/embed/stats.php: each condition is removed by name (like the engine), then
+     * every value in one strtr(). PreviousOwnersRenderer fills its own loop and tokens,
+     * {if_previous_owners} (on with any owner) before the loop.
+     */
+    private static function stats(string $key, string $label): TemplateProfile
+    {
+        return new TemplateProfile(
+            $key,
+            $label,
+            values: [
+                'stat_opened', 'stat_updated', 'stat_approved', 'stat_pending', 'stat_total', 'stat_countries',
+                'stat_affiliates', 'stat_newmembers', 'stat_growth', 'stat_growth_rate', 'listing_title',
+                'listing_subject', 'listing_subject_or_title', 'listing_url', 'listing_description', 'approved_by',
+                'approved_by_link', 'network_name', 'tfl_url', 'tafl_url', 'approval_url', 'site_name', 'site_url',
+                'owner_name', 'previous_owners', 'previous_owners_count',
+            ],
+            conditions: [
+                'listing_description', 'stat_updated', 'stat_opened', 'stat_newmembers', 'stat_affiliates',
+                'site_name', 'approved_by', 'tfl', 'tafl', 'stat_pending', 'previous_owners',
+            ],
+            loops: [new LoopProfile('previous_owner', ['previous_owner_name', 'previous_owner_url'], ['previous_owner_url'], listed: ['previous_owners'])],
+        );
+    }
+
+    /**
+     * public/embed/affiliates.php: the first {each_affiliate} block only (preg_replace
+     * with a limit of 1), rows by AffiliateRowRenderer; then {if_affiliates} /
+     * {if_no_affiliates} with its own regex and str_replace; then the page values.
+     * {pagination} isn't a token: the page adds its links after the template.
+     */
+    private static function affiliates(string $key): TemplateProfile
+    {
+        return new TemplateProfile(
+            $key,
+            'Affiliates',
+            values: ['affiliate_apply_toggle', 'affiliate_apply_form', 'site_name', 'affiliates_count', 'affiliate_apply_url'],
+            conditions: ['affiliates', 'no_affiliates'],
+            loops: [new LoopProfile('affiliate', ['aff_name', 'aff_url', 'aff_image_url', 'aff_image'], ['aff_image', 'no_aff_image'], once: true, listed: ['affiliates'])],
+            opposites: [['affiliates', 'no_affiliates'], ['aff_image', 'no_aff_image']],
+            needs: [new Need('list', ['{each_affiliate}'], 'This template has no {each_affiliate}...{/each_affiliate}, so no affiliates are listed.')],
+            looseConditions: ['affiliates', 'no_affiliates'],
+        );
+    }
+
+    /**
+     * public/embed/codes.php and CodesTemplateRenderer: {codes_submit_toggle} and
+     * {codes_submit_form} are swapped out of the raw template first; the page values
+     * next (on the collective page {listing_title} is the site's name); then
+     * {if_codes} / {if_no_codes}, before the loop style is picked; then
+     * {each_size_group} with {each_code} inside it, or {each_code} alone. A template
+     * with neither opening tag as written (str_contains(), before any of that) isn't
+     * used at all; one whose loops don't show lists nothing. {if_codes} is on exactly
+     * when there are codes to list.
+     */
+    private static function codes(string $key): TemplateProfile
+    {
+        $codeValues     = ['code_url', 'code_width', 'code_height', 'code_size', 'code_name', 'code_donor_name', 'code_donor_url'];
+        $codeConditions = ['size', 'size_changed', 'donor', 'no_donor', 'donor_url', 'no_donor_url', 'code_name'];
+        return new TemplateProfile(
+            $key,
+            'Codes',
+            values: ['site_name', 'listing_title', 'listing_url', 'listing_subject_or_title'],
+            loops: [
+                new LoopProfile('size_group', ['group_size', 'group_code_count']),
+                // Inside {each_size_group} when the template has one (TemplateChecker only
+                // holds a loop to its parent in a mode that fills the parent).
+                new LoopProfile('code', $codeValues, $codeConditions, parent: 'size_group'),
+            ],
+            modes: [
+                new TemplateMode('grouped', ['size_group'], ['size_group', 'code']),
+                new TemplateMode('flat', [], ['code']),
+            ],
+            opposites: [['codes', 'no_codes'], ['donor', 'no_donor'], ['donor_url', 'no_donor_url']],
+            needs: [
+                new Need(
+                    'used',
+                    ['{each_size_group}', '{each_code}'],
+                    'This template has no {each_code} or {each_size_group}, so Luster doesn\'t use it: your page shows the built-in codes list instead.',
+                    asWritten: true,
+                ),
+                // Used, but with no loop where it shows (in a comment, say): nothing is listed.
+                new Need('list', ['{each_size_group}', '{each_code}'], 'This template has no {each_code} or {each_size_group}, so no codes are listed.'),
+            ],
+            tokenTips: ['{if_size_changed}' => '{if_size_changed} only shows in a template without {each_size_group}: codes in size groups are already split by size.'],
+            earlyValues: ['codes_submit_toggle', 'codes_submit_form'],
+            earlyConditions: ['codes', 'no_codes'],
+            rowsWhen: 'codes',
+        );
+    }
+
+    /**
+     * public/embed/newsfeed.php (a listing's) and collective-newsfeed.php:
+     * {site_name} on the whole template, a listing's own values on the template before
+     * its posts are drawn (the collective page has none), {if_newsfeed} /
+     * {if_no_newsfeed}, then {each_newsfeed_entry}.
+     */
+    private static function newsfeed(string $key, bool $listing): TemplateProfile
+    {
+        return new TemplateProfile(
+            $key,
+            'News Feed',
+            values: $listing ? ['site_name', 'listing_title', 'listing_subject', 'listing_url'] : ['site_name'],
+            conditions: ['newsfeed', 'no_newsfeed'],
+            loops: [new LoopProfile(
+                'newsfeed_entry',
+                ['newsfeed_title', 'newsfeed_date', 'newsfeed_author', 'newsfeed_categories', 'newsfeed_body_html'],
+                ['author', 'categories'],
+                listed: ['newsfeed'],
+            )],
+            opposites: [['newsfeed', 'no_newsfeed']],
+            needs: [new Need('list', ['{each_newsfeed_entry}'], 'This template has no {each_newsfeed_entry}...{/each_newsfeed_entry}, so no posts are shown.')],
+        );
+    }
+
+    /**
+     * public/embed/wishlist.php: {site_name}, the page conditions, then four loops one
+     * after another over the whole page, so each works anywhere, even inside another.
+     */
+    private static function wishlist(): TemplateProfile
+    {
+        $values     = ['item_subject', 'item_url', 'item_type', 'item_category', 'item_description', 'item_image_url'];
+        $conditions = ['item_url', 'no_item_url', 'item_category', 'item_description', 'item_image', 'type_top', 'type_wanted', 'type_granted'];
+        $loops = [];
+        foreach ([
+            'wishlist_item'         => ['has_items'],
+            'wishlist_item_top'     => ['has_top', 'has_items'],
+            'wishlist_item_wanted'  => ['has_wanted', 'has_items'],
+            'wishlist_item_granted' => ['has_granted', 'has_items'],
+        ] as $name => $listed) {
+            $loops[] = new LoopProfile($name, $values, $conditions, listed: $listed);
+        }
+        return new TemplateProfile(
+            'wishlist_template',
+            'Wishlist',
+            values: ['site_name'],
+            conditions: ['has_top', 'has_wanted', 'has_granted', 'has_items', 'no_items'],
+            loops: $loops,
+            opposites: [['has_items', 'no_items'], ['item_url', 'no_item_url']],
+            needs: [new Need(
+                'list',
+                ['{each_wishlist_item}', '{each_wishlist_item_top}', '{each_wishlist_item_wanted}', '{each_wishlist_item_granted}'],
+                'This template has no {each_wishlist_item} loop (or one of its _top, _wanted, _granted kinds), so no wishes are listed.',
+            )],
+        );
+    }
+
+    /**
+     * public/embed/owned.php, latest-listing.php and random-listing.php through
+     * ListingRowRenderer::renderTemplate(). {site_name} is filled first, in every
+     * style. A section loop's opening tag anywhere (str_contains) draws the template
+     * "sectioned": its page values and conditions first, then each section's loop.
+     * Otherwise only {each_listing} is filled.
+     */
+    private static function owned(string $key, string $label): TemplateProfile
+    {
+        // A section's rows mean its condition is on; a closed or adopted-out listing is past too.
+        $loops = [];
+        foreach ([
+            'current'     => ['current_listings'],
+            'upcoming'    => ['upcoming_listings'],
+            'pending'     => ['pending_listings'],
+            'closed'      => ['closed_listings', 'past_listings'],
+            'adopted_out' => ['adopted_out_listings', 'past_listings'],
+            'past'        => ['past_listings'],
+            'listing'     => [],
+        ] as $name => $listed) {
+            $loops[] = new LoopProfile($name, self::OWNED_ROW_VALUES, self::OWNED_ROW_CONDITIONS, listed: $listed);
+        }
+        $anyLoop = array_map(static fn(string $name): string => '{each_' . $name . '}', [...self::OWNED_SECTIONS, 'listing']);
+        return new TemplateProfile(
+            $key,
+            $label,
+            values: [
+                'current_owned_count', 'upcoming_owned_count', 'pending_owned_count', 'closed_owned_count',
+                'adopted_out_owned_count', 'past_owned_count', 'total_count',
+            ],
+            conditions: ['current_listings', 'upcoming_listings', 'pending_listings', 'closed_listings', 'adopted_out_listings', 'past_listings'],
+            loops: $loops,
+            modes: [
+                new TemplateMode('sectioned', self::OWNED_SECTIONS, self::OWNED_SECTIONS),
+                new TemplateMode('flat', [], ['listing'], false, 'when the template uses {each_current} or another section loop'),
+            ],
+            opposites: [['listing_image', 'no_listing_image'], ['listing_url', 'no_listing_url']],
+            needs: [new Need('list', $anyLoop, 'This template has no {each_listing} or section loop (such as {each_current}), so no listings are listed.')],
+            tokenTips: ['{pending_count}' => '{pending_count} is one listing\'s members waiting for approval. For how many listings are on hiatus, use {pending_owned_count}.'],
+            earlyValues: ['site_name'],
+        );
+    }
+
+    /**
+     * public/embed/joined.php, latest-joined-listing.php and random-joined-listing.php
+     * through JoinedListingRowRenderer::renderTemplate(): {site_name} first; with
+     * {each_current_joined} anywhere, the page values and conditions, then that loop;
+     * otherwise {each_joined} only.
+     */
+    private static function joined(string $key, string $label): TemplateProfile
+    {
+        $values     = ['listing_subject', 'listing_url', 'listing_category', 'listing_type', 'listing_image_url', 'date_joined', 'listing_status'];
+        $conditions = ['listing_image', 'no_listing_image'];
+        return new TemplateProfile(
+            $key,
+            $label,
+            values: ['current_count', 'total_count'],
+            conditions: ['current_listings', 'no_current_listings'],
+            loops: [new LoopProfile('current_joined', $values, $conditions, listed: ['current_listings']), new LoopProfile('joined', $values, $conditions)],
+            modes: [
+                new TemplateMode('grouped', ['current_joined'], ['current_joined']),
+                new TemplateMode('flat', [], ['joined'], false, 'when the template uses {each_current_joined}'),
+            ],
+            opposites: [['current_listings', 'no_current_listings'], ['listing_image', 'no_listing_image']],
+            needs: [new Need('list', ['{each_current_joined}', '{each_joined}'], 'This template has no {each_joined} or {each_current_joined}, so no listings are listed.')],
+            earlyValues: ['site_name'],
+        );
+    }
+
+    /**
+     * public/embed/kim.php without a listing: KimNav::fill() first (the page addresses'
+     * conditions, then {kim_nav}, the addresses and {site_name}), then {if_has_listings},
+     * then each listing's row through TemplateEngine::render(). No {pagination} here.
+     */
+    private static function kimOverview(): TemplateProfile
+    {
+        return new TemplateProfile(
+            'collective_kim_list_overview_template',
+            'KIM List',
+            conditions: ['has_listings', 'no_listings'],
+            loops: [new LoopProfile('kim_listing', ['listing_title', 'listing_subject', 'listing_url', 'listing_kim_url', 'listing_kim_count'], listed: ['has_listings'])],
+            opposites: [['has_listings', 'no_listings']],
+            needs: [new Need('list', ['{each_kim_listing}'], 'This template has no {each_kim_listing} loop, so no listings are listed.')],
+            earlyValues: ['kim_nav', ...self::KIM_PAGE_TOKENS, 'site_name'],
+            earlyConditions: self::KIM_PAGE_TOKENS,
+        );
+    }
+
+    /**
+     * public/embed/kim.php for one listing: KimNav::fill() first, then the page
+     * conditions, then each sign-up's row (TemplateEngine::render()), then the page
+     * values, {pagination} included, so those work inside the rows too.
+     */
+    private static function kimSubject(): TemplateProfile
+    {
+        return new TemplateProfile(
+            'collective_kim_list_subject_template',
+            'KIM Subject View',
+            values: ['listing_title', 'listing_subject', 'listing_subject_or_title', 'listing_url', 'pagination'],
+            conditions: ['has_kim_members', 'no_kim_members', 'listing_subject', 'listing_title'],
+            loops: [new LoopProfile('kim_member', ['member_name', 'member_url'], ['member_url', 'no_member_url'], listed: ['has_kim_members'])],
+            opposites: [['has_kim_members', 'no_kim_members'], ['member_url', 'no_member_url']],
+            needs: [new Need('list', ['{each_kim_member}'], 'This template has no {each_kim_member} loop, so no sign-ups are listed.')],
+            earlyValues: ['kim_nav', ...self::KIM_PAGE_TOKENS, 'site_name'],
+            earlyConditions: self::KIM_PAGE_TOKENS,
+        );
+    }
+
+    /**
+     * public/embed/kim.php grouped, through KimGroupedList::render(): KimNav::fill()
+     * and {site_name} first, then {if_has_kim_members} and {pagination}, then each
+     * listing's block (its conditions and values, then its sign-ups). Sign-ups are only
+     * listed inside a listing's block. A blank box uses the built-in template.
+     */
+    private static function kimGrouped(): TemplateProfile
+    {
+        return new TemplateProfile(
+            'collective_kim_list_grouped_template',
+            'KIM Grouped View',
+            values: ['pagination'],
+            conditions: ['has_kim_members', 'no_kim_members'],
+            loops: [
+                new LoopProfile(
+                    'kim_listing',
+                    ['listing_title', 'listing_subject', 'listing_subject_or_title', 'listing_url', 'listing_kim_count', 'listing_kim_more_url'],
+                    ['listing_kim_more', 'listing_subject', 'listing_title'],
+                    listed: ['has_kim_members'],
+                ),
+                new LoopProfile('kim_member', ['member_name', 'member_url'], ['member_url', 'no_member_url'], parent: 'kim_listing'),
+            ],
+            opposites: [['has_kim_members', 'no_kim_members'], ['member_url', 'no_member_url']],
+            needs: [new Need('list', ['{each_kim_listing}'], 'This template has no {each_kim_listing} loop, so no listings are listed.')],
+            earlyValues: ['kim_nav', ...self::KIM_PAGE_TOKENS, 'site_name'],
+            earlyConditions: self::KIM_PAGE_TOKENS,
+        );
+    }
+
+    /** public/embed/collective-stats.php: each condition removed by name, then one strtr(). */
+    private static function collectiveStats(): TemplateProfile
+    {
+        return new TemplateProfile(
+            'collective_stats_template',
+            'Statistics',
+            values: [
+                'site_name', 'site_url', 'owner_name', 'owned_active', 'owned_upcoming', 'owned_pending',
+                'owned_tfl_count', 'owned_tafl_count', 'joined_active', 'joined_pending', 'joined_tfl_count',
+                'joined_tafl_count', 'members_total', 'members_approved', 'members_pending', 'countries_count',
+                'wishlist_granted', 'owned_newest_title', 'owned_newest_subject', 'owned_newest_url',
+                'owned_random_title', 'owned_random_subject', 'owned_random_url', 'collective_last_updated',
+                'joined_total_cats', 'affiliates', 'affiliates_sitewide', 'affiliates_total', 'tfl_url', 'tafl_url',
+            ],
+            conditions: [
+                'countries', 'pending', 'owned_upcoming', 'owned_pending', 'affiliates_sitewide', 'affiliates_total',
+                'wishlist_granted', 'site_name',
+            ],
+        );
+    }
+
+    /**
+     * SuccessRenderer: one TemplateEngine::render() with every value set ('' when the
+     * moment has none), a condition per moment, and no loops. A message that would
+     * show nothing gives the built-in one instead, so nothing is needed.
+     */
+    private static function success(string $key, bool $collective): TemplateProfile
+    {
+        $listingMoments    = ['joined_pending', 'updated', 'updated_pending', 'removed', 'reset_sent', 'reset_done', 'code_submitted', 'adopt_submitted', 'contact_sent', 'affiliate_apply_sent'];
+        $collectiveMoments = ['code_submitted', 'kim_signed_up', 'kim_updated', 'kim_email_changed', 'kim_reset_sent', 'kim_reset_done', 'kim_removed', 'adopt_submitted', 'contact_sent', 'affiliate_apply_sent', 'collective_update_sent', 'collective_updated', 'collective_update_removed'];
+        $all   = array_values(array_unique([...$listingMoments, ...$collectiveMoments]));
+        $never = array_values(array_diff($all, $collective ? $collectiveMoments : $listingMoments));
+
+        $where = $collective ? 'on the collective\'s own forms' : 'on a listing\'s forms';
+        $tips  = [
+            '{if_joined}'   => '{if_joined} is from an older version and never shows now. Use {if_joined_pending}.',
+            '{site_name}'   => '{site_name} is always blank in a success message.',
+            '{owner_name}'  => '{owner_name} is always blank in a success message.',
+            '{owner_email}' => '{owner_email} is always blank in a success message.',
+        ];
+        foreach ($never as $moment) {
+            $tips['{if_' . $moment . '}'] = sprintf('{if_%s} never shows here: that moment doesn\'t happen %s.', $moment, $where);
+        }
+        if ($collective) {
+            // AdoptPublicController::collectiveSubmitted() fills them (the listing applied for).
+            $tips['{listing_title}'] = '{listing_title} is only filled after an adoption application ({if_adopt_submitted}); the rest of the time it\'s blank.';
+            $tips['{listing_url}']   = '{listing_url} is only filled after an adoption application ({if_adopt_submitted}); the rest of the time it\'s blank.';
+        }
+
+        // Checked Dec 6: the two lists are SuccessRenderer::LISTING_ACTIONS and
+        // COLLECTIVE_ACTIONS (their union is DEFAULTS' keys, one condition each), and
+        // 'joined' is RETIRED_ACTIONS: registered, always false. When building, take
+        // the lists from those constants instead of copying them.
+        return new TemplateProfile(
+            $key,
+            'Success Message',
+            values: [
+                'action', 'fan_name', 'listing_title', 'listing_url', 'sender_name', 'sender_email', 'site_name',
+                'owner_name', 'owner_email', 'aff_name', 'aff_url', 'aff_email', 'changes_html',
+            ],
+            conditions: [...$all, 'joined', 'aff_email', 'no_aff_email', 'no_changes'],
+            opposites: [['aff_email', 'no_aff_email']],
+            tokenTips: $tips,
+        );
+    }
+
+    /**
+     * RulesBodyRenderer: {if_gate_checkbox} first, in both styles; a body with any
+     * HTML tag (or {gate_button}) is drawn as HTML with the gate's own controls where
+     * the tokens are; otherwise it's plain lines, and {gate_checkbox} isn't filled.
+     */
+    private static function rules(): TemplateProfile
+    {
+        return new TemplateProfile(
+            'rules_body',
+            'Join Rules',
+            values: ['gate_checkbox', 'gate_button'],
+            modes: [
+                new TemplateMode('html', [], [], pattern: '/<\/?[a-zA-Z!]|\{gate_button\}/'),
+                new TemplateMode('plain', [], [], false, 'when the rules have HTML in them'),
+            ],
+            earlyValues: ['subject', 'listing_title', 'listing_type', 'listing_url', 'join_url', 'update_url'],
+            earlyConditions: ['gate_checkbox'],
+        );
+    }
+}

@@ -26,7 +26,9 @@ namespace Luster\Support\TemplateCheck;
  *   pairing, so one typo doesn't also look like crossed blocks;
  * - a loop's own tokens are only filled inside it; page tokens are filled anywhere,
  *   in the modes that fill them (TemplateProfile, TemplateMode);
- * - early conditions (TemplateProfile) are settled before anything else.
+ * - early conditions (TemplateProfile) are settled before anything else; in a view
+ *   (TemplateView: Members' country view) the view's own condition only after the
+ *   renderer's list has taken the loop's first block.
  *
  * So a template is checked as the renderer will have it: once for each way its early
  * conditions can come out, each time with them filled in the renderer's way (their
@@ -73,8 +75,8 @@ final class TemplateChecker
     private array $loopSpans = [];
 
     /**
-     * Blocks of once-only loops after the first: never filled, shown as typed. With
-     * the index of the opening tag.
+     * Blocks of once-only loops after the first (every one, once a view's list took
+     * the first): never filled, shown as typed. With the index of the opening tag.
      *
      * @var list<array{0: ScannedToken, 1: ScannedToken, 2: int}>
      */
@@ -133,11 +135,19 @@ final class TemplateChecker
      *                                     before this text: what's left of their tags is
      *                                     the renderer's to leave, and was reported on
      *                                     the template as written
+     * @param list<string>        $spent   loops whose first block a view's list took
+     *                                     (TemplateView): every block of them left here
+     *                                     shows as typed
+     * @param bool                $empty   whether the loops list nothing here
+     *                                     (TemplateProfile::$rowsWhen is off): their
+     *                                     blocks are already gone, and nothing is needed
      */
     private function __construct(
         private readonly TemplateProfile $profile,
         private readonly string $text,
         private readonly array $settled = [],
+        private readonly array $spent = [],
+        private readonly bool $empty = false,
     ) {
         $this->scan = TemplateScanner::scan($text);
     }
@@ -156,7 +166,26 @@ final class TemplateChecker
         // The template as written: the early conditions' own tags.
         $written = new self($profile, $text);
         $keys    = $written->pairEarlyConditions();
+        // A view is a way the page is drawn whether the template names its condition
+        // or not; the keys stay in the profile's order.
+        if ($profile->view !== null) {
+            [$viewKey, $isKey] = $profile->conditionKey($profile->view->condition);
+            $keys   += [$viewKey => [$profile->view->condition, $isKey]];
+            $ordered = [];
+            foreach ($profile->earlyConditions as $name) {
+                $key = $profile->conditionKey($name)[0];
+                if (isset($keys[$key])) {
+                    $ordered[$key] = $keys[$key];
+                }
+            }
+            $keys = $ordered;
+        }
         [$states, $short] = self::earlyStates(array_keys($keys));
+        // A view without its loop as written doesn't use the template: its page shows
+        // something else, so nothing here is on it.
+        if ($profile->view !== null && !$profile->view->usesTemplate($text)) {
+            $states = array_values(array_filter($states, static fn(array $state): bool => !$profile->inView($state)));
+        }
 
         // Every early condition's turn is over before anything else, even one without
         // a whole tag: one a later cut would put together is reported as such.
@@ -171,22 +200,43 @@ final class TemplateChecker
         $budget = new WorkBudget();
         $pieced = [];
         $firsts = [];
-        $modes  = [];
-        $drawn  = [];
+        $modes   = [];
+        $sames   = [];
+        $drawn   = [];
+        $emptied = [];
         foreach ($states as $s => $state) {
             $walk      = $s < 2 || $budget->pieces > 0;
             $drawn[$s] = self::settle($profile, $pieces, $text, $state, $walk ? $budget : null);
             [$stateText, $map, $notes] = $drawn[$s];
             array_push($pieced, ...$notes['pieced']);
-            $modes[$s] = $profile->modeFor($stateText, $text);
-            $same      = $modes[$s]->name . "\n" . $stateText;
+            // A view picks its mode from the template as written, before it settles anything.
+            $modes[$s] = $profile->inView($state) ? $profile->modeFor($text) : $profile->modeFor($stateText, $text);
+            // Two ways that leave the same text are checked once.
+            $nothing   = $profile->listsNothing($state);
+            $sames[$s] = $modes[$s]->name . "\n" . implode(' ', $notes['spent']) . "\n" . ($nothing ? 'empty' : '') . "\n" . $stateText;
+            $same      = $sames[$s];
             if ($walk && !isset($firsts[$same])) {
-                $firsts[$same] = new self($profile, $stateText, $settled);
+                $firsts[$same] = new self($profile, $stateText, $settled, $notes['spent']);
                 $firsts[$same]->pairBlocks($modes[$s]);
                 $budget->pieces -= strlen($stateText);
+                $walked = $map;
+                // With nothing to list, every block of a loop this mode fills is gone
+                // (the renderer's loop with no rows) before anything else is looked at.
+                // No row is ever drawn, so only taking them out can put anything
+                // together; the walk then covers what's left.
+                if ($nothing) {
+                    [$hit, $emptied[$same]] = $firsts[$same]->withoutLoops($pieces, $map);
+                    if ($hit !== null) {
+                        $pieced[] = $hit;
+                        continue;
+                    }
+                    [$emptyText, $walked] = $map->cut($stateText, $emptied[$same]);
+                    $firsts[$same] = new self($profile, $emptyText, $settled, $notes['spent'], true);
+                    $firsts[$same]->pairBlocks($modes[$s]);
+                }
                 $hit = $firsts[$same]->pieced($pieces);
                 if ($hit !== null) {
-                    $pieced[] = self::hitMapped($hit, $map);
+                    $pieced[] = self::hitMapped($hit, $walked);
                 }
             }
         }
@@ -194,6 +244,7 @@ final class TemplateChecker
             return self::piecedResult($text, $pieced);
         }
         $written->reportEarlyCrossings($drawn, $text, $short);
+        $unmet = $written->checkWrittenNeeds();
 
         $runs    = 0;
         $cut     = false;
@@ -204,11 +255,15 @@ final class TemplateChecker
         $found   = [];
         $partial = [];
         $done    = [];
+        $empty   = [];
         foreach ($states as $s => $state) {
             [$stateText, $map, $notes] = $drawn[$s];
             $mode = $modes[$s];
-            // Two ways that leave the same text are checked once.
-            $same = $mode->name . "\n" . $stateText;
+            $same = $sames[$s];
+            if (isset($emptied[$same])) {
+                [, $map]   = $map->cut($stateText, $emptied[$same]);
+                $empty[$s] = true;
+            }
             if (!isset($done[$same])) {
                 // A long template is checked all on and all off, then only while the work lasts.
                 if ($s >= 2 && ($budget->bytes <= 0 || !isset($firsts[$same]))) {
@@ -234,11 +289,14 @@ final class TemplateChecker
         }
         // Conditions are only named when every way they can come out was checked.
         $every = !$short && !$sized;
-        if (count(array_unique($names)) > 1) {
-            $written->reportModeDepends($checked, $names, $keys, $every);
+        // With nothing to list, the way a template is drawn doesn't show.
+        $listing = array_filter($names, static fn(int $s): bool => !$profile->listsNothing($checked[$s]), ARRAY_FILTER_USE_KEY);
+        if (count(array_unique($listing)) > 1) {
+            $written->reportModeDepends(array_intersect_key($checked, $listing), $listing, $keys, $every);
         }
 
-        $findings = [...$written->findings, ...$written->withoutExplainedLeftovers(self::merged($found, $maps, $checked, $keys, $partial, $every))];
+        $merged   = self::withoutNeedsSaid($profile, $unmet, self::merged($found, $maps, $checked, $keys, $partial, $every, $empty));
+        $findings = [...$written->findings, ...$written->withoutExplainedLeftovers($merged)];
         if ($short) {
             $findings[] = new Finding(Finding::TIP, 'early_limit', 'This template uses more than ' . self::MAX_EARLY
                 . ' conditions that are settled before anything else, so it was only checked with them all on, all off, '
@@ -291,7 +349,7 @@ final class TemplateChecker
             }
             $budget->bytes -= strlen($lookText);
             if ($run === null) {
-                $run = new self($profile, $lookText, $lookSettled);
+                $run = new self($profile, $lookText, $lookSettled, $start->spent, $start->empty);
                 $run->pairBlocks($start->mode);
                 $hit = $run->pieced($pieces);
                 if ($hit !== null) {
@@ -356,15 +414,36 @@ final class TemplateChecker
      */
     private function pieced(PieceCheck $pieces): ?array
     {
+        $listed = $this->listedSpans();
         $blocks = [];
         foreach ([$this->conditionSpans, ...array_values($this->loopSpans)] as $list) {
             foreach ($list as [$open, $close]) {
+                $fixed = null;
+                $also  = [];
                 if ($open->block === ScannedToken::EACH) {
                     $parent = ($this->profile->loops[$open->name] ?? null)?->parent;
                     [$key, $on, $by] = ['each:' . $open->name, true, $parent === null ? [] : [$parent]];
+                    // A row means its list has something, wherever else that's decided; inside a block
+                    // that says the list has nothing, it never has a row.
+                    foreach ($this->profile->loops[$open->name]->listed ?? [] as $condition) {
+                        [$rowKey, $rowOn] = $this->profile->conditionKey($condition);
+                        $also[] = ['if:' . $rowKey, $rowOn, $this->profile->loopsDecidingCondition($condition)];
+                        foreach ($this->conditionSpans as [$outer, $end]) {
+                            [$outerKey, $outerOn] = $this->profile->conditionKey($outer->name);
+                            if ($outerKey === $rowKey && $outerOn !== $rowOn && $outer->offset < $open->offset && $close->offset < $end->offset) {
+                                $fixed = false;
+                            }
+                        }
+                    }
                 } else {
                     [$condition, $on] = $this->profile->conditionKey($open->name);
                     [$key, $by] = ['if:' . $condition, $this->profile->loopsDecidingCondition($open->name)];
+                    // Inside a row of a loop whose list it says has something, it's decided.
+                    foreach ($listed as [$rows, $end, [$fixedKey, $fixedOn]]) {
+                        if ($fixedKey === $condition && $rows->offset < $open->offset && $close->offset < $end->offset) {
+                            $fixed = $fixedOn === $on;
+                        }
+                    }
                 }
                 $blocks[] = [
                     $open->offset,
@@ -376,10 +455,33 @@ final class TemplateChecker
                     $key,
                     $on,
                     $by,
+                    $fixed,
+                    $also,
                 ];
             }
         }
         return $blocks === [] ? null : $pieces->afterBlocks($this->text, $blocks, $this->scan->regions, $this->scan->markup);
+    }
+
+    /**
+     * The live loop blocks whose rows each say their list has something
+     * (LoopProfile::$listed), once for each such condition, as findImpossible()'s spans:
+     * inside a row, the condition is on and its opposite off.
+     *
+     * @return list<array{0: ScannedToken, 1: ScannedToken, 2: array{0: string, 1: bool, 2: ScannedToken}}>
+     */
+    private function listedSpans(): array
+    {
+        $spans = [];
+        foreach ($this->loopSpans as $name => $list) {
+            foreach ($this->profile->loops[$name]->listed ?? [] as $condition) {
+                [$key, $on] = $this->profile->conditionKey($condition);
+                foreach ($list as [$open, $close]) {
+                    $spans[] = [$open, $close, [$key, $on, $open]];
+                }
+            }
+        }
+        return $spans;
     }
 
     /**
@@ -594,7 +696,7 @@ final class TemplateChecker
      * Anything else as it is. A tag is known by where it starts: a cut takes a whole
      * tag whole or not at all.
      *
-     * @param array{crossings: array<string, array{0: int, 1: int, 2: string, 3: string}>, crossed: array<int, true>, pieced: list<array{0: int, 1: int, 2: string}>} $notes
+     * @param array{crossings: array<string, array{0: int, 1: int, 2: string, 3: string}>, crossed: array<int, true>, pieced: list<array{0: int, 1: int, 2: string}>, spent: list<string>} $notes
      */
     private static function leftoverExplained(Finding $finding, array $notes): Finding
     {
@@ -615,7 +717,7 @@ final class TemplateChecker
      * every way it happens in. Out of some of the ways only ($short), the crossings as
      * written count too: one that only happens in a way not tried may be among them.
      *
-     * @param list<array{0: string, 1: OffsetMap, 2: array{crossings: array<string, array{0: int, 1: int, 2: string, 3: string}>, crossed: array<int, true>, pieced: list<array{0: int, 1: int, 2: string}>}}> $drawn
+     * @param list<array{0: string, 1: OffsetMap, 2: array{crossings: array<string, array{0: int, 1: int, 2: string, 3: string}>, crossed: array<int, true>, pieced: list<array{0: int, 1: int, 2: string}>, spent: list<string>}}> $drawn
      */
     private function reportEarlyCrossings(array $drawn, string $source, bool $short): void
     {
@@ -727,25 +829,58 @@ final class TemplateChecker
      * one, for a condition the renderer removes with str_replace(), which also goes
      * together with its opposite, the off one first).
      *
+     * In the profile's view (TemplateView), the conditions it never has on are off, and
+     * its own condition's turn comes after the renderer's list has taken the loop's
+     * first whole block: that block's body goes and its tags stay, so it's still the
+     * loop's first block, unless the view's condition takes it out with the rest. Then
+     * the conditions it always has on take their turn, on.
+     *
      * With notes on how it went, all at offsets as written: the blocks that cross at
      * the turn of the first of them (crossings, by inner and outer opening tag: where
-     * the inner one is, and both names), every tag of those blocks (crossed), and the
+     * the inner one is, and both names), every tag of those blocks (crossed), the
      * first thing each turn puts together or breaks up (PieceCheck), if it does
-     * (pieced: [start, end, message]), when there's a budget to walk it with.
+     * (pieced: [start, end, message]), when there's a budget to walk it with, and the
+     * view's loop if its condition took the list's block out (spent).
      *
      * @param array<string, bool> $state
-     * @return array{0: string, 1: OffsetMap, 2: array{crossings: array<string, array{0: int, 1: int, 2: string, 3: string}>, crossed: array<int, true>, pieced: list<array{0: int, 1: int, 2: string}>}}
+     * @return array{0: string, 1: OffsetMap, 2: array{crossings: array<string, array{0: int, 1: int, 2: string, 3: string}>, crossed: array<int, true>, pieced: list<array{0: int, 1: int, 2: string}>, spent: list<string>}}
      */
     private static function settle(TemplateProfile $profile, PieceCheck $pieces, string $text, array $state, ?WorkBudget $budget): array
     {
         $map   = OffsetMap::identity(strlen($text));
-        $notes = ['crossings' => [], 'crossed' => [], 'pieced' => []];
-        $value = static function (string $name) use ($profile, $state): ?bool {
-            [$key, $isKey] = $profile->conditionKey($name);
-            return array_key_exists($key, $state) ? $state[$key] === $isKey : null;
-        };
+        $notes = ['crossings' => [], 'crossed' => [], 'pieced' => [], 'spent' => []];
+        $view  = $profile->inView($state) ? $profile->view : null;
+        $order = $profile->earlyConditions;
+        if ($view !== null) {
+            foreach ($view->off as $off) {
+                [$key, $isKey] = $profile->conditionKey($off);
+                if (array_key_exists($key, $state)) {
+                    $state[$key] = !$isKey;
+                }
+            }
+            $viewKey = $profile->conditionKey($view->condition)[0];
+            $last    = array_values(array_filter($order, static fn(string $name): bool => $profile->conditionKey($name)[0] === $viewKey));
+            $after   = [];
+            foreach ($view->on as $on) {
+                [$key, $isKey] = $profile->conditionKey($on);
+                $state[$key]   = $isKey;
+                array_push($after, $on, ...array_filter([$profile->opposite($on)]));
+            }
+            // null: the list's turn.
+            $order = [...array_values(array_diff($order, $last)), null, ...$last, ...$after];
+        }
+        $value = static fn(string $name): ?bool => $profile->conditionIn($name, $state);
+        $list  = null;
         $done = [];
-        foreach ($profile->earlyConditions as $name) {
+        foreach ($order as $name) {
+            if ($name === null) {
+                $block = $view?->firstBlock($text);
+                if ($block !== null) {
+                    $list = [$map->toSource($block[0]), $map->toSource($block[1] - 1)];
+                    [$text, $map] = $map->cut($text, [[$block[2], $block[3]]]);
+                }
+                continue;
+            }
             if (isset($done[$name]) || $value($name) === null) {
                 continue;
             }
@@ -754,7 +889,7 @@ final class TemplateChecker
             // the renderer's order, as TemplateEngine::conditionals() takes them.
             $names    = [$name];
             $opposite = $profile->opposite($name);
-            if ($profile->isLoose($name) && $opposite !== null && $profile->isEarlyCondition($opposite)) {
+            if ($profile->isLoose($name) && $opposite !== null && in_array($opposite, $order, true)) {
                 $names = $value($name) ? [$opposite, $name] : [$name, $opposite];
             }
             foreach ($names as $each) {
@@ -787,6 +922,9 @@ final class TemplateChecker
                 [$text, $map] = $map->cut($text, $cuts);
             }
         }
+        if ($view !== null && $list !== null && !($map->keeps($list[0]) && $map->keeps($list[1]))) {
+            $notes['spent'][] = $view->loop;
+        }
         return [$text, $map, $notes];
     }
 
@@ -797,7 +935,7 @@ final class TemplateChecker
      *
      * @param list<array{0: int, 1: int}> $blocks this condition's blocks, whole
      * @param array<int, string>          $later
-     * @param array{crossings: array<string, array{0: int, 1: int, 2: string, 3: string}>, crossed: array<int, true>, pieced: list<array{0: int, 1: int, 2: string}>} $notes
+     * @param array{crossings: array<string, array{0: int, 1: int, 2: string, 3: string}>, crossed: array<int, true>, pieced: list<array{0: int, 1: int, 2: string}>, spent: list<string>} $notes
      */
     private static function noteCrossings(string $text, OffsetMap $map, string $name, array $blocks, array $later, array &$notes): void
     {
@@ -850,7 +988,7 @@ final class TemplateChecker
      *
      * @param array{0: int, 1: int} $inner
      * @param array{0: int, 1: int} $outer
-     * @param array{crossings: array<string, array{0: int, 1: int, 2: string, 3: string}>, crossed: array<int, true>, pieced: list<array{0: int, 1: int, 2: string}>} $notes
+     * @param array{crossings: array<string, array{0: int, 1: int, 2: string, 3: string}>, crossed: array<int, true>, pieced: list<array{0: int, 1: int, 2: string}>, spent: list<string>} $notes
      */
     private static function noteCrossing(OffsetMap $map, array $inner, string $innerName, array $outer, string $outerName, array &$notes): void
     {
@@ -975,9 +1113,11 @@ final class TemplateChecker
      * @param array<string, array{0: string, 1: bool}>  $keys    see pairEarlyConditions()
      * @param array<int, true>                          $partial by state
      * @param bool                                      $every   whether every way was checked (when())
+     * @param array<int, true>                          $empty   by state: the ways that list nothing, where
+     *                                                           nothing is needed, so a need isn't said of them
      * @return list<Finding>
      */
-    private static function merged(array $found, array $maps, array $states, array $keys, array $partial, bool $every): array
+    private static function merged(array $found, array $maps, array $states, array $keys, array $partial, bool $every, array $empty = []): array
     {
         $all = [];
         foreach ($found as $s => $list) {
@@ -1000,6 +1140,9 @@ final class TemplateChecker
             if (count($states) > 1 && $finding->code !== 'token_tip' && $finding->code !== 'html_branch_limit') {
                 $where = [];
                 foreach (array_keys($states) as $s) {
+                    if (isset($empty[$s]) && str_starts_with($finding->code, 'needs:')) {
+                        continue;
+                    }
                     $kept = $finding->offset === null || $maps[$s]->keeps($finding->offset);
                     if ($kept && (!isset($partial[$s]) || isset($entry['states'][$s]))) {
                         $where[] = $s;
@@ -1125,22 +1268,80 @@ final class TemplateChecker
         }
 
         $spans = $this->pair($tags, false);
-        if ($this->profile->loops[$name]->once && count($spans) > 1) {
+        // A once-only loop fills its first block only, and none once a view's list took it.
+        $keep = in_array($name, $this->spent, true) ? 0 : ($this->profile->loops[$name]->once ? 1 : count($spans));
+        if (count($spans) > $keep) {
             $indexOf = [];
             foreach ($tags as $i => $token) {
                 $indexOf[$token->offset] = $i;
             }
-            foreach (array_slice($spans, 1) as [$open, $close]) {
+            foreach (array_slice($spans, $keep) as [$open, $close]) {
                 $this->deadSpans[] = [$open, $close, $indexOf[$open->offset]];
             }
-            $spans = [$spans[0]];
+            $spans = array_slice($spans, 0, $keep);
         }
         $this->loopSpans[$name] = $spans;
     }
 
     /**
+     * What taking out every block of the loops this mode fills does, as the renderer's
+     * loops with no rows do it: one loop after another, in the profile's order, each
+     * one's blocks at once (a child's go with its parent's). The first thing that puts
+     * together or breaks up (PieceCheck::afterCuts()), mapped through $map to the
+     * template, or null; and the blocks taken out, as [start, end) ranges here.
+     *
+     * @return array{0: array{0: int, 1: int, 2: string}|null, 1: list<array{0: int, 1: int}>}
+     */
+    private function withoutLoops(PieceCheck $pieces, OffsetMap $map): array
+    {
+        $all = [];
+        foreach ($this->loopSpans as $name => $spans) {
+            foreach ($spans as [$open, $close]) {
+                $all[] = [$open->offset, $close->offset + $close->length(), $name];
+            }
+        }
+        $outer = array_filter($all, static function (array $block) use ($all): bool {
+            foreach ($all as $other) {
+                if ($other !== $block && $other[0] <= $block[0] && $block[1] <= $other[1]) {
+                    return false;
+                }
+            }
+            return true;
+        });
+
+        $text = $this->text;
+        $gone = [];
+        foreach (array_keys($this->profile->loops) as $name) {
+            $earlier = $gone;
+            $cuts    = [];
+            foreach ($outer as [$start, $end, $loop]) {
+                if ($loop !== $name) {
+                    continue;
+                }
+                // Where it is once the earlier loops' blocks are gone.
+                $before = 0;
+                foreach ($earlier as [$from, $to]) {
+                    $before += $to <= $start ? $to - $from : 0;
+                }
+                $cuts[] = [$start - $before, $end - $before];
+                $gone[] = [$start, $end];
+            }
+            if ($cuts === []) {
+                continue;
+            }
+            $hit = $pieces->afterCuts($text, $cuts, '{each_' . $name . '}');
+            if ($hit !== null) {
+                return [self::hitMapped($hit, $map), []];
+            }
+            [$text, $map] = $map->cut($text, $cuts);
+        }
+        return [null, array_map(static fn(array $block): array => [$block[0], $block[1]], array_values($gone))];
+    }
+
+    /**
      * A once-only loop fills its first block, wherever it is, and leaves the rest as
-     * typed: reported where they can show.
+     * typed (all of them, once a view's list took the first): reported where they can
+     * show.
      */
     private function reportDeadBlocks(): void
     {
@@ -1536,19 +1737,25 @@ final class TemplateChecker
 
     /**
      * Text inside a block and its own opposite ({if_x} inside {if_no_x}, or {if_x}
-     * inside {if_x}'s opposite row condition) never shows. Its tokens aren't reported,
-     * and the inner block gets a Check of its own.
+     * inside {if_x}'s opposite row condition) never shows. A loop's row counts as a
+     * block of the conditions that say its list has something (LoopProfile::$listed),
+     * so {if_no_members} inside {each_member} never shows, and neither do the rows of
+     * {each_member} inside {if_no_members}. Their tokens aren't reported, and the inner
+     * block gets a Check of its own.
      */
     private function findImpossible(): void
     {
-        $spans = [];
+        $spans = $this->listedSpans();
+        $opens = [];
         foreach ($this->conditionSpans as [$open, $close]) {
             [$key, $on] = $this->profile->conditionKey($open->name);
             $spans[]    = [$open, $close, [$key, $on, $open]];
+            $opens[$open->offset] = [[$key, $on]];
         }
-        $opens = [];
-        foreach ($this->conditionSpans as [$open]) {
-            $opens[$open->offset] = true;
+        foreach ($spans as [$open, , $given]) {
+            if ($open->block === ScannedToken::EACH) {
+                $opens[$open->offset][] = [$given[0], $given[1]];
+            }
         }
 
         foreach ($this->around($spans) as $i => $list) {
@@ -1557,19 +1764,20 @@ final class TemplateChecker
                 continue;
             }
             $token = $this->scan->tokens[$i];
-            if (!isset($opens[$token->offset]) || $token->block !== ScannedToken::IF) {
+            if (!isset($opens[$token->offset]) || $token->kind !== ScannedToken::OPEN) {
                 continue;
             }
             // A live opening tag inside blocks that can all show: is it their opposite?
-            [$key, $on] = $this->profile->conditionKey($token->name);
-            foreach (array_reverse($list) as [$outerKey, $outerOn, $outer]) {
-                if ($outerKey === $key && $outerOn !== $on) {
-                    $this->add(Finding::CHECK, 'never_shown', sprintf(
-                        '%s is inside %s, so what is inside it never shows.',
-                        $token->raw,
-                        $outer->raw,
-                    ), null, $token->offset, $token->raw);
-                    break;
+            foreach ($opens[$token->offset] as [$key, $on]) {
+                foreach (array_reverse($list) as [$outerKey, $outerOn, $outer]) {
+                    if ($outerKey === $key && $outerOn !== $on) {
+                        $this->add(Finding::CHECK, 'never_shown', sprintf(
+                            '%s is inside %s, so what is inside it never shows.',
+                            $token->raw,
+                            $outer->raw,
+                        ), null, $token->offset, $token->raw);
+                        break 2;
+                    }
                 }
             }
         }
@@ -1812,8 +2020,11 @@ final class TemplateChecker
 
     private function checkNeeds(): void
     {
+        if ($this->empty) {
+            return;
+        }
         foreach ($this->profile->needs as $need) {
-            if ($need->modes !== [] && !in_array($this->mode->name, $need->modes, true)) {
+            if ($need->asWritten || ($need->modes !== [] && !in_array($this->mode->name, $need->modes, true))) {
                 continue;
             }
             if ($this->needIsMet($need)) {
@@ -1830,6 +2041,52 @@ final class TemplateChecker
             }
             $this->add($need->level, 'needs:' . $need->id, $need->message);
         }
+    }
+
+    /**
+     * Needs the renderer decides on the template as written (Need::$asWritten), on the
+     * template as written: any of their tokens anywhere will do. Says which aren't met.
+     *
+     * @return list<Need>
+     */
+    private function checkWrittenNeeds(): array
+    {
+        $unmet = [];
+        foreach ($this->profile->needs as $need) {
+            $found = array_filter($need->anyOf, fn(string $token): bool => str_contains($this->text, $token));
+            if ($need->asWritten && $found === []) {
+                $this->add($need->level, 'needs:' . $need->id, $need->message);
+                $unmet[] = $need;
+            }
+        }
+        return $unmet;
+    }
+
+    /**
+     * These findings without the needs for the same tokens as a need decided as
+     * written that isn't met: that one says it all (Codes: the template isn't used, so
+     * it doesn't matter that nothing it lists shows).
+     *
+     * @param list<Need>    $unmet
+     * @param list<Finding> $findings
+     * @return list<Finding>
+     */
+    private static function withoutNeedsSaid(TemplateProfile $profile, array $unmet, array $findings): array
+    {
+        $tokens = static function (Need $need): array {
+            $list = array_values(array_unique($need->anyOf));
+            sort($list);
+            return $list;
+        };
+        $said = [];
+        foreach ($profile->needs as $need) {
+            foreach ($unmet as $written) {
+                if ($need !== $written && $tokens($need) === $tokens($written)) {
+                    $said['needs:' . $need->id] = true;
+                }
+            }
+        }
+        return array_values(array_filter($findings, static fn(Finding $finding): bool => !isset($said[$finding->code])));
     }
 
     /**
@@ -1871,14 +2128,17 @@ final class TemplateChecker
         return $token->where === ScannedToken::IN_TEXT && !$token->inTag && $this->scan->regionAt($token->offset) === null;
     }
 
-    /** Whether an offset is inside a block and its own opposite. */
+    /** Whether an offset is inside a block and its own opposite (a loop's row counting as findImpossible() says). */
     private function isImpossibleAt(int $offset): bool
     {
-        $around = [];
+        $spans = $this->listedSpans();
         foreach ($this->conditionSpans as [$open, $close]) {
+            $spans[] = [$open, $close, $this->profile->conditionKey($open->name)];
+        }
+        $around = [];
+        foreach ($spans as [$open, $close, $given]) {
             if ($offset >= $open->offset + $open->length() && $offset < $close->offset) {
-                [$key, $on] = $this->profile->conditionKey($open->name);
-                $around[]   = [$key, $on];
+                $around[] = [$given[0], $given[1]];
             }
         }
         return !self::consistent($around);

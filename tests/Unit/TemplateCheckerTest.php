@@ -13,6 +13,7 @@ use Luster\Support\TemplateCheck\Need;
 use Luster\Support\TemplateCheck\TemplateChecker;
 use Luster\Support\TemplateCheck\TemplateMode;
 use Luster\Support\TemplateCheck\TemplateProfile;
+use Luster\Support\TemplateCheck\TemplateView;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -599,6 +600,154 @@ final class TemplateCheckerTest extends TestCase
 
         self::assertSame([], $found);
         self::assertLessThan(3.0, $took, 'took ' . round($took, 2) . 's');
+    }
+
+    /**
+     * With nothing to list, each loop the mode fills loses its blocks before anything
+     * else, one loop after another in the profile's order, and no row is drawn: what
+     * taking them out puts together is found where it's written, and what only rows
+     * would put together isn't.
+     */
+    public function testLoopsWithNothingToListOnlyGo(): void
+    {
+        $profile = new TemplateProfile(
+            't',
+            'T',
+            values: ['title'],
+            conditions: ['rows', 'no_rows'],
+            loops: [new LoopProfile('a'), new LoopProfile('b')],
+            opposites: [['rows', 'no_rows']],
+            earlyConditions: ['rows', 'no_rows'],
+            rowsWhen: 'rows',
+        );
+
+        $pieced = self::only($profile, '{if_no_rows}{each_a}A{/each_a}{tit{each_b}B{/each_b}le}{/if_no_rows}', 'pieced');
+        self::assertSame('{tit{each_b}B{/each_b}le}', $pieced->text);
+        self::assertStringContainsString('Taking {each_b} out', $pieced->message);
+        self::assertSame([], self::found($profile, '{if_no_rows}{each_a}A{/each_a}{each_b}le}{tit{/each_b}{/if_no_rows}'));
+        // A loop's blocks all go at once, after the earlier loop's.
+        $pieced = self::only($profile, '{if_no_rows}{each_a}A{/each_a}{each_b}B{/each_b}{tit{each_b}B{/each_b}le}{/if_no_rows}', 'pieced');
+        self::assertSame('{tit{each_b}B{/each_b}le}', $pieced->text);
+    }
+
+    /**
+     * A row means its list has something (LoopProfile::$listed): inside one, the list's
+     * empty condition never shows, nor do the rows of a loop inside it. Their tokens,
+     * tags and pieces aren't reported; the inner block gets a Check.
+     *
+     * @param list<string> $found
+     */
+    #[DataProvider('rowCases')]
+    public function testARowMeansItsListHasSomething(string $template, array $found): void
+    {
+        $profile = new TemplateProfile(
+            't',
+            'T',
+            values: ['title'],
+            conditions: ['rows', 'no_rows'],
+            loops: [new LoopProfile('item', ['name'], listed: ['rows'])],
+            opposites: [['rows', 'no_rows']],
+        );
+        self::assertSame($found, self::found($profile, $template));
+    }
+
+    /** @return array<string, array{string, list<string>}> templates, and what the checker finds in them */
+    /**
+     * A list's condition that its parent loop's rows each decide: a row of the child loop
+     * decides it for that parent row only.
+     *
+     * @param list<string> $found
+     */
+    #[DataProvider('parentRowCases')]
+    public function testARowDecidesItsListForItsParentsRow(string $template, array $found): void
+    {
+        $profile = new TemplateProfile(
+            't',
+            'T',
+            values: ['title'],
+            loops: [new LoopProfile('group', ['group_name'], ['has', 'no_has']), new LoopProfile('item', ['name'], parent: 'group', listed: ['has'])],
+            opposites: [['has', 'no_has']],
+        );
+        self::assertSame($found, self::found($profile, $template));
+    }
+
+    /**
+     * @return array<string, array{string, list<string>}>
+     */
+    public static function parentRowCases(): array
+    {
+        return [
+            'the empty block after, in one row'  => ['{each_group}<b>{each_item}{ti{/each_item}{if_no_has}tle}{/if_no_has}</b>{/each_group}', []],
+            'the empty block first, in one row'  => ['{each_group}<b>{if_no_has}{ti{/if_no_has}{each_item}tle}{/each_item}</b>{/each_group}', []],
+            // Each use of a loop has rows of its own: the last of one and the first of the next can differ.
+            'the empty block in an earlier loop' => ['{each_group}{if_no_has}{ti{/if_no_has}{/each_group}{each_group}{each_item}tle}{/each_item}{/each_group}', ['problem pieced {ti{/if_no_has}{/each_group}{each_group}{each_item}tle}']],
+            'the empty block in a later loop'    => ['{each_group}{each_item}{ti{/each_item}{/each_group}{each_group}{if_no_has}tle}{/if_no_has}{/each_group}', ['problem pieced {ti{/each_item}{/each_group}{each_group}{if_no_has}tle}']],
+        ];
+    }
+
+    public static function rowCases(): array
+    {
+        return [
+            'empty condition in a row'  => ['{each_item}{name}{if_no_rows}{typo}{/if_no_rows}{/each_item}', ['check never_shown {if_no_rows}']],
+            'rows in the empty one'     => ['{if_no_rows}{each_item}{typo}{/each_item}{/if_no_rows}', ['check never_shown {each_item}']],
+            'list condition in a row'   => ['{each_item}{if_rows}{typo}{/if_rows}{/each_item}', ['problem unknown_token {typo}']],
+            'empty condition outside'   => ['{each_item}{name}{/each_item}{if_no_rows}{typo}{/if_no_rows}', ['problem unknown_token {typo}']],
+            'a tag in a row'            => ['{each_item}{if_no_rows}<div>{/if_no_rows}{name}{/each_item}', ['check never_shown {if_no_rows}']],
+            'a tag in rows never drawn' => ['{if_no_rows}{each_item}<div>{/each_item}{/if_no_rows}', ['check never_shown {each_item}']],
+            'pieces in a row'           => ['{each_item}{if_no_rows}{ti{/if_no_rows}tle}{/each_item}', ['check never_shown {if_no_rows}']],
+            'pieces in rows never drawn' => ['{if_no_rows}{each_item}title}{ti{/each_item}{/if_no_rows}', ['check never_shown {each_item}']],
+            'a tag the list condition opens' => ['{each_item}{if_rows}<div>{/if_rows}{name}</div>{/each_item}', []],
+            // A row means its list has something wherever the empty block is, before the loop or after it.
+            'pieces beside a row, the empty block first' => ['{if_no_rows}{ti{/if_no_rows}{each_item}tle}{/each_item}', []],
+            'pieces beside a row, the empty block after' => ['{each_item}{ti{/each_item}{if_no_rows}tle}{/if_no_rows}', []],
+            'pieces a row and its list put together'     => ['{if_rows}{ti{/if_rows}{each_item}tle}{/each_item}', ['problem pieced {ti{/if_rows}{each_item}tle}']],
+            // Not the other way round: a list with something can still have no rows here.
+            'pieces the list puts together with no rows' => ['{if_rows}{ti{/if_rows}{each_item} {/each_item}tle}', ['problem pieced {ti{/if_rows}{each_item} {/each_item}tle}']],
+        ];
+    }
+
+    /** Hand-written HTML inside a list's empty condition, inside a row, never does a need's job. */
+    public function testARowsEmptyConditionMeetsNoNeed(): void
+    {
+        $profile = new TemplateProfile(
+            't',
+            'T',
+            values: ['title', 'submit_button'],
+            conditions: ['rows', 'no_rows'],
+            loops: [new LoopProfile('item', ['name'], listed: ['rows'])],
+            opposites: [['rows', 'no_rows']],
+            needs: [new Need('submit', ['{submit_button}'], 'Nobody can send this form.', orHtml: '/<button\b/i')],
+        );
+        self::assertSame(
+            ['problem needs:submit', 'check never_shown {if_no_rows}'],
+            self::found($profile, '{each_item}{name}{if_no_rows}<button>Go</button>{/if_no_rows}{/each_item}'),
+        );
+        self::assertSame([], self::found($profile, '{each_item}{name}{if_rows}<button>Go</button>{/if_rows}{/each_item}'));
+    }
+
+    /**
+     * A view settles the conditions it always has on after its own, the way a loose pair
+     * goes: the off one's blocks, then the on one's tags (Members' country summary, which
+     * is only drawn with members).
+     */
+    public function testAViewSettlesWhatItAlwaysHasOn(): void
+    {
+        $profile = new TemplateProfile(
+            't',
+            'T',
+            values: ['title'],
+            conditions: ['rows', 'no_rows'],
+            loops: [new LoopProfile('item', ['name'], once: true, listed: ['rows'])],
+            opposites: [['v', 'no_v'], ['rows', 'no_rows']],
+            looseConditions: ['rows', 'no_rows'],
+            earlyConditions: ['v', 'no_v'],
+            view: new TemplateView('v', 'item', [], ['rows']),
+        );
+        $list = '{each_item}{name}{/each_item}';
+
+        self::assertSame([], self::found($profile, $list . '{if_v}{if_no_rows}{typo}{/if_no_rows}{/if_v}'));
+        $pieced = self::only($profile, $list . '{if_v}{ti{if_no_rows}x{/if_no_rows}{if_rows}{/if_rows}tle}{/if_v}', 'pieced');
+        self::assertStringContainsString('Taking {if_rows} out', $pieced->message);
     }
 
     /**

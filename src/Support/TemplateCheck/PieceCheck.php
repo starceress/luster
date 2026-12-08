@@ -34,9 +34,10 @@ use OverflowException;
  * page has: when that finds nothing, nothing is there. When it finds something, the
  * text is walked again keeping what's decided on the way, so it only goes the ways the
  * renderer can: a condition is on or off for every block of it (and its opposite the
- * other way), a loop has rows or none wherever it's used (any number of them), and only
- * a loop's own conditions (and loops inside it) can differ from row to row (each use of
- * a loop has rows of its own). That walk forgets a decision once nothing ahead asks for
+ * other way), a loop has rows or none wherever it's used (any number of them), a row
+ * means the conditions that say its list has something are on (LoopProfile::$listed;
+ * not the other way round), and only a loop's own conditions (and loops inside it) can
+ * differ from row to row (each use of a loop has rows of its own). That walk forgets a decision once nothing ahead asks for
  * it, and stops after STEPS, so it stays quick however many blocks there are: then what
  * it found by then stands, and what the first walk found that it hadn't checked yet may
  * be on no page, so nothing is said of it (ranOut()).
@@ -182,11 +183,14 @@ final class PieceCheck
      * What filling these blocks, every way the renderer can, does to this text, or null
      * when every way leaves everything as it was.
      *
-     * @param list<array{0: int, 1: int, 2: int, 3: int, 4: string, 5: bool, 6?: string, 7?: bool, 8?: list<string>}> $blocks
+     * @param list<array{0: int, 1: int, 2: int, 3: int, 4: string, 5: bool, 6?: string, 7?: bool, 8?: list<string>, 9?: bool|null, 10?: list<array{0: string, 1: bool, 2: list<string>}>}> $blocks
      *        each as [where its opening tag starts, ends, where its closing tag starts, ends, its opening tag, whether
      *        it's a loop, what decides it ('if:' and a condition, 'each:' and a loop; its own name when not given),
      *        whether it's filled when that's on (an opposite's block isn't; true when not given), the loops whose rows
-     *        each decide it again (none when not given)]
+     *        each decide it again (none when not given), whether it's always filled (true) or always gone (false)
+     *        where it is, such as a list's own condition inside one of its rows (either way when null or not given),
+     *        and for a loop, what each of its rows decides too: [what decides it, which way, the loops whose rows each
+     *        decide it again], such as its list's own condition being on (none when not given)]
      * @param list<array{0: int, 1: int, 2: string, 3: string}> $regions the text's comments, code and text boxes
      *                                                                    (TemplateScan::$regions)
      * @param list<array{0: int, 1: int}>                       $spans   its HTML tags (TemplateScan::$markup)
@@ -205,10 +209,10 @@ final class PieceCheck
      *
      * A jump is [where it goes, what took it there, the decision it makes (or null),
      * that decision, the loop whose row it starts (or null), whether it's the way the
-     * template reads as written].
+     * template reads as written, the decisions that row makes too ([decision, which way])].
      *
-     * @param list<array{0: int, 1: int, 2: int, 3: int, 4: string, 5: bool, 6?: string, 7?: bool, 8?: list<string>}> $blocks
-     * @return array{0: array<int, list<array{0: int, 1: string, 2?: ?int, 3?: ?bool, 4?: ?int, 5?: bool}>>, 1: list<array{0: int, 1: int}>, 2: list<array{0: int, 1: int, 2: string, 3?: int, 4?: bool}>, 3: array{inside: list<array{0: int, 1: int, 2: int, 3: bool}>, scoped: array<int, array<int, true>>, uses: array<int, list<int>>, free?: true}}
+     * @param list<array{0: int, 1: int, 2: int, 3: int, 4: string, 5: bool, 6?: string, 7?: bool, 8?: list<string>, 9?: bool|null, 10?: list<array{0: string, 1: bool, 2: list<string>}>}> $blocks
+     * @return array{0: array<int, list<array{0: int, 1: string, 2?: ?int, 3?: ?bool, 4?: ?int, 5?: bool, 6?: list<array{0: int, 1: bool}>}>>, 1: list<array{0: int, 1: int}>, 2: list<array{0: int, 1: int, 2: string, 3?: int, 4?: bool}>, 3: array{inside: list<array{0: int, 1: int, 2: int, 3: bool}>, scoped: array<int, array<int, true>>, uses: array<int, list<int>>, free?: true}}
      */
     private static function blockJumps(array $blocks): array
     {
@@ -221,6 +225,8 @@ final class PieceCheck
                 $block[6] ?? (($loop ? 'each:' : 'if:') . $name),
                 $block[7] ?? true,
                 $block[8] ?? [],
+                $block[9] ?? null,
+                $block[10] ?? [],
             ];
         }
 
@@ -228,11 +234,13 @@ final class PieceCheck
         // whose rows decide it again (the innermost such loop around it).
         $order = array_keys($info);
         usort($order, static fn(int $a, int $b): int => $info[$a][0] <=> $info[$b][0]);
-        $active = [];
-        $ids    = [];
-        $id     = [];
-        $uses   = [];
-        $scoped = [];
+        $active   = [];
+        $ids      = [];
+        $id       = [];
+        $uses     = [];
+        $scoped   = [];
+        $aroundOf = [];
+        $asked    = [];
         foreach ($order as $i) {
             [$open, , , $end, , , , $key, , $by] = $info[$i];
             $around = [];
@@ -243,42 +251,63 @@ final class PieceCheck
                     $around[] = $j;
                 }
             }
-            $scope = -1;
+            $scope = self::scope($info, $around, $by);
             $loops = [];
             foreach ($around as $j) {
-                if (!$info[$j][5]) {
-                    continue;
+                if ($info[$j][5]) {
+                    $loops[] = $info[$j][2];
                 }
-                if (in_array($info[$j][6], $by, true) && ($scope < 0 || $info[$j][1] > $info[$scope][1])) {
-                    $scope = $j;
-                }
-                $loops[] = $info[$j][2];
             }
             $id[$i] = $ids[$key . '@' . $scope] ??= count($ids);
             $uses[$id[$i]] ??= [];
             // Asked for at its opening tag, and at each loop around it that can take a walk back there.
-            array_push($uses[$id[$i]], $open, ...$loops);
+            $asked[$i] = [$open, ...$loops];
+            array_push($uses[$id[$i]], ...$asked[$i]);
             if ($scope >= 0) {
                 $scoped[$scope][$id[$i]] = true;
             }
-            $active[] = $i;
+            $aroundOf[$i] = $around;
+            $active[]     = $i;
+        }
+
+        // What a loop's row decides too, where a block asks for it: asked for where the loop's
+        // own decision is. A next row needs nothing more: the walk is in a row already.
+        $also = [];
+        foreach ($info as $i => $block) {
+            foreach ($block[11] as [$key, $on, $by]) {
+                $each = $ids[$key . '@' . self::scope($info, $aroundOf[$i], $by)] ?? null;
+                if ($each !== null) {
+                    $also[$i][] = [$each, $on];
+                    array_push($uses[$each], ...$asked[$i]);
+                }
+            }
         }
 
         $jumps   = [];
         $tags    = [];
         $removed = [];
         $inside  = [];
-        foreach ($info as $i => [$open, $into, $close, $end, $tag, $loop, , , $on]) {
+        foreach ($info as $i => [$open, $into, $close, $end, $tag, $loop, , , $on, , $fixed]) {
             $how           = 'Taking ' . $tag . ' out';
-            $jumps[$open]  = [[$into, $how, $id[$i], $on, $loop ? $i : null, true], [$end, $how, $id[$i], !$on, null, false]];
+            $ways          = [[$into, $how, $id[$i], $on, $loop ? $i : null, true, $also[$i] ?? []], [$end, $how, $id[$i], !$on, null, false]];
+            $jumps[$open]  = $fixed === null ? $ways : [$ways[$fixed ? 0 : 1]];
             $jumps[$close] = [[$end, $how, null, null, null, true]];
             if ($loop) {
                 $jumps[$close][] = [$into, 'Repeating ' . $tag . ' for each row', null, null, $i, false];
             }
             $tags[]   = [$open, $into];
             $tags[]   = [$close, $end];
-            $inside[]  = [$into, $close, $id[$i], $on];
-            $removed[] = [$open, $end, $how, $id[$i], $on];
+            $inside[] = [$into, $close, $id[$i], $on];
+            foreach ($also[$i] ?? [] as [$each, $value]) {
+                $inside[] = [$into, $close, $each, $value];
+            }
+            // A block that's always gone is never on the page; one that's always filled never goes whole.
+            if ($fixed === false) {
+                $tags[] = [$open, $end];
+            }
+            if ($fixed !== true) {
+                $removed[] = [$open, $end, $how, $id[$i], $on];
+            }
         }
         usort($tags, static fn(array $a, array $b): int => $a[0] <=> $b[0]);
         usort($inside, static fn(array $a, array $b): int => $a[0] <=> $b[0]);
@@ -291,11 +320,31 @@ final class PieceCheck
     }
 
     /**
+     * The innermost of these blocks around one that's a loop whose rows each decide it again
+     * (one of $by), or -1: where the decision is the same for every block.
+     *
+     * @param array<int, array{0: int, 1: int, 2: int, 3: int, 4: string, 5: bool, 6: string, 7: string, 8: bool, 9: list<string>, 10: bool|null, 11: list<array{0: string, 1: bool, 2: list<string>}>}> $info
+     * @param list<int>    $around
+     * @param list<string> $by
+     */
+    private static function scope(array $info, array $around, array $by): int
+    {
+        $scope = -1;
+        foreach ($around as $j) {
+            if ($info[$j][5] && in_array($info[$j][6], $by, true) && ($scope < 0 || $info[$j][1] > $info[$scope][1])) {
+                $scope = $j;
+            }
+        }
+        return $scope;
+    }
+
+    /**
      * The decisions a walk has made, once it goes this way past a gap: null when the way
      * goes against one of them. A loop's next row decides its own conditions again, and
-     * a decision nothing ahead of it and before $limit asks for is forgotten (forget()).
+     * what a row decides too is decided with it; a decision nothing ahead of it and
+     * before $limit asks for is forgotten (forget()).
      *
-     * @param array{0: int, 1: string, 2?: ?int, 3?: ?bool, 4?: ?int, 5?: bool} $way
+     * @param array{0: int, 1: string, 2?: ?int, 3?: ?bool, 4?: ?int, 5?: bool, 6?: list<array{0: int, 1: bool}>} $way
      * @param array<int, bool>                                                $decisions
      * @param array{inside: list<array{0: int, 1: int, 2: int, 3: bool}>, scoped: array<int, array<int, true>>, uses: array<int, list<int>>, free?: true} $rules
      * @return array<int, bool>|null
@@ -315,6 +364,12 @@ final class PieceCheck
         $row = $way[4] ?? null;
         if ($row !== null && isset($rules['scoped'][$row])) {
             $decisions = array_diff_key($decisions, $rules['scoped'][$row]);
+        }
+        foreach ($way[6] ?? [] as [$each, $value]) {
+            if (isset($decisions[$each]) && $decisions[$each] !== $value) {
+                return null;
+            }
+            $decisions[$each] = $value;
         }
         return $this->forget($decisions, $way[0], $limit, $rules);
     }
@@ -427,7 +482,7 @@ final class PieceCheck
     /**
      * The first thing found, by where it starts.
      *
-     * @param array<int, list<array{0: int, 1: string, 2?: ?int, 3?: ?bool, 4?: ?int, 5?: bool}>> $jumps where the walk
+     * @param array<int, list<array{0: int, 1: string, 2?: ?int, 3?: ?bool, 4?: ?int, 5?: bool, 6?: list<array{0: int, 1: bool}>}>> $jumps where the walk
      *        can't go on as written: where it goes instead, and what took it there (blockJumps())
      * @param list<array{0: int, 1: int}>                       $gone    what's never on the page, in order
      * @param list<array{0: int, 1: int, 2: string, 3?: int, 4?: bool}> $removed [from, to, how, the decision that
@@ -516,7 +571,7 @@ final class PieceCheck
      * The first match some way of walking puts together across a gap: from each place
      * one can start that has a gap close enough after it, every way on, each state once.
      *
-     * @param array<int, list<array{0: int, 1: string, 2?: ?int, 3?: ?bool, 4?: ?int, 5?: bool}>> $jumps
+     * @param array<int, list<array{0: int, 1: string, 2?: ?int, 3?: ?bool, 4?: ?int, 5?: bool, 6?: list<array{0: int, 1: bool}>}>> $jumps
      * @param list<array{0: int, 1: int}>                       $gone
      * @param list<array{0: int, 1: int, 2: string, 3: string}> $regions
      * @param array{inside: list<array{0: int, 1: int, 2: int, 3: bool}>, scoped: array<int, array<int, true>>, uses: array<int, list<int>>, free?: true} $rules
@@ -667,7 +722,7 @@ final class PieceCheck
      * it back to before where it started), what it reads on the page, and what took
      * the walk off the template as written first (else the first block it went past).
      *
-     * @param list<array{0: int, 1: string, 2: bool, 3: int, 4: int|array{0: int, 1: int}|array{0: int, 1: string, 2?: ?int, 3?: ?bool, 4?: ?int, 5?: bool}, 5: array<int, bool>}> $nodes
+     * @param list<array{0: int, 1: string, 2: bool, 3: int, 4: int|array{0: int, 1: int}|array{0: int, 1: string, 2?: ?int, 3?: ?bool, 4?: ?int, 5?: bool, 6?: list<array{0: int, 1: bool}>}, 5: array<int, bool>}> $nodes
      *        each step's [where, state, crossed, step before, what was done: a character, a stretch [from, to) or a
      *        way past a gap, decisions]
      * @return array{0: int, 1: int, 2: string}
@@ -847,7 +902,7 @@ final class PieceCheck
      *
      * @param list<array{0: int, 1: int}> $spans
      * @param list<array{0: int, 1: int, 2: string, 3?: int, 4?: bool}> $removed
-     * @param array<int, list<array{0: int, 1: string, 2?: ?int, 3?: ?bool, 4?: ?int, 5?: bool}>> $jumps
+     * @param array<int, list<array{0: int, 1: string, 2?: ?int, 3?: ?bool, 4?: ?int, 5?: bool, 6?: list<array{0: int, 1: bool}>}>> $jumps
      * @param array{inside: list<array{0: int, 1: int, 2: int, 3: bool}>, scoped: array<int, array<int, true>>, uses: array<int, list<int>>, free?: true} $rules
      * @param array<int, true>|null $marked when given, every such tag, by where it starts (not only the first)
      * @param array<int, true>|null $only   when given, only these tags, by where they start
@@ -905,7 +960,7 @@ final class PieceCheck
      * the tag until no such loop can take it back.
      *
      * @param list<array{0: int, 1: int}> $spans
-     * @param array<int, list<array{0: int, 1: string, 2?: ?int, 3?: ?bool, 4?: ?int, 5?: bool}>> $jumps
+     * @param array<int, list<array{0: int, 1: string, 2?: ?int, 3?: ?bool, 4?: ?int, 5?: bool, 6?: list<array{0: int, 1: bool}>}>> $jumps
      * @param array{inside: list<array{0: int, 1: int, 2: int, 3: bool}>, scoped: array<int, array<int, true>>, uses: array<int, list<int>>, free?: true} $rules
      * @param array<int, true>|null $marked when given, every such tag, by where it starts (not only the first)
      * @param array<int, true>|null $only   when given, only these tags, by where they start
@@ -970,7 +1025,7 @@ final class PieceCheck
      * Whether some way on from $from, with these decisions, shows a character before
      * $to. Back to before $from (a loop's next row) is another copy, not this one.
      *
-     * @param array<int, list<array{0: int, 1: string, 2?: ?int, 3?: ?bool, 4?: ?int, 5?: bool}>> $jumps
+     * @param array<int, list<array{0: int, 1: string, 2?: ?int, 3?: ?bool, 4?: ?int, 5?: bool, 6?: list<array{0: int, 1: bool}>}>> $jumps
      * @param array<int, bool> $decisions
      * @param array{inside: list<array{0: int, 1: int, 2: int, 3: bool}>, scoped: array<int, array<int, true>>, uses: array<int, list<int>>, free?: true} $rules
      */
@@ -1019,7 +1074,7 @@ final class PieceCheck
      * or a loop's next row; '' when nothing did, as when the name runs on past a block
      * tag); null when no way does.
      *
-     * @param array<int, list<array{0: int, 1: string, 2?: ?int, 3?: ?bool, 4?: ?int, 5?: bool}>> $jumps
+     * @param array<int, list<array{0: int, 1: string, 2?: ?int, 3?: ?bool, 4?: ?int, 5?: bool, 6?: list<array{0: int, 1: bool}>}>> $jumps
      * @param list<int>             $stops     where the jumps are, in order
      * @param array<int, bool>      $decisions what the walk starts out knowing (around())
      * @param array<int, bool>      $styles    the tag as read: which characters are style
@@ -1104,7 +1159,7 @@ final class PieceCheck
      * (other than as read), 'ended' (where it ends as read), 'same' (running to the end
      * of the text, as it does as read).
      *
-     * @param array<int, list<array{0: int, 1: string, 2?: ?int, 3?: ?bool, 4?: ?int, 5?: bool}>> $jumps
+     * @param array<int, list<array{0: int, 1: string, 2?: ?int, 3?: ?bool, 4?: ?int, 5?: bool, 6?: list<array{0: int, 1: bool}>}>> $jumps
      * @param array<int, bool>      $styles
      * @param array{0: int, 1: int} $span
      * @return array{0: ?int, 1: string}

@@ -25,7 +25,8 @@ namespace Luster\Support\TemplateCheck;
  * page), so they're filled whichever mode the template is drawn in, and a block of
  * an early condition that's removed takes its loops with it before any loop is
  * looked for: before the mode is picked, and before a once-only loop's first block
- * is found.
+ * is found. One early condition can draw another view when it's on (TemplateView:
+ * Members' country view), which works in its own order.
  */
 final class TemplateProfile
 {
@@ -51,6 +52,12 @@ final class TemplateProfile
      * @param list<string>              $earlyValues     page values filled before the mode is picked
      * @param list<string>              $earlyConditions page conditions settled before the mode is picked
      *                                                   and before any loop is filled
+     * @param TemplateView|null         $view            the view one early condition draws when it's on
+     * @param string|null               $rowsWhen        the early condition that's on exactly when the loops
+     *                                                   have rows (Codes' {if_codes}, from the same count):
+     *                                                   off, nothing is listed, so the loops' blocks are
+     *                                                   gone, nothing is needed, and the way the template
+     *                                                   is drawn doesn't show
      */
     public function __construct(
         /** The template's setting name, such as 'members_template'. */
@@ -67,6 +74,8 @@ final class TemplateProfile
         public readonly array $looseConditions = [],
         public readonly array $earlyValues = [],
         public readonly array $earlyConditions = [],
+        public readonly ?TemplateView $view = null,
+        public readonly ?string $rowsWhen = null,
     ) {
         $byName = [];
         foreach ($loops as $loop) {
@@ -142,6 +151,40 @@ final class TemplateProfile
     public function isEarlyCondition(string $name): bool
     {
         return in_array($name, $this->earlyConditions, true);
+    }
+
+    /**
+     * Whether this way the early conditions come out (by key, as conditionKey() gives
+     * them) is the profile's view: its condition is on.
+     *
+     * @param array<string, bool> $state
+     */
+    public function inView(array $state): bool
+    {
+        return $this->view !== null && $this->conditionIn($this->view->condition, $state) === true;
+    }
+
+    /**
+     * Whether the loops list nothing this way the early conditions come out: $rowsWhen
+     * is off.
+     *
+     * @param array<string, bool> $state
+     */
+    public function listsNothing(array $state): bool
+    {
+        return $this->rowsWhen !== null && $this->conditionIn($this->rowsWhen, $state) === false;
+    }
+
+    /**
+     * A condition's value in a way the early conditions come out, or null when that way
+     * doesn't say.
+     *
+     * @param array<string, bool> $state
+     */
+    public function conditionIn(string $condition, array $state): ?bool
+    {
+        [$key, $isKey] = $this->conditionKey($condition);
+        return array_key_exists($key, $state) ? $state[$key] === $isKey : null;
     }
 
     /** Whether the renderer removes this condition's tags with its own code (see $looseConditions). */
