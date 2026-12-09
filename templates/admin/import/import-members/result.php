@@ -24,7 +24,7 @@ $reasons = [
 ?>
 
 <div class="toolbar">
-  <a href="<?= $b ?>/admin/import-members" class="link">&larr; Import Members</a>
+  <a href="<?= $b ?>/admin/import-members" class="link">&larr; Back to Import Members</a>
 </div>
 
 <div class="card card--gradient mb-2xl">

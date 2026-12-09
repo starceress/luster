@@ -26,6 +26,8 @@ use Luster\Support\NetworkUpdates\UpdateMention;
 /** @var array{waiting: int, failed_at: ?int} $email_status */
 /** @var string $success */
 /** @var string $error */
+/** @var string $admin_date_format */
+/** @var string $admin_time_format */
 /** @var string $base_url */
 /** @var string $csrf_token */
 $b    = rtrim(View::e($base_url), '/');
@@ -47,7 +49,9 @@ $statusWords   = [
     UpdateMention::CLEARED   => 'Safe again',
     UpdateMention::TAKEN     => 'Taken or moved',
 ];
-$day     = static fn(int $at): string => date('M j, Y', $at);
+$dateFmt = $admin_date_format ?? 'j M Y';
+$stampFmt = $dateFmt . ', ' . ($admin_time_format ?? 'H:i');
+$day     = static fn(int $at): string => date($dateFmt, $at);
 $httpUrl = static fn(string $url): string => preg_match('#^https?://#i', $url) === 1 ? $url : '';
 $link    = static function (string $url, string $text) use ($httpUrl): string {
     $href = $httpUrl($url);
@@ -76,7 +80,7 @@ $matchRow = static function (array $row, bool $atRisk) use ($button, $networkBad
     $risk    = '';
     if ($atRisk) {
         $risk = '<div class="text-muted">' . View::e((string) $row['section'])
-            . ($row['deadline'] !== null ? ' &middot; ' . View::e(date('M j', (int) strtotime((string) $row['deadline']))) : '') . '</div>';
+            . ($row['deadline'] !== null ? ' &middot; ' . View::e($day((int) strtotime((string) $row['deadline']))) : '') . '</div>';
     }
     $new  = $row['new'] ? ' <span class="badge badge-pending">New</span>' : '';
     $seen = $row['new'] ? $button('seen', ['match_ids[]' => (int) $row['match_id']], 'Mark Seen', 'btn btn-quaternary btn-xs') : '';
@@ -126,7 +130,7 @@ $matchRow = static function (array $row, bool $atRisk) use ($button, $networkBad
           <li>
             <?= $networkBadge($network) ?>
             <?php if ($state['failed_at'] !== null && ($state['ok_at'] === null || $state['failed_at'] > $state['ok_at'])): ?>
-              couldn't be read on <?= View::e(date('M j \a\t g:i a', (int) $state['failed_at'])) ?><?= $state['error'] !== '' ? ': ' . View::e((string) $state['error']) : '' ?>
+              couldn't be read on <?= View::e(date($stampFmt, (int) $state['failed_at'])) ?><?= $state['error'] !== '' ? ': ' . View::e((string) $state['error']) : '' ?>
               <?= $state['ok_at'] !== null ? '(showing what was read up to ' . View::e($day((int) $state['ok_at'])) . ')' : '' ?>
             <?php elseif ($state['ok_at'] !== null): ?>
               read fine <?= View::e(lcfirst(CheckingLink::lastChecked((string) $state['ok_at'], null, $now))) ?>
@@ -151,7 +155,7 @@ $matchRow = static function (array $row, bool $atRisk) use ($button, $networkBad
       <?php $waitingEmails = (int) ($email_status['waiting'] ?? 0); ?>
       <?php if ($waitingEmails > 0): ?>
         <p class="form-hint">
-          <?= $waitingEmails ?> <?= $waitingEmails === 1 ? 'find is' : 'finds are' ?> waiting to be emailed, with the next automatic check<?php if (($email_status['failed_at'] ?? null) !== null): ?>: the last try failed on <?= View::e(date('M j \a\t g:i a', (int) $email_status['failed_at'])) ?> (the Error Log has the reason)<?php elseif ($contact_email_blank): ?>, once there's a Contact Email<?php endif; ?>.
+          <?= $waitingEmails ?> <?= $waitingEmails === 1 ? 'find is' : 'finds are' ?> waiting to be emailed, with the next automatic check<?php if (($email_status['failed_at'] ?? null) !== null): ?>: the last try failed on <?= View::e(date($stampFmt, (int) $email_status['failed_at'])) ?> (the Error Log has the reason)<?php elseif ($contact_email_blank): ?>, once there's a Contact Email<?php endif; ?>.
         </p>
       <?php endif; ?>
     <?php endif; ?>

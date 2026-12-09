@@ -12,12 +12,13 @@ use Luster\Core\View;
 <?php
   $_own         = $own_listings ?? ['warnings' => [], 'note' => false];
   $_ownWarnings = $_own['warnings'] ?? [];
-  $_ownDate     = static function (?string $ymd): string {
+  $_ownFmt      = $admin_date_format ?? 'j M Y';
+  $_ownDate     = static function (?string $ymd) use ($_ownFmt): string {
       $at = $ymd !== null ? strtotime($ymd) : false;
       if ($at === false) {
           return '';
       }
-      return date('Y', $at) === date('Y') ? date('M j', $at) : date('M j, Y', $at);
+      return date($_ownFmt, $at);
   };
 ?>
 <?php if (!empty($_ownWarnings)): ?>
@@ -48,7 +49,7 @@ use Luster\Core\View;
             <input type="hidden" name="listing_id" value="<?= (int) $_ow->listingId ?>">
             <input type="hidden" name="network" value="<?= View::e($_ow->network) ?>">
             <input type="hidden" name="mention_id" value="<?= (int) $_ow->mentionId ?>">
-            <button type="submit" class="btn btn-quaternary btn-sm">Dealt with it</button>
+            <button type="submit" class="btn btn-quaternary btn-sm">Dealt With It</button>
           </form>
           <?php if (!$_ow->certain && $_ow->contextKey !== ''): ?>
             <form method="POST" action="<?= $b ?>/admin/own-listings/not-mine" class="action-form-inline"

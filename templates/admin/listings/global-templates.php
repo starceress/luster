@@ -111,7 +111,7 @@ $_grp = static fn(string $g) => ($activeGroup !== 'all' && $activeGroup !== $g) 
     </div>
     <div class="search-field-wrap">
       <?= View::icon('search', ['class' => 'search-field-icon', 'aria-hidden' => 'true']) ?>
-      <input type="search" id="tpl-group-search" class="form" placeholder="Search templates&hellip;" autocomplete="off">
+      <input type="search" id="tpl-group-search" class="form" aria-label="Search templates" placeholder="Search templates&hellip;" autocomplete="off">
     </div>
     <button type="button" class="btn btn-secondary btn-sm" id="tpl-group-search-btn">Search</button>
     <button type="button" class="btn btn-quaternary btn-sm" id="tpl-group-search-reset">Reset</button>
@@ -189,7 +189,7 @@ $_grp = static fn(string $g) => ($activeGroup !== 'all' && $activeGroup !== $g) 
             </div>
           </div>
           <div class="field-group">
-            <textarea name="listing_default_members_template" id="listing_default_members_template" class="form form-mono" spellcheck="false"><?= View::e($val('listing_default_members_template')) ?></textarea>
+            <textarea name="listing_default_members_template" id="listing_default_members_template" class="form form-mono" spellcheck="false" aria-label="Members List template"><?= View::e($val('listing_default_members_template')) ?></textarea>
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="members" data-textarea="listing_default_members_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
@@ -201,7 +201,7 @@ $_grp = static fn(string $g) => ($activeGroup !== 'all' && $activeGroup !== $g) 
           <div class="section-label">Join Form <?= $srcBadge('join_form_template') ?></div>
           <p class="form-hint form-hint--spaced">Default layout for the join form, including every field. Write any introductory text directly at the top of the template. Use the tokens below to arrange fields in any order.</p>
           <div class="field-group">
-            <textarea name="listing_default_join_form_template" id="listing_default_join_form_template" class="form form-mono" spellcheck="false"><?= View::e($val('listing_default_join_form_template')) ?></textarea>
+            <textarea name="listing_default_join_form_template" id="listing_default_join_form_template" class="form form-mono" spellcheck="false" aria-label="Join Form template"><?= View::e($val('listing_default_join_form_template')) ?></textarea>
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="join_form" data-textarea="listing_default_join_form_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
@@ -213,7 +213,7 @@ $_grp = static fn(string $g) => ($activeGroup !== 'all' && $activeGroup !== $g) 
           <div class="section-label">Update Form <?= $srcBadge('update_form_template') ?></div>
           <p class="form-hint form-hint--spaced">Default layout for the sign-in step only. The step where a member actually edits or deletes their membership is fixed and cannot be customized.</p>
           <div class="field-group">
-            <textarea name="listing_default_update_form_template" id="listing_default_update_form_template" class="form form-mono" spellcheck="false"><?= View::e($val('listing_default_update_form_template')) ?></textarea>
+            <textarea name="listing_default_update_form_template" id="listing_default_update_form_template" class="form form-mono" spellcheck="false" aria-label="Update Form template"><?= View::e($val('listing_default_update_form_template')) ?></textarea>
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="update_form" data-textarea="listing_default_update_form_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
@@ -225,7 +225,7 @@ $_grp = static fn(string $g) => ($activeGroup !== 'all' && $activeGroup !== $g) 
           <div class="section-label">Password Reset Form <?= $srcBadge('reset_form_template') ?></div>
           <p class="form-hint form-hint--spaced">Default layout for the email-entry step only. The step where a member actually sets their new password is fixed and cannot be customized.</p>
           <div class="field-group">
-            <textarea name="listing_default_reset_form_template" id="listing_default_reset_form_template" class="form form-mono" spellcheck="false"><?= View::e($val('listing_default_reset_form_template')) ?></textarea>
+            <textarea name="listing_default_reset_form_template" id="listing_default_reset_form_template" class="form form-mono" spellcheck="false" aria-label="Password Reset Form template"><?= View::e($val('listing_default_reset_form_template')) ?></textarea>
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="reset_form" data-textarea="listing_default_reset_form_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
@@ -237,7 +237,7 @@ $_grp = static fn(string $g) => ($activeGroup !== 'all' && $activeGroup !== $g) 
           <div class="section-label">Success Message <?= $srcBadge('success_template') ?></div>
           <p class="form-hint form-hint--spaced">What a fan sees after a listing's form worked, for every listing without a Success Message of its own. Each moment has its own part. Delete a part, and that moment shows Luster's own sentence instead.</p>
           <div class="field-group">
-            <textarea name="listing_default_success_template" id="listing_default_success_template" class="form form-mono" spellcheck="false"><?= View::e($val('listing_default_success_template')) ?></textarea>
+            <textarea name="listing_default_success_template" id="listing_default_success_template" class="form form-mono" spellcheck="false" aria-label="Success Message template"><?= View::e($val('listing_default_success_template')) ?></textarea>
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="success" data-textarea="listing_default_success_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
@@ -263,7 +263,7 @@ $_grp = static fn(string $g) => ($activeGroup !== 'all' && $activeGroup !== $g) 
           </div>
 
           <div class="field-group">
-            <textarea name="listing_default_stats_template" id="listing_default_stats_template" class="form form-mono" spellcheck="false"><?= View::e($val('listing_default_stats_template')) ?></textarea>
+            <textarea name="listing_default_stats_template" id="listing_default_stats_template" class="form form-mono" spellcheck="false" aria-label="Statistics template"><?= View::e($val('listing_default_stats_template')) ?></textarea>
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="stats" data-textarea="listing_default_stats_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
@@ -299,7 +299,7 @@ $_grp = static fn(string $g) => ($activeGroup !== 'all' && $activeGroup !== $g) 
           </div>
 
           <div class="field-group">
-            <textarea name="listing_default_codes_template" id="listing_default_codes_template" class="form form-mono" spellcheck="false"><?= View::e($val('listing_default_codes_template')) ?></textarea>
+            <textarea name="listing_default_codes_template" id="listing_default_codes_template" class="form form-mono" spellcheck="false" aria-label="Codes template"><?= View::e($val('listing_default_codes_template')) ?></textarea>
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="codes" data-textarea="listing_default_codes_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
@@ -311,7 +311,7 @@ $_grp = static fn(string $g) => ($activeGroup !== 'all' && $activeGroup !== $g) 
           <div class="section-label">Code Donation Form <?= $srcBadge('codes_submit_form_template') ?></div>
           <p class="form-hint form-hint--spaced">Default layout for the Code Donation form. Write any introductory text directly at the top of the template. Use the tokens below to arrange fields in any order.</p>
           <div class="field-group">
-            <textarea name="listing_default_codes_submit_form_template" id="listing_default_codes_submit_form_template" class="form form-mono" spellcheck="false"><?= View::e($val('listing_default_codes_submit_form_template')) ?></textarea>
+            <textarea name="listing_default_codes_submit_form_template" id="listing_default_codes_submit_form_template" class="form form-mono" spellcheck="false" aria-label="Code Donation Form template"><?= View::e($val('listing_default_codes_submit_form_template')) ?></textarea>
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="codes_submit_form" data-textarea="listing_default_codes_submit_form_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
@@ -347,7 +347,7 @@ $_grp = static fn(string $g) => ($activeGroup !== 'all' && $activeGroup !== $g) 
           </div>
 
           <div class="field-group">
-            <textarea name="listing_default_affiliates_section_template" id="listing_default_affiliates_section_template" class="form form-mono" spellcheck="false"><?= View::e($val('listing_default_affiliates_section_template')) ?></textarea>
+            <textarea name="listing_default_affiliates_section_template" id="listing_default_affiliates_section_template" class="form form-mono" spellcheck="false" aria-label="Affiliates template"><?= View::e($val('listing_default_affiliates_section_template')) ?></textarea>
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="affiliates_section" data-textarea="listing_default_affiliates_section_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
@@ -359,7 +359,7 @@ $_grp = static fn(string $g) => ($activeGroup !== 'all' && $activeGroup !== $g) 
           <div class="section-label">Affiliate Application <?= $srcBadge('affiliate_apply_form_template') ?></div>
           <p>Don't forget to add <code>{submit_button}</code> in order for your form to work.</p>
           <div class="field-group">
-            <textarea name="listing_default_affiliate_apply_form_template" id="listing_default_affiliate_apply_form_template" class="form form-mono" spellcheck="false"><?= View::e($val('listing_default_affiliate_apply_form_template')) ?></textarea>
+            <textarea name="listing_default_affiliate_apply_form_template" id="listing_default_affiliate_apply_form_template" class="form form-mono" spellcheck="false" aria-label="Affiliate Application template"><?= View::e($val('listing_default_affiliate_apply_form_template')) ?></textarea>
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="affiliate_apply_form" data-textarea="listing_default_affiliate_apply_form_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
@@ -371,7 +371,7 @@ $_grp = static fn(string $g) => ($activeGroup !== 'all' && $activeGroup !== $g) 
           <div class="section-label">Contact Form <?= $srcBadge('contact_form_template') ?></div>
           <p>Don't forget to add <code>{submit_button}</code> in order for your form to work.</p>
           <div class="field-group">
-            <textarea name="listing_default_contact_form_template" id="listing_default_contact_form_template" class="form form-mono" spellcheck="false"><?= View::e($val('listing_default_contact_form_template')) ?></textarea>
+            <textarea name="listing_default_contact_form_template" id="listing_default_contact_form_template" class="form form-mono" spellcheck="false" aria-label="Contact Form template"><?= View::e($val('listing_default_contact_form_template')) ?></textarea>
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="contact_form" data-textarea="listing_default_contact_form_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
@@ -383,7 +383,7 @@ $_grp = static fn(string $g) => ($activeGroup !== 'all' && $activeGroup !== $g) 
           <div class="section-label">News Feed <?= $srcBadge('newsfeed_template') ?></div>
           <p>Wrap each entry in <code>{each_newsfeed_entry}&hellip;{/each_newsfeed_entry}</code>.</p>
           <div class="field-group">
-            <textarea name="listing_default_newsfeed_template" id="listing_default_newsfeed_template" class="form form-mono" spellcheck="false"><?= View::e($val('listing_default_newsfeed_template')) ?></textarea>
+            <textarea name="listing_default_newsfeed_template" id="listing_default_newsfeed_template" class="form form-mono" spellcheck="false" aria-label="News Feed template"><?= View::e($val('listing_default_newsfeed_template')) ?></textarea>
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="newsfeed" data-textarea="listing_default_newsfeed_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
@@ -819,7 +819,7 @@ $_grp = static fn(string $g) => ($activeGroup !== 'all' && $activeGroup !== $g) 
     <div class="modal-body" id="tpl-hist-body"></div>
     <div class="modal-footer">
       <button type="button" id="tpl-hist-flush" class="btn btn-danger btn-sm">Flush History</button>
-      <button type="button" id="tpl-hist-cancel" class="btn btn-ghost btn-sm">Close</button>
+      <button type="button" id="tpl-hist-cancel" class="btn btn-quaternary btn-sm">Close</button>
     </div>
   </div>
 </div>

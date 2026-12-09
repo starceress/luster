@@ -207,7 +207,7 @@ final class KimAdminController extends AdminController
         $session->remove('lstr_flash_success');
         $session->remove('lstr_flash_error');
 
-        return $this->adminLayout('admin/addons/kim/listings.php', 'Keep In Mind — Listings', 'kim', [
+        return $this->adminLayout('admin/addons/kim/listings.php', 'Keep In Mind Listings', 'kim', [
             'fanlistings_data' => $fanlistingsData,
             'lifecycle_map'    => $lifecycleMap,
             'total_listings'   => $totalListings,
@@ -953,6 +953,7 @@ final class KimAdminController extends AdminController
             'error'                 => $error,
         ], '', [
             $this->crumb('Keep In Mind', $this->adminUrl('/admin/kim')),
+            $this->crumb('Settings'),
         ]);
     }
 
@@ -1007,7 +1008,7 @@ final class KimAdminController extends AdminController
         $session->remove('lstr_flash_error');
         $session->remove('lstr_flash_old');
 
-        return $this->adminLayout('admin/addons/kim/add.php', 'Add KIM Entry', 'kim', [
+        return $this->adminLayout('admin/addons/kim/add.php', 'Add Keep In Mind Entry', 'kim', [
             'fanlistings' => $fanlistings,
             'old'         => $old,
             'error'       => $error,
@@ -1174,7 +1175,7 @@ final class KimAdminController extends AdminController
 
         $settingsRepo = new ListingSettingsRepo($db);
 
-        return $this->adminLayout('admin/addons/kim/email-selected.php', 'Email Selected KIM Members', 'kim', [
+        return $this->adminLayout('admin/addons/kim/email-selected.php', 'Email Selected Keep In Mind Members', 'kim', [
             'id_email_map'   => $idEmailMap,
             'listing_map'    => $listingMap,
             'listing_types'  => array_map(

@@ -113,9 +113,9 @@ $checkHref = $inWizard || $runId === null ? $b . '/admin/import/' . $src . '/res
 
 <div class="actions-row actions-row--wrap" style="justify-content:space-between;margin-top:1.5rem">
   <?php if ($inWizard): ?>
-    <a href="<?= $b ?>/admin/import" class="btn btn-secondary">&larr; Import Data</a>
+    <a href="<?= $b ?>/admin/import" class="btn btn-secondary">Run Another Import</a>
   <?php else: ?>
-    <a href="<?= $b ?>/admin/import/history" class="btn btn-secondary">&larr; Import History</a>
+    <a href="<?= $b ?>/admin/import/history" class="btn btn-secondary">Import History</a>
   <?php endif; ?>
   <div class="actions-row">
     <?php if (!$inWizard && $runId !== null && !($outcome === ImportReport::RUNNING && $state === ImportRuns::STILL_RUNNING)): ?>

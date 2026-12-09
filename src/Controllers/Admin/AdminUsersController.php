@@ -48,7 +48,7 @@ final class AdminUsersController extends AdminController
         $session->remove('lstr_flash_old');
         $session->remove('lstr_flash_field_errors');
 
-        return $this->adminLayout('admin/settings/add.php', 'Admin Accounts', 'settings', [
+        return $this->adminLayout('admin/settings/add.php', 'Add Admin Account', 'settings', [
             'error'        => $error,
             'old'          => $old,
             'field_errors' => is_array($fieldErrors) ? $fieldErrors : [],
@@ -139,7 +139,7 @@ final class AdminUsersController extends AdminController
         $session->remove('lstr_flash_error');
         $session->remove('lstr_flash_field_errors');
 
-        return $this->adminLayout('admin/settings/edit.php', 'Admin Accounts', 'settings', [
+        return $this->adminLayout('admin/settings/edit.php', 'Edit Admin Account', 'settings', [
             'user'         => $user,
             'error'        => $error,
             'field_errors' => is_array($fieldErrors) ? $fieldErrors : [],

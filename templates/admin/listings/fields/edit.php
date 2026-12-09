@@ -19,7 +19,7 @@ $encName = urlencode($field->name);
 
 <div class="toolbar">
   <a href="<?= $b ?>/admin/listings/<?= $id ?>/edit?tab=fields" class="link">
-    &larr; <?= View::e($listing->subject) ?> &mdash; Fields
+    &larr; Back to <?= View::e($listing->subject) ?> Fields
   </a>
 </div>
 

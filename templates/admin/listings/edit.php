@@ -245,9 +245,9 @@ $dataExisting = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON_H
   <button class="tabs-btn" data-tab="advanced">Advanced</button>
 </div>
 <div class="tabs-select-wrap">
-  <span class="overview-section-title">Section</span>
+  <span class="overview-section-title" id="section-nav-label">Section</span>
   <div class="select-wrap flex-fill">
-    <select class="tabs-select">
+    <select class="tabs-select" aria-labelledby="section-nav-label">
       <option value="general">General</option>
       <option value="forms">Forms</option>
       <option value="codes">Codes<?= $_codesApproved > 0 || $_codesPending > 0 ? ' (' . $_codesApproved . '/' . $_codesPending . ')' : '' ?></option>
@@ -302,7 +302,7 @@ $dataExisting = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON_H
                  data-custom-cats='<?= $dataCustomCats ?>'
                  data-existing='<?= $dataExisting ?>'>
               <div id="cat-rows"></div>
-              <a href="#" class="link btn btn-sm" id="cat-add"><?= View::icon('add') ?> Add another category</a>
+              <button type="button" class="btn btn-tertiary btn-sm" id="cat-add"><?= View::icon('add') ?> Add Another Category</button>
             </div>
             <p class="form-hint">The network(s) and category(ies) this listing is listed under.</p>
           </div>
@@ -597,7 +597,7 @@ $dataExisting = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON_H
                 $_caeVal = $_cae === null ? '' : ($_cae ? '1' : '0');
               ?>
               <div class="select-wrap select-auto">
-                <select name="code_approval_email">
+                <select name="code_approval_email" aria-label="Email the donor when a code is approved">
                   <option value=""  <?= $_caeVal === ''  ? 'selected' : '' ?>>Use default (email donor on approval)</option>
                   <option value="1" <?= $_caeVal === '1' ? 'selected' : '' ?>>Always email donor on approval</option>
                   <option value="0" <?= $_caeVal === '0' ? 'selected' : '' ?>>Never email donor on approval</option>
@@ -654,7 +654,8 @@ $dataExisting = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON_H
 
       <div class="composer-footer">
         <button type="submit" class="btn btn-primary">Save Changes</button>
-      <button type="button" class="btn btn-quaternary js-form-reset">Reset</button>
+        <button type="button" class="btn btn-quaternary js-form-reset">Reset to Original</button>
+        <a href="<?= $b ?>/admin/listings" class="btn btn-ghost">Cancel</a>
       </div>
     </div>
   </form>
@@ -760,7 +761,7 @@ $_tplCsrf = View::e($csrf_token ?? '');
     </div>
     <div class="search-field-wrap">
       <?= View::icon('search', ['class' => 'search-field-icon', 'aria-hidden' => 'true']) ?>
-      <input type="search" id="tpl-group-search" class="form" placeholder="Search templates&hellip;" autocomplete="off">
+      <input type="search" id="tpl-group-search" class="form" aria-label="Search templates" placeholder="Search templates&hellip;" autocomplete="off">
     </div>
     <button type="button" class="btn btn-secondary btn-sm" id="tpl-group-search-btn">Search</button>
     <button type="button" class="btn btn-quaternary btn-sm" id="tpl-group-search-reset">Reset</button>
@@ -835,7 +836,7 @@ $_tplCsrf = View::e($csrf_token ?? '');
             </div>
           </div>
           <div class="field-group">
-            <textarea id="members_template" name="members_template" class="form form-mono" spellcheck="false"><?= View::e($tplMembersVal) ?></textarea>
+            <textarea id="members_template" name="members_template" class="form form-mono" spellcheck="false" aria-label="Members List template"><?= View::e($tplMembersVal) ?></textarea>
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="members" data-textarea="members_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
@@ -847,7 +848,7 @@ $_tplCsrf = View::e($csrf_token ?? '');
           <div class="section-label">Join Form <?= $srcBadge('join_form_template') ?></div>
           <p class="form-hint form-hint--spaced">Controls the full layout of the join form, including every field. Write any introductory text directly at the top of the template. Use the tokens below to arrange fields in any order.</p>
           <div class="field-group">
-            <textarea id="join_form_template" name="join_form_template" class="form form-mono" spellcheck="false"><?= View::e($tplJoinFormVal) ?></textarea>
+            <textarea id="join_form_template" name="join_form_template" class="form form-mono" spellcheck="false" aria-label="Join Form template"><?= View::e($tplJoinFormVal) ?></textarea>
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="join_form" data-textarea="join_form_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
@@ -859,7 +860,7 @@ $_tplCsrf = View::e($csrf_token ?? '');
           <div class="section-label">Update Form <?= $srcBadge('update_form_template') ?></div>
           <p class="form-hint form-hint--spaced">Controls only the sign-in step. The step where a member actually edits or deletes their membership is fixed and cannot be customized.</p>
           <div class="field-group">
-            <textarea id="update_form_template" name="update_form_template" class="form form-mono" spellcheck="false"><?= View::e($tplUpdateFormVal) ?></textarea>
+            <textarea id="update_form_template" name="update_form_template" class="form form-mono" spellcheck="false" aria-label="Update Form template"><?= View::e($tplUpdateFormVal) ?></textarea>
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="update_form" data-textarea="update_form_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
@@ -871,7 +872,7 @@ $_tplCsrf = View::e($csrf_token ?? '');
           <div class="section-label">Password Reset Form <?= $srcBadge('reset_form_template') ?></div>
           <p class="form-hint form-hint--spaced">Controls only the email-entry step. The step where a member actually sets their new password is fixed and cannot be customized.</p>
           <div class="field-group">
-            <textarea id="reset_form_template" name="reset_form_template" class="form form-mono" spellcheck="false"><?= View::e($tplResetFormVal) ?></textarea>
+            <textarea id="reset_form_template" name="reset_form_template" class="form form-mono" spellcheck="false" aria-label="Password Reset Form template"><?= View::e($tplResetFormVal) ?></textarea>
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="reset_form" data-textarea="reset_form_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
@@ -883,7 +884,7 @@ $_tplCsrf = View::e($csrf_token ?? '');
           <div class="section-label">Success Message <?= $srcBadge('success_template') ?></div>
           <p class="form-hint form-hint--spaced">What a fan sees after one of this listing's forms worked: joining, updating, removing themselves, the password reset, donating a code, applying to adopt, sending a contact message or applying to be an affiliate. Each moment has its own part. Delete a part, and that moment shows Luster's own sentence instead.</p>
           <div class="field-group">
-            <textarea id="success_template" name="success_template" class="form form-mono" spellcheck="false"><?= View::e($tplSuccessVal) ?></textarea>
+            <textarea id="success_template" name="success_template" class="form form-mono" spellcheck="false" aria-label="Success Message template"><?= View::e($tplSuccessVal) ?></textarea>
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="success" data-textarea="success_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
@@ -911,7 +912,7 @@ $_tplCsrf = View::e($csrf_token ?? '');
           </div>
 
           <div class="field-group">
-            <textarea id="stats_template" name="stats_template" class="form form-mono" spellcheck="false"><?= View::e($tplStatsVal) ?></textarea>
+            <textarea id="stats_template" name="stats_template" class="form form-mono" spellcheck="false" aria-label="Statistics template"><?= View::e($tplStatsVal) ?></textarea>
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="stats" data-textarea="stats_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
@@ -950,7 +951,7 @@ $_tplCsrf = View::e($csrf_token ?? '');
           <?php endif; ?>
 
           <div class="field-group">
-            <textarea id="codes_template" name="codes_template" class="form form-mono" spellcheck="false"><?= View::e($tplCodesVal) ?></textarea>
+            <textarea id="codes_template" name="codes_template" class="form form-mono" spellcheck="false" aria-label="Codes template"><?= View::e($tplCodesVal) ?></textarea>
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="codes" data-textarea="codes_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
@@ -963,7 +964,7 @@ $_tplCsrf = View::e($csrf_token ?? '');
           <div class="section-label">Code Donation Form <?= $srcBadge('codes_submit_form_template') ?></div>
           <p class="form-hint form-hint--spaced">Controls the full layout of the Code Donation form. Write any introductory text directly at the top of the template. Use the tokens below to arrange fields in any order.</p>
           <div class="field-group">
-            <textarea id="codes_submit_form_template" name="codes_submit_form_template" class="form form-mono" spellcheck="false"><?= View::e($tplCodesFormVal) ?></textarea>
+            <textarea id="codes_submit_form_template" name="codes_submit_form_template" class="form form-mono" spellcheck="false" aria-label="Code Donation Form template"><?= View::e($tplCodesFormVal) ?></textarea>
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="codes_submit_form" data-textarea="codes_submit_form_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
@@ -1005,7 +1006,7 @@ $_tplCsrf = View::e($csrf_token ?? '');
           <?php endif; ?>
 
           <div class="field-group">
-            <textarea id="affiliates_section_template" name="affiliates_section_template" class="form form-mono" spellcheck="false"><?= View::e($tplAffVal) ?></textarea>
+            <textarea id="affiliates_section_template" name="affiliates_section_template" class="form form-mono" spellcheck="false" aria-label="Affiliates template"><?= View::e($tplAffVal) ?></textarea>
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="affiliates_section" data-textarea="affiliates_section_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
@@ -1018,7 +1019,7 @@ $_tplCsrf = View::e($csrf_token ?? '');
           <div class="section-label">Affiliate Application <?= $srcBadge('affiliate_apply_form_template') ?></div>
           <p class="form-hint form-hint--spaced">Controls the full layout of the affiliate application form. Write any introductory text directly at the top of the template. Use the tokens below to arrange fields in any order.</p>
           <div class="field-group">
-            <textarea id="affiliate_apply_form_template" name="affiliate_apply_form_template" class="form form-mono" spellcheck="false"><?= View::e($tplAffApplyFormVal) ?></textarea>
+            <textarea id="affiliate_apply_form_template" name="affiliate_apply_form_template" class="form form-mono" spellcheck="false" aria-label="Affiliate Application template"><?= View::e($tplAffApplyFormVal) ?></textarea>
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="affiliate_apply_form" data-textarea="affiliate_apply_form_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
@@ -1033,7 +1034,7 @@ $_tplCsrf = View::e($csrf_token ?? '');
           <div class="section-label">Contact Form <?= $srcBadge('contact_form_template') ?></div>
           <p class="form-hint form-hint--spaced">Controls the full layout of the contact form. Write any introductory text directly at the top of the template. Use the tokens below to arrange fields in any order.</p>
           <div class="field-group">
-            <textarea id="contact_form_template" name="contact_form_template" class="form form-mono" spellcheck="false"><?= View::e($tplContactFormVal) ?></textarea>
+            <textarea id="contact_form_template" name="contact_form_template" class="form form-mono" spellcheck="false" aria-label="Contact Form template"><?= View::e($tplContactFormVal) ?></textarea>
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="contact_form" data-textarea="contact_form_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
@@ -1046,7 +1047,7 @@ $_tplCsrf = View::e($csrf_token ?? '');
           <div class="section-label">News Feed <?= $srcBadge('newsfeed_template') ?></div>
           <p class="form-hint form-hint--spaced">Controls the rendered news feed in the embed. Wrap each entry in <code>{each_newsfeed_entry}&hellip;{/each_newsfeed_entry}</code>.</p>
           <div class="field-group">
-            <textarea id="newsfeed_template" name="newsfeed_template" class="form form-mono" spellcheck="false"><?= View::e($tplUpdatesVal) ?></textarea>
+            <textarea id="newsfeed_template" name="newsfeed_template" class="form form-mono" spellcheck="false" aria-label="News Feed template"><?= View::e($tplUpdatesVal) ?></textarea>
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="newsfeed" data-textarea="newsfeed_template"><?= View::icon('eye-on') ?> Preview</button>&nbsp;
@@ -1509,7 +1510,7 @@ $_tplCsrf = View::e($csrf_token ?? '');
     <div class="modal-body" id="tpl-hist-body"></div>
     <div class="modal-footer">
       <button type="button" id="tpl-hist-flush" class="btn btn-danger btn-sm">Flush History</button>
-      <button type="button" id="tpl-hist-cancel" class="btn btn-ghost btn-sm">Close</button>
+      <button type="button" id="tpl-hist-cancel" class="btn btn-quaternary btn-sm">Close</button>
     </div>
   </div>
 </div>
@@ -1521,8 +1522,21 @@ $_tplCsrf = View::e($csrf_token ?? '');
      come back to them) open this tab at that section: admin.js, section 13. -->
 <div id="tab-forms" class="tabs-panel">
 
+<!-- Plain links to the sections' ids (not the #tab-* addresses, which open a
+     tab on load and would bring you back here after you'd moved to another one). -->
+<nav class="section-jump" aria-label="Sections on the Forms tab">
+  <span class="ref-jump-label">Jump to:</span>
+  <?php if ($listing->dbprefix !== ''): ?>
+  <a href="#forms-fields" class="ref-jump-pill">Add Field</a>
+  <?php endif; ?>
+  <?php if ($rules_addon_installed ?? false): ?>
+  <a href="#forms-rules" class="ref-jump-pill">Join Rules</a>
+  <?php endif; ?>
+  <a href="#forms-questions" class="ref-jump-pill">Spam Questions</a>
+</nav>
+
 <!-- ── Section: Additional Fields ── -->
-<section class="tab-section" data-tab-section="fields">
+<section class="tab-section" data-tab-section="fields" id="forms-fields">
   <?php if ($listing->dbprefix === ''): ?>
   <div class="card">
     <div class="card-body">
@@ -1539,7 +1553,7 @@ $_tplCsrf = View::e($csrf_token ?? '');
       <div class="panel-header">
         <div class="panel-header-icon"><?= View::icon('form') ?></div>
         <div class="panel-header-meta">
-          <div class="panel-header-title">Add New Field</div>
+          <div class="panel-header-title">Add Field</div>
           <div class="panel-header-sub">Create an extra member field for this listing.</div>
         </div>
       </div>
@@ -1703,7 +1717,7 @@ $_tplCsrf = View::e($csrf_token ?? '');
 <?php if ($rules_addon_installed ?? false): ?>
 <div class="overview-section-divider" aria-hidden="true"></div>
 <!-- ── Section: Join Rules ── -->
-<section class="tab-section" data-tab-section="rules">
+<section class="tab-section" data-tab-section="rules" id="forms-rules">
 <?php
 $listing_id      = (int) $listing->id;
 $_rules_embedded = true;
@@ -1716,7 +1730,7 @@ unset($listing_id, $_rules_embedded, $defaultBody, $bodyVal, $currentGateType, $
 
 <div class="overview-section-divider" aria-hidden="true"></div>
 <!-- ── Section: Security Questions ── -->
-<section class="tab-section" data-tab-section="questions">
+<section class="tab-section" data-tab-section="questions" id="forms-questions">
 
 <?php
   // FormQuestionsController::editorData() for this listing.
@@ -1727,7 +1741,7 @@ unset($listing_id, $_rules_embedded, $defaultBody, $bodyVal, $currentGateType, $
     <div class="panel-header-icon"><?= View::icon('spamq') ?></div>
     <div class="panel-header-meta">
       <div class="panel-header-title">Spam Questions</div>
-      <div class="panel-header-sub">This listing's public forms asks a random question from <a href="<?= $b ?>/admin/settings#panel-blacklist" class="link">Settings &rarr; Spam Filtering</a> by default. People answer it easily; spam bots usually can't. You can override the default questions with listing specific questions below.</div>
+      <div class="panel-header-sub">Ask visitors a random question to help reduce spam.</div>
     </div>
   </div>
 
@@ -1735,42 +1749,59 @@ unset($listing_id, $_rules_embedded, $defaultBody, $bodyVal, $currentGateType, $
     <div class="card-body">
       <div class="callout callout-warn">
         <?= View::icon('alert') ?>
-        <div>Security questions need one more step after updating: go to <strong>Settings, System &amp; Updates</strong> and click <strong>Run migrations</strong>. Until then this listing's forms ask the built-in questions.</div>
+        <div>Spam questions need one more step after updating: go to <strong>Settings, System &amp; Updates</strong> and click <strong>Run migrations</strong>. Until then this listing's forms ask the built-in questions.</div>
       </div>
     </div>
   <?php else: ?>
+    <?php
+      // After a refused save, 'own' is the switch as it was sent, not as it's
+      // saved, so the line about what the forms use waits for the next good save.
+      $fqSettingsLink = '<a href="' . $b . '/admin/settings?tab=spam-questions#panel-blacklist" class="link">Settings &rarr; Spam Filtering</a>';
+      $fqOwnCount     = (int) $fq['saved'] . ' question' . ($fq['saved'] === 1 ? '' : 's');
+    ?>
+    <?php if ($fq['error'] === null): ?>
+      <div class="card-body q-status">
+        <?php if ($fq['own'] && $fq['saved'] > 0): ?>
+          <p class="q-status-text">This listing's forms use <strong>its own <?= $fqOwnCount ?></strong>.</p>
+        <?php elseif ($fq['own']): ?>
+          <p class="q-status-text">This listing has no questions of its own yet, so its forms use the ones from <?= $fqSettingsLink ?>.</p>
+        <?php else: ?>
+          <p class="q-status-text">This listing's forms use the questions from <?= $fqSettingsLink ?>.<?php if ($fq['saved'] > 0): ?> Its own <?= $fqOwnCount ?> <?= $fq['saved'] === 1 ? 'is' : 'are' ?> saved but switched off.<?php endif; ?></p>
+        <?php endif; ?>
+      </div>
+    <?php endif; ?>
+
     <form method="POST" action="<?= $b ?>/admin/listings/<?= (int) $listing->id ?>/questions" class="js-warn-unsaved">
       <input type="hidden" name="_csrf" value="<?= View::e($csrf_token ?? '') ?>">
 
-      <div class="card-body">
-        <?php if ($fq['error'] !== null): ?><p class="field-error"><?= View::e($fq['error']) ?></p><?php endif; ?>
+      <div class="card-body q-editor-body">
+        <?php if ($fq['error'] !== null): ?><p class="field-error mb-lg"><?= View::e($fq['error']) ?></p><?php endif; ?>
 
-        <div class="field-row">
-          <label class="field-label">Turn on Custom</label>
-          <div>
-            <label class="toggle-wrap">
-              <input type="checkbox" name="own_questions" value="1" id="fl-own-questions"
-                     <?= $fq['own'] ? 'checked' : '' ?>>
-              <span class="toggle-label">Ask questions custom to this listing only instead of the default</span>
-            </label>
-            <p class="form-hint">Covers this listing's Join, Contact, Affiliate Application and Code Donation forms. Questions fallback to the default security questions if no custom questions are provided.</p>
-          </div>
+        <div class="mb-xl">
+          <label class="toggle-wrap">
+            <input type="checkbox" name="own_questions" value="1" id="fl-own-questions"
+                   <?= $fq['own'] ? 'checked' : '' ?>>
+            <span class="toggle-label">Ask this listing's own questions instead</span>
+          </label>
+          <p class="form-hint">Covers this listing's Join, Contact, Affiliate Application and Code Donation forms. With none of its own, it asks the ones from Settings.</p>
         </div>
 
-        <div class="field-row">
-          <label class="field-label">Custom Questions</label>
-          <div>
-            <?php
-              $qRows = $fq['rows'];
-              require LUSTER_BASE . '/templates/admin/_form-question-rows.php';
-            ?>
-            <p class="form-hint">Separate answers with commas. Capitals, quote marks, a <code>.</code> <code>!</code> or <code>?</code> at the end, and a starting "a", "an" or "the" are ignored, so "A cow." matches <code>cow</code>. Numbers must match as typed: list <code>4, four</code> to accept both.</p>
+        <?php
+          $qRows = $fq['rows'];
+          require LUSTER_BASE . '/templates/admin/_form-question-rows.php';
+        ?>
+
+        <details class="form-details mt-xl">
+          <summary>How answers are matched</summary>
+          <div class="form-details-body">
+            <p class="form-hint">Capitals, quote marks around the answer, a <code>.</code> <code>!</code> or <code>?</code> at the end, and a starting "a", "an" or "the" are ignored, so "A cow." matches <code>cow</code>.</p>
+            <p class="form-hint">Numbers must match as typed: list <code>4, four</code> to accept both.</p>
           </div>
-        </div>
+        </details>
       </div>
 
       <div class="composer-footer">
-        <button type="submit" class="btn btn-primary">Save Security Questions</button>
+        <button type="submit" class="btn btn-primary">Save Questions</button>
       </div>
     </form>
   <?php endif; ?>
@@ -1965,7 +1996,7 @@ require LUSTER_BASE . '/templates/admin/codes/_listing_panel.php';
 <div id="tab-affiliates" class="tabs-panel">
 <div class="toolbar" style="justify-content:flex-end;margin-bottom:1rem">
   <a href="<?= $b ?>/admin/listings/<?= (int) $listing->id ?>/affiliates/add"
-     class="btn btn-primary btn-sm"><?= View::icon('add') ?> Add New Affiliate</a>
+     class="btn btn-primary btn-sm"><?= View::icon('add') ?> Add Affiliate</a>
 </div>
 
 <?php
@@ -2286,12 +2317,12 @@ $embedBaseUrl   = rtrim((string) ($cfg['embed_base_url'] ?? ''), '/') ?: rtrim((
 
   <details class="card chevron">
     <summary class="card-head">Member Storage Name
-      <div class="card-head-sub">The internal name Luster uses for this listing's member records. Most users never need to change this.</div>
+      <div class="card-head-sub card-head-sub--note">The internal name Luster uses for this listing's member records. Most users never need to change this.</div>
     </summary>
     <div class="card-body">
       <div class="actions-row actions-row--wrap value-action-row">
         <input type="text" class="form mono" value="<?= View::e($listing->dbprefix) ?>"
-               readonly>
+               readonly aria-label="Member storage name">
         <a href="<?= $b ?>/admin/listings/<?= (int) $listing->id ?>/edit-prefix"
            class="btn btn-danger">Rename</a>
       </div>
@@ -2300,7 +2331,7 @@ $embedBaseUrl   = rtrim((string) ($cfg['embed_base_url'] ?? ''), '/') ?: rtrim((
 
   <details class="card chevron">
     <summary class="card-head">Separate Database Login
-      <div class="card-head-sub">Use this only if this listing's members live in a different database from the rest of Luster. Leave everything blank for the normal setup.</div>
+      <div class="card-head-sub card-head-sub--note">Use this only if this listing's members live in a different database from the rest of Luster. Leave everything blank for the normal setup.</div>
     </summary>
     <form method="POST" action="<?= $b ?>/admin/listings/<?= (int) $listing->id ?>/embed" class="js-warn-unsaved">
       <input type="hidden" name="_csrf" value="<?= View::e($csrf_token ?? '') ?>">

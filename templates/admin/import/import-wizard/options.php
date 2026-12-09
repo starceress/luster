@@ -639,7 +639,7 @@ $conflictMode = $old['conflict_strategy'] ?? 'skip';
   <?php endif; ?>
 
     <div class="composer-footer">
-      <a href="<?= $b ?>/admin/import/<?= $src ?>/connect" class="btn btn-quaternary">&#8592; Back</a>
+      <a href="<?= $b ?>/admin/import/<?= $src ?>/connect" class="btn btn-quaternary">&larr; Back</a>
       <button type="submit" class="btn btn-primary">Preview Import &#8594;</button>
     </div>
   </div>

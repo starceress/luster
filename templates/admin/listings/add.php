@@ -62,7 +62,7 @@ $dataExisting = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON_H
 <div class="card card--gradient">
   <div class="panel-header">
     <div class="panel-header-icon"><?= View::icon('star') ?></div>
-    <div class="panel-header-title">Add New Listing</div>
+    <div class="panel-header-title">Add Listing</div>
   </div>
   <form method="POST" action="<?= $b ?>/admin/listings/add" enctype="multipart/form-data" class="js-warn-unsaved">
     <input type="hidden" name="_csrf" value="<?= View::e($csrf_token ?? '') ?>">
@@ -96,9 +96,9 @@ $dataExisting = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON_H
                data-custom-cats='<?= $dataCustomCats ?>'
                data-existing='<?= $dataExisting ?>'>
             <div id="cat-rows"></div>
-            <a href="#" class="link" id="cat-add"><?= View::icon('add') ?> Add another category</a>
+            <button type="button" class="btn btn-tertiary btn-sm" id="cat-add"><?= View::icon('add') ?> Add Another Category</button>
           </div>
-          <p class="form-hint">Choose the network and category this listing belongs to. Add another category if it is listed in more than one place.</p>
+          <p class="form-hint">Choose the network and category this listing belongs to. Add Another Category if it is listed in more than one place.</p>
         </div>
       </div>
 
@@ -231,7 +231,7 @@ $dataExisting = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON_H
 
     <div class="composer-footer">
       <button type="submit" class="btn btn-primary">Add Listing</button>
-      <button type="button" class="btn btn-ghost" id="clear-form-btn">Clear</button>
+      <button type="reset" class="btn btn-ghost">Clear</button>
       <a href="<?= $b ?>/admin/listings" class="btn btn-ghost">Cancel</a>
     </div>
 

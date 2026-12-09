@@ -79,7 +79,7 @@ $filtersActive = $filters_active ?? false;
         $_aplCollective = (int) ($_apl[0] ?? 0);
         $_aplTotal      = array_sum($_apl) - $_aplCollective;
       ?>
-      <select name="listing_id" id="codes-listing-sel">
+      <select aria-label="Filter by listing" name="listing_id" id="codes-listing-sel">
         <option value="0"<?= $lid === 0 && $viewMode !== 'collective' ? ' selected' : '' ?>>All Listings<?= $_aplTotal > 0 ? ' (' . $_aplTotal . ')' : '' ?></option>
         <option value="collective"<?= $viewMode === 'collective' ? ' selected' : '' ?>><?= ($site_name ?? '') !== '' ? View::e($site_name) . ' (Collective)' : 'Collective' ?><?= $_aplCollective > 0 ? ' (' . $_aplCollective . ')' : '' ?></option>
         <?php foreach ($allListing as $fl): ?>
@@ -121,7 +121,7 @@ $filtersActive = $filters_active ?? false;
 
     <div class="search-field-wrap">
       <?= View::icon('search', ['class' => 'search-field-icon', 'aria-hidden' => 'true']) ?>
-      <input type="text" name="search" class="form"
+      <input type="text" name="search" class="form" aria-label="Search codes"
              placeholder="<?= $viewMode === 'collective' ? 'Search donor or filename&hellip;' : 'Search listing or donor&hellip;' ?>"
              value="<?= View::e($filterSearch) ?>">
     </div>
@@ -157,6 +157,13 @@ $_colStatusFilter   = $code_status_filter ?? 'approved';
 $_colTotal          = $total_codes ?? 0;
 $_colBaseUrl        = $b . '/admin/codes?collective=1';
 $_colUploads        = $uploads_url ?? ($b . '/uploads/codes');
+// Tiles or Table: ?codes_view= (the switch's own links) wins, then the lstr_codes_view
+// cookie the switch sets (admin.js), then Tiles.
+$_codesView = 'tiles';
+foreach ([$_GET['codes_view'] ?? null, $_COOKIE['lstr_codes_view'] ?? null] as $_cvPick) {
+    if ($_cvPick === 'tiles' || $_cvPick === 'table') { $_codesView = $_cvPick; break; }
+}
+$_colViewUrl        = static fn(string $v): string => $_colBaseUrl . '&tab=' . rawurlencode($_colStatusFilter) . '&codes_view=' . $v;
 ?>
 
 <form id="codes-bulk-form" method="POST" action="<?= $b ?>/admin/codes/collective/bulk">
@@ -224,7 +231,7 @@ $_colUploads        = $uploads_url ?? ($b . '/uploads/codes');
         </div>
       </details>
       <div class="composer-footer mt-lg">
-        <button type="submit" class="btn btn-primary btn-sm">Save changes</button>
+        <button type="submit" class="btn btn-primary btn-sm">Save Changes</button>
         <button type="button" class="btn btn-danger btn-sm code-dialog-delete-btn">Delete</button>
       </div>
     </form>
@@ -273,7 +280,7 @@ $_colUploads        = $uploads_url ?? ($b . '/uploads/codes');
             <?php endif; ?>
           </select>
         </div>
-        <p class="form-hint"><a href="#" id="upload-add-donor-toggle" class="link btn"><?= View::icon('add') ?> Add New Donor</a></p>
+        <div class="mt-sm"><button type="button" id="upload-add-donor-toggle" class="btn btn-tertiary btn-sm" aria-expanded="false" aria-controls="upload-new-donor-wrap"><?= View::icon('add') ?> Add New Donor</button></div>
       </div>
 
       <div id="upload-new-donor-wrap" class="is-hidden">
@@ -306,7 +313,7 @@ $_colUploads        = $uploads_url ?? ($b . '/uploads/codes');
     <?php if ($_colPending > 0): ?><span class="badge badge-pending"><?= $_colPending ?> Pending</span><?php endif; ?>
     <?php if ($_colRejected > 0): ?><span class="badge badge-error"><?= $_colRejected ?> Rejected</span><?php endif; ?>
     <?php if ($_colApproved > 0): ?><a href="<?= $b ?>/admin/codes/collective/export" class="btn btn-preview btn-xs ml-auto"><?= View::icon('download') ?> Export Codes (ZIP)</a><?php endif; ?>
-    <?php if ($_colGroupCount > 0): ?><span class="card-head-sub">Click and drag the top left corner to reorder codes &mdash; changes are effective immediately.</span><?php endif; ?>
+    <?php if ($_colGroupCount > 0 && $_codesView === 'tiles'): ?><span class="card-head-sub card-head-sub--note">Click and drag the top left corner to reorder codes &mdash; changes are effective immediately.</span><?php endif; ?>
   </div>
 
   <div class="tabs codes-tabs">
@@ -323,9 +330,9 @@ $_colUploads        = $uploads_url ?? ($b . '/uploads/codes');
 
   <div class="bulk">
     <label class="form-check">
-      <input type="checkbox" id="codes-select-all">Select all </label>
+      <input type="checkbox" id="codes-select-all">Select All </label>
     <div class="select-wrap">
-      <select id="bulk-action-sel" class="select-xs">
+      <select aria-label="Bulk action" id="bulk-action-sel" class="select-xs">
         <option value="" disabled selected>&mdash; Select &mdash;</option>
         <option value="delete">Delete</option>
         <option value="approve">Approve</option>
@@ -334,9 +341,28 @@ $_colUploads        = $uploads_url ?? ($b . '/uploads/codes');
     </div>
     <button type="button" id="bulk-apply-btn" class="btn btn-quaternary btn-sm">Apply to Selected</button>
     <div class="actions-row actions-row--right">
+      <?php if ($_codesView === 'tiles'): ?>
       <button type="button" id="save-order-btn" class="btn btn-quaternary btn-sm is-hidden">Save Order</button>
+      <?php endif; ?>
+      <?php if ($_colTotal > 0): ?>
+      <nav class="view-switch" aria-label="Show codes as">
+        <?php foreach (['tiles' => 'Tiles', 'table' => 'Table'] as $_cvKey => $_cvLabel): ?>
+        <a href="<?= View::e($_colViewUrl($_cvKey)) ?>" class="view-switch-btn<?= $_codesView === $_cvKey ? ' is-active' : '' ?>" data-codes-view="<?= View::e($_cvKey) ?>"<?= $_codesView === $_cvKey ? ' aria-current="true"' : '' ?>><?= View::icon($_cvKey, ['aria-hidden' => 'true']) ?><?= View::e($_cvLabel) ?></a>
+        <?php endforeach; ?>
+      </nav>
+      <?php endif; ?>
     </div>
   </div>
+
+  <?php if ($_codesView === 'tiles' && $_colGroupCount > 1): ?>
+  <nav class="section-jump codes-size-jump" aria-label="Code sizes" data-code-size-jump>
+    <span class="ref-jump-label">Jump to:</span>
+    <?php foreach ($_colGrouped as $_gKey => $group): ?>
+      <?php if (empty($group['codes'])) continue; ?>
+      <a href="#codes-size-<?= View::e((string) $_gKey) ?>" class="ref-jump-pill" data-code-size-pill="<?= View::e((string) $_gKey) ?>"><?= View::e($group['label']) ?></a>
+    <?php endforeach; ?>
+  </nav>
+  <?php endif; ?>
 
   <?php if ($_colTotal === 0): ?>
     <div class="empty">
@@ -349,13 +375,22 @@ $_colUploads        = $uploads_url ?? ($b . '/uploads/codes');
       <span class="empty-icon"><?= View::icon('image', ['width' => 32, 'height' => 32]) ?></span>
       No codes match this filter &mdash; <a href="<?= View::e($_colBaseUrl . '&tab=approved') ?>" class="link" data-code-filter="approved">show approved</a>.
     </div>
-    <?php foreach ($_colGrouped as $group): ?>
+    <?php if ($_codesView === 'table'): ?>
+      <?php
+        $_tblGroups  = $_colGrouped;
+        $_tblUploads = $_colUploads;
+        $_tblDonor   = static fn(object $c): ?array => $c->submitterName !== null ? ['name' => $c->submitterName, 'url' => $c->submitterUrl] : null;
+        $_tblCats    = null;
+        require LUSTER_BASE . '/templates/admin/codes/_table.php';
+      ?>
+    <?php else: ?>
+    <?php foreach ($_colGrouped as $_gKey => $group): ?>
       <?php if (empty($group['codes'])) continue; ?>
       <?php
         $firstCode = reset($group['codes']);
         $gridMin   = max((int)$firstCode->width + 32, 80) . 'px';
       ?>
-      <div class="card-body" data-code-group>
+      <div class="card-body" data-code-group id="codes-size-<?= View::e((string) $_gKey) ?>" tabindex="-1">
         <div class="section-label"><?= View::e($group['label']) ?>
           <span class="badge badge-inactive" data-code-group-count data-total-count="<?= count($group['codes']) ?>"><?= count($group['codes']) ?> code<?= count($group['codes']) !== 1 ? 's' : '' ?></span>
         </div>
@@ -365,7 +400,7 @@ $_colUploads        = $uploads_url ?? ($b . '/uploads/codes');
         <div class="surface code-tile code-card"
              data-code-status="<?= View::e($code->status) ?>"
              data-code-id="<?= (int)$code->id ?>">
-          <input type="checkbox" form="codes-bulk-form" name="selected[]" value="<?= (int)$code->id ?>" class="code-tile-cb code-check">
+          <input type="checkbox" form="codes-bulk-form" name="selected[]" value="<?= (int)$code->id ?>" class="code-tile-cb code-check" aria-label="Select <?= View::e(($code->name ?? '') !== '' ? (string) $code->name : (($code->width > 0 && $code->height > 0) ? 'the ' . (int) $code->width . '×' . (int) $code->height . ' code' : 'this code')) ?>">
           <span class="code-drag-handle drag-handle" title="Drag to reorder">&#8942;&#8942;</span>
           <img src="<?= View::e($_colUploads . '/' . $code->filename) ?>"
                alt="<?= (int)$code->width ?>&times;<?= (int)$code->height ?>px"
@@ -379,7 +414,7 @@ $_colUploads        = $uploads_url ?? ($b . '/uploads/codes');
           <?php if ($code->status === 'pending'): ?>
           <span class="badge badge-pending">Pending</span>
           <?php endif; ?>
-          <button type="button" class="btn btn-quaternary btn-sm code-edit-btn" data-dialog="edit-dialog-<?= (int)$code->id ?>">
+          <button type="button" class="btn btn-tertiary btn-sm code-edit-btn" data-dialog="edit-dialog-<?= (int)$code->id ?>">
             Edit
           </button>
         </div>
@@ -387,6 +422,7 @@ $_colUploads        = $uploads_url ?? ($b . '/uploads/codes');
         </div>
       </div>
     <?php endforeach; ?>
+    <?php endif; ?>
   <?php endif; ?>
 </div><!-- /codes-browser -->
 
@@ -407,9 +443,9 @@ $_colUploads        = $uploads_url ?? ($b . '/uploads/codes');
   </div>
 </div>
 <div class="tabs-select-wrap">
-  <span class="overview-section-title">View</span>
+  <span class="overview-section-title" id="view-nav-label">View</span>
   <div class="select-wrap flex-fill">
-    <select class="js-nav-select">
+    <select class="js-nav-select" aria-labelledby="view-nav-label">
       <option value="<?= View::e($tabUrl('all')) ?>"<?= $tab === 'all' ? ' selected' : '' ?>>All</option>
       <option value="<?= View::e($tabUrl('pending')) ?>"<?= $tab === 'pending' ? ' selected' : '' ?>>Pending (<?= $_globalPending ?>)</option>
     </select>
@@ -488,7 +524,7 @@ $_colUploads        = $uploads_url ?? ($b . '/uploads/codes');
     <div class="bulk">
       Bulk Actions:
       <div class="select-wrap">
-        <select name="bulk_action" class="select-xs">
+        <select aria-label="Bulk action" name="bulk_action" class="select-xs">
           <option value="" disabled selected>&mdash; Select &mdash;</option>
           <option value="approve">Approve</option>
           <option value="reject">Reject</option>

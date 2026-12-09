@@ -54,7 +54,7 @@ $oldBody    = htmlspecialchars($old['body'] ?? '', ENT_QUOTES, 'UTF-8');
       <div class="card-head">Load Template</div>
       <div class="card-body">
         <div class="select-wrap">
-          <select id="es-tpl-select">
+          <select id="es-tpl-select" aria-label="Load template">
             <option value="">&mdash; Select a Template &mdash;</option>
             <?php foreach ($saved_emails as $t): ?>
               <option value="<?= View::e($t->subject) ?>"
@@ -79,7 +79,7 @@ $oldBody    = htmlspecialchars($old['body'] ?? '', ENT_QUOTES, 'UTF-8');
           <input type="hidden" name="tpl_subject" id="es-save-subject">
           <input type="hidden" name="tpl_body"    id="es-save-body">
           <div id="es-save-emails"></div>
-          <input type="text" name="tpl_name" id="es-save-name"
+          <input type="text" name="tpl_name" id="es-save-name" aria-label="Template name"
                  class="form" placeholder="Template name&hellip;" maxlength="150">
           <p class="form-hint">This saves the message as a reusable starting point. It does not send anything.</p>
           <button type="submit" class="btn btn-secondary btn-sm btn-block-center">Save Template</button>
@@ -184,7 +184,7 @@ $oldBody    = htmlspecialchars($old['body'] ?? '', ENT_QUOTES, 'UTF-8');
         <div class="composer-row">
           <span class="composer-label">Subject</span>
           <div class="flex-fill">
-            <input class="subj-input" type="text" name="subject" id="es-subject"
+            <input class="subj-input" aria-label="Subject" type="text" name="subject" id="es-subject"
                    maxlength="255" required placeholder="Enter subject&hellip;"
                    value="<?= $oldSubject ?>">
             <p class="form-hint">Tokens work in the subject line too.</p>
@@ -193,7 +193,7 @@ $oldBody    = htmlspecialchars($old['body'] ?? '', ENT_QUOTES, 'UTF-8');
       </div>
 
       <div>
-        <textarea class="email" id="es-body" name="body"
+        <textarea class="email" aria-label="Message" id="es-body" name="body"
                   maxlength="50000" required
                   placeholder="Write your message&hellip;"><?= $oldBody ?></textarea>
       </div>
@@ -202,7 +202,7 @@ $oldBody    = htmlspecialchars($old['body'] ?? '', ENT_QUOTES, 'UTF-8');
         <button type="button" class="btn btn-primary" id="es-send-btn">
           <?= View::icon('send') ?>
           Send to <span id="es-send-count"><?= $count ?></span>
-          applicant<?= $count !== 1 ? 's' : '' ?> &rarr;
+          Applicant<?= $count !== 1 ? 's' : '' ?> &rarr;
         </button>
         <button type="button" class="btn btn-preview" id="es-preview-btn"><?= View::icon('eye-on') ?> Preview</button>
         <button type="button" class="btn btn-ghost js-form-reset">Clear</button>

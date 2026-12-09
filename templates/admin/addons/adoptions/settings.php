@@ -53,12 +53,12 @@ $b = rtrim(View::e($base_url), '/');
         </div>
       </div>
       <div class="field-row">
-        <label class="field-label" for="adopt-per-page">Entries Per Page</label>
+        <label class="field-label" for="adopt-per-page">Applications Per Page</label>
         <div>
           <input id="adopt-per-page" type="number" name="adoption_per_page"
                  class="form form--compact" min="5" max="25"
                  value="<?= (int) ($adoption_per_page ?? 10) ?>">
-          <p class="form-hint">How many applications to show per page. Min 5, max 25, default 10.</p>
+          <p class="form-hint">How many applications to show per page. Min 5, max 25. Default 10.</p>
         </div>
       </div>
     </div>
@@ -68,6 +68,8 @@ $b = rtrim(View::e($base_url), '/');
     </div>
     <div class="composer-footer">
       <button type="submit" class="btn btn-primary">Save Settings</button>
+      <button type="reset" class="btn btn-ghost">Clear</button>
+      <a href="<?= $b ?>/admin/adoptions" class="btn btn-ghost">Cancel</a>
     </div>
   </form>
 </div>

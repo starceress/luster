@@ -31,7 +31,7 @@ $fe = $field_errors ?? [];
     <div class="panel-header">
       <div class="panel-header-icon"><?= View::icon('admins') ?></div>
         <div class="panel-header-meta">
-        <div class="panel-header-title">Add New Admin Account</div>
+        <div class="panel-header-title">Add Admin Account</div>
         <div class="panel-header-sub">Grant admin panel access to a new user.</div>
       </div>
     </div>
@@ -107,7 +107,8 @@ $fe = $field_errors ?? [];
     </div>
 
     <div class="composer-footer">
-      <button type="submit" class="btn btn-primary">Create Account</button>
+      <button type="submit" class="btn btn-primary">Add Admin Account</button>
+      <button type="reset" class="btn btn-ghost">Clear</button>
       <a href="<?= $b ?>/admin/settings#panel-accounts" class="btn btn-ghost">Cancel</a>
     </div>
   </div>

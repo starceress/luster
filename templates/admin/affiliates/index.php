@@ -87,8 +87,8 @@ $rangeEnd   = min($total, $page * $per_page);
     </button>
   </div>
   <div class="actions-row actions-row--right">
-    <a href="<?= $b ?>/admin/affiliates/email?scope=<?= View::e($scope) ?>" class="btn btn-secondary btn-sm">Email Affiliates</a>
     <a href="<?= $b ?>/admin/affiliates/add<?= $scope !== 'all' && $scope !== 'collective' ? '?listing=' . View::e($scope) : '' ?>" class="btn btn-primary btn-sm"><?= View::icon('add') ?> Add Affiliate</a>
+    <a href="<?= $b ?>/admin/affiliates/email?scope=<?= View::e($scope) ?>" class="btn btn-secondary btn-sm">Email Affiliates</a>
   </div>
 </div>
 
@@ -100,7 +100,7 @@ $rangeEnd   = min($total, $page * $per_page);
     <?php if ($dir  !== 'asc'):  ?><input type="hidden" name="dir"  value="<?= View::e($dir) ?>"><?php endif; ?>
 
     <div class="select-wrap">
-      <select name="scope" id="aff-scope-sel">
+      <select aria-label="Filter by listing" name="scope" id="aff-scope-sel">
         <?php $_sc = $scope_counts ?? []; $_scTotal = array_sum($_sc); ?>
         <option value="all" <?= $scope === 'all' ? 'selected' : '' ?>><?= $_scTotal > 0 ? 'All Listings (' . $_scTotal . ')' : 'All Listings' ?></option>
         <?php $_scColl = (int) ($_sc[0] ?? 0); ?>
@@ -117,7 +117,7 @@ $rangeEnd   = min($total, $page * $per_page);
     </div>
     <div class="search-field-wrap">
       <?= View::icon('search', ['class' => 'search-field-icon', 'aria-hidden' => 'true']) ?>
-      <input type="text" name="search" class="form" placeholder="Search name, URL, email&hellip;"
+      <input type="text" name="search" class="form" aria-label="Search affiliates by name, URL or email" placeholder="Search name, URL, email&hellip;"
              value="<?= View::e($search) ?>">
     </div>
     <button type="submit" class="btn btn-secondary btn-sm">Search</button>
@@ -141,9 +141,9 @@ $rangeEnd   = min($total, $page * $per_page);
   </div>
 </div>
 <div class="tabs-select-wrap">
-  <span class="overview-section-title">Status</span>
+  <span class="overview-section-title" id="status-nav-label">Status</span>
   <div class="select-wrap flex-fill">
-    <select class="js-nav-select">
+    <select class="js-nav-select" aria-labelledby="status-nav-label">
       <?php foreach ($statusTabs as $key => $tabData): ?>
         <option value="<?= View::e($tabUrl($key)) ?>"<?= $tab === $key ? ' selected' : '' ?>>
           <?= View::e($tabData['label']) ?> (<?= (int) ($counts[$key] ?? 0) ?>)
@@ -202,7 +202,7 @@ $rangeEnd   = min($total, $page * $per_page);
       <?php if ($_tableOnly && $dragEnabled): ?>
         <button type="button" id="aff-embed-reorder-exit"
                 class="btn btn-preview btn-xs actions-row--right" style="display:none">
-          <?= View::icon('grip') ?> Exit reorder
+          <?= View::icon('grip') ?> Exit Reorder
         </button>
         <button type="button" id="aff-embed-reorder-start"
                 class="btn btn-preview btn-xs actions-row--right">
@@ -210,7 +210,7 @@ $rangeEnd   = min($total, $page * $per_page);
         </button>
       <?php elseif ($dragEnabled): ?>
         <a href="<?= View::e($_aff_reorder_off_url ?? $buildUrl(['sort' => '', 'dir' => '', 'page' => ''])) ?>"
-           class="btn btn-preview btn-xs actions-row--right"><?= View::icon('grip') ?> Exit reorder</a>
+           class="btn btn-preview btn-xs actions-row--right"><?= View::icon('grip') ?> Exit Reorder</a>
       <?php elseif ($showDragHint): ?>
         <a href="<?= View::e($_aff_reorder_on_url ?? $buildUrl(['sort' => 'sort_order', 'dir' => '', 'page' => ''])) ?>"
            class="btn btn-preview btn-xs actions-row--right"
@@ -227,7 +227,7 @@ $rangeEnd   = min($total, $page * $per_page);
     <div class="bulk">
       Bulk Actions:
       <div class="select-wrap">
-        <select name="action" class="select-xs" id="aff-bulk-action">
+        <select aria-label="Bulk action" name="action" class="select-xs" id="aff-bulk-action">
           <option value="" disabled selected>&mdash; Select &mdash;</option>
           <?php if (in_array($tab, ['all', 'pending'], true)): ?>
             <option value="approve">Approve</option>

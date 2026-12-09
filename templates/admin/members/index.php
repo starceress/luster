@@ -73,6 +73,9 @@ $tabDefs = [
     </button>
   </div>
   <div class="actions-row actions-row--wrap">
+    <?php if ($can_add_member ?? false): ?>
+      <a href="<?= $b ?>/admin/members/add<?= $lid > 0 ? '?listing_id=' . $lid : '' ?>" class="btn btn-primary btn-sm"><?= View::icon('add') ?> Add Member</a>
+    <?php endif; ?>
     <?php if ($lid > 0): ?>
       <a href="<?= $b ?>/admin/import-members" class="btn btn-quaternary btn-sm">&#8595; Import Members</a>
       <?php if (($member_storage_problem ?? '') === ''): ?>
@@ -80,9 +83,6 @@ $tabDefs = [
       <?php endif; ?>
     <?php else: ?>
       <a href="<?= $b ?>/admin/members/export-pending" class="btn btn-quaternary btn-sm">&#8593; Export Pending</a>
-    <?php endif; ?>
-    <?php if ($can_add_member ?? false): ?>
-      <a href="<?= $b ?>/admin/members/add<?= $lid > 0 ? '?listing_id=' . $lid : '' ?>" class="btn btn-primary btn-sm"><?= View::icon('add') ?> Add Member</a>
     <?php endif; ?>
     <a href="<?= $b ?>/admin/members/settings" class="btn btn-quaternary btn-sm"><?= View::icon('gear') ?>Member Settings</a>
   </div>
@@ -96,7 +96,7 @@ $tabDefs = [
     <?php if ($dir  !== 'asc'):  ?><input type="hidden" name="dir"  value="<?= View::e($dir) ?>"><?php endif; ?>
 
     <div class="select-wrap">
-      <select name="listing_id" id="mem-listing-sel">
+      <select aria-label="Filter by listing" name="listing_id" id="mem-listing-sel">
         <?php $_memListingCounts = $listing_counts ?? []; ?>
         <?php $_allMemTotal = array_sum(array_map(static fn($c) => ($c['approved'] ?? 0) + ($c['pending'] ?? 0) + ($c['rejected'] ?? 0), $_memListingCounts)); ?>
         <option value="0"<?= $lid === 0 ? ' selected' : '' ?>>All Listings<?= $_allMemTotal > 0 ? ' (' . $_allMemTotal . ')' : '' ?></option>
@@ -117,7 +117,7 @@ $tabDefs = [
 
     <div class="search-field-wrap" style="flex:1">
       <?= View::icon('search', ['class' => 'search-field-icon', 'aria-hidden' => 'true']) ?>
-      <input type="text" name="search" class="form"
+      <input type="text" name="search" class="form" aria-label="Search members"
              placeholder="<?= $lid > 0 ? 'Search members&hellip;' : 'Search all listings&hellip;' ?>"
              value="<?= View::e($search) ?>">
     </div>
@@ -144,9 +144,9 @@ $tabDefs = [
   </div>
 </div>
 <div class="tabs-select-wrap">
-  <span class="overview-section-title">Status</span>
+  <span class="overview-section-title" id="status-nav-label">Status</span>
   <div class="select-wrap flex-fill">
-    <select class="js-nav-select">
+    <select class="js-nav-select" aria-labelledby="status-nav-label">
       <?php foreach ($tabDefs as $key => $td): ?>
         <option value="<?= View::e($tabUrl($key)) ?>"<?= $status === $key ? ' selected' : '' ?>>
           <?= View::e($td['label']) ?> (<?= (int) ($tabCounts[$key] ?? 0) ?>)
@@ -205,7 +205,7 @@ $pendingNewCnt = count($pendingNew);
     <div class="bulk">
       Bulk Actions:
       <div class="select-wrap">
-        <select name="bulk_action" class="select-xs" id="new-join-bulk-action">
+        <select aria-label="Bulk action" name="bulk_action" class="select-xs" id="new-join-bulk-action">
           <option value="" disabled selected>&mdash; Select &mdash;</option>
           <option value="approve">Approve</option>
           <option value="delete">Reject</option>
@@ -249,7 +249,7 @@ $pendingNewCnt = count($pendingNew);
             <td class="actions-col" data-label="">
               <div class="actions-row">
                 <button type="submit" form="approve-member-<?= md5($m->email) ?>" class="btn btn-success btn-xs">Approve</button>
-                <button type="submit" form="reject-member-<?= md5($m->email) ?>" class="btn btn-warning btn-xs">Reject</button>
+                <button type="submit" form="reject-member-<?= md5($m->email) ?>" class="btn btn-danger btn-xs">Reject</button>
                 <a href="<?= $b ?>/admin/members/<?= $lid ?>/edit?email=<?= urlencode($m->email) ?>" class="btn btn-tertiary btn-xs">Edit</a>
                 <a href="<?= $b ?>/admin/members/<?= $lid ?>/emailmember?email=<?= urlencode($m->email) ?>" class="btn btn-secondary btn-xs">Email</a>
                 <button type="submit" form="del-member-<?= md5($m->email) ?>" class="btn btn-danger btn-xs">Delete</button>
@@ -309,7 +309,7 @@ $pendingNewCnt = count($pendingNew);
     <div class="bulk">
       Bulk Actions:
       <div class="select-wrap">
-        <select name="bulk_action" class="select-xs">
+        <select aria-label="Bulk action" name="bulk_action" class="select-xs">
           <option value="" disabled selected>&mdash; Select &mdash;</option>
           <option value="approve">Approve</option>
           <option value="reject">Reject</option>
@@ -468,7 +468,7 @@ endif;
     <div class="bulk">
       Bulk Actions:
       <div class="select-wrap">
-        <select id="bulk-action-sel" name="bulk_action">
+        <select aria-label="Bulk action" id="bulk-action-sel" name="bulk_action">
           <option value="" disabled selected>&mdash; Select &mdash;</option>
           <option value="approve">Approve</option>
           <option value="pending">Move to Pending</option>
@@ -534,7 +534,7 @@ endif;
               <div class="actions-row">
                 <?php if (!$m->approved && !$m->rejected): ?>
                   <button type="submit" form="approve-member-<?= md5($m->email) ?>" class="btn btn-success btn-xs">Approve</button>
-                  <button type="submit" form="reject-member-<?= md5($m->email) ?>" class="btn btn-warning btn-xs">Reject</button>
+                  <button type="submit" form="reject-member-<?= md5($m->email) ?>" class="btn btn-danger btn-xs">Reject</button>
                 <?php elseif ($m->rejected): ?>
                   <button type="submit" form="approve-member-<?= md5($m->email) ?>" class="btn btn-success btn-xs">Re-approve</button>
                 <?php endif; ?>
@@ -656,7 +656,7 @@ include LUSTER_BASE . '/templates/admin/_pagination.php';
                 <form method="POST" action="<?= $b ?>/admin/members/<?= $flId ?>/reject" class="action-form-inline">
                   <input type="hidden" name="_csrf" value="<?= View::e($csrf_token ?? '') ?>">
                   <input type="hidden" name="member_email" value="<?= View::e($m->email) ?>">
-                  <button type="submit" class="btn btn-warning btn-xs">Reject</button>
+                  <button type="submit" class="btn btn-danger btn-xs">Reject</button>
                 </form>
               <?php elseif ($m->rejected): ?>
                 <form method="POST" action="<?= $b ?>/admin/members/<?= $flId ?>/approve" class="action-form-inline">
@@ -717,7 +717,7 @@ $_newTo         = min($_totalNew, $page * $per_page);
     <div class="bulk">
       Bulk Actions:
       <div class="select-wrap">
-        <select name="action" class="select-xs" id="pending-bulk-action">
+        <select aria-label="Bulk action" name="action" class="select-xs" id="pending-bulk-action">
           <option value="" disabled selected>&mdash; Select &mdash;</option>
           <option value="approve">Approve</option>
           <option value="reject">Reject</option>
@@ -772,7 +772,7 @@ $_newTo         = min($_totalNew, $page * $per_page);
             <td class="actions-col" data-label="">
               <div class="actions-row">
                 <button type="submit" form="global-approve-<?= $flId ?>-<?= md5($m->email) ?>" class="btn btn-success btn-xs">Approve</button>
-                <button type="submit" form="global-reject-<?= $flId ?>-<?= md5($m->email) ?>" class="btn btn-warning btn-xs">Reject</button>
+                <button type="submit" form="global-reject-<?= $flId ?>-<?= md5($m->email) ?>" class="btn btn-danger btn-xs">Reject</button>
                 <a href="<?= $b ?>/admin/members/<?= $flId ?>/edit?email=<?= urlencode($m->email) ?>"
                    class="btn btn-tertiary btn-xs">Edit</a>
                 <a href="<?= $b ?>/admin/members/<?= $flId ?>/emailmember?email=<?= urlencode($m->email) ?>"
@@ -844,7 +844,7 @@ endif;
     <div class="bulk">
       Bulk Actions:
       <div class="select-wrap">
-        <select name="bulk_action" class="select-xs">
+        <select aria-label="Bulk action" name="bulk_action" class="select-xs">
           <option value="" disabled selected>&mdash; Select &mdash;</option>
           <option value="approve">Approve</option>
           <option value="reject">Reject</option>

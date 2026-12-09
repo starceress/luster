@@ -28,7 +28,7 @@ $b = rtrim(View::e($base_url ?? ''), '/');
     <div class="panel-header">
       <div class="panel-header-icon"><?= View::icon('kim') ?></div>
       <div class="panel-header-meta">
-        <div class="panel-header-title">Add KIM Entry</div>
+        <div class="panel-header-title">Add Keep In Mind Entry</div>
         <div class="panel-header-sub">Manually add a Keep In Mind entry on behalf of someone.</div>
       </div>
     </div>
@@ -113,6 +113,7 @@ $b = rtrim(View::e($base_url ?? ''), '/');
 
     <div class="composer-footer">
       <button type="submit" class="btn btn-primary">Add KIM Entry</button>
+      <button type="reset" class="btn btn-ghost">Clear</button>
       <a href="<?= $b ?>/admin/kim" class="btn btn-ghost">Cancel</a>
     </div>
   </div>

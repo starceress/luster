@@ -282,9 +282,9 @@ $oldBodyE    = htmlspecialchars($old_body ?? '', ENT_QUOTES, 'UTF-8');
   </div>
 </div>
 <div class="tabs-select-wrap">
-  <span class="overview-section-title">Section</span>
+  <span class="overview-section-title" id="section-nav-label">Section</span>
   <div class="select-wrap flex-fill">
-    <select class="tabs-select">
+    <select class="tabs-select" aria-labelledby="section-nav-label">
       <option value="bulk"<?=      $active_tab === 'bulk'      ? ' selected' : '' ?>>Bulk Email</option>
       <option value="templates"<?= $active_tab === 'templates' ? ' selected' : '' ?>>Email Templates</option>
       <option value="custom"<?=    $active_tab === 'custom'    ? ' selected' : '' ?>>Custom Templates</option>
@@ -336,7 +336,7 @@ $oldBodyE    = htmlspecialchars($old_body ?? '', ENT_QUOTES, 'UTF-8');
                       <input type="hidden" name="listing_id"  value="<?= (int) $item['listing_id'] ?>">
                       <input type="hidden" name="type"        value="<?= View::e($item['type']) ?>">
                       <input type="hidden" name="fingerprint" value="<?= View::e($item['fingerprint']) ?>">
-                      <button type="submit" class="btn btn-danger btn-xs nowrap">Remove stale copy</button>
+                      <button type="submit" class="btn btn-danger btn-xs nowrap">Remove Stale Copy</button>
                     </form>
                   <?php endif; ?>
                 </div>
@@ -408,7 +408,7 @@ $oldBodyE    = htmlspecialchars($old_body ?? '', ENT_QUOTES, 'UTF-8');
     <form method="GET" action="<?= $b ?>/admin/emails" class="filter-row">
       <input type="hidden" name="tab" value="templates">
       <div class="select-wrap email-scope-select">
-        <select name="listing" class="js-autosubmit">
+        <select aria-label="Templates for" name="listing" class="js-autosubmit">
           <option value="global"<?= $isGlobal ? ' selected' : '' ?>>Global Listings (Default)</option>
           <optgroup label="────────────────────────"></optgroup>
           <option value="collective"<?= $isCollective ? ' selected' : '' ?>><?= View::e($site_name_val) ?> (Collective)</option>
@@ -648,7 +648,7 @@ $oldBodyE    = htmlspecialchars($old_body ?? '', ENT_QUOTES, 'UTF-8');
         </div>
         <div class="card-body">
           <div class="select-wrap">
-            <select id="me-tpl-select" >
+            <select id="me-tpl-select" aria-label="Load template" >
               <option value="">&mdash; Select a Template &mdash;</option>
               <?php if (!empty($global_email_templates)): ?>
                 <optgroup label="Email Templates">
@@ -661,7 +661,7 @@ $oldBodyE    = htmlspecialchars($old_body ?? '', ENT_QUOTES, 'UTF-8');
                 </optgroup>
               <?php endif; ?>
               <?php if (!empty($saved_emails)): ?>
-                <optgroup label="Saved Templates">
+                <optgroup label="Custom Templates">
                   <?php foreach ($saved_emails as $t): ?>
                     <option value="<?= View::e($t->subject) ?>"
                             data-body="<?= htmlspecialchars($t->body, ENT_QUOTES, 'UTF-8') ?>">
@@ -686,7 +686,7 @@ $oldBodyE    = htmlspecialchars($old_body ?? '', ENT_QUOTES, 'UTF-8');
             <input type="hidden" name="referer"     value="<?= View::e($b . '/admin/emails?tab=bulk') ?>">
             <input type="hidden" name="tpl_subject" id="me-save-subject">
             <input type="hidden" name="tpl_body"    id="me-save-body">
-            <input type="text"   name="tpl_name"    id="me-save-name"
+            <input type="text"   name="tpl_name"    id="me-save-name" aria-label="Template name"
                    class="form" placeholder="Template name&hellip;" maxlength="150">
             <p class="form-hint">This saves the message as a reusable starting point. It does not send anything.</p>
             <button type="submit" class="btn btn-secondary btn-sm btn-block-center" id="me-save-btn">Save Template</button>
@@ -800,7 +800,7 @@ $oldBodyE    = htmlspecialchars($old_body ?? '', ENT_QUOTES, 'UTF-8');
           <div class="composer-row">
             <label class="composer-label" for="me-subject">Subject</label>
             <div class="flex-fill">
-              <input class="subj-input" id="me-subject" type="text" name="subject"
+              <input class="subj-input" aria-label="Subject" id="me-subject" type="text" name="subject"
                      maxlength="255" required placeholder="Enter subject&hellip;"
                      value="<?= $oldSubjectE ?>"<?php if (!empty($subject_is_listing_name)): ?>
                      data-listing-name="<?= $oldSubjectE ?>"<?php endif; ?>>
@@ -810,7 +810,7 @@ $oldBodyE    = htmlspecialchars($old_body ?? '', ENT_QUOTES, 'UTF-8');
         </div>
 
         <div>
-          <textarea class="email" id="me-body" name="body"
+          <textarea class="email" aria-label="Message" id="me-body" name="body"
                     maxlength="50000" required
                     placeholder="Write your message&hellip;"><?= $oldBodyE ?></textarea>
         </div>
@@ -881,7 +881,7 @@ $oldBodyE    = htmlspecialchars($old_body ?? '', ENT_QUOTES, 'UTF-8');
         <div class="panel-header-icon"><?= View::icon('email') ?></div>
         
     <div class="panel-header-meta">
-        <div class="panel-header-title">Add New Template</div>
+        <div class="panel-header-title">Add Template</div>
         <div class="panel-header-sub">Reusable email starting points for bulk messages.</div>
     </div>
       </div>
@@ -987,7 +987,7 @@ $oldBodyE    = htmlspecialchars($old_body ?? '', ENT_QUOTES, 'UTF-8');
 <!-- ──── SAVED TEMPLATES TABLE CARD ─────────────────────────────────── -->
   <div class="card">
 
-    <div class="card-head">Saved Templates</div>
+    <div class="card-head">Custom Templates</div>
 
     <?php if (empty($saved_emails)): ?>
       <div class="empty">

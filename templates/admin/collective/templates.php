@@ -119,7 +119,7 @@ $srcBadge = static function (string $key) use ($ct): string {
     </div>
     <div class="search-field-wrap">
       <?= View::icon('search', ['class' => 'search-field-icon', 'aria-hidden' => 'true']) ?>
-      <input type="search" id="tpl-group-search" class="form" placeholder="Search templates&hellip;" autocomplete="off">
+      <input type="search" id="tpl-group-search" class="form" aria-label="Search templates" placeholder="Search templates&hellip;" autocomplete="off">
     </div>
     <button type="button" class="btn btn-secondary btn-sm" id="tpl-group-search-btn">Search</button>
     <button type="button" class="btn btn-quaternary btn-sm" id="tpl-group-search-reset">Reset</button>
@@ -174,7 +174,7 @@ $srcBadge = static function (string $key) use ($ct): string {
         <div class="tpl-group-section" data-tpl-group="owned" <?= $_grp('owned') ?>>
           <div class="section-label">Owned Listings <?= $srcBadge('owned_template') ?></div>
           <div class="field-group">
-            <textarea name="owned_template" id="owned_template" class="form form-mono" spellcheck="false"><?= View::e($ownedVal) ?></textarea>
+            <textarea name="owned_template" id="owned_template" class="form form-mono" spellcheck="false" aria-label="Owned Listings template"><?= View::e($ownedVal) ?></textarea>
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="owned" data-textarea="owned_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
@@ -187,7 +187,7 @@ $srcBadge = static function (string $key) use ($ct): string {
           <div class="section-label">Past Listings <?= $srcBadge('past_owned_template') ?></div>
           <p class="form-hint mb-md">Used by the Past Listings view (Closed + Adopted Out combined). Independent from the Owned Listings template above, so Past can look different from your current/upcoming/pending list.</p>
           <div class="field-group">
-            <textarea name="past_owned_template" id="past_owned_template" class="form form-mono" spellcheck="false"><?= View::e($pastOwnedVal) ?></textarea>
+            <textarea name="past_owned_template" id="past_owned_template" class="form form-mono" spellcheck="false" aria-label="Past Listings template"><?= View::e($pastOwnedVal) ?></textarea>
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="past_owned" data-textarea="past_owned_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
@@ -200,7 +200,7 @@ $srcBadge = static function (string $key) use ($ct): string {
           <div class="section-label">Latest Owned <?= $srcBadge('latest_listing_template') ?></div>
           <p class="form-hint mb-md">Used by the Latest Owned embed. Styles the most recently opened listing.</p>
           <div class="field-group">
-            <textarea name="latest_listing_template" id="latest_listing_template" class="form form-mono" spellcheck="false"><?= View::e($latestVal) ?></textarea>
+            <textarea name="latest_listing_template" id="latest_listing_template" class="form form-mono" spellcheck="false" aria-label="Latest Owned template"><?= View::e($latestVal) ?></textarea>
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="latest" data-textarea="latest_listing_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
@@ -213,7 +213,7 @@ $srcBadge = static function (string $key) use ($ct): string {
           <div class="section-label">Random Owned <?= $srcBadge('random_listing_template') ?></div>
           <p class="form-hint mb-md">Used by the Random Owned embed. Styles one listing chosen at random from your active pool.</p>
           <div class="field-group">
-            <textarea name="random_listing_template" id="random_listing_template" class="form form-mono" spellcheck="false"><?= View::e($randomVal) ?></textarea>
+            <textarea name="random_listing_template" id="random_listing_template" class="form form-mono" spellcheck="false" aria-label="Random Owned template"><?= View::e($randomVal) ?></textarea>
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="random" data-textarea="random_listing_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
@@ -226,7 +226,7 @@ $srcBadge = static function (string $key) use ($ct): string {
           <div class="section-label">Collective Update Membership Form <?= $srcBadge('collective_update_form_template') ?></div>
           <p class="form-hint mb-md">Used by the Collective Update Membership Form embed. Controls the email-request step (Step 1) that sends a verification link. The update form (Step 2) is rendered automatically and is not customisable here.</p>
           <div class="field-group">
-            <textarea name="collective_update_form_template" id="collective_update_form_template" class="form form-mono" spellcheck="false"><?= View::e($collectiveUpdateFormVal) ?></textarea>
+            <textarea name="collective_update_form_template" id="collective_update_form_template" class="form form-mono" spellcheck="false" aria-label="Collective Update Membership Form template"><?= View::e($collectiveUpdateFormVal) ?></textarea>
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="collective_update_form" data-textarea="collective_update_form_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
@@ -238,7 +238,7 @@ $srcBadge = static function (string $key) use ($ct): string {
         <div class="tpl-group-section" data-tpl-group="joined" <?= $_grp('joined') ?>>
           <div class="section-label">Joined Listings <?= $srcBadge('joined_template') ?></div>
           <div class="field-group">
-            <textarea name="joined_template" id="joined_template" class="form form-mono" spellcheck="false"><?= View::e($joinedVal) ?></textarea>
+            <textarea name="joined_template" id="joined_template" class="form form-mono" spellcheck="false" aria-label="Joined Listings template"><?= View::e($joinedVal) ?></textarea>
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="joined" data-textarea="joined_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
@@ -251,7 +251,7 @@ $srcBadge = static function (string $key) use ($ct): string {
           <div class="section-label">Latest Joined <?= $srcBadge('latest_joined_listing_template') ?></div>
           <p class="form-hint mb-md">Used by the Latest Joined Listing embed. Styles the most recently joined active, approved listing.</p>
           <div class="field-group">
-            <textarea name="latest_joined_listing_template" id="latest_joined_listing_template" class="form form-mono" spellcheck="false"><?= View::e($latestJoinedVal) ?></textarea>
+            <textarea name="latest_joined_listing_template" id="latest_joined_listing_template" class="form form-mono" spellcheck="false" aria-label="Latest Joined template"><?= View::e($latestJoinedVal) ?></textarea>
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="latest-joined" data-textarea="latest_joined_listing_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
@@ -264,7 +264,7 @@ $srcBadge = static function (string $key) use ($ct): string {
           <div class="section-label">Random Joined <?= $srcBadge('random_joined_listing_template') ?></div>
           <p class="form-hint mb-md">Used by the Random Joined Listing embed. Styles one joined listing chosen at random from your active, approved pool.</p>
           <div class="field-group">
-            <textarea name="random_joined_listing_template" id="random_joined_listing_template" class="form form-mono" spellcheck="false"><?= View::e($randomJoinedVal) ?></textarea>
+            <textarea name="random_joined_listing_template" id="random_joined_listing_template" class="form form-mono" spellcheck="false" aria-label="Random Joined template"><?= View::e($randomJoinedVal) ?></textarea>
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="random-joined" data-textarea="random_joined_listing_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
@@ -276,7 +276,7 @@ $srcBadge = static function (string $key) use ($ct): string {
         <div class="tpl-group-section" data-tpl-group="stats" <?= $_grp('stats') ?>>
           <div class="section-label">Statistics <?= $srcBadge('collective_stats_template') ?></div>
           <div class="field-group">
-            <textarea name="collective_stats_template" id="collective_stats_template" class="form form-mono" spellcheck="false"><?= View::e($statsVal) ?></textarea>
+            <textarea name="collective_stats_template" id="collective_stats_template" class="form form-mono" spellcheck="false" aria-label="Statistics template"><?= View::e($statsVal) ?></textarea>
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="collective_stats" data-textarea="collective_stats_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
@@ -313,7 +313,7 @@ $srcBadge = static function (string $key) use ($ct): string {
           </div>
 
           <div class="field-group">
-            <textarea name="collective_codes_template" id="collective_codes_template" class="form form-mono" spellcheck="false"><?= View::e($collectiveCodesVal) ?></textarea>
+            <textarea name="collective_codes_template" id="collective_codes_template" class="form form-mono" spellcheck="false" aria-label="Codes template"><?= View::e($collectiveCodesVal) ?></textarea>
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="collective_codes" data-textarea="collective_codes_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
@@ -326,7 +326,7 @@ $srcBadge = static function (string $key) use ($ct): string {
           <div class="section-label">Code Donation Form <?= $srcBadge('collective_codes_submit_form_template') ?></div>
           <p class="form-hint mb-md">Controls the layout of the code donation form shown by the collective Code Donation embed. Use the tokens on the right to arrange fields. Leave blank to use the built-in form.</p>
           <div class="field-group">
-            <textarea name="collective_codes_submit_form_template" id="collective_codes_submit_form_template" class="form form-mono" spellcheck="false"><?= View::e($collectiveCodesSubmitFormVal) ?></textarea>
+            <textarea name="collective_codes_submit_form_template" id="collective_codes_submit_form_template" class="form form-mono" spellcheck="false" aria-label="Code Donation Form template"><?= View::e($collectiveCodesSubmitFormVal) ?></textarea>
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="collective_codes_submit_form" data-textarea="collective_codes_submit_form_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
@@ -363,7 +363,7 @@ $srcBadge = static function (string $key) use ($ct): string {
           </div>
 
           <div class="field-group">
-            <textarea name="collective_affiliates_section_template" id="collective_affiliates_section_template" class="form form-mono" spellcheck="false"><?= View::e($affSectionVal) ?></textarea>
+            <textarea name="collective_affiliates_section_template" id="collective_affiliates_section_template" class="form form-mono" spellcheck="false" aria-label="Affiliates template"><?= View::e($affSectionVal) ?></textarea>
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="collective_affiliates_section" data-textarea="collective_affiliates_section_template"><?= View::icon('eye-on') ?> Preview</button>
@@ -376,7 +376,7 @@ $srcBadge = static function (string $key) use ($ct): string {
           <div class="section-label">Affiliate Application <?= $srcBadge('collective_affiliate_apply_form_template') ?></div>
           <p class="form-hint mb-md">Controls the layout of the collective affiliate application form. Use the tokens on the right to arrange fields. This template is used by the affiliate-apply embed in collective mode.</p>
           <div class="field-group">
-            <textarea name="collective_affiliate_apply_form_template" id="collective_affiliate_apply_form_template" class="form form-mono" spellcheck="false"><?= View::e($affApplyFormVal) ?></textarea>
+            <textarea name="collective_affiliate_apply_form_template" id="collective_affiliate_apply_form_template" class="form form-mono" spellcheck="false" aria-label="Affiliate Application template"><?= View::e($affApplyFormVal) ?></textarea>
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="collective_affiliate_apply_form" data-textarea="collective_affiliate_apply_form_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
@@ -389,7 +389,7 @@ $srcBadge = static function (string $key) use ($ct): string {
           <div class="section-label">Contact Form <?= $srcBadge('collective_contact_form_template') ?></div>
           <p class="form-hint mb-md">Controls the layout of the collective contact form. Use the tokens on the right to arrange fields. Leave blank to use the built-in form.</p>
           <div class="field-group">
-            <textarea name="collective_contact_form_template" id="collective_contact_form_template" class="form form-mono" spellcheck="false"><?= View::e($contactFormVal) ?></textarea>
+            <textarea name="collective_contact_form_template" id="collective_contact_form_template" class="form form-mono" spellcheck="false" aria-label="Contact Form template"><?= View::e($contactFormVal) ?></textarea>
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="collective_contact_form" data-textarea="collective_contact_form_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
@@ -402,7 +402,7 @@ $srcBadge = static function (string $key) use ($ct): string {
           <div class="section-label">Success Message <?= $srcBadge('collective_success_template') ?></div>
           <p class="form-hint mb-md">What fans see after one of the collective&rsquo;s own forms worked: the contact form, affiliate application, code donation, adoption form, the KIM List&rsquo;s forms and the Collective Update Membership Form. One part per moment, each inside its <code>{if_...}</code> condition; a part you leave out shows Luster&rsquo;s own sentence. A listing&rsquo;s forms use that listing&rsquo;s Success Message instead.</p>
           <div class="field-group">
-            <textarea name="collective_success_template" id="collective_success_template" class="form form-mono" spellcheck="false"><?= View::e($successVal) ?></textarea>
+            <textarea name="collective_success_template" id="collective_success_template" class="form form-mono" spellcheck="false" aria-label="Success Message template"><?= View::e($successVal) ?></textarea>
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="collective_success" data-textarea="collective_success_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
@@ -419,7 +419,7 @@ $srcBadge = static function (string $key) use ($ct): string {
           <div class="section-label">KIM List <?= $srcBadge('collective_kim_list_overview_template') ?></div>
           <p class="form-hint mb-md">Controls the layout of the public KIM list (<code>/kim/list</code>). Use <code>{each_kim_listing}&hellip;{/each_kim_listing}</code> to design each listing row.</p>
           <div class="field-group">
-            <textarea name="collective_kim_list_overview_template" id="collective_kim_list_overview_template" class="form form-mono" spellcheck="false"><?= View::e($kimListOverviewVal) ?></textarea>
+            <textarea name="collective_kim_list_overview_template" id="collective_kim_list_overview_template" class="form form-mono" spellcheck="false" aria-label="KIM List template"><?= View::e($kimListOverviewVal) ?></textarea>
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="collective_kim_list_overview" data-textarea="collective_kim_list_overview_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
@@ -432,7 +432,7 @@ $srcBadge = static function (string $key) use ($ct): string {
           <div class="section-label">KIM Subject View <?= $srcBadge('collective_kim_list_subject_template') ?></div>
           <p class="form-hint mb-md">Controls the layout of the KIM member list for a single listing (<code>/kim/list/{id}</code>). Use <code>{each_kim_member}&hellip;{/each_kim_member}</code> to design each member row.</p>
           <div class="field-group">
-            <textarea name="collective_kim_list_subject_template" id="collective_kim_list_subject_template" class="form form-mono" spellcheck="false"><?= View::e($kimListSubjectVal) ?></textarea>
+            <textarea name="collective_kim_list_subject_template" id="collective_kim_list_subject_template" class="form form-mono" spellcheck="false" aria-label="KIM Subject View template"><?= View::e($kimListSubjectVal) ?></textarea>
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="collective_kim_list_subject" data-textarea="collective_kim_list_subject_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
@@ -445,7 +445,7 @@ $srcBadge = static function (string $key) use ($ct): string {
           <div class="section-label">KIM Grouped View <?= $srcBadge('collective_kim_list_grouped_template') ?></div>
           <p class="form-hint mb-md">Controls the KIM list that shows every listing&rsquo;s approved KIM members under its name, as Fanatically&rsquo;s KIM page does (<code>$luster_kim_group_by_subject = true;</code>). Use <code>{each_kim_listing}&hellip;{/each_kim_listing}</code> for each listing, with <code>{each_kim_member}&hellip;{/each_kim_member}</code> inside it. A listing shows up to 50 members, with a &ldquo;See all&rdquo; link past that, and 25 listings a page. If the template leaves out <code>{pagination}</code> or <code>{listing_kim_more_url}</code>, Luster adds its own.</p>
           <div class="field-group">
-            <textarea name="collective_kim_list_grouped_template" id="collective_kim_list_grouped_template" class="form form-mono" spellcheck="false"><?= View::e($kimListGroupedVal) ?></textarea>
+            <textarea name="collective_kim_list_grouped_template" id="collective_kim_list_grouped_template" class="form form-mono" spellcheck="false" aria-label="KIM Grouped View template"><?= View::e($kimListGroupedVal) ?></textarea>
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="collective_kim_list_grouped" data-textarea="collective_kim_list_grouped_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
@@ -458,7 +458,7 @@ $srcBadge = static function (string $key) use ($ct): string {
           <div class="section-label">KIM Join Form <?= $srcBadge('kim_signup_form_template') ?></div>
           <p class="form-hint mb-md">Controls the layout of the KIM (Keep In Mind) join form. Use the tokens on the right to arrange fields.</p>
           <div class="field-group">
-            <textarea name="kim_signup_form_template" id="kim_signup_form_template" class="form form-mono" spellcheck="false"><?= View::e($kimSignupFormVal) ?></textarea>
+            <textarea name="kim_signup_form_template" id="kim_signup_form_template" class="form form-mono" spellcheck="false" aria-label="KIM Join Form template"><?= View::e($kimSignupFormVal) ?></textarea>
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="kim_signup_form" data-textarea="kim_signup_form_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
@@ -471,7 +471,7 @@ $srcBadge = static function (string $key) use ($ct): string {
           <div class="section-label">KIM Update Form <?= $srcBadge('kim_update_form_template') ?></div>
           <p class="form-hint mb-md">Controls the layout of the KIM update form. Use the tokens on the right to arrange fields. Leave blank to use the built-in form.</p>
           <div class="field-group">
-            <textarea name="kim_update_form_template" id="kim_update_form_template" class="form form-mono" spellcheck="false"><?= View::e($kimUpdateFormVal) ?></textarea>
+            <textarea name="kim_update_form_template" id="kim_update_form_template" class="form form-mono" spellcheck="false" aria-label="KIM Update Form template"><?= View::e($kimUpdateFormVal) ?></textarea>
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="kim_update_form" data-textarea="kim_update_form_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
@@ -484,7 +484,7 @@ $srcBadge = static function (string $key) use ($ct): string {
           <div class="section-label">KIM Reset Form <?= $srcBadge('kim_reset_form_template') ?></div>
           <p class="form-hint mb-md">Controls only the email-entry step. The step where a member actually sets their new password is fixed and cannot be customized. Leave blank to use the built-in form.</p>
           <div class="field-group">
-            <textarea name="kim_reset_form_template" id="kim_reset_form_template" class="form form-mono" spellcheck="false"><?= View::e($kimResetFormVal) ?></textarea>
+            <textarea name="kim_reset_form_template" id="kim_reset_form_template" class="form form-mono" spellcheck="false" aria-label="KIM Reset Form template"><?= View::e($kimResetFormVal) ?></textarea>
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="kim_reset_form" data-textarea="kim_reset_form_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
@@ -497,7 +497,7 @@ $srcBadge = static function (string $key) use ($ct): string {
           <div class="section-label">Collective Adoption Form <?= $srcBadge('collective_adoption_form_template') ?></div>
           <p class="form-hint mb-md">Controls the layout of the collective adoption application form. Use the tokens on the right to arrange fields. Requires the Adoption add-on.</p>
           <div class="field-group">
-            <textarea name="collective_adoption_form_template" id="collective_adoption_form_template" class="form form-mono" spellcheck="false"><?= View::e($adoptionFormVal) ?></textarea>
+            <textarea name="collective_adoption_form_template" id="collective_adoption_form_template" class="form form-mono" spellcheck="false" aria-label="Collective Adoption Form template"><?= View::e($adoptionFormVal) ?></textarea>
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="collective_adopt_form" data-textarea="collective_adoption_form_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
@@ -510,7 +510,7 @@ $srcBadge = static function (string $key) use ($ct): string {
           <div class="section-label">Wishlist <?= $srcBadge('wishlist_template') ?></div>
           <p class="form-hint mb-md">Used by the Wishlist embed. This template is self-contained &mdash; include your own wrapper element.</p>
           <div class="field-group">
-            <textarea name="wishlist_template" id="wishlist_template" class="form form-mono" spellcheck="false"><?= View::e($wishlistVal) ?></textarea>
+            <textarea name="wishlist_template" id="wishlist_template" class="form form-mono" spellcheck="false" aria-label="Wishlist template"><?= View::e($wishlistVal) ?></textarea>
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="wishlist" data-textarea="wishlist_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
@@ -523,7 +523,7 @@ $srcBadge = static function (string $key) use ($ct): string {
           <div class="section-label">News Feed <?= $srcBadge('collective_newsfeed_template') ?></div>
           <p class="form-hint mb-md">Used by the collective News Feed embed. Wrap each entry in <code>{each_newsfeed_entry}&hellip;{/each_newsfeed_entry}</code> &mdash; the outer wrapper and pagination are added automatically.</p>
           <div class="field-group">
-            <textarea name="collective_newsfeed_template" id="collective_newsfeed_template" class="form form-mono" spellcheck="false"><?= View::e($collectiveUpdatesVal) ?></textarea>
+            <textarea name="collective_newsfeed_template" id="collective_newsfeed_template" class="form form-mono" spellcheck="false" aria-label="News Feed template"><?= View::e($collectiveUpdatesVal) ?></textarea>
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="collective_newsfeed" data-textarea="collective_newsfeed_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
@@ -1368,7 +1368,7 @@ $srcBadge = static function (string $key) use ($ct): string {
     <div class="modal-body" id="tpl-hist-body"></div>
     <div class="modal-footer">
       <button type="button" id="tpl-hist-flush" class="btn btn-danger btn-sm">Flush History</button>
-      <button type="button" id="tpl-hist-cancel" class="btn btn-ghost btn-sm">Close</button>
+      <button type="button" id="tpl-hist-cancel" class="btn btn-quaternary btn-sm">Close</button>
     </div>
   </div>
 </div>

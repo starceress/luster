@@ -74,7 +74,7 @@ final class MemberTableSetup
         $lines = match ($this->outcome) {
             self::LOST, self::LISTING_GONE => [$unused],
             self::UNVERIFIED               => ['Please reload this listing to check.'],
-            self::NOT_RECORDED             => [$unused, 'Click Finish setting up to try again. ' . self::HOST_HINT],
+            self::NOT_RECORDED             => [$unused, 'Click Finish Setting Up to try again. ' . self::HOST_HINT],
             default                        => [],
         };
 

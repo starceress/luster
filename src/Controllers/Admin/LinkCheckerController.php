@@ -390,7 +390,7 @@ final class LinkCheckerController extends AdminController
                 'return_to'       => self::currentQuery($request),
             ],
             '',
-            [$this->crumb('Link Checker', $this->adminUrl('/admin/link-checker'))],
+            [$this->crumb('Link Checker', $this->adminUrl('/admin/link-checker')), $this->crumb('Settings')],
         );
     }
 

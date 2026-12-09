@@ -37,7 +37,7 @@ $listingChoice  = count($laListings) > 1;
 ?>
 
 <div class="toolbar">
-  <a href="<?= $b ?>/admin/import-members" class="link">&larr; Back</a>
+  <a href="<?= $b ?>/admin/import-members" class="link">&larr; Back to Import Members</a>
 </div>
 
 <?php if (($error ?? '') !== ''): ?>

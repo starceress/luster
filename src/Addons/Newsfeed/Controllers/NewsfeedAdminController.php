@@ -152,6 +152,7 @@ final class NewsfeedAdminController extends AdminController
             'error'            => $error,
         ], '', [
             $this->crumb('News Feed', $this->adminUrl('/admin/newsfeed')),
+            $this->crumb('Settings'),
         ]);
     }
 
@@ -524,7 +525,7 @@ final class NewsfeedAdminController extends AdminController
             ? $baseUrl . '/admin/newsfeed/' . $fanlistingId
             : $baseUrl . '/admin/newsfeed/collective';
 
-        return $this->adminLayout('admin/addons/newsfeed/add.php', 'Add Entry', 'newsfeed', [
+        return $this->adminLayout('admin/addons/newsfeed/add.php', 'Post Entry', 'newsfeed', [
             'update'           => null,
             'fanlisting_id'    => $fanlistingId,
             'known_categories' => $newsfeedRepo->getKnownCategories(),

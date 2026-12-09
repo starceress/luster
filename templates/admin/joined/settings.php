@@ -13,7 +13,7 @@ $b = rtrim(View::e($base_url), '/');
 ?>
 
 <div class="toolbar">
-  <a href="<?= $b ?>/admin/joined" class="link">&larr; Back to Joined FLs</a>
+  <a href="<?= $b ?>/admin/joined" class="link">&larr; Back to Joined Listings</a>
 </div>
 
 <?php if (($success ?? '') !== ''): ?>
@@ -57,12 +57,12 @@ $b = rtrim(View::e($base_url), '/');
 
       <!-- Per page -->
       <div class="field-row">
-        <label class="field-label" for="per_page">Items Per Page</label>
+        <label class="field-label" for="per_page">Joined Listings Per Page</label>
         <div>
           <input type="number" id="per_page" name="per_page" class="form form--compact"
                  min="5" max="50"
                  value="<?= (int) ($per_page ?? 10) ?>">
-          <p class="form-hint">How many joined listings to show per page in the table view. Min 5, max 50.</p>
+          <p class="form-hint">How many joined listings to show per page in the table view. Min 5, max 50. Default 10.</p>
         </div>
       </div>
 
@@ -71,6 +71,7 @@ $b = rtrim(View::e($base_url), '/');
     <div class="composer-footer">
       <button type="submit" class="btn btn-primary">Save Settings</button>
       <button type="submit" name="reset_defaults" value="1" class="btn btn-quaternary">Reset to Default</button>
+      <button type="reset" class="btn btn-ghost">Clear</button>
       <a href="<?= $b ?>/admin/joined" class="btn btn-ghost">Cancel</a>
     </div>
 

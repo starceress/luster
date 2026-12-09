@@ -18,7 +18,7 @@ $id = (int) $listing->id;
 
 <div class="toolbar">
   <a href="<?= $b ?>/admin/listings/<?= $id ?>" class="link">
-    &larr; <?= View::e($listing->title) ?>
+    &larr; Back to <?= View::e($listing->title) ?>
   </a>
 </div>
 
@@ -117,7 +117,7 @@ $id = (int) $listing->id;
     <div class="panel-header">
       <div class="panel-header-icon"><?= View::icon('add') ?></div>
       <div class="panel-header-meta">
-        <div class="panel-header-title">Add New Field</div>
+        <div class="panel-header-title">Add Field</div>
         <div class="panel-header-sub">Add an extra question to this listing's join and update forms.</div>
       </div>
     </div>

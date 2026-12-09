@@ -32,7 +32,7 @@ $listingId  = (int) ($listing->id ?? 0);
       <div class="card-head">Load Template</div>
       <div class="card-body">
         <div class="select-wrap">
-          <select id="em-template-select" >
+          <select id="em-template-select" aria-label="Load template" >
             <option value="">&mdash; Select a Template &mdash;</option>
             <?php foreach ($saved_emails as $t): ?>
               <option value="<?= View::e($t->subject) ?>"
@@ -56,7 +56,7 @@ $listingId  = (int) ($listing->id ?? 0);
           <input type="hidden" name="referer"     id="em-save-referer" value="<?= View::e($_SERVER['REQUEST_URI'] ?? '') ?>">
           <input type="hidden" name="tpl_subject" id="em-save-subject">
           <input type="hidden" name="tpl_body"    id="em-save-body">
-          <input type="text"   name="tpl_name"    id="em-save-name"
+          <input type="text"   name="tpl_name"    id="em-save-name" aria-label="Template name"
                  class="form" placeholder="Template name&hellip;" maxlength="150">
           <p class="form-hint">This saves the message as a reusable starting point. It does not send anything.</p>
           <button type="submit" class="btn btn-secondary btn-sm btn-block-center" id="em-save-btn">Save Template</button>
@@ -137,7 +137,7 @@ $listingId  = (int) ($listing->id ?? 0);
           <span class="composer-label">Subject</span>
           <span class="badge badge-info2"><?= $flName ?>:</span>
           <div class="flex-fill">
-            <input class="subj-input" type="text" name="subject_suffix" id="subject"
+            <input class="subj-input" aria-label="Subject" type="text" name="subject_suffix" id="subject"
                    maxlength="255" required value="<?= $oldSubject ?>" placeholder="Enter subject&hellip;">
             <p class="form-hint">Tokens work in the subject line too.</p>
           </div>
@@ -145,7 +145,7 @@ $listingId  = (int) ($listing->id ?? 0);
       </div>
 
       <div>
-        <textarea class="email" name="body" id="body" placeholder="Write your message&hellip;"><?= $oldBody ?></textarea>
+        <textarea class="email" aria-label="Message" name="body" id="body" placeholder="Write your message&hellip;"><?= $oldBody ?></textarea>
       </div>
 
       <div class="composer-footer">

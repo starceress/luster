@@ -199,7 +199,7 @@ final class BulkEmailController extends AdminController
     // -----------------------------------------------------------------------
 
     /**
-     * Redirects the legacy /admin/new-email-template URL to the Saved Templates tab
+     * Redirects the legacy /admin/new-email-template URL to the Custom Templates tab
      * on the unified Emails page.
      */
     public function savedEmailsRedirect(Request $request, array $params): Response

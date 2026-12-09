@@ -43,7 +43,7 @@ $displayCount = $selectedOnly ? $totalCount : (int) ($scope_counts[$oldScope] ??
       <div class="card-head">Load Template</div>
       <div class="card-body">
         <div class="select-wrap">
-          <select id="es-tpl-select">
+          <select id="es-tpl-select" aria-label="Load template">
             <option value="">&mdash; Select a Template &mdash;</option>
             <?php foreach ($saved_emails as $t): ?>
               <option value="<?= View::e($t->subject) ?>"
@@ -73,7 +73,7 @@ $displayCount = $selectedOnly ? $totalCount : (int) ($scope_counts[$oldScope] ??
               <input type="hidden" name="aff_ids[]" value="<?= (int) $id ?>">
             <?php endforeach; ?>
           <?php endif; ?>
-          <input type="text" name="tpl_name" id="es-save-name"
+          <input type="text" name="tpl_name" id="es-save-name" aria-label="Template name"
                  class="form" placeholder="Template name&hellip;" maxlength="150">
           <p class="form-hint">This saves the message as a reusable starting point. It does not send anything.</p>
           <button type="submit" class="btn btn-secondary btn-sm btn-block-center">Save Template</button>
@@ -165,7 +165,7 @@ $displayCount = $selectedOnly ? $totalCount : (int) ($scope_counts[$oldScope] ??
           <?php else: ?>
             <div>
               <div class="select-wrap">
-                <select name="scope" id="es-scope">
+                <select aria-label="Send to" name="scope" id="es-scope">
                   <option value="all"<?= $oldScope === 'all' ? ' selected' : '' ?>>
                     All Affiliates (<?= (int) ($scope_counts['all'] ?? 0) ?>)
                   </option>
@@ -188,7 +188,7 @@ $displayCount = $selectedOnly ? $totalCount : (int) ($scope_counts[$oldScope] ??
         <div class="composer-row">
           <span class="composer-label">Subject</span>
           <div class="flex-fill">
-            <input class="subj-input" type="text" name="subject" id="es-subject"
+            <input class="subj-input" aria-label="Subject" type="text" name="subject" id="es-subject"
                    maxlength="255" required placeholder="Enter subject&hellip;"
                    value="<?= $oldSubject ?>">
             <p class="form-hint">Tokens work in the subject line too.</p>
@@ -197,7 +197,7 @@ $displayCount = $selectedOnly ? $totalCount : (int) ($scope_counts[$oldScope] ??
       </div>
 
       <div>
-        <textarea class="email" id="es-body" name="body"
+        <textarea class="email" aria-label="Message" id="es-body" name="body"
                   maxlength="50000" required
                   placeholder="Write your message&hellip;"><?= $oldBody ?></textarea>
       </div>
@@ -206,7 +206,7 @@ $displayCount = $selectedOnly ? $totalCount : (int) ($scope_counts[$oldScope] ??
         <button type="button" class="btn btn-primary" id="es-send-btn">
           <?= View::icon('send') ?>
           Send to <span id="es-send-count"><?= $displayCount ?></span>
-          affiliate<?= $displayCount !== 1 ? 's' : '' ?> &rarr;
+          Affiliate<?= $displayCount !== 1 ? 's' : '' ?> &rarr;
         </button>
         <button type="button" class="btn btn-preview" id="es-preview-btn"><?= View::icon('eye-on') ?> Preview</button>
         <button type="button" class="btn btn-ghost js-form-reset">Clear</button>

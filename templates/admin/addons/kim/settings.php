@@ -59,7 +59,7 @@ $b = rtrim(View::e($base_url), '/');
           <input id="kim-per-page" type="number" name="kim_per_page"
                  class="form form--compact" min="5" max="25"
                  value="<?= (int) ($kim_per_page ?? 10) ?>">
-          <p class="form-hint">How many rows to show per page in the Keep In Mind admin data table. Does not affect the public KIM embed — use the Embed Wizard for that. Min 5, max 25, default 10.</p>
+          <p class="form-hint">How many rows to show per page in the Keep In Mind admin data table. Does not affect the public KIM embed — use the Embed Wizard for that. Min 5, max 25. Default 10.</p>
         </div>
       </div>
     </div>
@@ -73,6 +73,7 @@ $b = rtrim(View::e($base_url), '/');
       <button type="submit" class="btn btn-primary">Save Settings</button>
       <button type="submit" name="reset_defaults" value="1" class="btn btn-quaternary">Reset to Default</button>
       <button type="reset" class="btn btn-ghost">Clear</button>
+      <a href="<?= $b ?>/admin/kim" class="btn btn-ghost">Cancel</a>
     </div>
   </form>
 </div>

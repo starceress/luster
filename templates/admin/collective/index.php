@@ -209,7 +209,7 @@ foreach (array_keys($quickActions) as $qaKey) {
     <div class="card">
       <div class="card-head">
         Quick Actions
-        <span class="card-head-sub">Hover a tile and drag its <?= View::icon('grip') ?> handle to reorder.</span>
+        <span class="card-head-sub card-head-sub--note">Hover a tile and drag its <?= View::icon('grip') ?> handle to reorder.</span>
       </div>
       <div class="auto-grid auto-grid--sm collective-action-grid" id="qa-grid" data-qa-reorder-url="<?= $b ?>/admin/collective/quick-actions/reorder" data-qa-csrf="<?= View::e($csrf_token) ?>">
         <?php foreach ($quickActionsOrder as $qaKey): ?>

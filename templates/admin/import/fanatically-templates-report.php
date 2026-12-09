@@ -45,7 +45,7 @@ $pinned = (array) ($imported['pinned'] ?? []);
 ?>
 
 <div class="page-topbar">
-  <a href="<?= $b ?>/admin/import/fanatically/templates" class="link">&larr; Upload another ZIP</a>
+  <a href="<?= $b ?>/admin/import/fanatically/templates" class="link">&larr; Back to Import Fanatically Templates</a>
 </div>
 
 <?php if (($success ?? '') !== ''): ?>

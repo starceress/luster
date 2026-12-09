@@ -117,9 +117,9 @@ final class FormQuestionsController
             . ($own ? 'its own' : "the collective's") . ', ' . count($questions) . ' saved');
 
         $this->app->getSession()->set('lstr_flash_success', match (true) {
-            !$own           => "Security questions saved. This listing's forms ask the collective's questions.",
+            !$own           => "Spam questions saved. This listing's forms ask the collective's questions.",
             $questions === [] => "Saved. This listing has no questions of its own yet, so its forms ask the collective's.",
-            default         => "Security questions saved. This listing's forms ask its own questions from now on.",
+            default         => "Spam questions saved. This listing's forms ask its own questions from now on.",
         });
 
         return Response::redirect($back);

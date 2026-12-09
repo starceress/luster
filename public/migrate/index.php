@@ -133,6 +133,21 @@ function mig_render_confirm(string $tokenSafe): string
 HTML;
 }
 
+/**
+ * The line under the Migration Results heading. It names failures first, so
+ * a run with an error never reads as a clean one.
+ */
+function mig_results_summary(int $doneCount, int $errorCount): string
+{
+    if ($errorCount === 0) {
+        return 'All migrations have been processed.';
+    }
+
+    $failed = $errorCount === 1 ? 'One migration failed.' : $errorCount . ' migrations failed.';
+
+    return $doneCount > 0 ? $failed . ' The rest were applied.' : $failed;
+}
+
 function mig_render_results(array $done, array $errors): string
 {
     $doneCount  = count($done);
@@ -155,7 +170,10 @@ function mig_render_results(array $done, array $errors): string
   <div class="panel-header-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 12a9 3 0 0 0 5 2.69"/><path d="M21 9.3V5"/><path d="M3 5v14a9 3 0 0 0 6.47 2.88"/><path d="M12 12v4h4"/><path d="M13 20a5 5 0 0 0 9-3 4.5 4.5 0 0 0-4.5-4.5c-1.33 0-2.54.54-3.41 1.41L12 16"/></svg></div>
   <div class="panel-header-meta">
     <div class="panel-header-title">Run Log</div>
-    <div class="panel-header-sub"><span class="badge badge-current">&#10003; <?= $doneCount ?> applied</span> <span class="badge badge-error">&#10005; <?= $errorCount ?> failed</span></div>
+    <div class="panel-header-sub">
+      <?php if ($doneCount > 0): ?><span class="badge badge-current">&#10003; <?= $doneCount ?> applied</span><?php endif; ?>
+      <?php if ($errorCount > 0): ?><span class="badge badge-error">&#10005; <?= $errorCount ?> failed</span><?php endif; ?>
+    </div>
   </div>
 </div>
 <div class="mig-card-body">
@@ -182,11 +200,6 @@ function mig_render_results(array $done, array $errors): string
       <?php endforeach; ?>
     </div>
   <?php endif; ?>
-
-  <div class="mig-summary"><strong>Migration Results:</strong>
-    <?php if ($doneCount > 0): ?><span class="badge badge-current">&#10003; <?= $doneCount ?> applied</span><?php endif; ?>
-    <?php if ($errorCount > 0): ?><span class="badge badge-error">&#10005; <?= $errorCount ?> failed</span><?php endif; ?>
-  </div>
 </div>
 
 <div class="mig-card-footer">
@@ -214,7 +227,7 @@ if (empty($_SESSION['lstr_admin_id'])) {
   </div>
 </div>
 <div class="mig-card-footer mig-card-footer--center">
-  <a href="../admin" class="btn btn-primary">Go to Admin Login</a>
+  <a href="../admin" class="btn btn-primary">Go to Sign In</a>
 </div>
 HTML, true);
     exit;
@@ -4212,4 +4225,4 @@ try {
 
 // Build results HTML
 
-echo mig_page('Migration Results', 'Migration Results', 'All migrations have been processed.', mig_render_results($done, $errors), false, $migSelectedSkin);
+echo mig_page('Migration Results', 'Migration Results', mig_results_summary(count($done), count($errors)), mig_render_results($done, $errors), false, $migSelectedSkin);

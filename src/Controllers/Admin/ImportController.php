@@ -391,7 +391,7 @@ final class ImportController extends AdminController
             'import_allow_config_reader',
         ]);
 
-        return $this->adminLayout('admin/import/import-wizard/settings.php', 'Import Wizard Settings', 'import', [
+        return $this->adminLayout('admin/import/import-wizard/settings.php', 'Import Settings', 'import', [
             'settings'   => $storedSettings,
             'success'    => $success,
             'base_url'   => $baseUrl,

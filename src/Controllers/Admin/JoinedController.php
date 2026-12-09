@@ -221,7 +221,7 @@ final class JoinedController extends AdminController
                     $customCatsErr[$cn] = $categoryRepo->getBySource($cn);
                 }
 
-                return $this->adminLayout('admin/joined/add.php', 'Add Joined FL', 'joined', [
+                return $this->adminLayout('admin/joined/add.php', 'Add Joined Listing', 'joined', [
                     'joined'          => null,
                     'error'           => implode(' ', $messages),
                     'field_errors'    => $v->errors(),
@@ -271,7 +271,7 @@ final class JoinedController extends AdminController
             $customCats[$cn] = $categoryRepo->getBySource($cn);
         }
 
-        return $this->adminLayout('admin/joined/add.php', 'Add Joined FL', 'joined', [
+        return $this->adminLayout('admin/joined/add.php', 'Add Joined Listing', 'joined', [
             'joined'          => null,
             'error'           => '',
             'old'             => [],
@@ -385,7 +385,7 @@ final class JoinedController extends AdminController
                     $customCatsErr[$cn] = $categoryRepo->getBySource($cn);
                 }
 
-                return $this->adminLayout('admin/joined/add.php', 'Edit Joined FL', 'joined', [
+                return $this->adminLayout('admin/joined/add.php', 'Edit Joined Listing', 'joined', [
                     'joined'          => $joined,
                     'error'           => implode(' ', $messages),
                     'field_errors'    => $v->errors(),
@@ -455,7 +455,7 @@ final class JoinedController extends AdminController
             $customCats[$cn] = $categoryRepo->getBySource($cn);
         }
 
-        return $this->adminLayout('admin/joined/add.php', 'Edit Joined FL', 'joined', [
+        return $this->adminLayout('admin/joined/add.php', 'Edit Joined Listing', 'joined', [
             'joined'          => $joined,
             'error'           => '',
             'old'             => [],
@@ -738,6 +738,7 @@ final class JoinedController extends AdminController
             'error'        => $error,
         ], '', [
             $this->crumb('Joined Listings', $this->adminUrl('/admin/joined')),
+            $this->crumb('Settings'),
         ]);
     }
 

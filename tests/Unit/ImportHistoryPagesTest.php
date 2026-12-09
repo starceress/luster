@@ -247,7 +247,7 @@ final class ImportHistoryPagesTest extends TestCase
         self::assertStringNotContainsString('Import Complete', $page);
         self::assertStringNotContainsString('wizard-steps', $page, 'a page from the history has no wizard steps');
         self::assertStringContainsString('/admin/import/runs/' . $id . '/report', $page);
-        self::assertStringContainsString('&larr; Import History', $page);
+        self::assertStringContainsString('class="btn btn-secondary">Import History</a>', $page);
     }
 
     public function testARunStillRunningSaysSoAndCantBeDeletedFromItsPage(): void

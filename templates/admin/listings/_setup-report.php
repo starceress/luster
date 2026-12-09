@@ -3,7 +3,7 @@
  Luster — https://luster.nu | https://github.com/starceress/luster
  Copyright (c) 2026 Star (https://dreamesque.net)
 
- What Add Listing or Finish setting up couldn't do, shown once on the Edit page.
+ What Add Listing or Finish Setting Up couldn't do, shown once on the Edit page.
  Expects $listing_setup_report: empty, or a summary and a list of lines.
 
  A callout, not an .alert: admin.js turns every .alert into a toast that fades

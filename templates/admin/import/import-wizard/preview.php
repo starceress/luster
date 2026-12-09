@@ -419,7 +419,7 @@ $src = View::e($source);
       </div>
       <?php endif; ?>
       <div class="composer-footer">
-        <a href="<?= $b ?>/admin/import/<?= $src ?>/options" class="btn btn-quaternary">&#8592; Back</a>
+        <a href="<?= $b ?>/admin/import/<?= $src ?>/options" class="btn btn-quaternary">&larr; Back</a>
         <button type="submit" class="btn btn-primary">Run Import &#8594;</button>
       </div>
     </form>

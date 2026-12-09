@@ -1863,12 +1863,13 @@ final class MemberController extends AdminController
         $session->remove('lstr_flash_success');
         $session->remove('lstr_flash_error');
 
-        return $this->adminLayout('admin/members/settings.php', 'Members Settings', 'members', [
+        return $this->adminLayout('admin/members/settings.php', 'Member Settings', 'members', [
             'cfg'     => $this->app->getConfig()->all(),
             'success' => $success,
             'error'   => $error,
         ], '', [
             $this->crumb('Members', $this->adminUrl('/admin/members')),
+            $this->crumb('Settings'),
         ]);
     }
 

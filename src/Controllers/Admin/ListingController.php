@@ -4538,13 +4538,14 @@ final class ListingController extends AdminController
 
         $siteRepo = new SiteSettingsRepo($this->app->getDatabase());
 
-        return $this->adminLayout('admin/listings/settings.php', 'Owned Listings Settings', 'listings', [
+        return $this->adminLayout('admin/listings/settings.php', 'Owned Settings', 'listings', [
             'cfg'       => $this->app->getConfig()->all(),
             'form_urls' => $siteRepo->getGlobalFormUrls(),
             'success'   => $success,
             'error'     => $error,
         ], '', [
             $this->crumb('Owned Listings', $this->adminUrl('/admin/listings')),
+            $this->crumb('Settings'),
         ]);
     }
 

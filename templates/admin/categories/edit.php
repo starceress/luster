@@ -48,7 +48,8 @@ $currentParent = isset($cat->parent_id) && $cat->parent_id !== null ? (int) $cat
     <div class="panel-header">
       <div class="panel-header-icon"><?= View::icon('tag') ?></div>
       <div class="panel-header-meta">
-        <div class="panel-header-title">Edit Category</div>
+        <div class="panel-header-title"><?= View::e($cat->name ?? '') ?></div>
+        <div class="panel-header-sub">Editing category</div>
       </div>
     </div>
 
@@ -138,7 +139,7 @@ $currentParent = isset($cat->parent_id) && $cat->parent_id !== null ? (int) $cat
 
     <div class="composer-footer">
       <button type="submit" class="btn btn-primary">Save Changes</button>
-      <button type="button" class="btn btn-ghost js-form-reset">Clear</button>
+      <button type="reset" class="btn btn-quaternary">Reset to Original</button>
       <a href="<?= $b ?>/admin/categories" class="btn btn-ghost">Cancel</a>
       <span class="flex-fill"></span>
       <button type="submit"

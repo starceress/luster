@@ -284,8 +284,8 @@ $emailFan = in_array($oldStr('email_fan'), ['0', '1'], true) ? $oldStr('email_fa
 
     <div class="composer-footer">
       <button type="submit" class="btn btn-primary">Add Member</button>
-      <a href="<?= $backUrl ?>" class="btn btn-ghost">Cancel</a>
       <button type="button" class="btn btn-ghost" id="ma-clear">Clear</button>
+      <a href="<?= $backUrl ?>" class="btn btn-ghost">Cancel</a>
     </div>
   </div>
 </form>

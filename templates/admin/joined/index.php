@@ -87,7 +87,7 @@ $bulkOptions = match ($statusTab) {
     <?php endif; ?>
 
     <div class="select-wrap">
-    <select id="net-sel" name="network" data-net-cats='<?= json_encode($network_categories ?? [], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS) ?>'>
+    <select aria-label="Filter by network" id="net-sel" name="network" data-net-cats='<?= json_encode($network_categories ?? [], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS) ?>'>
       <?php $_netCounts = $network_counts ?? []; $_netJoinedTotal = array_sum($_netCounts); ?>
       <option value=""><?= $_netJoinedTotal > 0 ? 'All Networks (' . $_netJoinedTotal . ')' : 'All Networks' ?></option>
       <?php $_tflN = (int) ($_netCounts['TFL'] ?? 0); ?>
@@ -107,7 +107,7 @@ $bulkOptions = match ($statusTab) {
 
     <div class="select-wrap">
     <?php $_jCatCounts = $category_counts ?? []; ?>
-    <select id="cat-sel" name="category">
+    <select aria-label="Filter by category" id="cat-sel" name="category">
       <option value="">All Categories</option>
       <?php if (($filter_network ?? '') === ''): ?>
         <?php foreach (['TFL', 'TAFL'] as $fixedNet): ?>
@@ -144,7 +144,7 @@ $bulkOptions = match ($statusTab) {
 
     <div class="search-field-wrap">
       <?= View::icon('search', ['class' => 'search-field-icon', 'aria-hidden' => 'true']) ?>
-      <input type="text" name="search" class="form" placeholder="Search&hellip;"
+      <input type="text" name="search" class="form" aria-label="Search joined listings" placeholder="Search&hellip;"
              value="<?= View::e($search ?? '') ?>">
     </div>
     <button type="submit" class="btn btn-secondary btn-sm">Search</button>
@@ -168,9 +168,9 @@ $bulkOptions = match ($statusTab) {
   </div>
 </div>
 <div class="tabs-select-wrap">
-  <span class="overview-section-title">Status</span>
+  <span class="overview-section-title" id="status-nav-label">Status</span>
   <div class="select-wrap flex-fill">
-    <select class="js-nav-select">
+    <select class="js-nav-select" aria-labelledby="status-nav-label">
       <?php foreach ($tabDefs as $key => $td): ?>
         <option value="<?= View::e($tabUrl($key)) ?>"<?= $statusTab === $key ? ' selected' : '' ?>>
           <?= View::e($td['label']) ?> (<?= (int) ($tabCounts[$key] ?? 0) ?>)
@@ -226,7 +226,7 @@ $bulkOptions = match ($statusTab) {
     <div class="bulk">
       Bulk Actions:
       <div class="select-wrap">
-        <select id="bulk-action-sel" class="select-xs" name="bulk_action">
+        <select aria-label="Bulk action" id="bulk-action-sel" class="select-xs" name="bulk_action">
           <option value="" disabled selected>&mdash; Select &mdash;</option>
           <?php foreach ($bulkOptions as $val => $label): ?>
             <option value="<?= View::e($val) ?>"><?= View::e($label) ?></option>

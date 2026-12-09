@@ -124,7 +124,7 @@ $replaces = static fn(array $files): string => 'Replaces the '
   <div>
     <?php foreach ($sections as $i => $section): ?>
       <section class="card card--gradient<?= $i > 0 ? ' mt-lg' : '' ?>">
-        <div class="card-head"><?= View::e($section['title']) ?><?php if ($section['sub'] !== ''): ?> <span class="card-head-sub"><?= View::e($section['sub']) ?></span><?php endif; ?></div>
+        <div class="card-head"><?= View::e($section['title']) ?><?php if ($section['sub'] !== ''): ?> <span class="card-head-sub card-head-sub--note"><?= View::e($section['sub']) ?></span><?php endif; ?></div>
         <ul class="es-list" role="list">
           <?php foreach ($section['sets'] as $set):
             $bridge = $bridges[$set];

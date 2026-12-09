@@ -33,7 +33,7 @@ $growthDiff          = $growth_this_month - $growth_last_month;
     <a href="<?= $b ?>/admin/listings/add" class="btn btn-primary btn-sm">
       <?= View::icon('add') ?> Add Owned Listing
     </a>
-    <a href="<?= $b ?>/admin/joined/add" class="btn btn-secondary btn-sm">
+    <a href="<?= $b ?>/admin/joined/add" class="btn btn-primary btn-sm">
      <?= View::icon('add') ?> Add Joined Listing
     </a>
   </div>
@@ -340,7 +340,7 @@ $growthDiff          = $growth_this_month - $growth_last_month;
                   action="<?= $b ?>/admin/listings/<?= (int) $staleItem['listing']->id ?>/touch-updated"
                   class="todo-mark-form">
               <input type="hidden" name="_csrf" value="<?= View::e($csrf_token ?? '') ?>">
-              <button type="submit" class="btn btn-success btn-xs">Update</button>
+              <button type="submit" class="btn btn-primary btn-xs">Update</button>
             </form>
           </div>
         </div>

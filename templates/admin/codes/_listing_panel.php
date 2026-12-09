@@ -23,6 +23,17 @@ $_tabPending  = $_codesBaseUrl !== null
 $_tabRejected = $_codesBaseUrl !== null
     ? View::e($_codesBaseUrl . '&tab=rejected')
     : '?tab=codes&status_filter=rejected';
+
+// Tiles or Table: ?codes_view= (the switch's own links) wins, then the lstr_codes_view
+// cookie the switch sets (admin.js), then Tiles.
+$_codesView = 'tiles';
+foreach ([$_GET['codes_view'] ?? null, $_COOKIE['lstr_codes_view'] ?? null] as $_cvPick) {
+    if ($_cvPick === 'tiles' || $_cvPick === 'table') { $_codesView = $_cvPick; break; }
+}
+$_cvFilter  = in_array($_codeStatusFilter, ['approved', 'pending', 'rejected'], true) ? $_codeStatusFilter : 'approved';
+$_viewUrl   = static fn(string $v): string => $_codesBaseUrl !== null
+    ? $_codesBaseUrl . '&tab=' . $_cvFilter . '&codes_view=' . $v
+    : '?tab=codes&status_filter=' . $_cvFilter . '&codes_view=' . $v;
 ?>
 
 <form id="codes-bulk-form" method="POST" action="<?= $b ?>/admin/listings/<?= $_fid ?>/codes/bulk">
@@ -124,7 +135,7 @@ $_tabRejected = $_codesBaseUrl !== null
         </div>
       </details>
       <div class="composer-footer mt-lg">
-        <button type="submit" class="btn btn-primary btn-sm">Save changes</button>
+        <button type="submit" class="btn btn-primary btn-sm">Save Changes</button>
         <button type="button" class="btn btn-danger btn-sm code-dialog-delete-btn">Delete</button>
       </div>
     </form>
@@ -180,7 +191,7 @@ $_tabRejected = $_codesBaseUrl !== null
             <?php endif; ?>
           </select>
         </div>
-        <p class="form-hint"><a href="#" id="upload-add-donor-toggle" class="link btn"><?= View::icon('add') ?> Add New Donor</a></p>
+        <div class="mt-sm"><button type="button" id="upload-add-donor-toggle" class="btn btn-tertiary btn-sm" aria-expanded="false" aria-controls="upload-new-donor-wrap"><?= View::icon('add') ?> Add New Donor</button></div>
       </div>
 
       <!-- Inline new donor fields -->
@@ -228,7 +239,7 @@ $_tabRejected = $_codesBaseUrl !== null
       <?php if ($_pendingCount > 0): ?><span class="badge badge-pending"><?= $_pendingCount ?> Pending</span><?php endif; ?>
       <?php if ($_rejectedCount > 0): ?><span class="badge badge-error"><?= $_rejectedCount ?> Rejected</span><?php endif; ?>
       <?php if ($_approvedCount > 0): ?><a href="<?= $b ?>/admin/listings/<?= $_fid ?>/codes/export?from=<?= View::e($_from) ?>" class="btn btn-preview btn-xs ml-auto"><?= View::icon('download') ?> Export Codes (ZIP)</a><?php endif; ?>
-      <?php if ($_groupCount > 0): ?><span class="card-head-sub">Click and drag the top left corner to reorder codes &mdash; changes are effective immediately.</span><?php endif; ?>
+      <?php if ($_groupCount > 0 && $_codesView === 'tiles'): ?><span class="card-head-sub card-head-sub--note">Click and drag the top left corner to reorder codes &mdash; changes are effective immediately.</span><?php endif; ?>
     </div>
 
     <div class="tabs codes-tabs">
@@ -245,9 +256,9 @@ $_tabRejected = $_codesBaseUrl !== null
 
     <div class="bulk">
       <label class="form-check">
-        <input type="checkbox" id="codes-select-all">Select all </label>
+        <input type="checkbox" id="codes-select-all">Select All </label>
       <div class="select-wrap">
-        <select id="bulk-action-sel" class="select-xs">
+        <select aria-label="Bulk action" id="bulk-action-sel" class="select-xs">
           <option value="" disabled selected>&mdash; Select &mdash;</option>
           <option value="delete">Delete</option>
           <option value="approve">Approve</option>
@@ -268,9 +279,28 @@ $_tabRejected = $_codesBaseUrl !== null
       <?php endif; ?>
       <button type="button" id="bulk-apply-btn" class="btn btn-quaternary btn-sm">Apply to Selected</button>
       <div class="actions-row actions-row--right">
+        <?php if ($_codesView === 'tiles'): ?>
         <button type="button" id="save-order-btn" class="btn btn-quaternary btn-sm is-hidden">Save Order</button>
+        <?php endif; ?>
+        <?php if ($_totalCodes > 0): ?>
+        <nav class="view-switch" aria-label="Show codes as">
+          <?php foreach (['tiles' => 'Tiles', 'table' => 'Table'] as $_cvKey => $_cvLabel): ?>
+          <a href="<?= View::e($_viewUrl($_cvKey)) ?>" class="view-switch-btn<?= $_codesView === $_cvKey ? ' is-active' : '' ?>" data-codes-view="<?= View::e($_cvKey) ?>"<?= $_codesView === $_cvKey ? ' aria-current="true"' : '' ?>><?= View::icon($_cvKey, ['aria-hidden' => 'true']) ?><?= View::e($_cvLabel) ?></a>
+          <?php endforeach; ?>
+        </nav>
+        <?php endif; ?>
       </div>
     </div>
+
+    <?php if ($_codesView === 'tiles' && $_groupCount > 1): ?>
+    <nav class="section-jump codes-size-jump" aria-label="Code sizes" data-code-size-jump>
+      <span class="ref-jump-label">Jump to:</span>
+      <?php foreach ($_groupedCodes as $_gKey => $group): ?>
+        <?php if (empty($group['codes'])) continue; ?>
+        <a href="#codes-size-<?= View::e((string) $_gKey) ?>" class="ref-jump-pill" data-code-size-pill="<?= View::e((string) $_gKey) ?>"><?= View::e($group['label']) ?></a>
+      <?php endforeach; ?>
+    </nav>
+    <?php endif; ?>
 
     <?php if ($_totalCodes === 0): ?>
       <div class="empty">
@@ -283,13 +313,35 @@ $_tabRejected = $_codesBaseUrl !== null
         <?= View::icon('image', ['class' => 'empty-icon', 'width' => 32, 'height' => 32]) ?>
         <div><strong>No codes match this filter &mdash; <a href="<?= $_tabApproved ?>" class="link" data-code-filter="approved">show approved</a>.</strong></div>
       </div>
-      <?php foreach ($_groupedCodes as $group): ?>
+      <?php if ($_codesView === 'table'): ?>
+        <?php
+          $_tblGroups   = $_groupedCodes;
+          $_tblUploads  = $uploads_url;
+          $_tblDonor    = static function (object $c) use ($_codeDonorMap): ?array {
+              if ($c->donorId !== null && isset($_codeDonorMap[$c->donorId])) {
+                  return ['name' => $_codeDonorMap[$c->donorId]->name, 'url' => $_codeDonorMap[$c->donorId]->url];
+              }
+              return $c->submitterName !== null ? ['name' => $c->submitterName, 'url' => $c->submitterUrl] : null;
+          };
+          $_tblCatNames = [];
+          foreach ($_codeCats as $_tblCat) { $_tblCatNames[(int) $_tblCat->id] = (string) $_tblCat->name; }
+          $_tblCats     = $_hasCats ? static function (object $c) use ($_codeCatIds, $_tblCatNames): array {
+              $names = [];
+              foreach ($_codeCatIds[$c->id] ?? [] as $cid) {
+                  if (isset($_tblCatNames[(int) $cid])) { $names[] = $_tblCatNames[(int) $cid]; }
+              }
+              return $names;
+          } : null;
+          require LUSTER_BASE . '/templates/admin/codes/_table.php';
+        ?>
+      <?php else: ?>
+      <?php foreach ($_groupedCodes as $_gKey => $group): ?>
         <?php if (empty($group['codes'])) continue; ?>
         <?php
           $firstCode = reset($group['codes']);
           $gridMin   = max((int)$firstCode->width + 32, 80) . 'px';
         ?>
-        <div class="card-body" data-code-group>
+        <div class="card-body" data-code-group id="codes-size-<?= View::e((string) $_gKey) ?>" tabindex="-1">
           <div class="section-label"><?= View::e($group['label']) ?>
             <span class="badge badge-inactive" data-code-group-count data-total-count="<?= count($group['codes']) ?>"><?= count($group['codes']) ?> code<?= count($group['codes']) !== 1 ? 's' : '' ?></span>
           </div>
@@ -304,7 +356,7 @@ $_tabRejected = $_codesBaseUrl !== null
           <div class="surface code-tile code-card"
                data-code-status="<?= View::e($code->status) ?>"
                data-code-id="<?= (int)$code->id ?>">
-            <input type="checkbox" form="codes-bulk-form" name="selected[]" value="<?= (int)$code->id ?>" class="code-tile-cb code-check">
+            <input type="checkbox" form="codes-bulk-form" name="selected[]" value="<?= (int)$code->id ?>" class="code-tile-cb code-check" aria-label="Select <?= View::e(($code->name ?? '') !== '' ? (string) $code->name : (($code->width > 0 && $code->height > 0) ? 'the ' . (int) $code->width . '×' . (int) $code->height . ' code' : 'this code')) ?>">
             <span class="code-drag-handle drag-handle" title="Drag to reorder">&#8942;&#8942;</span>
             <img src="<?= View::e($uploads_url . '/' . $code->filename) ?>"
                  alt="<?= (int)$code->width ?>&times;<?= (int)$code->height ?>px"
@@ -320,7 +372,7 @@ $_tabRejected = $_codesBaseUrl !== null
             <?php if ($code->status === 'pending'): ?>
             <span class="badge badge-pending">Pending</span>
             <?php endif; ?>
-            <button type="button" class="btn btn-quaternary btn-sm code-edit-btn" data-dialog="edit-dialog-<?= (int)$code->id ?>">
+            <button type="button" class="btn btn-tertiary btn-sm code-edit-btn" data-dialog="edit-dialog-<?= (int)$code->id ?>">
               Edit
             </button>
           </div>
@@ -328,6 +380,7 @@ $_tabRejected = $_codesBaseUrl !== null
           </div>
         </div>
       <?php endforeach; ?>
+      <?php endif; ?>
     <?php endif; ?>
   </div><!-- /codes-browser -->
 

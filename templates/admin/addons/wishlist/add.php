@@ -96,8 +96,8 @@ $dataExisting = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON_H
     <div class="panel-header">
       <div class="panel-header-icon"><?= View::icon('wishlist') ?></div>
       <div class="panel-header-meta">
-        <div class="panel-header-title"><?= $isEdit ? 'Edit Wishlist Entry' : 'Add Wishlist Entry' ?></div>
-        <div class="panel-header-sub"><?= $isEdit ? 'Update the details for this wishlist entry.' : 'Add a subject to your wishlist.' ?></div>
+        <div class="panel-header-title"><?= $isEdit ? View::e($entry->subject) : 'Add Wishlist Entry' ?></div>
+        <div class="panel-header-sub"><?= $isEdit ? 'Editing wishlist entry' : 'Add a subject to your wishlist.' ?></div>
       </div>
     </div>
 
@@ -185,7 +185,7 @@ $dataExisting = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON_H
                data-custom-cats='<?= $dataCustomCats ?>'
                data-existing='<?= $dataExisting ?>'>
             <div id="cat-rows"></div>
-            <a href="#" class="link btn btn-sm" id="cat-add"><?= View::icon('add') ?> Add another category</a>
+            <button type="button" class="btn btn-tertiary btn-sm" id="cat-add"><?= View::icon('add') ?> Add Another Category</button>
           </div>
           <p class="form-hint">The network(s) and category(ies) this entry belongs to.</p>
         </div>
@@ -245,8 +245,11 @@ $dataExisting = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON_H
 
     <div class="composer-footer">
       <button type="submit" class="btn btn-primary"><?= $isEdit ? 'Save Changes' : 'Add Entry' ?></button>
-    
-      <button type="reset" class="btn btn-ghost">Clear</button>
+      <?php if ($isEdit): ?>
+        <button type="reset" class="btn btn-quaternary">Reset to Original</button>
+      <?php else: ?>
+        <button type="reset" class="btn btn-ghost">Clear</button>
+      <?php endif; ?>
       <a href="<?= $b ?>/admin/wishlist" class="btn btn-ghost">Cancel</a>
     </div>
 

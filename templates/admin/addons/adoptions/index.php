@@ -126,11 +126,11 @@ $sortUrl = static function (string $col) use ($buildUrl, $sort, $dir): string {
   </div>
   <div class="actions-row actions-row--right">
     <?php if ($tab === 'listings'): ?>
-      <a href="<?= $b ?>/admin/adoptions" class="btn btn-primary btn-sm">All Applications</a>
+      <a href="<?= $b ?>/admin/adoptions" class="btn btn-quaternary btn-sm">All Applications</a>
     <?php else: ?>
-      <a href="<?= View::e($tabUrl('listings')) ?>" class="btn btn-primary btn-sm">Listing View</a>
+      <a href="<?= View::e($tabUrl('listings')) ?>" class="btn btn-quaternary btn-sm">Listing View</a>
     <?php endif; ?>
-    <a href="<?= $b ?>/admin/adoptions/settings" class="btn btn-quaternary btn-sm"><?= View::icon('gear') ?>Adoptions Settings</a>
+    <a href="<?= $b ?>/admin/adoptions/settings" class="btn btn-quaternary btn-sm"><?= View::icon('gear') ?>Adoption Settings</a>
   </div>
 </div>
 
@@ -151,7 +151,7 @@ $sortUrl = static function (string $col) use ($buildUrl, $sort, $dir): string {
             $_adoptCounts
         ));
       ?>
-      <select name="listing_id" id="adopt-listing-sel">
+      <select aria-label="Filter by listing" name="listing_id" id="adopt-listing-sel">
         <option value="0"><?= $_adoptTotal > 0 ? 'All Listings (' . $_adoptTotal . ')' : 'All Listings' ?></option>
         <?php foreach ($fanlistings as $fl): ?>
           <?php
@@ -169,7 +169,7 @@ $sortUrl = static function (string $col) use ($buildUrl, $sort, $dir): string {
 
     <div class="search-field-wrap">
       <?= View::icon('search', ['class' => 'search-field-icon', 'aria-hidden' => 'true']) ?>
-      <input type="text" name="search" class="form" placeholder="Search by name or email&hellip;"
+      <input type="text" name="search" class="form" aria-label="Search applications by name or email" placeholder="Search by name or email&hellip;"
              value="<?= View::e($search) ?>">
     </div>
     <button type="submit" class="btn btn-secondary btn-sm">Search</button>
@@ -196,9 +196,9 @@ $sortUrl = static function (string $col) use ($buildUrl, $sort, $dir): string {
   </div>
 </div>
 <div class="tabs-select-wrap">
-  <span class="overview-section-title">Status</span>
+  <span class="overview-section-title" id="status-nav-label">Status</span>
   <div class="select-wrap flex-fill">
-    <select class="js-nav-select">
+    <select class="js-nav-select" aria-labelledby="status-nav-label">
       <?php foreach ($statusTabs as $key => $label): ?>
         <option value="<?= View::e($tabUrl($key)) ?>"<?= $tab === $key ? ' selected' : '' ?>>
           <?= View::e($label) ?> (<?= (int) ($counts[$key] ?? 0) ?>)
@@ -260,7 +260,7 @@ $sortUrl = static function (string $col) use ($buildUrl, $sort, $dir): string {
     <div class="bulk">
       Bulk Actions:
       <div class="select-wrap">
-        <select name="bulk_action" class="select-xs" id="adopt-bulk-action">
+        <select aria-label="Bulk action" name="bulk_action" class="select-xs" id="adopt-bulk-action">
           <option value="" disabled selected>&mdash; Select &mdash;</option>
           <option value="email">Email</option>
           <option value="approve">Approve</option>

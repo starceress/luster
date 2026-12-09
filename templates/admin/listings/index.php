@@ -136,7 +136,7 @@ $flSortUrl = static function (string $col) use ($b, $flSort, $flDir, $flTab, $se
   <form method="GET" action="" class="filter-row" id="fl-filter-form">
     <input type="hidden" name="tab" value="<?= View::e($flTab) ?>">
     <div class="select-wrap">
-    <select id="fl-net-sel" name="network" >
+    <select aria-label="Filter by network" id="fl-net-sel" name="network" >
       <?php $_netCounts = $network_counts ?? []; $_netTotal = $total_before_filter ?? array_sum($_netCounts); ?>
       <option value=""><?= 'All Networks' . ($_netTotal > 0 ? ' (' . $_netTotal . ')' : '') ?></option>
       <?php foreach ($allNetworks as $net): ?>
@@ -150,7 +150,7 @@ $flSortUrl = static function (string $col) use ($b, $flSort, $flDir, $flTab, $se
     </div>
 
     <div class="select-wrap">
-    <select id="fl-cat-sel" name="category"
+    <select aria-label="Filter by category" id="fl-cat-sel" name="category"
             data-tfl='<?= $dataTfl ?>'
             data-tafl='<?= $dataTafl ?>'
             data-custom='<?= $dataCustom ?>'>
@@ -205,7 +205,7 @@ $flSortUrl = static function (string $col) use ($b, $flSort, $flDir, $flTab, $se
     </div>
 
     <div class="select-wrap">
-    <select name="type">
+    <select aria-label="Filter by type" name="type">
       <?php $_typeLabels = ListingTypeWords::ADMIN_LABELS; ?>
       <?php $_typeCounts = $type_counts ?? []; $_typeTotal = array_sum($_typeCounts); ?>
       <option value=""><?= 'All Types' . ($_typeTotal > 0 ? ' (' . $_typeTotal . ')' : '') ?></option>
@@ -221,7 +221,7 @@ $flSortUrl = static function (string $col) use ($b, $flSort, $flDir, $flTab, $se
 
     <div class="search-field-wrap">
       <?= View::icon('search', ['class' => 'search-field-icon', 'aria-hidden' => 'true']) ?>
-      <input type="text" name="search" class="form"
+      <input type="text" name="search" class="form" aria-label="Search listings"
              placeholder="Search&hellip;" value="<?= View::e($search ?? '') ?>">
     </div>
     <button type="submit" class="btn btn-secondary btn-sm">Search</button>
@@ -257,9 +257,9 @@ $_flTabCounts = $tab_counts ?? [];
   </div>
 </div>
 <div class="tabs-select-wrap">
-  <span class="overview-section-title">Status</span>
+  <span class="overview-section-title" id="status-nav-label">Status</span>
   <div class="select-wrap flex-fill">
-    <select class="js-nav-select">
+    <select class="js-nav-select" aria-labelledby="status-nav-label">
       <?php foreach ($_flStatusTabs as $_flKey => $_flTabData): ?>
         <option value="<?= View::e($flTabUrl($_flKey)) ?>"<?= $flTab === $_flKey ? ' selected' : '' ?>>
           <?= View::e($_flTabData['label']) ?> (<?= (int) ($_flTabCounts[$_flKey] ?? 0) ?>)
@@ -309,7 +309,7 @@ $_flTabCounts = $tab_counts ?? [];
     <div class="bulk">
       Bulk Actions:
       <div class="select-wrap">
-      <select id="bulk-action" name="action" class="select-xs">
+      <select aria-label="Bulk action" id="bulk-action" name="action" class="select-xs">
         <option value="" disabled selected>&mdash; Select &mdash;</option>
         <option value="mark_updated">Mark as Updated</option>
         <option value="archive_closed">Archive as Closed</option>

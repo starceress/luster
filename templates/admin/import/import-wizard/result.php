@@ -314,7 +314,7 @@ if ($h !== null) {
             <?php if ($hasSkipDetail): ?>
               <?php if (!empty($row['warnings']) || !empty($row['errors'])): ?><br><?php endif; ?>
               <button type="button" class="skip-toggle btn btn-xs btn-quaternary" data-target="skip-<?= md5($row['type']) ?>">
-                View <?= number_format($listedSkipped) ?> skipped item<?= $listedSkipped !== 1 ? 's' : '' ?> <span class="skip-toggle-arrow">&#9658;</span>
+                View <?= number_format($listedSkipped) ?> Skipped Item<?= $listedSkipped !== 1 ? 's' : '' ?> <span class="skip-toggle-arrow">&#9658;</span>
               </button>
             <?php elseif (empty($row['warnings']) && empty($row['errors']) && $cutWarnings === 0 && $cutErrors === 0): ?>
               <span class="text-dim">&mdash;</span>
@@ -578,7 +578,7 @@ if ($h !== null) {
 <!-- ──── ACTIONS ────────────────────────────────────────────────────── -->
 <div class="actions-row actions-row--wrap" style="justify-content:space-between;margin-top:1.5rem">
   <?php if ($inWizard): ?>
-    <a href="<?= $b ?>/admin/import" class="btn btn-secondary">&larr; Run Another Import </a>
+    <a href="<?= $b ?>/admin/import" class="btn btn-secondary">Run Another Import</a>
     <div class="actions-row">
       <?php if ($runId !== null): ?>
         <a href="<?= $b ?>/admin/import/history" class="btn btn-quaternary">Import History</a>
@@ -586,7 +586,7 @@ if ($h !== null) {
       <a href="<?= $b ?>/admin" class="btn btn-primary">Go to Dashboard &rarr;</a>
     </div>
   <?php else: ?>
-    <a href="<?= $b ?>/admin/import/history" class="btn btn-secondary">&larr; Import History</a>
+    <a href="<?= $b ?>/admin/import/history" class="btn btn-secondary">Import History</a>
     <?php if ($runId !== null): ?>
       <form method="POST" action="<?= $b ?>/admin/import/runs/<?= (int) $runId ?>/delete"
             data-confirm="Delete this import's report? The import itself stays as it is.">

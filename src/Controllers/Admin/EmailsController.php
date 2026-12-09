@@ -51,7 +51,7 @@ final class EmailsController extends AdminController
      * For the Bulk Email tab: computes per-listing approved-member counts and a
      * deduplicated total across all listings, loads saved templates, and pre-fills
      * the compose form from flash old-data or a ?load=ID query parameter.
-     * For the Saved Templates tab: passes the full saved-template list.
+     * For the Custom Templates tab: passes the full saved-template list.
      */
     public function index(Request $request, array $params): Response
     {
@@ -257,7 +257,7 @@ final class EmailsController extends AdminController
         // --- Render
         $tabLabel = match ($tab) {
             'bulk'   => 'Bulk Email',
-            'custom' => 'Saved Templates',
+            'custom' => 'Custom Templates',
             default  => 'Email Templates',
         };
         $breadcrumbs = [];

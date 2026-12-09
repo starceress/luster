@@ -1892,6 +1892,7 @@ final class SettingsController extends AdminController
             'error'               => $error,
         ], '', [
             $this->crumb('Collective',     $this->adminUrl('/admin/collective')),
+            $this->crumb('Settings'),
         ]);
     }
 
@@ -1958,7 +1959,7 @@ final class SettingsController extends AdminController
     }
 
     /**
-     * Collective Settings' "Restore to Defaults": every setting the page shows is
+     * Collective Settings' "Reset to Default": every setting the page shows is
      * cleared, which is what a fresh install has (nothing saved). Every reader
      * takes a cleared one as its default: the contact form, affiliate applications
      * and code donations on; the contact recipient and every page address blank,

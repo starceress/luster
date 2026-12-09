@@ -180,7 +180,7 @@ final class WatcherPageTest extends TestCase
         self::assertStringNotContainsString('<b>Comet</b>', $html);
         self::assertStringNotContainsString('javascript:', $html, 'only http and https become links');
         self::assertStringContainsString('<span class="badge badge-pending">New</span>', $html);
-        self::assertStringContainsString('Overdue &middot; Jan 20', $html);
+        self::assertStringContainsString('Overdue &middot; Jan 20, 2027', $html, 'dates follow Settings > Date Format');
         self::assertStringContainsString('and 3 more for Harbor', $html);
         self::assertStringContainsString('taken out of the post since', $html);
         self::assertStringContainsString('&ldquo;Mystery &lt;i&gt;Section&lt;/i&gt;&rdquo;', $html);
@@ -396,6 +396,7 @@ final class WatcherPageTest extends TestCase
             'lists' => ['open' => [], 'at_risk' => [], 'worth_a_look' => [], 'history' => []], 'unrecognised' => [], 'watching' => 3,
             'now' => 1_800_200_000, 'contact_email_blank' => false, 'success' => '', 'error' => '',
             'base_url' => 'https://luster.test', 'csrf_token' => 'tok&en',
+            'admin_date_format' => 'M j, Y', 'admin_time_format' => 'g:i a',
         ];
     }
 

@@ -61,7 +61,7 @@ use Luster\Core\View;
         <div>
           <input type="email" id="f-contact" name="contact_email" class="form" required
                  value="<?= View::e($old['contact_email'] ?? $admin_email) ?>" maxlength="254">
-          <p class="form-hint">By default, the report is sent using the email associated with your admin account (Settings &rarr; Account Details). If you'd like to use another email, please type it above.</p>
+          <p class="form-hint">By default, the report is sent using the email associated with your admin account (<a href="<?= View::e($base_url) ?>/admin/settings#panel-admin" class="link">Settings &rarr; Account Details</a>). If you'd like to use another email, please type it above.</p>
           <?php if (isset($field_errors['contact_email'])): ?>
           <p class="field-error"><?= View::e($field_errors['contact_email']) ?></p>
           <?php endif; ?>
@@ -74,7 +74,7 @@ use Luster\Core\View;
         <div>
           <input type="url" id="f-contact-url" name="contact_url" class="form"
                  value="<?= View::e($old['contact_url'] ?? $site_url ?? '') ?>" maxlength="512" placeholder="https://yoursite.example.com">
-          <p class="form-hint">Optional. By default, the report is sent using the website URL registered with your admin account (Settings &rarr; General). If you'd like to use another website, please include it above.</p>
+          <p class="form-hint">Optional. By default, the report is sent using the website URL registered with your admin account (<a href="<?= View::e($base_url) ?>/admin/settings#panel-general" class="link">Settings &rarr; General</a>). If you'd like to use another website, please include it above.</p>
           <?php if (isset($field_errors['contact_url'])): ?>
           <p class="field-error"><?= View::e($field_errors['contact_url']) ?></p>
           <?php endif; ?>
@@ -135,7 +135,7 @@ use Luster\Core\View;
           <details class="form-details">
             <summary>Preview system info</summary>
             <div class="form-details-body">
-              <textarea class="form form-mono" rows="12" readonly><?= View::e($sysinfo_text) ?></textarea>
+              <textarea class="form form-mono" rows="12" readonly aria-label="System information preview"><?= View::e($sysinfo_text) ?></textarea>
             </div>
           </details>
         </div>
@@ -155,7 +155,7 @@ use Luster\Core\View;
           <details class="form-details">
             <summary>Preview error log</summary>
             <div class="form-details-body">
-              <textarea class="form form-mono" rows="12" readonly><?= View::e($errorlog_text) ?></textarea>
+              <textarea class="form form-mono" rows="12" readonly aria-label="Error log preview"><?= View::e($errorlog_text) ?></textarea>
             </div>
           </details>
         </div>
@@ -175,13 +175,13 @@ use Luster\Core\View;
 <div class="card card--gradient mt-2xl">
   <div class="card-body">
     <div class="field-row">
-      <label class="field-label">Copy report</label>
+      <label class="field-label" for="lstr-composed-body">Copy report</label>
       <div>
         <textarea id="lstr-composed-body" class="form form-mono" rows="20" readonly><?= View::e($composed_body) ?></textarea>
         <p class="form-hint">
           Copy this and email it manually to <strong><?= View::e(Version::SUPPORT_EMAIL) ?></strong>.
         </p>
-        <button type="button" class="btn btn-quaternary btn-sm" id="lstr-copy-btn">Copy to clipboard</button>
+        <button type="button" class="btn btn-quaternary btn-sm" id="lstr-copy-btn">Copy to Clipboard</button>
       </div>
     </div>
   </div>

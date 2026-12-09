@@ -86,7 +86,8 @@ $dataExist      = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON
     <div class="panel-header">
       <div class="panel-header-icon"><?= View::icon('add') ?></div>
       <div class="panel-header-meta">
-        <div class="panel-header-title"><?= $isEdit ? 'Edit Joined Listing' : 'Add Joined Listing' ?></div>
+        <div class="panel-header-title"><?= $isEdit ? View::e($joined->name) : 'Add Joined Listing' ?></div>
+        <?php if ($isEdit): ?><div class="panel-header-sub">Editing joined listing</div><?php endif; ?>
       </div>
     </div>
 
@@ -102,7 +103,7 @@ $dataExist      = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON
                data-custom-cats='<?= $dataCustomCats ?>'
                data-existing='<?= $dataExist ?>'>
             <div id="cat-rows"></div>
-            <a href="#" class="link btn btn-sm" id="cat-add"><?= View::icon('add') ?> Add another category</a>
+            <button type="button" class="btn btn-tertiary btn-sm" id="cat-add"><?= View::icon('add') ?> Add Another Category</button>
           </div>
           <p class="form-hint">Assign this joined listing to one or more networks and categories.</p>
         </div>
@@ -214,8 +215,10 @@ $dataExist      = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON
       <button type="submit" class="btn btn-primary"><?= $isEdit ? 'Save Changes' : 'Add Joined Listing' ?></button>
       <?php if ($isEdit): ?>
         <button type="reset" class="btn btn-quaternary">Reset to Original</button>
+      <?php else: ?>
+        <button type="reset" class="btn btn-ghost">Clear</button>
       <?php endif; ?>
-      <button type="button" class="btn btn-ghost" id="clear-form-btn">Clear</button>
+      <a href="<?= $b ?>/admin/joined" class="btn btn-ghost">Cancel</a>
       <?php if ($isEdit): ?>
         <span class="flex-fill"></span>
         <button type="submit" form="del-joined-<?= (int) $joined->id ?>" class="btn btn-danger">Delete</button>

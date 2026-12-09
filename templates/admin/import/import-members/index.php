@@ -12,7 +12,7 @@ $b = rtrim(View::e($base_url), '/');
 ?>
 
 <div class="toolbar">
-  <a href="<?= $b ?>/admin/import" class="link">&larr; Back to Import Data Wizard</a>
+  <a href="<?= $b ?>/admin/import" class="link">&larr; Back to Import Data</a>
 </div>
 
 <?php if ($error !== ''): ?>
@@ -43,7 +43,7 @@ $b = rtrim(View::e($base_url), '/');
       <div class="callout callout-info">
         <?= View::icon('notes') ?>
         <div>
-          <strong>How Duplicates Are Handled:</strong> Members with an email address already
+          <strong>How Duplicates Are Handled:</strong> Members with an email address
           already present in the selected listing are skipped. Existing members are not changed, so re-running the same file is safe.
         </div>
       </div>

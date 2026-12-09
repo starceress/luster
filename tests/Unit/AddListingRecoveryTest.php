@@ -579,7 +579,7 @@ final class AddListingRecoveryTest extends TestCase
         self::assertSame(MemberTableSetup::NOT_RECORDED, $setup->outcome);
         self::assertTrue($this->tableExists($pdo, 'moon'));
         self::assertNoDrops($pdo);
-        self::assertStringContainsString('Click Finish setting up to try again. ' . MemberTableSetup::HOST_HINT, implode(' ', $setup->lines()));
+        self::assertStringContainsString('Click Finish Setting Up to try again. ' . MemberTableSetup::HOST_HINT, implode(' ', $setup->lines()));
     }
 
     public function testAListingDeletedPartWayKeepsTheTable(): void
@@ -655,7 +655,7 @@ final class AddListingRecoveryTest extends TestCase
             'the table list' => ['/sqlite_master/', NewListingSetup::NO_TABLE],
             'the CREATE'     => ['/CREATE TABLE/', NewListingSetup::NO_TABLE],
             'the dbtable save' => ['/UPDATE owned SET dbtable/',
-                "Luster made the table moon, but couldn't connect it to this listing. The table this attempt made, moon, isn't used by anything and has been left in place. Click Finish setting up to try again. " . MemberTableSetup::HOST_HINT],
+                "Luster made the table moon, but couldn't connect it to this listing. The table this attempt made, moon, isn't used by anything and has been left in place. Click Finish Setting Up to try again. " . MemberTableSetup::HOST_HINT],
         ];
     }
 
@@ -899,7 +899,7 @@ final class AddListingRecoveryTest extends TestCase
     }
 
     // -------------------------------------------------------------------------
-    // Finish setting up
+    // Finish Setting Up
     // -------------------------------------------------------------------------
 
     private function finish(Application $app, int $id = 1): Response
@@ -1081,7 +1081,7 @@ final class AddListingRecoveryTest extends TestCase
         ]);
         self::assertStringContainsString('action="https://luster.test/admin/listings/1/finish-setup"', $with);
         self::assertStringContainsString('name="_csrf" value="tok&amp;en"', $with);
-        self::assertStringContainsString('Finish setting up', $with);
+        self::assertStringContainsString('Finish Setting Up', $with);
 
         $without = self::draw('_member-storage-alert.php', ['member_storage_problem' => 'Missing.', 'finish_setup_action' => '']);
         self::assertStringContainsString('Missing.', $without);

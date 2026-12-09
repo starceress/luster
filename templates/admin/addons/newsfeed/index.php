@@ -96,7 +96,7 @@ $collLastDate = $latest_coll !== null
     <?php if ($dir !== 'asc'): ?><input type="hidden" name="dir"  value="<?= View::e($dir)  ?>"><?php endif; ?>
     <div class="search-field-wrap">
       <?= View::icon('search', ['class' => 'search-field-icon', 'aria-hidden' => 'true']) ?>
-      <input type="text" name="search" class="form" placeholder="Search by subject&hellip;"
+      <input type="text" name="search" class="form" aria-label="Search listings by subject" placeholder="Search by subject&hellip;"
              value="<?= View::e($search) ?>">
     </div>
     <button type="submit" class="btn btn-secondary btn-sm">Search</button>

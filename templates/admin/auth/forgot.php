@@ -70,7 +70,7 @@ require_once __DIR__ . '/../_css_assets.php';
     <?php endif; ?>
 
   <p class="login-footer">
-    <a href="<?= rtrim(\Luster\Core\View::e($base_url ?? ''), '/') ?>/admin/login" class="link">&larr; Back to Log In</a>
+    <a href="<?= rtrim(\Luster\Core\View::e($base_url ?? ''), '/') ?>/admin/login" class="link">&larr; Back to Sign In</a>
   </p>
   </div>
 

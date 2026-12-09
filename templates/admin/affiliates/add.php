@@ -62,8 +62,8 @@ $v = static function (string $key, $model, string $prop, string $default = '') u
     <div class="panel-header">
       <div class="panel-header-icon"><?= View::icon('wrench') ?></div>
         <div class="panel-header-meta">
-        <div class="panel-header-title"><?= $isEdit ? View::e($affiliate->name) : 'Add New Affiliate' ?></div>
-        <div class="panel-header-sub"><?= $isEdit ? 'Update this affiliate\'s details.' : 'Add a site to your affiliates list.' ?></div>
+        <div class="panel-header-title"><?= $isEdit ? View::e($affiliate->name) : 'Add Affiliate' ?></div>
+        <div class="panel-header-sub"><?= $isEdit ? 'Editing affiliate' : 'Add a site to your affiliates list.' ?></div>
       </div>
     </div>
 
@@ -258,8 +258,10 @@ $v = static function (string $key, $model, string $prop, string $default = '') u
       <button type="submit" class="btn btn-primary"><?= $isEdit ? 'Save Changes' : 'Add Affiliate' ?></button>
       <?php if ($isEdit): ?>
         <button type="reset" class="btn btn-quaternary">Reset to Original</button>
+      <?php else: ?>
+        <button type="reset" class="btn btn-ghost">Clear</button>
       <?php endif; ?>
-      <button type="button" class="btn btn-ghost js-form-clear">Clear</button>
+      <a href="<?= $backUrl ?>" class="btn btn-ghost">Cancel</a>
       <?php if ($isEdit): ?>
         <span class="flex-fill"></span>
         <button type="submit"

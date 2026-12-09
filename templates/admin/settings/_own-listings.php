@@ -34,7 +34,13 @@ use Luster\Core\View;
                          <?= $ownOn ? 'checked' : '' ?>>
                   <span class="toggle-label">Warn me when TFL or TAFL lists one of my listings as overdue, troubled or removed.</span>
                 </label>
-                <p class="form-hint">Luster reads the networks' public update posts (on thefanlistings.org and animefanlistings.com) and looks for each listing's subject, written exactly as the network writes it, on the network that approved it. Warnings show on your Dashboard, and new ones are emailed to the listing's own Email, or your Contact Email when it has none. Switching this on doesn't email what the networks already list. No warning doesn't mean the network sees no problem: a subject spelled differently, or a post Luster couldn't read, can't warn you.</p>
+                <p class="form-hint">Luster checks public update posts from each listing's approving network.</p>
+                <ul class="form-hint">
+                  <li><strong>Dashboard:</strong> shows warnings.</li>
+                  <li><strong>Email:</strong> new warnings go to the listing's Email, or your Contact Email if it has none.</li>
+                  <li><strong>When first enabled:</strong> existing warnings aren't emailed.</li>
+                </ul>
+                <p class="form-hint"><strong>No warning doesn't guarantee everything is fine.</strong> Luster needs the network's exact subject name to find a match, and unreadable posts can mean missed warnings.</p>
                 <?php if ($ownPanel !== null && !($ownPanel['ready'] ?? false)): ?>
                   <div class="callout callout-warn mt-sm">This needs the migration step first: open <a href="<?= $b ?>/admin/settings#panel-system" class="link">System &amp; Updates</a> and run it.</div>
                 <?php endif; ?>

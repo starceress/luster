@@ -476,23 +476,6 @@ document.addEventListener('click', function (e) {
   if (btn && btn.form) btn.form.reset();
 });
 
-document.addEventListener('click', function (e) {
-  var btn = e.target.closest('.js-form-clear');
-  if (!btn || !btn.form) return;
-
-  btn.form.querySelectorAll('input, textarea, select').forEach(function (el) {
-    if (el.type === 'hidden' || el.type === 'submit' || el.type === 'button' || el.type === 'reset') return;
-
-    if (el.type === 'checkbox' || el.type === 'radio') {
-      el.checked = false;
-    } else if (el.tagName === 'SELECT') {
-      el.selectedIndex = 0;
-    } else {
-      el.value = '';
-    }
-  });
-});
-
 // ── 13. Tab switching (.tabs-btn / .sidebar-nav-item / #tab-{tabId}) ───
 //
 // Generic tab switcher used by listings/edit, settings, and anywhere else that
@@ -578,7 +561,8 @@ document.addEventListener('click', function (e) {
     // to the tab that opened, because the Link Checker section further down reads
     // ?tab= on every page and clicks that tab, and an older ?tab= would win.
     activateTab(panel.id.slice('tab-'.length), updateUrl);
-    if (panel.firstElementChild !== section) section.scrollIntoView();
+    // The first section, not the first element: the Forms tab opens with its jump bar.
+    if (panel.querySelector('[data-tab-section]') !== section) section.scrollIntoView();
     return true;
   }
 
@@ -714,16 +698,16 @@ document.addEventListener('click', function (e) {
     row.className = 'cat-row';
     row.innerHTML =
       '<div class="select-wrap" data-role="cat-network-wrap">' +
-        '<select name="cat_network[]" data-role="cat-network">' + buildNetOpts(netVal) + '</select>' +
+        '<select name="cat_network[]" data-role="cat-network" aria-label="Network">' + buildNetOpts(netVal) + '</select>' +
       '</div>' +
       '<div class="select-wrap" data-role="cat-category-wrap" style="display:none">' +
-        '<select name="cat_name[]" data-role="cat-category" disabled style="display:none"></select>' +
+        '<select name="cat_name[]" data-role="cat-category" aria-label="Category" disabled style="display:none"></select>' +
       '</div>' +
-      '<input type="text" name="cat_network_other[]" data-role="cat-network-other" value="' +
+      '<input type="text" name="cat_network_other[]" data-role="cat-network-other" aria-label="New network name" value="' +
           esc(otherNetVal) + '" placeholder="New network name" style="display:none">' +
-      '<input type="text" name="cat_name[]" data-role="cat-name-text" disabled ' +
+      '<input type="text" name="cat_name[]" data-role="cat-name-text" aria-label="Category name" disabled ' +
           'style="display:none" placeholder="Category name">' +
-      '<button type="button" class="cat-remove-btn btn btn-danger btn-sm" title="Remove">x</button>';
+      '<button type="button" class="cat-remove-btn btn btn-danger btn-sm" title="Remove" aria-label="Remove this category">x</button>';
     row.querySelector('[data-role="cat-network"]').addEventListener('change', function () {
       syncRow(row, this.value, '');
     });
@@ -734,18 +718,27 @@ document.addEventListener('click', function (e) {
     return row;
   }
 
-  existing.forEach(function (entry) {
-    rowsEl.appendChild(makeRow(entry.network || '', entry.name || '', entry.other || ''));
-  });
-  if (rowsEl.children.length === 0) rowsEl.appendChild(makeRow('', '', ''));
+  function renderRows() {
+    rowsEl.innerHTML = '';
+    existing.forEach(function (entry) {
+      rowsEl.appendChild(makeRow(entry.network || '', entry.name || '', entry.other || ''));
+    });
+    if (rowsEl.children.length === 0) rowsEl.appendChild(makeRow('', '', ''));
+  }
+
+  renderRows();
 
   addLink.addEventListener('click', function (e) {
     e.preventDefault();
     rowsEl.appendChild(makeRow('', '', ''));
   });
 
-  // Exposed so clearJoinedForm (section 15) can call it
-  window.addCatRow = function () { rowsEl.appendChild(makeRow('', '', '')); };
+  // Rows are built here, so a form reset (Clear, Reset to Original) rebuilds
+  // them from the values the page loaded with.
+  var form = widget.closest('form');
+  if (form) {
+    form.addEventListener('reset', function () { window.setTimeout(renderRows, 0); });
+  }
 }());
 
 // Wishlist add/edit: single network + category picker.
@@ -839,24 +832,6 @@ document.addEventListener('click', function (e) {
   }
 
   syncCategory();
-}());
-
-// ── 15. Clear joined/add form button (#clear-form-btn) ───────────────────────
-
-(function () {
-  var btn = document.getElementById('clear-form-btn');
-  if (!btn) return;
-  btn.addEventListener('click', function () {
-    document.querySelectorAll('.form-card input, .form-card textarea, .form-card select')
-      .forEach(function (el) {
-        if (el.type === 'checkbox' || el.type === 'radio') { el.checked = false; }
-        else { el.value = ''; }
-      });
-    var rows = document.getElementById('cat-rows');
-    if (rows && typeof addCatRow === 'function') { rows.innerHTML = ''; addCatRow(); }
-    var statusSel = document.querySelector('select[name="status"]');
-    if (statusSel) statusSel.value = 'approved';
-  });
 }());
 
 // ── 16. (embed codes panel copy -- see section 31) ────────────────────────────
@@ -1829,7 +1804,7 @@ function lstrTodayIso() {
 // ── 31. Custom templates: preview toggle + edit modal ────────────────────────
 
 (function () {
-  // ── Preview for "Add New Template" form ─────────────────────────────────────
+  // ── Preview for "Add Template" form ─────────────────────────────────────
   var previewBtn   = document.getElementById('ct-preview-btn');
   var previewPanel = document.getElementById('ct-new-preview');
   var previewSubj  = document.getElementById('ct-preview-subject');
@@ -1959,6 +1934,8 @@ function lstrTodayIso() {
       } else {
         history.replaceState(null, '', location.pathname + location.search);
       }
+    } else if (id === 'ref') {
+      refHash();
     }
   }
 
@@ -3081,17 +3058,316 @@ function lstrTodayIso() {
   }
 
 
-  // ── Template help: jump pills open + scroll to their topic ─────────────────
-  var refJumpPills = root.querySelectorAll('[data-ref-jump]');
-  refJumpPills.forEach(function (pill) {
-    pill.addEventListener('click', function (ev) {
-      ev.preventDefault();
-      var target = document.getElementById(pill.dataset.refJump);
-      if (!target) return;
-      target.open = true;
-      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  // ── Template Help: one topic at a time, search, copy ──────────────────────
+  // The side menu (a dropdown on narrow screens) shows one [data-ref-topic]
+  // section and keeps it in the address as #ref/<id>. The search box lists the
+  // table rows of every topic that hold all the words typed, grouped by where
+  // they sit. A click on a name in a table's first column copies it.
+  var refPanel      = panels.ref;
+  var refTopics     = refPanel ? Array.prototype.slice.call(refPanel.querySelectorAll('[data-ref-topic]')) : [];
+  var refNavLinks   = refPanel ? refPanel.querySelectorAll('.ref-nav [data-ref-jump]') : [];
+  var refSelect     = document.getElementById('ref-nav-select');
+  var refSearch     = document.getElementById('ref-search');
+  var refResults    = document.getElementById('ref-results');
+  var refList       = document.getElementById('ref-results-list');
+  var refCount      = document.getElementById('ref-results-count');
+  var refStatus     = document.getElementById('ref-copy-status');
+  var refActive     = refTopics.length ? refTopics[0].id : '';
+  var refRows       = [];
+  var refTopicText  = [];
+  var refLastCopied = null;
+  var refCopyTimer  = 0;
+
+  function refTitle(topic) {
+    var h = topic.querySelector('.panel-header-title');
+    return h ? h.textContent.trim() : '';
+  }
+
+  // A break chance after each underscore and ellipsis, so a long name wraps
+  // between its words instead of in the middle of one.
+  function refAddBreaks(code) {
+    var walker = document.createTreeWalker(code, NodeFilter.SHOW_TEXT);
+    var nodes  = [];
+    while (walker.nextNode()) nodes.push(walker.currentNode);
+    nodes.forEach(function (node) {
+      var text = node.nodeValue;
+      if (!/[_\u2026]/.test(text)) return;
+      var frag = document.createDocumentFragment();
+      var from = 0;
+      for (var i = 0; i < text.length; i++) {
+        var ch = text.charAt(i);
+        if (ch === '_' || ch === '\u2026') {
+          frag.appendChild(document.createTextNode(text.slice(from, i + 1)));
+          frag.appendChild(document.createElement('wbr'));
+          from = i + 1;
+        }
+      }
+      if (from < text.length) frag.appendChild(document.createTextNode(text.slice(from)));
+      node.parentNode.replaceChild(frag, node);
+    });
+  }
+
+  // Where a row sits inside its topic: the label above its table, then the
+  // toggle it's folded into, if any.
+  function refPlace(tr) {
+    var parts = [];
+    var block = tr;
+    while (block.parentElement && !block.parentElement.classList.contains('ref-topic-body')) block = block.parentElement;
+    for (var el = block.previousElementSibling; el; el = el.previousElementSibling) {
+      if (el.classList.contains('section-label')) { parts.push(el.textContent.trim()); break; }
+    }
+    var fold = tr.closest('details');
+    var foldName = fold ? fold.querySelector('summary') : null;
+    if (foldName) parts.push(foldName.textContent.trim());
+    return parts.join(' \u2192 ');
+  }
+
+  refTopics.forEach(function (topic) {
+    if (topic.classList.contains('active')) refActive = topic.id;
+    topic.querySelectorAll('td.actions-col code').forEach(function (code) {
+      var text = code.textContent.replace(/\u2026/g, '');
+      code.classList.add('ref-copy');
+      code.setAttribute('role', 'button');
+      code.setAttribute('tabindex', '0');
+      code.setAttribute('title', 'Copy');
+      code.setAttribute('aria-label', 'Copy ' + text);
+      code.dataset.copy = text;
+    });
+    topic.querySelectorAll('td code').forEach(refAddBreaks);
+    var title = refTitle(topic);
+    var head  = topic.querySelector('.panel-header');
+    refTopicText.push((head ? head.textContent : '').replace(/\s+/g, ' ').toLowerCase());
+    topic.querySelectorAll('tbody tr').forEach(function (tr) {
+      refRows.push({ topic: topic, title: title, place: refPlace(tr), row: tr,
+                     text: tr.textContent.replace(/\s+/g, ' ').toLowerCase() });
     });
   });
+
+  function refHash() {
+    if (panels.ref && panels.ref.classList.contains('active') && refActive) {
+      history.replaceState(null, '', location.pathname + location.search + '#ref/' + refActive);
+    }
+  }
+
+  function refHasAll(text, words) {
+    for (var i = 0; i < words.length; i++) {
+      if (text.indexOf(words[i]) === -1) return false;
+    }
+    return true;
+  }
+
+  function refLink(topic, label, rowIndex) {
+    var a = document.createElement('a');
+    a.href = '#ref/' + topic.id;
+    a.className = 'link';
+    a.dataset.refJump = topic.id;
+    if (rowIndex !== undefined) a.dataset.refRow = String(rowIndex);
+    a.textContent = label;
+    return a;
+  }
+
+  function refFill(query) {
+    var words = query.split(/\s+/);
+    refList.textContent = '';
+
+    var topicHits = refTopics.filter(function (t, i) { return refHasAll(refTopicText[i], words); });
+    if (topicHits.length) {
+      var hits = document.createElement('p');
+      hits.className = 'ref-topic-hits';
+      hits.appendChild(document.createTextNode(topicHits.length === 1 ? 'Topic: ' : 'Topics: '));
+      topicHits.forEach(function (t, i) {
+        if (i) hits.appendChild(document.createTextNode(', '));
+        hits.appendChild(refLink(t, refTitle(t)));
+      });
+      refList.appendChild(hits);
+    }
+
+    var groups = [];
+    var byPlace = {};
+    var topicsHit = {};
+    var total = 0;
+    refRows.forEach(function (entry, index) {
+      if (!refHasAll(entry.text, words)) return;
+      var key = entry.topic.id + '|' + entry.place;
+      if (!byPlace[key]) {
+        byPlace[key] = { entry: entry, first: index, rows: [] };
+        groups.push(byPlace[key]);
+      }
+      byPlace[key].rows.push(entry.row);
+      topicsHit[entry.topic.id] = entry.title;
+      total++;
+    });
+
+    groups.forEach(function (g) {
+      var group = document.createElement('div');
+      group.className = 'ref-result-group';
+      var head = document.createElement('h3');
+      head.className = 'ref-result-head';
+      head.appendChild(refLink(g.entry.topic, g.entry.title, g.first));
+      if (g.entry.place) {
+        var path = document.createElement('span');
+        path.className = 'ref-result-path';
+        path.textContent = g.entry.place;
+        head.appendChild(path);
+      }
+      var n = document.createElement('span');
+      n.className = 'ref-result-count';
+      n.textContent = g.rows.length === 1 ? '1 match' : g.rows.length + ' matches';
+      head.appendChild(n);
+
+      var wrap  = document.createElement('div');
+      wrap.className = 'table-wrap';
+      var table = document.createElement('table');
+      table.className = 'data-table';
+      var body  = document.createElement('tbody');
+      g.rows.forEach(function (tr) {
+        var copy = tr.cloneNode(true);
+        // A "For example" column joins the description, so every result has two.
+        while (copy.cells.length > 2) {
+          var extra = copy.cells[2];
+          var ex = document.createElement('span');
+          ex.className = 'text-dim ec-ex';
+          ex.appendChild(document.createTextNode('e.g. '));
+          var em = document.createElement('em');
+          while (extra.firstChild) em.appendChild(extra.firstChild);
+          ex.appendChild(em);
+          copy.cells[1].appendChild(document.createTextNode(' '));
+          copy.cells[1].appendChild(ex);
+          copy.removeChild(extra);
+        }
+        body.appendChild(copy);
+      });
+      table.appendChild(body);
+      wrap.appendChild(table);
+      group.appendChild(head);
+      group.appendChild(wrap);
+      refList.appendChild(group);
+    });
+
+    if (!total && !topicHits.length) {
+      var none = document.createElement('p');
+      none.className = 'ref-results-empty';
+      none.textContent = 'Try part of a name, like stat or member.';
+      refList.appendChild(none);
+    }
+
+    if (refCount) {
+      var topicNames = Object.keys(topicsHit);
+      if (!total) {
+        refCount.textContent = 'No token or setting matches "' + query + '".';
+      } else {
+        refCount.textContent = (total === 1 ? '1 match' : total + ' matches') + ' in '
+          + (topicNames.length === 1 ? topicsHit[topicNames[0]] : topicNames.length + ' topics') + '.';
+      }
+    }
+  }
+
+  // Shows the open topic, or the search results while the search box has words in it.
+  function refRender() {
+    var query     = refSearch ? refSearch.value.trim().toLowerCase() : '';
+    var searching = query !== '';
+    refTopics.forEach(function (t) { t.classList.toggle('active', !searching && t.id === refActive); });
+    refNavLinks.forEach(function (a) {
+      var on = !searching && a.dataset.refJump === refActive;
+      a.classList.toggle('active', on);
+      if (on) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current');
+    });
+    if (refSelect && refActive) refSelect.value = refActive;
+    if (refResults) refResults.classList.toggle('active', searching);
+    if (searching && refList) refFill(query);
+  }
+
+  function refShow(id) {
+    var topic = document.getElementById(id);
+    if (!topic || refTopics.indexOf(topic) === -1) return null;
+    refActive = id;
+    if (refSearch) refSearch.value = '';
+    refRender();
+    refHash();
+    return topic;
+  }
+
+  // Brings a topic's top back into view when the page was scrolled past it.
+  function refToTop(topic) {
+    var margin = parseFloat(getComputedStyle(topic).scrollMarginTop) || 0;
+    if (topic.getBoundingClientRect().top < margin) topic.scrollIntoView({ block: 'start' });
+  }
+
+  function refReveal(tr) {
+    for (var fold = tr.closest('details'); fold; fold = fold.parentElement ? fold.parentElement.closest('details') : null) {
+      fold.open = true;
+    }
+    tr.scrollIntoView({ block: 'center' });
+    tr.classList.add('ref-row-found');
+    setTimeout(function () { tr.classList.remove('ref-row-found'); }, 2400);
+  }
+
+  function refCopy(code) {
+    var text = code.dataset.copy || '';
+    function done() {
+      if (refLastCopied && refLastCopied !== code) refLastCopied.classList.remove('is-copied');
+      refLastCopied = code;
+      code.classList.add('is-copied');
+      clearTimeout(refCopyTimer);
+      refCopyTimer = setTimeout(function () { code.classList.remove('is-copied'); }, 1400);
+      if (refStatus) refStatus.textContent = 'Copied ' + text;
+    }
+    function fallback() {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.cssText = 'position:fixed;opacity:0;pointer-events:none';
+      document.body.appendChild(ta);
+      ta.select();
+      var ok = false;
+      try { ok = document.execCommand('copy'); } catch (e) {}
+      document.body.removeChild(ta);
+      code.focus();
+      if (ok) done();
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done, fallback);
+    } else {
+      fallback();
+    }
+  }
+
+  if (refPanel) {
+    refPanel.addEventListener('click', function (ev) {
+      var code = ev.target.closest('.ref-copy');
+      if (code) { refCopy(code); return; }
+      var link = ev.target.closest('[data-ref-jump]');
+      if (!link) return;
+      ev.preventDefault();
+      var topic = refShow(link.dataset.refJump);
+      if (!topic) return;
+      var found = link.dataset.refRow !== undefined ? refRows[Number(link.dataset.refRow)] : null;
+      if (found) refReveal(found.row); else refToTop(topic);
+    });
+    refPanel.addEventListener('keydown', function (ev) {
+      if (ev.key !== 'Enter' && ev.key !== ' ') return;
+      var code = ev.target.closest ? ev.target.closest('.ref-copy') : null;
+      if (!code) return;
+      ev.preventDefault();
+      refCopy(code);
+    });
+  }
+  if (refSelect) {
+    refSelect.addEventListener('change', function () {
+      var topic = refShow(refSelect.value);
+      if (topic) refToTop(topic);
+    });
+  }
+  if (refSearch) {
+    refSearch.addEventListener('input', refRender);
+    refSearch.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Escape' && refSearch.value !== '') {
+        ev.preventDefault();
+        refSearch.value = '';
+        refRender();
+      }
+    });
+    if (refSearch.value.trim() !== '') refRender();
+  }
 
   // ── Initialise ─────────────────────────────────────────────────────────────
   if (pickItems.length) selectItem(pickItems[0].dataset.ecItem);
@@ -3102,11 +3378,9 @@ function lstrTodayIso() {
     var _parts = _hash.split('/');
     var _sec   = _parts[0];
     var _key   = _parts[1];
-    if (_sec === 'ref' && _key && document.getElementById(_key)) {
+    if (_sec === 'ref') {
       switchTab('ref');
-      var _refTarget = document.getElementById(_key);
-      _refTarget.open = true;
-      _refTarget.scrollIntoView({ block: 'start' });
+      if (_key) refShow(_key);
     } else if (_sec && _key && secSel && embSel && sectionForKey(_key) === _sec) {
       secSel.value = _sec;
       populateEmbSel(_sec);
@@ -3481,6 +3755,7 @@ function lstrTodayIso() {
   var pendingAction = scope.querySelector('[data-codes-pending-action]');
   var filterLinks   = Array.from(scope.querySelectorAll('[data-code-filter]'));
   var groups        = Array.from(scope.querySelectorAll('[data-code-group]'));
+  var sizeJump      = scope.querySelector('[data-code-size-jump]');
   var _initFilter   = root ? (root.getAttribute('data-initial-code-filter') || '').trim() : '';
   var _knownFilters = ['pending', 'approved', 'rejected'];
   var activeFilter  = _knownFilters.indexOf(_initFilter) >= 0 ? _initFilter : '';
@@ -3573,6 +3848,17 @@ function lstrTodayIso() {
     if (filterEmpty) {
       filterEmpty.classList.toggle('is-hidden', totalVisible > 0);
     }
+    // The size bar lists only the sizes this tab shows, and hides itself when there's one size or none.
+    if (sizeJump) {
+      var shownSizes = 0;
+      sizeJump.querySelectorAll('[data-code-size-pill]').forEach(function (pill) {
+        var target = document.getElementById('codes-size-' + pill.getAttribute('data-code-size-pill'));
+        var show = !!target && !target.classList.contains('is-hidden');
+        pill.classList.toggle('is-hidden', !show);
+        if (show) shownSizes += 1;
+      });
+      sizeJump.classList.toggle('is-hidden', shownSizes < 2);
+    }
     if (pendingBanner && pendingAction) {
       if (codesBaseUrl !== null) {
         // Standalone codes page: use the listing-scoped base URL
@@ -3646,6 +3932,46 @@ function lstrTodayIso() {
     link.addEventListener('click', function (e) {
       if (link.tagName === 'A') e.preventDefault();
       applyCodeFilter(link.getAttribute('data-code-filter') || 'approved', true);
+    });
+  });
+
+  // A size pill scrolls its group to just under the topbar and the sticky size bar (the bar's height
+  // changes when its pills wrap, so a fixed scroll-margin can't do it), without touching the address:
+  // Edit Listing reads its hash to pick a tab.
+  if (sizeJump) {
+    sizeJump.addEventListener('click', function (e) {
+      var pill = e.target.closest('[data-code-size-pill]');
+      if (!pill) return;
+      var target = document.getElementById('codes-size-' + pill.getAttribute('data-code-size-pill'));
+      if (!target) return;
+      e.preventDefault();
+      var topbar = document.querySelector('.topbar');
+      var offset = topbar && /sticky|fixed/.test(getComputedStyle(topbar).position) ? topbar.offsetHeight : 0;
+      if (getComputedStyle(sizeJump).position === 'sticky') offset += sizeJump.offsetHeight;
+      var still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      window.scrollTo({ top: target.getBoundingClientRect().top + window.pageYOffset - offset - 8, behavior: still ? 'auto' : 'smooth' });
+      target.focus({ preventScroll: true });
+    });
+  }
+
+  // Tiles / Table switch: the choice goes in a cookie, so the server draws that view on every
+  // codes page from then on (no flash of the other one). The reload keeps the status tab you're on.
+  scope.querySelectorAll('[data-codes-view]').forEach(function (link) {
+    link.addEventListener('click', function (e) {
+      var view = link.getAttribute('data-codes-view');
+      if (view !== 'tiles' && view !== 'table') return;
+      e.preventDefault();
+      document.cookie = 'lstr_codes_view=' + view + '; path=/; max-age=31536000; SameSite=Lax';
+      var next = new URL(window.location.href);
+      if (codesBaseUrl !== null) {
+        next.searchParams.set('tab', activeFilter || 'approved');
+      } else {
+        next.searchParams.set('tab', 'codes');
+        next.searchParams.set('status_filter', activeFilter || 'approved');
+      }
+      next.searchParams.set('codes_view', view);
+      next.hash = '';
+      window.location.href = next.toString();
     });
   });
 
@@ -3795,13 +4121,14 @@ function lstrTodayIso() {
   // ── Upload panel: inline "Add new donor" toggle ─────────────────────────
   var addDonorToggle  = document.getElementById('upload-add-donor-toggle');
   var newDonorWrap    = document.getElementById('upload-new-donor-wrap');
-  var uploadDonorSel  = document.getElementById('upload-donor');
+  var uploadDonorSel  = document.getElementById('upload-donor') || document.getElementById('cc-donor');
 
   if (addDonorToggle && newDonorWrap) {
     addDonorToggle.addEventListener('click', function (e) {
       e.preventDefault();
       var isHidden = newDonorWrap.classList.contains('is-hidden');
       newDonorWrap.classList.toggle('is-hidden', !isHidden);
+      addDonorToggle.setAttribute('aria-expanded', isHidden ? 'true' : 'false');
       if (isHidden) {
         if (uploadDonorSel) uploadDonorSel.value = '';
         var firstField = newDonorWrap.querySelector('input[type="text"]');
@@ -3815,6 +4142,7 @@ function lstrTodayIso() {
       uploadDonorSel.addEventListener('change', function () {
         if (uploadDonorSel.value !== '') {
           newDonorWrap.classList.add('is-hidden');
+          addDonorToggle.setAttribute('aria-expanded', 'false');
           newDonorWrap.querySelectorAll('input').forEach(function (inp) { inp.value = ''; });
         }
       });
@@ -3825,6 +4153,7 @@ function lstrTodayIso() {
     if (uploadForm) {
       uploadForm.addEventListener('reset', function () {
         newDonorWrap.classList.add('is-hidden');
+        addDonorToggle.setAttribute('aria-expanded', 'false');
       });
     }
   }
@@ -5015,6 +5344,7 @@ function adminWireFilterPanel(btnId, panelId, htmlClass) {
       chip.dataset.value  = value;
       chip.innerHTML      = '<span>' + value.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;') + '</span>'
                           + '<button type="button" class="tag-chip-remove" aria-label="Remove">&times;</button>';
+      chip.querySelector('.tag-chip-remove').setAttribute('aria-label', 'Remove ' + value);
       chip.querySelector('.tag-chip-remove').addEventListener('click', function () {
         chip.remove();
         syncHidden();
@@ -5023,9 +5353,13 @@ function adminWireFilterPanel(btnId, panelId, htmlClass) {
     }
 
     // Initialise from existing hidden value
-    var existing = hidden.value.split(',').map(function (s) { return s.trim(); }).filter(Boolean);
-    existing.forEach(addChip);
-    syncHidden();
+    var initialValue = hidden.value;
+    function renderChips(value) {
+      chipsContainer.querySelectorAll('[data-value]').forEach(function (c) { c.remove(); });
+      value.split(',').map(function (s) { return s.trim(); }).filter(Boolean).forEach(addChip);
+      syncHidden();
+    }
+    renderChips(initialValue);
 
     textInput.addEventListener('keydown', function (e) {
       if (e.key === 'Enter' || e.key === ',') {
@@ -5048,7 +5382,14 @@ function adminWireFilterPanel(btnId, panelId, htmlClass) {
     }
     textInput.addEventListener('blur', flushPending);
     var ownerForm = wrap.closest('form');
-    if (ownerForm) ownerForm.addEventListener('submit', flushPending);
+    if (ownerForm) {
+      ownerForm.addEventListener('submit', flushPending);
+      // A hidden input keeps its value through a form reset, so Clear and
+      // Reset to Original put the chips back to what the page loaded with.
+      ownerForm.addEventListener('reset', function () {
+        window.setTimeout(function () { textInput.value = ''; renderChips(initialValue); }, 0);
+      });
+    }
 
     wrap.addEventListener('click', function () { textInput.focus(); });
   });
@@ -5451,29 +5792,6 @@ document.addEventListener('click', function (e) {
   if (!row) return;
   var opening = row.classList.toggle('is-hidden');
   btn.classList.toggle('is-open', !opening);
-});
-
-// ── 43. Scoped "Clear" buttons ([data-clear-target="containerId"]) ─────────────
-//
-// Blanks text-like inputs and textareas, unchecks checkboxes, and resets
-// selects to their first option, scoped to the container the button names.
-// Used by the Settings panels (General/SMTP/Notifications) and the Adoption
-// edit form's Clear button.
-
-document.querySelectorAll('[data-clear-target]').forEach(function (btn) {
-  var target = document.getElementById(btn.dataset.clearTarget);
-  if (!target) return;
-  btn.addEventListener('click', function () {
-    target.querySelectorAll('input[type="text"], input[type="email"], input[type="url"], input[type="password"], input[type="number"], textarea').forEach(function (el) {
-      el.value = '';
-    });
-    target.querySelectorAll('input[type="checkbox"]').forEach(function (el) {
-      el.checked = false;
-    });
-    target.querySelectorAll('select').forEach(function (el) {
-      el.selectedIndex = 0;
-    });
-  });
 });
 
 // ── 41. Dashboard: To Do List collapse + per-row Mark Updated ─────────────────
@@ -8358,13 +8676,13 @@ document.addEventListener('click', function (e) {
     if (navigator.clipboard) {
       navigator.clipboard.writeText(ta.value).then(function () {
         btn.textContent = 'Copied!';
-        setTimeout(function () { btn.textContent = 'Copy to clipboard'; }, 2500);
+        setTimeout(function () { btn.textContent = 'Copy to Clipboard'; }, 2500);
       });
     } else {
       ta.select();
       document.execCommand('copy');
       btn.textContent = 'Copied!';
-      setTimeout(function () { btn.textContent = 'Copy to clipboard'; }, 2500);
+      setTimeout(function () { btn.textContent = 'Copy to Clipboard'; }, 2500);
     }
   });
 }());

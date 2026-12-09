@@ -42,17 +42,17 @@ $_urlFields   = [
     <div class="panel-header">
       <div class="panel-header-icon"><?= View::icon('gear') ?></div>
       <div class="panel-header-meta">
-        <div class="panel-header-title">Owned Listing Settings</div>
+        <div class="panel-header-title">Display Settings</div>
         <div class="panel-header-sub">Display preferences and default form page URLs for your listings.</div>
       </div>
     </div>
 
     <div class="card-body">
       <div class="field-row">
-        <label class="field-label" for="fl-per-page">Listings per page</label>
+        <label class="field-label" for="fl-per-page">Listings Per Page</label>
         <div>
           <input type="number" id="fl-per-page" name="owned_per_page" class="form form--compact" min="5" max="50" value="<?= (int) ($cfg['owned_per_page'] ?? 10) ?>">
-          <p class="form-hint">How many listings to show on each admin page. Choose 5&ndash;50.</p>
+          <p class="form-hint">How many listings to show on each admin page. Min 5, max 50. Default 10.</p>
         </div>
       </div>
       <?php $_previewSize = (string) ($cfg['image_preview_size'] ?? 'small'); ?>
@@ -99,6 +99,7 @@ $_urlFields   = [
 
     <div class="composer-footer">
       <button type="submit" class="btn btn-primary">Save Settings</button>
+      <button type="reset" class="btn btn-ghost">Clear</button>
       <a href="<?= $b ?>/admin/listings" class="btn btn-ghost">Cancel</a>
     </div>
   </div>

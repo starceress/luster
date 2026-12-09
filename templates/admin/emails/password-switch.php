@@ -65,9 +65,9 @@ $b = rtrim(View::e($base_url ?? ''), '/');
       <input type="hidden" name="listing_id"  value="<?= (int) $listing_id ?>">
       <input type="hidden" name="type"        value="<?= View::e($type) ?>">
       <input type="hidden" name="fingerprint" value="<?= View::e($fingerprint) ?>">
-      <button type="submit" class="btn btn-primary" data-once-submit="Saving...">Use Luster's suggestion</button>
+      <button type="submit" class="btn btn-primary" data-once-submit="Saving...">Use Luster's Suggestion</button>
     </form>
     <a href="<?= View::e($edit_url) ?>" class="btn btn-tertiary">Edit it myself instead</a>
-    <a href="<?= $b ?>/admin/emails?tab=templates#password-emails" class="btn btn-quaternary">&larr; Back</a>
+    <a href="<?= $b ?>/admin/emails?tab=templates#password-emails" class="btn btn-quaternary">&larr; Back to Email Templates</a>
   </div>
 </div>

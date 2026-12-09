@@ -26,7 +26,7 @@ $b = rtrim(View::e($base_url), '/');
 ?>
 
 <div class="toolbar">
-  <a href="<?= $b ?>/admin/kim?listing_id=<?= (int) $member->fanlistingId ?>" class="link">&larr; Back to KIM: <?= View::e($fanlisting_name) ?></a>
+  <a href="<?= $b ?>/admin/kim?listing_id=<?= (int) $member->fanlistingId ?>" class="link">&larr; Back to Keep In Mind: <?= View::e($fanlisting_name) ?></a>
 </div>
 
 <?php if ($error !== ''): ?>
@@ -129,7 +129,8 @@ $b = rtrim(View::e($base_url), '/');
 
     <div class="composer-footer">
       <button type="submit" class="btn btn-primary">Save Changes</button>
-      <button type="reset" class="btn btn-quaternary js-form-reset">Reset to Original</button>
+      <button type="reset" class="btn btn-quaternary">Reset to Original</button>
+      <a href="<?= $b ?>/admin/kim?listing_id=<?= (int) $member->fanlistingId ?>" class="btn btn-ghost">Cancel</a>
     </div>
   </div>
 </form>

@@ -69,7 +69,7 @@ $catSortUrl = static function (string $col) use ($b, $sort, $dir, $source, $sear
     </button>
   </div>
   <div class="actions-row">
-    <a href="<?= $b ?>/admin/categories/add" class="btn btn-primary btn-sm"><?= View::icon('add') ?> Add New Category</a>
+    <a href="<?= $b ?>/admin/categories/add" class="btn btn-primary btn-sm"><?= View::icon('add') ?> Add Category</a>
     <form method="POST" action="<?= $b ?>/admin/categories/seed" class="action-form-inline">
       <input type="hidden" name="_csrf" value="<?= View::e($csrf_token ?? '') ?>">
       <button type="submit" name="include_tafl" value="0" class="btn btn-secondary btn-sm">Seed TFL</button>
@@ -85,7 +85,7 @@ $catSortUrl = static function (string $col) use ($b, $sort, $dir, $source, $sear
     <?php if ($dir !== 'asc'):    ?><input type="hidden" name="dir"  value="<?= View::e($dir) ?>"><?php endif; ?>
 
     <div class="select-wrap">
-    <select id="cat-net-sel" name="source">
+    <select aria-label="Filter by network" id="cat-net-sel" name="source">
       <?php $_srcCounts = $source_counts ?? []; $_srcTotal = array_sum($_srcCounts); ?>
       <option value="">All Networks</option>
       <?php $_tflSrc = (int) ($_srcCounts['tfl'] ?? 0); ?>
@@ -103,7 +103,7 @@ $catSortUrl = static function (string $col) use ($b, $sort, $dir, $source, $sear
     </div>
 
     <div class="select-wrap">
-    <select id="cat-cat-sel" name="cat_name"
+    <select aria-label="Filter by category" id="cat-cat-sel" name="cat_name"
             data-tfl='<?= $tfl_json ?? '[]' ?>'
             data-tafl='<?= $tafl_json ?? '[]' ?>'
             data-custom='<?= $custom_json ?? '{}' ?>'>
@@ -124,7 +124,7 @@ $catSortUrl = static function (string $col) use ($b, $sort, $dir, $source, $sear
 
     <div class="search-field-wrap">
       <?= View::icon('search', ['class' => 'search-field-icon', 'aria-hidden' => 'true']) ?>
-      <input type="text" name="search" class="form" placeholder="Search by name&hellip;"
+      <input type="text" name="search" class="form" aria-label="Search categories by name" placeholder="Search by name&hellip;"
              value="<?= View::e($search ?? '') ?>">
     </div>
     <button type="submit" class="btn btn-secondary btn-sm">Search</button>
@@ -175,7 +175,7 @@ $catSortUrl = static function (string $col) use ($b, $sort, $dir, $source, $sear
     <div class="bulk">
       Bulk Actions:
       <div class="select-wrap">
-        <select id="bulk-action-sel" name="bulk_action">
+        <select aria-label="Bulk action" id="bulk-action-sel" name="bulk_action">
           <option value="" disabled selected>&mdash; Select &mdash;</option>
           <option value="delete">Delete</option>
         </select>

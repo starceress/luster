@@ -26,7 +26,7 @@ final class OwnListingsScreensTest extends TestCase
 
         self::assertStringContainsString('id="own-listings"', $html);
         self::assertMatchesRegularExpression('#TFL lists <a href="/luster/admin/listings/4/edit" class="link">Moon FL</a>\s+under &ldquo;Troubles: Dead link&rdquo;#', $html);
-        self::assertStringContainsString('Date given: Dec 12.', $html);
+        self::assertStringContainsString('Date given: Dec 12, ' . date('Y') . '.', $html);
         self::assertStringContainsString('<a href="https://thefanlistings.org/updates/?p=5" class="link" target="_blank" rel="noopener noreferrer">See the post</a>', $html);
         self::assertStringContainsString('action="/luster/admin/own-listings/dealt-with"', $html);
         self::assertStringContainsString('name="_csrf" value="tok&amp;en"', $html);
@@ -38,11 +38,13 @@ final class OwnListingsScreensTest extends TestCase
         self::assertStringContainsString("no warning doesn't mean the network sees no problem", $html);
     }
 
-    public function testAnotherYearsDateSaysTheYear(): void
+    /** Dates follow Settings > Date Format, like the rest of the admin (frontend audit FC-07). */
+    public function testTheDateFollowsTheAdminDateFormat(): void
     {
         $year = (int) date('Y') + 1;
 
-        self::assertStringContainsString("Date given: Jan 3, {$year}.", $this->dashboard([$this->warning(deadline: $year . '-01-03')]));
+        self::assertStringContainsString("Date given: 03-01-{$year}.", $this->dashboard([$this->warning(deadline: $year . '-01-03')], dateFormat: 'd-m-Y'));
+        self::assertStringContainsString("Date given: 3 Jan {$year}.", $this->dashboard([$this->warning(deadline: $year . '-01-03')], dateFormat: null), 'the built-in format when none is shared');
         self::assertStringNotContainsString('Date given', $this->dashboard([$this->warning(deadline: null)]));
     }
 
@@ -155,13 +157,13 @@ final class OwnListingsScreensTest extends TestCase
     // -----------------------------------------------------------------------
 
     /** @param list<OwnWarning> $warnings */
-    private function dashboard(array $warnings, bool $note = false): string
+    private function dashboard(array $warnings, bool $note = false, ?string $dateFormat = 'M j, Y'): string
     {
         return (new View(dirname(__DIR__, 2) . '/templates'))->render('admin/_own-listings-dashboard.php', [
             'b'            => '/luster',
             'csrf_token'   => 'tok&en',
             'own_listings' => ['warnings' => $warnings, 'note' => $note],
-        ]);
+        ] + ($dateFormat !== null ? ['admin_date_format' => $dateFormat] : []));
     }
 
     /** @param array<string, mixed>|null $panel */

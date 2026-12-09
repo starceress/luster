@@ -197,7 +197,9 @@ $_affiliateOn = ($site_settings['collective_affiliate_apply_enabled'] ?? '1') ==
     <div class="composer-footer">
       <button type="submit" class="btn btn-primary">Save Settings</button>
       <button type="submit" name="reset_defaults" value="1" class="btn btn-quaternary" formnovalidate
-              data-confirm-submit="Restore every setting on this page to its default? The page addresses and contact recipient are cleared.">Restore to Defaults</button>
+              data-confirm-submit="Restore every setting on this page to its default? The page addresses and contact recipient are cleared.">Reset to Default</button>
+      <button type="reset" class="btn btn-ghost">Clear</button>
+      <a href="<?= $b ?>/admin/collective" class="btn btn-ghost">Cancel</a>
     </div>
   </div>
 </form>

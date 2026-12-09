@@ -84,7 +84,7 @@ final class RateLimitsController
             $request->ip(),
         );
 
-        $session->set('lstr_flash_success', 'Rate limit block cleared.');
+        $session->set('lstr_flash_success', 'Block lifted.');
         return Response::redirect($baseUrl . self::RATE_LIMITS_TAB);
     }
 
@@ -113,7 +113,7 @@ final class RateLimitsController
             $ip,
         );
 
-        $session->set('lstr_flash_success', 'Rate limits cleared for your IP address.');
+        $session->set('lstr_flash_success', 'Every block on your IP address is lifted.');
         return Response::redirect($baseUrl . self::RATE_LIMITS_TAB);
     }
 }

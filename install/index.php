@@ -1561,7 +1561,7 @@ function renderAlreadyInstalled(): void
     <div class="alert alert-warning" style="margin-bottom: 2rem;">Luster is already installed on this server. The admin panel is available <a href="<?= e($_adminUrl) ?>" class="link">here</a>.</div>
 
     <div class="section-label">Updating to a new version?</div>
-    <p class="onboard-callout-body">Use the <a href="<?= e($_migrateUrl) ?>" class="link">migration wizard</a> to apply missing database changes. It only runs migrations that have not been applied yet and does not affect your existing data.</p>
+    <p class="onboard-callout-body">Use the <a href="<?= e($_migrateUrl) ?>" class="link">Migration Runner</a> to apply missing database changes. It only runs migrations that have not been applied yet and does not affect your existing data.</p>
 
     <div class="section-label">Reinstalling from scratch?</div>
     <p class="onboard-callout-body">A full reinstall requires all three of the following steps. <strong>Back up your data first!</strong> After completing all three steps, reload this page to start the installer again.</p>
@@ -1573,7 +1573,7 @@ function renderAlreadyInstalled(): void
 
     <div class="overview-section-divider"></div>
     <div style="display: flex; align-items: center; gap: 1rem;">
-      <a href="<?= e($_migrateUrl) ?>" class="btn btn-secondary">Migrations &rarr;</a>
+      <a href="<?= e($_migrateUrl) ?>" class="btn btn-secondary">Migration Runner &rarr;</a>
       <span style="flex: 1; text-align: center; color: var(--text-dim); font-size: var(--fs-sm);">or</span>
       <a href="<?= e($_adminUrl) ?>" class="btn btn-primary">Admin Panel &rarr;</a>
     </div>
@@ -1589,11 +1589,11 @@ function renderPage(string $view, array $errors, string $csrf, int $step, array 
         'req'  => 'Step 1: Requirements',
         '2'    => 'Step 2: Database',
         'db-check' => 'Database Check',
-        '3'    => 'Step 3: Site &amp; Admin',
-        '4'    => 'Step 4: Review &amp; Install',
+        '3'    => 'Step 3: Site & Admin',
+        '4'    => 'Step 4: Review & Install',
         'done' => 'Installation Complete',
     ];
-    $title = $titles[$view] ?? '&#10022; Luster Installation Wizard';
+    $title = $titles[$view] ?? 'Welcome';
 
     renderHeader($title, $step);
 
@@ -1656,8 +1656,12 @@ function renderHeader(string $title, int $step): void
       <source media="(max-width: 640px)" srcset="../public/assets/images/logo50.svg">
       <img src="../public/assets/images/logo.svg" alt="" class="install-logo">
     </picture>
+<?php if ($step >= 1 && $step <= 4): ?>
     <h1 class="install-wordmark"><span class="install-brand-plain">Welcome to </span><span class="install-brand-gradient">Luster</span></h1>
     <p class="install-luster-sub">A few questions and we'll have your collective up and running! This should take a few minutes.</p>
+<?php else: ?>
+    <h1 class="install-wordmark"><span class="install-brand-gradient">Luster</span></h1>
+<?php endif; ?>
   </div>
 
 <?php if ($step >= 1 && $step <= 5):

@@ -109,8 +109,8 @@ $dateFmt    = $admin_date_format ?? 'm-d-Y';
     </button>
   </div>
   <div class="actions-row actions-row--right">
-    <a href="<?= $b ?>/admin/kim/listings" class="btn btn-primary btn-sm">Listing View</a>
-    <a href="<?= $b ?>/admin/kim/add" class="btn btn-secondary btn-sm"><?= View::icon('add') ?> Add KIM Entry</a>
+    <a href="<?= $b ?>/admin/kim/add" class="btn btn-primary btn-sm"><?= View::icon('add') ?> Add KIM Entry</a>
+    <a href="<?= $b ?>/admin/kim/listings" class="btn btn-quaternary btn-sm">Listing View</a>
     <a href="<?= $b ?>/admin/kim/settings" class="btn btn-quaternary btn-sm"><?= View::icon('gear') ?>KIM Settings</a>
   </div>
 </div>
@@ -124,7 +124,7 @@ $dateFmt    = $admin_date_format ?? 'm-d-Y';
 
     <?php if (!empty($fanlistings)): ?>
     <div class="select-wrap">
-      <select name="listing_id" id="kim-listing-sel">
+      <select aria-label="Filter by listing" name="listing_id" id="kim-listing-sel">
         <?php $_kimCounts = $kim_listing_counts ?? []; $_kimTotal = array_sum($_kimCounts); ?>
         <option value="0"><?= $_kimTotal > 0 ? 'All Listings (' . $_kimTotal . ')' : 'All Listings' ?></option>
         <?php foreach ($fanlistings as $fl): ?>
@@ -140,7 +140,7 @@ $dateFmt    = $admin_date_format ?? 'm-d-Y';
 
     <div class="search-field-wrap">
       <?= View::icon('search', ['class' => 'search-field-icon', 'aria-hidden' => 'true']) ?>
-      <input type="text" name="search" class="form" placeholder="Search by name or email&hellip;"
+      <input type="text" name="search" class="form" aria-label="Search Keep In Mind members by name or email" placeholder="Search by name or email&hellip;"
              value="<?= View::e($search) ?>">
     </div>
     <button type="submit" class="btn btn-secondary btn-sm">Search</button>
@@ -162,9 +162,9 @@ $dateFmt    = $admin_date_format ?? 'm-d-Y';
     <?php endforeach; ?>
   </div>
   <div class="tabs-select-wrap">
-    <span class="overview-section-title">Status</span>
+    <span class="overview-section-title" id="status-nav-label">Status</span>
     <div class="select-wrap flex-fill">
-      <select class="js-nav-select">
+      <select class="js-nav-select" aria-labelledby="status-nav-label">
         <?php foreach ($statusTabs as $key => $tabData): ?>
           <option value="<?= View::e($tabUrl($key)) ?>"
                   <?= $tab === $key ? 'selected' : '' ?>>
@@ -219,7 +219,7 @@ $dateFmt    = $admin_date_format ?? 'm-d-Y';
   <div class="bulk">
     Bulk Actions:
     <div class="select-wrap">
-      <select name="bulk_action" class="select-xs" id="kim-bulk-action">
+      <select aria-label="Bulk action" name="bulk_action" class="select-xs" id="kim-bulk-action">
         <option value="" disabled selected>&mdash; Select &mdash;</option>
         <?php if ($hasBulkApprove): ?>
           <option value="approve">Approve</option>

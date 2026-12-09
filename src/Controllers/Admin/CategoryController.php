@@ -391,7 +391,7 @@ final class CategoryController extends AdminController
             'error'    => $error,
         ], '', [
             $this->crumb('Categories', $this->adminUrl('/admin/categories')),
-            $this->crumb('Display Settings'),
+            $this->crumb('Settings'),
         ]);
     }
 

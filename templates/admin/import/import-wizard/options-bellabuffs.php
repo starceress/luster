@@ -184,7 +184,7 @@ function bbScopeChecked(array $old, string $key, bool $default = true): string {
     <?php endif; ?>
 
     <div class="composer-footer">
-      <a href="<?= $b ?>/admin/import/bellabuffs/connect" class="btn btn-quaternary">&#8592; Back</a>
+      <a href="<?= $b ?>/admin/import/bellabuffs/connect" class="btn btn-quaternary">&larr; Back</a>
       <button type="submit" class="btn btn-primary">Preview Import &#8594;</button>
     </div>
   </div>

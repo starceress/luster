@@ -13,6 +13,7 @@ use Luster\Core\SkinCatalog;
 use Luster\Core\UpdateStatus;
 use Luster\Core\Version;
 use Luster\Core\View;
+use Luster\Support\FormQuestions;
 use Luster\Support\FormTextRules;
 
 $b  = rtrim(View::e($base_url), '/');
@@ -45,7 +46,7 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
       <a href="#panel-blacklist" class="mini-nav-item"><?= View::icon('spam') ?> Spam Filtering</a>
       <a href="#panel-system" class="mini-nav-item"><?= View::icon('wrench') ?> System & Updates</a>
       <div class="select-wrap mini-nav-select-wrap">
-        <select id="settings-nav-select">
+        <select aria-label="Settings section" id="settings-nav-select">
           <option value="panel-general">General</option>
           <option value="panel-appearance">Appearance</option>
           <option value="panel-admin">Account Details</option>
@@ -287,7 +288,7 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
         </div>
 
         <div class="composer-footer">
-          <a href="<?= $b ?>/admin/admin-users/add" class="btn btn-primary"><?= View::icon('add') ?> Add Account</a>
+          <a href="<?= $b ?>/admin/admin-users/add" class="btn btn-primary"><?= View::icon('add') ?> Add Admin Account</a>
         </div>
       </div>
     </div>
@@ -589,7 +590,7 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
 
           <div class="composer-footer">
             <button type="submit" class="btn btn-primary">Save Settings</button>
-            <button type="button" class="btn btn-ghost" data-clear-target="panel-general">Clear</button>
+            <button type="reset" class="btn btn-ghost">Clear</button>
           </div>
         </div>
       </div>
@@ -699,7 +700,7 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
 
           <div class="composer-footer">
             <button type="submit" class="btn btn-primary">Save Settings</button>
-            <button type="button" class="btn btn-ghost" data-clear-target="panel-smtp">Clear</button>
+            <button type="reset" class="btn btn-ghost">Clear</button>
           </div>
         </div>
       </div>
@@ -875,7 +876,7 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
 
           <div class="composer-footer">
             <button type="submit" class="btn btn-primary">Save Notification Settings</button>
-            <button type="button" class="btn btn-ghost" data-clear-target="panel-notifications">Clear</button>
+            <button type="reset" class="btn btn-ghost">Clear</button>
           </div>
         </form>
 
@@ -936,7 +937,7 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
           </div>
           <div class="panel-header-meta">
             <div class="panel-header-title">Spam Questions</div>
-            <div class="panel-header-sub">Every public form asks one of these at random. People answer it easily; spam bots usually can't.</div>
+            <div class="panel-header-sub">Ask visitors a random question to help reduce spam.</div>
           </div>
         </div>
 
@@ -948,31 +949,38 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
             </div>
           </div>
         <?php else: ?>
-          <?php if ($fq['saved'] > 0): ?>
-            <form method="POST" action="<?= $b ?>/admin/blacklist/questions/reset" class="card-body"
-                  data-confirm="Go back to the built-in questions? Your own questions will be deleted.">
-              <input type="hidden" name="_csrf" value="<?= View::e($csrf_token ?? '') ?>">
-              <p class="form-hint">Your forms ask your own <?= (int) $fq['saved'] ?> question<?= $fq['saved'] === 1 ? '' : 's' ?>.</p>
-              <button type="submit" class="btn btn-quaternary btn-sm">Go Back to the Built-In Questions</button>
-            </form>
-          <?php endif; ?>
+          <div class="card-body q-status">
+            <?php if ($fq['saved'] > 0): ?>
+              <p class="q-status-text">Your forms use <strong>your own <?= (int) $fq['saved'] ?> question<?= $fq['saved'] === 1 ? '' : 's' ?></strong>.</p>
+              <form method="POST" action="<?= $b ?>/admin/blacklist/questions/reset" class="q-status-action"
+                    data-confirm="Go back to the built-in questions? Your own questions will be deleted.">
+                <input type="hidden" name="_csrf" value="<?= View::e($csrf_token ?? '') ?>">
+                <button type="submit" class="btn btn-quaternary btn-sm">Go Back to the Built-In Questions</button>
+              </form>
+            <?php else: ?>
+              <p class="q-status-text">Your forms use the <strong><?= count(FormQuestions::BUILT_IN) ?> built-in questions</strong>. Change them below and save to make them your own.</p>
+            <?php endif; ?>
+          </div>
 
           <form method="POST" action="<?= $b ?>/admin/blacklist/questions" class="js-warn-unsaved">
             <input type="hidden" name="_csrf" value="<?= View::e($csrf_token ?? '') ?>">
 
-            <div class="card-body">
-              <?php if ($fq['saved'] === 0): ?>
-                <p>Your forms ask these 10 built-in questions to prevent spam submissions. You can customize them to your needs.</p>
-                <p>A listing can ask its own specific questions as well; turn them on under Edit Listing &rarr; Forms tab &rarr; Security Questions.</p>
-              <?php endif; ?>
-              <?php if ($fq['error'] !== null): ?><p class="field-error"><?= View::e($fq['error']) ?></p><?php endif; ?>
+            <div class="card-body q-editor-body">
+              <?php if ($fq['error'] !== null): ?><p class="field-error mb-lg"><?= View::e($fq['error']) ?></p><?php endif; ?>
 
               <?php
                 $qRows = $fq['rows'];
                 require LUSTER_BASE . '/templates/admin/_form-question-rows.php';
               ?>
 
-              <p class="form-hint">Separate answers with commas. Capitals, quote marks around the answer, a <code>.</code> <code>!</code> or <code>?</code> at the end, and a starting "a", "an" or "the" are ignored, so "A cow." matches <code>cow</code>. Numbers must match as typed: list <code>4, four</code> to accept both.</p>
+              <details class="form-details mt-xl">
+                <summary>How answers are matched</summary>
+                <div class="form-details-body">
+                  <p class="form-hint">Capitals, quote marks around the answer, a <code>.</code> <code>!</code> or <code>?</code> at the end, and a starting "a", "an" or "the" are ignored, so "A cow." matches <code>cow</code>.</p>
+                  <p class="form-hint">Numbers must match as typed: list <code>4, four</code> to accept both.</p>
+                </div>
+              </details>
+              <p class="form-hint">To give one listing its own questions, go to <strong>Edit Listing &rarr; Forms</strong>.</p>
             </div>
 
             <div class="composer-footer">
@@ -994,8 +1002,8 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
             <?= View::icon('blacklist') ?>
           </div>
           <div class="panel-header-meta">
-            <div class="panel-header-title">Blocked Words and Links</div>
-            <div class="panel-header-sub">Turn away public forms that use a word you list, or put too many links in a message.</div>
+            <div class="panel-header-title">Blocked Words & Links</div>
+            <div class="panel-header-sub">Turn away public form submissions that use a forbidden word from this list or put too many links in a message.</div>
           </div>
         </div>
 
@@ -1010,8 +1018,7 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
               <div>
                 <textarea id="spam-blocked-words" name="spam_blocked_words" class="form" rows="6"
                           placeholder="One per line, like: seo services"><?= View::e($sr['words']) ?></textarea>
-                <p class="form-hint">One word, phrase or web address per line, like <code>linktr.ee</code>. Capitals don't matter. Each one only blocks itself as a whole word, so <code>seo</code> doesn't block "Seoul", and <code>vpn</code> doesn't catch "AuroraVpn": add <code>auroravpn</code> too.</p>
-                <p class="form-hint">Checked in every box someone types in on the Join, Contact, Affiliate Application, Adoption, Code Donation and KIM Join forms.</p>
+                <p class="form-hint">One word, phrase or web address per line. Matches whole words; capitals don't matter.</p>
               </div>
             </div>
 
@@ -1021,10 +1028,17 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
                 <input id="spam-link-limit" type="number" name="spam_link_limit" class="form form--compact"
                        min="0" max="<?= FormTextRules::MAX_LINK_LIMIT ?>" step="1" placeholder="No limit"
                        value="<?= View::e($sr['limit']) ?>">
-                <p class="form-hint">The most links a message can have on the Contact, Affiliate Application and Adoption forms. <code>0</code> allows none, and blank means no limit. Default: 2.</p>
-                <p class="form-hint">Each web address counts once, wherever it is, so hiding one inside a link doesn't get it past. A link that shows its own address counts once.</p>
+                <p class="form-hint">Maximum links per message on Contact, Affiliate Application and Adoption forms.<br>0 = no links allowed. Blank = unlimited links allowed. Default = 2 links maximum allowed.</p>
               </div>
             </div>
+            <details class="form-details">
+              <summary>How matching works</summary>
+              <div class="form-details-body">
+                <p class="form-hint"><strong>Blocked words:</strong> enter a word, phrase or web address, like <code>linktr.ee</code>. Each entry matches whole words, so <code>seo</code> doesn't block "Seoul", and <code>vpn</code> doesn't catch "AuroraVpn": add <code>auroravpn</code> too.</p>
+                <p class="form-hint"><strong>Forms checked for blocked words:</strong> every box someone types in on the Join, Contact, Affiliate Application, Adoption, Code Donation and KIM Join forms.</p>
+                <p class="form-hint"><strong>Link counting:</strong> each web address counts once, including addresses hidden inside links. A link that shows its own address counts once.</p>
+              </div>
+            </details>
           </div>
 
           <div class="composer-footer">
@@ -1133,8 +1147,8 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
         <div class="card-body">
           <form method="POST" action="<?= $b ?>/admin/rate-limits/clear-mine">
             <input type="hidden" name="_csrf" value="<?= View::e($csrf_token ?? '') ?>">
-            <button type="submit" class="btn btn-quaternary btn-sm">Clear Rate Limits for My IP (<?= View::e($my_ip ?? '') ?>)</button>
-            <p class="form-hint">Clears every blocked form action for your own IP address in one click &mdash; handy while you're testing forms yourself.</p>
+            <button type="submit" class="btn btn-quaternary btn-sm">Unblock My IP (<?= View::e($my_ip ?? '') ?>)</button>
+            <p class="form-hint">Lifts every block on your own IP address in one click &mdash; handy while you're testing forms yourself.</p>
           </form>
         </div>
       </div>
@@ -1174,7 +1188,7 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
                           action="<?= $b ?>/admin/rate-limits/<?= (int) $block['id'] ?>/clear"
                           class="action-form-inline">
                       <input type="hidden" name="_csrf" value="<?= View::e($csrf_token ?? '') ?>">
-                      <button type="submit" class="btn btn-danger btn-sm">Clear</button>
+                      <button type="submit" class="btn btn-quaternary btn-sm">Unblock</button>
                     </form>
                   </td>
                 </tr>
@@ -1225,7 +1239,6 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
             $us         = $update_status;
             $checkedFmt = ($admin_date_format ?? 'j M Y') . ', ' . ($admin_time_format ?? 'H:i');
             $checkedStr = $us->checkedAt !== null ? date($checkedFmt, $us->checkedAt) : null;
-            $spd        = $session_path_diagnostics ?? null;
           ?>
           <div class="field-row">
             <span class="field-label">Name</span>
@@ -1292,37 +1305,6 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
             <span class="field-label">Database</span>
             <div><?= View::e($db_version) ?></div>
           </div>
-          <?php if ($spd !== null): ?>
-          <div class="field-row">
-            <span class="field-label">Session Storage</span>
-            <div>
-              <span class="status-inline">
-                <?php if (!($spd['probeOk'] ?? true)): ?>
-                  <span class="badge badge-error">Not writable</span>
-                <?php elseif ($spd['usedFallback']): ?>
-                  <span class="badge badge-pending">Fallback in use</span>
-                <?php else: ?>
-                  <span class="badge badge-current">Default path</span>
-                <?php endif; ?>
-                <span class="text-mono text-dim"><?= View::e($spd['path']) ?></span>
-              </span>
-              <?php if (!($spd['probeOk'] ?? true)): ?>
-                <p class="form-hint" style="color:var(--danger)">
-                  Luster could not write to any session storage location. Logins will not
-                  work until write permissions are fixed on the storage path above or on
-                  your server&rsquo;s <code>session.save_path</code>. Contact your host.
-                </p>
-              <?php elseif ($spd['usedFallback']): ?>
-                <p class="form-hint">
-                  Your server&rsquo;s configured session storage location was not writable, so
-                  Luster is using a fallback location instead. Logins and member sessions still
-                  work normally, but consider asking your host to fix write permissions on the
-                  default <code>session.save_path</code>.
-                </p>
-              <?php endif; ?>
-            </div>
-          </div>
-          <?php endif; ?>
         </div>
 
         <!-- Backup -->
@@ -1393,6 +1375,38 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
                       <?php endif; ?>
                     </div>
                   </div>
+                  <?php $spd = $session_path_diagnostics ?? null; ?>
+                  <?php if ($spd !== null): ?>
+                  <div class="field-row">
+                    <span class="field-label">Session Storage</span>
+                    <div>
+                      <span class="status-inline">
+                        <?php if (!($spd['probeOk'] ?? true)): ?>
+                          <span class="badge badge-error">Not writable</span>
+                        <?php elseif ($spd['usedFallback']): ?>
+                          <span class="badge badge-pending">Fallback in use</span>
+                        <?php else: ?>
+                          <span class="badge badge-current">Default path</span>
+                        <?php endif; ?>
+                        <span class="text-mono text-dim"><?= View::e($spd['path']) ?></span>
+                      </span>
+                      <?php if (!($spd['probeOk'] ?? true)): ?>
+                        <p class="form-hint" style="color:var(--danger)">
+                          Luster could not write to any session storage location. Logins will not
+                          work until write permissions are fixed on the storage path above or on
+                          your server&rsquo;s <code>session.save_path</code>. Contact your host.
+                        </p>
+                      <?php elseif ($spd['usedFallback']): ?>
+                        <p class="form-hint">
+                          Your server&rsquo;s configured session storage location was not writable, so
+                          Luster is using a fallback location instead. Logins and member sessions still
+                          work normally, but consider asking your host to fix write permissions on the
+                          default <code>session.save_path</code>.
+                        </p>
+                      <?php endif; ?>
+                    </div>
+                  </div>
+                  <?php endif; ?>
                   <?php
                     $applied = $hd['applied_migration'] ?? null;
                     $latest  = $hd['latest_migration']  ?? null;

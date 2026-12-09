@@ -453,8 +453,8 @@ final class FanaticallyImportCountsTest extends TestCase
         $html = self::renderResult($result);
         self::assertStringContainsString('<span class="mem-url">2 new, 1 updated</span>', $html);
         self::assertStringContainsString('<span class="mem-url">3 unchanged, 4 not imported</span>', $html);
-        self::assertStringContainsString('View 1 skipped item ', $html, 'Only what it lists, not the unchanged ones');
-        self::assertStringContainsString('View 2 skipped items ', $html, 'A row without them counts its skipped number, as before');
+        self::assertStringContainsString('View 1 Skipped Item ', $html, 'Only what it lists, not the unchanged ones');
+        self::assertStringContainsString('View 2 Skipped Items ', $html, 'A row without them counts its skipped number, as before');
         self::assertSame(2, substr_count($html, 'class="mem-url"'), 'Only the row with the four gets them');
     }
 }

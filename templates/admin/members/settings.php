@@ -43,7 +43,7 @@ $b = rtrim(View::e($base_url), '/');
           <input type="number" id="m-per-page" name="per_page" class="form form--compact"
                  min="5" max="200"
                  value="<?= (int) ($cfg['per_page'] ?? 25) ?>">
-          <p class="form-hint">How many items to show per page in the admin list view (applies to members and pending updates). Min 5, max 200.</p>
+          <p class="form-hint">How many members to show per page in the admin list (pending updates use it too). Min 5, max 200. Default 25.</p>
         </div>
       </div>
 
@@ -52,6 +52,7 @@ $b = rtrim(View::e($base_url), '/');
     <div class="composer-footer">
       <button type="submit" class="btn btn-primary">Save Settings</button>
       <button type="submit" name="reset_defaults" value="1" class="btn btn-quaternary">Reset to Default</button>
+      <button type="reset" class="btn btn-ghost">Clear</button>
       <a href="<?= $b ?>/admin/members" class="btn btn-ghost">Cancel</a>
     </div>
 

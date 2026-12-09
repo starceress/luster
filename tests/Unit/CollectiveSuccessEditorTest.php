@@ -293,12 +293,12 @@ final class CollectiveSuccessEditorTest extends TestCase
     public function testThePageShowsTheBoxWithWhatsSavedOrLustersOwn(): void
     {
         $page = self::renderPage([self::KEY => self::OWN], []);
-        self::assertStringContainsString('<textarea name="' . self::KEY . '" id="' . self::KEY . '" class="form form-mono" spellcheck="false">' . htmlspecialchars(self::OWN, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</textarea>', $page);
+        self::assertStringContainsString('<textarea name="' . self::KEY . '" id="' . self::KEY . '" class="form form-mono" spellcheck="false" aria-label="Success Message template">' . htmlspecialchars(self::OWN, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</textarea>', $page);
         self::assertMatchesRegularExpression('#Success Message <span class="badge badge-current[^"]*">Custom</span>#', $page);
         self::assertMatchesRegularExpression('#<option value="success"( selected)?>Success Message</option>#', $page, 'in the template menu');
 
         $page = self::renderPage([], []);
-        self::assertStringContainsString('spellcheck="false">' . htmlspecialchars(SuccessRenderer::defaultCollectiveTemplate(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</textarea>', $page, 'nothing saved: the default');
+        self::assertStringContainsString('spellcheck="false" aria-label="Success Message template">' . htmlspecialchars(SuccessRenderer::defaultCollectiveTemplate(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</textarea>', $page, 'nothing saved: the default');
         self::assertMatchesRegularExpression('#Success Message <span class="badge badge-inactive[^"]*">Built-in</span>#', $page);
         self::assertStringNotContainsString('Your old ', $page);
         preg_match('#<script type="application/json" id="luster-coltpl-defaults">(.*?)</script>#s', $page, $defaults);

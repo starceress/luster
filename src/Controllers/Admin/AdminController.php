@@ -148,7 +148,7 @@ abstract class AdminController
     }
 
     /**
-     * Where the Finish setting up button posts, or '' when it shouldn't show: a listing
+     * Where the Finish Setting Up button posts, or '' when it shouldn't show: a listing
      * that names a table already, even a missing one, or a layout Luster can't make one on.
      */
     protected function finishSetupAction(\Luster\Models\Listing $listing, \Luster\Repositories\ListingRepo $listings): string

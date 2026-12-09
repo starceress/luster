@@ -134,6 +134,7 @@ final class WishlistAdminController extends AdminController
             'error'             => $error,
         ], '', [
             $this->crumb('Wishlist', $this->adminUrl('/admin/wishlist')),
+            $this->crumb('Settings'),
         ]);
     }
 

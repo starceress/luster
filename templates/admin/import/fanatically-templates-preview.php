@@ -41,7 +41,7 @@ foreach ($listings as $lst) {
 ?>
 
 <div class="page-topbar">
-  <a href="<?= $b ?>/admin/import/fanatically/templates" class="link">&larr; Upload another ZIP</a>
+  <a href="<?= $b ?>/admin/import/fanatically/templates" class="link">&larr; Back to Import Fanatically Templates</a>
 </div>
 
 <?php if (($success ?? '') !== ''): ?>
@@ -135,7 +135,7 @@ foreach ($listings as $lst) {
     <?php endif; ?>
   </div>
   <div class="composer-footer">
-    <button type="submit" class="btn btn-secondary">Save folder matches</button>
+    <button type="submit" class="btn btn-secondary">Save Folder Matches</button>
   </div>
 </form>
 <?php endif; ?>
@@ -294,7 +294,7 @@ foreach ($listings as $lst) {
 
   <?php if ($offered !== []): ?>
   <div class="composer-footer">
-    <button type="submit" class="btn btn-primary">Import selected</button>
+    <button type="submit" class="btn btn-primary">Import Selected</button>
     <a href="<?= $b ?>/admin/import/fanatically/templates" class="btn btn-ghost">Cancel</a>
   </div>
   <?php endif; ?>

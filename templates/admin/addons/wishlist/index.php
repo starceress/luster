@@ -198,7 +198,7 @@ $showDragHint = isset($typeTabs[$filter_type])
 
     <div class="search-field-wrap">
       <?= View::icon('search', ['class' => 'search-field-icon', 'aria-hidden' => 'true']) ?>
-      <input type="text" name="search" class="form" placeholder="Search subject&hellip;"
+      <input type="text" name="search" class="form" aria-label="Search wishlist by subject" placeholder="Search subject&hellip;"
              value="<?= View::e($search ?? '') ?>">
     </div>
     <button type="submit" class="btn btn-secondary btn-sm">Search</button>
@@ -220,9 +220,9 @@ $showDragHint = isset($typeTabs[$filter_type])
     <?php endforeach; ?>
   </div>
   <div class="tabs-select-wrap">
-    <span class="overview-section-title">Status</span>
+    <span class="overview-section-title" id="status-nav-label">Status</span>
     <div class="select-wrap flex-fill">
-      <select id="wl-type-select" class="js-nav-select">
+      <select id="wl-type-select" class="js-nav-select" aria-labelledby="status-nav-label">
         <?php foreach ($tabs as $key => $tab): ?>
           <option value="<?= View::e($b . '/admin/wishlist' . ($key !== 'all' ? '?type=' . $key : '')) ?>"
                   <?= $filter_type === $key ? 'selected' : '' ?>>
@@ -267,7 +267,7 @@ $showDragHint = isset($typeTabs[$filter_type])
       ?>
       <span class="card-head-sub">Showing <?= $rangeStart ?>&ndash;<?= $rangeEnd ?> of <?= $total ?> <?= $total === 1 ? 'entry' : 'entries' ?></span>
       <?php if ($dragEnabled): ?>
-        <a href="<?= View::e($b . '/admin/wishlist?type=' . urlencode($filter_type)) ?>" class="btn btn-preview btn-xs actions-row--right"><?= View::icon('grip') ?> Exit reorder</a>
+        <a href="<?= View::e($b . '/admin/wishlist?type=' . urlencode($filter_type)) ?>" class="btn btn-preview btn-xs actions-row--right"><?= View::icon('grip') ?> Exit Reorder</a>
       <?php elseif ($showDragHint): ?>
         <a href="<?= View::e($sortUrl('sort_order')) ?>" class="btn btn-preview btn-xs actions-row--right"><?= View::icon('grip') ?> Click to Reorder</a>
       <?php endif; ?>
@@ -276,7 +276,7 @@ $showDragHint = isset($typeTabs[$filter_type])
     <div class="bulk">
       Bulk Actions:
       <div class="select-wrap">
-        <select name="bulk_action" class="select-xs" id="wl-bulk-action">
+        <select aria-label="Bulk action" name="bulk_action" class="select-xs" id="wl-bulk-action">
           <option value="" disabled selected>&mdash; Select &mdash;</option>
           <option value="show">Show</option>
           <option value="hide">Hide</option>

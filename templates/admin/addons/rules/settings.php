@@ -43,12 +43,12 @@ $b = rtrim(View::e($base_url), '/');
 
     <div class="card-body">
       <div class="field-row">
-        <label class="field-label" for="rules_per_page">Entries Per Page</label>
+        <label class="field-label" for="rules_per_page">Listings Per Page</label>
         <div>
           <input type="number" id="rules_per_page" name="rules_per_page"
                  class="form form--compact" min="5" max="100"
                  value="<?= (int) $rules_per_page ?>">
-          <p class="form-hint">How many listings to show per page on the Join Rules index (min 5, max 100, default 10).</p>
+          <p class="form-hint">How many listings to show per page on the Join Rules index. Min 5, max 100. Default 10.</p>
         </div>
       </div>
     </div>
@@ -59,6 +59,7 @@ $b = rtrim(View::e($base_url), '/');
       <button type="submit" class="btn btn-quaternary"
               data-set-field="rules-settings-action" data-set-value="reset">Reset to Default</button>
       <button type="reset" class="btn btn-ghost">Clear</button>
+      <a href="<?= $b ?>/admin/rules" class="btn btn-ghost">Cancel</a>
     </div>
   </div>
 </form>

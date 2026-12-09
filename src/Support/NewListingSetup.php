@@ -32,7 +32,7 @@ final class NewListingSetup
     public const COULDNT_CHECK_TABLE    = "Luster couldn't check whether its member table was set up. Reload this page to see.";
     public const COULDNT_CHECK_SETTINGS = "Luster couldn't check whether its type, description and image saved. Please look them over below.";
     public const COULDNT_CHECK_STATUS   = "Luster couldn't check whether its status saved. Please look at it below.";
-    public const NO_TABLE               = 'It has no member table yet, so nobody can join it. Click Finish setting up to try again.';
+    public const NO_TABLE               = 'It has no member table yet, so nobody can join it. Click Finish Setting Up to try again.';
     public const SET_AGAIN              = "Its %s didn't save. Set it again below and click Save.";
     public const SHOWING_PENDING        = "It's showing as Pending. Set the status again below and save. If you reopen it later, it'll come back as Pending, so pick Current then if that's what you want.";
 

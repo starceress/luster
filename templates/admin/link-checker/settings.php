@@ -64,11 +64,11 @@ $b = rtrim(View::e($base_url), '/');
       </div>
 
       <div class="field-row">
-        <label class="field-label" for="lc_per_page">Items Per Page</label>
+        <label class="field-label" for="lc_per_page">Links Per Page</label>
         <div>
           <input type="number" id="lc_per_page" name="lc_per_page" class="form form--compact"
                  min="5" max="100" value="<?= (int) $lc_per_page ?>">
-          <p class="form-hint">How many rows to show per page in the Affiliates and Joined Listings tables. Min 5, max 100.</p>
+          <p class="form-hint">How many rows to show per page in the Affiliates and Joined Listings tables. Min 5, max 100. Default 10.</p>
         </div>
       </div>
     </div>
@@ -76,6 +76,8 @@ $b = rtrim(View::e($base_url), '/');
     <div class="composer-footer">
       <button type="submit" class="btn btn-primary">Save Settings</button>
       <button type="submit" name="reset_defaults" value="1" class="btn btn-quaternary">Reset to Default</button>
+      <button type="reset" class="btn btn-ghost">Clear</button>
+      <a href="<?= $b ?>/admin/link-checker" class="btn btn-ghost">Cancel</a>
     </div>
   </div>
 </form>
@@ -83,7 +85,7 @@ $b = rtrim(View::e($base_url), '/');
 <!-- ── Reset Link Statuses ────────────────────────────────────────────────── -->
 <details class="card chevron mt-2xl">
   <summary class="card-head">Reset Link Statuses
-    <div class="card-head-sub">Clears all stored link check results.</div>
+    <div class="card-head-sub card-head-sub--note">Clears all stored link check results.</div>
   </summary>
   <div class="card-body">
     <p>Clicking <strong>Reset All Link Statuses</strong> sets all link statuses back to <i>Unchecked</i>, as if the checker had never been run.<br><br>
@@ -101,7 +103,7 @@ $b = rtrim(View::e($base_url), '/');
 <!-- ── Auto Link Check ────────────────────────────────────────────────────── -->
 <details class="card chevron mt-2xl" <?= $cron_enabled ? 'open' : '' ?>>
   <summary class="card-head">Auto Link Check
-    <div class="card-head-sub">For technical users: set up a server cron job to run link checks automatically once per month.</div>
+    <div class="card-head-sub card-head-sub--note">For technical users: set up a server cron job to run link checks automatically once per month.</div>
   </summary>
   <form method="POST" action="<?= $b ?>/admin/link-checker/save-cron-settings" class="js-warn-unsaved">
     <input type="hidden" name="_csrf" value="<?= View::e($csrf_token) ?>">

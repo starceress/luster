@@ -285,7 +285,7 @@ $current = Version::CURRENT;
         <form method="POST" action="<?= $b ?>/admin/update/prepare" class="action-form-inline">
           <input type="hidden" name="_csrf" value="<?= View::e($csrf_token) ?>">
           <button type="submit" class="btn btn-primary">
-            <?= $update_status->updateAvailable ? 'Prepare Update' : 'Check And Prepare Update' ?>
+            <?= $update_status->updateAvailable ? 'Prepare Update' : 'Check and Prepare Update' ?>
           </button>
         </form>
         <?php if (($update_status->releaseUrl ?? null) !== null): ?>

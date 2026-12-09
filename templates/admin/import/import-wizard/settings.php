@@ -14,7 +14,7 @@ $b = rtrim(View::e($base_url ?? ''), '/');
 ?>
 
 <div class="toolbar">
-  <a href="<?= $b ?>/admin/import" class="link">&larr; Back to Import Wizard</a>
+  <a href="<?= $b ?>/admin/import" class="link">&larr; Back to Import Data</a>
 </div>
 
 <?php if (($success ?? '') !== ''): ?>
@@ -28,7 +28,7 @@ $b = rtrim(View::e($base_url ?? ''), '/');
     <div class="panel-header">
       <div class="panel-header-icon"><?= View::icon('import') ?></div>
       <div class="panel-header-meta">
-        <div class="panel-header-title">Import Wizard Settings</div>
+        <div class="panel-header-title">Import Settings</div>
         <div class="panel-header-sub">Choose which import options appear on the first wizard screen.</div>
       </div>
     </div>
@@ -112,6 +112,8 @@ $b = rtrim(View::e($base_url ?? ''), '/');
 
     <div class="composer-footer">
       <button type="submit" class="btn btn-primary">Save Settings</button>
+      <button type="reset" class="btn btn-ghost">Clear</button>
+      <a href="<?= $b ?>/admin/import" class="btn btn-ghost">Cancel</a>
     </div>
 
   </div>

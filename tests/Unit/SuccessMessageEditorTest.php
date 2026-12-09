@@ -665,11 +665,11 @@ final class SuccessMessageEditorTest extends TestCase
             'global_members_per_page' => null,
             'csrf_token'              => 't',
         ]);
-        self::assertStringContainsString('<textarea name="listing_default_success_template" id="listing_default_success_template" class="form form-mono" spellcheck="false">' . htmlspecialchars(self::GLOBAL, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</textarea>', $page);
+        self::assertStringContainsString('<textarea name="listing_default_success_template" id="listing_default_success_template" class="form form-mono" spellcheck="false" aria-label="Success Message template">' . htmlspecialchars(self::GLOBAL, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</textarea>', $page);
         self::assertMatchesRegularExpression('#Success Message <span class="badge badge-current[^"]*">Custom</span>#', $page);
 
         $page = self::renderView('templates/admin/listings/global-templates.php', ['base_url' => 'https://luster.test', 'globals' => [], 'template_sources' => [], 'global_members_per_page' => null, 'csrf_token' => 't']);
-        self::assertStringContainsString('spellcheck="false">' . htmlspecialchars(SuccessRenderer::defaultListingTemplate(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</textarea>', $page, 'nothing saved: the default');
+        self::assertStringContainsString('spellcheck="false" aria-label="Success Message template">' . htmlspecialchars(SuccessRenderer::defaultListingTemplate(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</textarea>', $page, 'nothing saved: the default');
         preg_match('#<script type="application/json" id="luster-coltpl-defaults">(.*?)</script>#s', $page, $defaults);
         self::assertSame(SuccessRenderer::defaultListingTemplate(), json_decode($defaults[1] ?? '', true)[ListingSuccessMessage::GLOBAL_KEY] ?? null, 'Reset to Luster Default');
     }

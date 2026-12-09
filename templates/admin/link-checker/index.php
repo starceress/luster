@@ -200,7 +200,7 @@ $sumCell = static function (?array $ms, string $key): string {
         <span>and <?= (int) $scan_skips['more'] ?> more.</span>
       <?php endif; ?>
     </div>
-    <button type="button" class="btn btn-ghost btn-xs ml-auto" data-dismiss-callout>Dismiss</button>
+    <button type="button" class="btn btn-quaternary btn-xs ml-auto" data-dismiss-callout>Dismiss</button>
   </div>
 <?php endif; ?>
 
@@ -262,7 +262,7 @@ $sumCell = static function (?array $ms, string $key): string {
     </div>
     <div class="search-field-wrap">
       <?= View::icon('search', ['class' => 'search-field-icon', 'aria-hidden' => 'true']) ?>
-      <input type="text" name="search" class="form" placeholder="Search by name&hellip;"
+      <input type="text" name="search" class="form" aria-label="Search affiliates and joined listings by name" placeholder="Search by name&hellip;"
              value="<?= View::e($search) ?>">
     </div>
     <button type="submit" class="btn btn-secondary btn-sm">Search</button>
@@ -355,7 +355,7 @@ $sumCell = static function (?array $ms, string $key): string {
           <ul data-notice-list class="callout-list"></ul>
           <span data-notice-more></span>
         </div>
-        <button type="button" class="btn btn-ghost btn-xs ml-auto" data-dismiss-callout>Dismiss</button>
+        <button type="button" class="btn btn-quaternary btn-xs ml-auto" data-dismiss-callout>Dismiss</button>
       </div>
     </template>
 
@@ -442,7 +442,7 @@ $sumCell = static function (?array $ms, string $key): string {
                     Scan
                   </button>
                   <a href="<?= View::e($b . '/admin/link-checker?' . http_build_query(['listing_id' => $_lsid, 'tab' => 'members'])) ?>"
-                     class="btn btn-tertiary btn-xs">View</a>
+                     class="btn btn-primary btn-xs">View</a>
                 </div>
               </td>
             </tr>

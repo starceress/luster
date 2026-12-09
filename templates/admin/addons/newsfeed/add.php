@@ -68,7 +68,8 @@ $backLabel  = trim((string) ($back_label ?? $ctxDisplay)) ?: 'Collective';
       <div class="panel-header">
         <div class="panel-header-icon"><?= View::icon('updates') ?></div>
         <div class="panel-header-meta">
-          <div class="panel-header-title"><?= $is_edit ? 'Edit Entry' : 'Post Entry' ?></div>
+          <div class="panel-header-title"><?= $is_edit ? (trim((string) $update->title) !== '' ? View::e($update->title) : 'Untitled Entry') : 'Post Entry' ?></div>
+          <?php if ($is_edit): ?><div class="panel-header-sub">Editing news feed entry</div><?php endif; ?>
         </div>
         <span class="badge badge-info2 panel-header-badge"><?= View::e($ctxDisplay) ?></span>
       </div>
@@ -93,12 +94,12 @@ $backLabel  = trim((string) ($back_label ?? $ctxDisplay)) ?: 'Collective';
           </div>
         </div>
         <div class="field-row">
-          <label class="field-label">Category</label>
+          <label class="field-label" for="upd-category-input">Category</label>
           <div>
             <input type="hidden" id="upd-category" name="category"
                    value="<?= $is_edit ? View::e($update->category) : '' ?>">
             <div data-tag-hidden="upd-category" data-tag-chips="upd-chips" data-tag-chip-class="badge badge-inactive">
-              <input type="text" class="form"
+              <input type="text" class="form" id="upd-category-input"
                      placeholder="Add category&hellip;"
                      list="upd-category-list">
             </div>
@@ -113,7 +114,7 @@ $backLabel  = trim((string) ($back_label ?? $ctxDisplay)) ?: 'Collective';
         </div>
 
         <div class="field-group field-group--compact mt-xl">
-          <textarea id="upd-body" name="body" class="form"
+          <textarea id="upd-body" name="body" class="form" aria-label="Entry"
                     rows="9" required
                     placeholder="Write your entry here&hellip;"><?= $is_edit ? View::e($update->body) : '' ?></textarea>
           <p class="form-hint">A small set of HTML tags is allowed: <code>&lt;b&gt;</code>, <code>&lt;i&gt;</code>, <code>&lt;u&gt;</code>, <code>&lt;s&gt;</code>, <code>&lt;a href="..."&gt;</code>, <code>&lt;img src="..."&gt;</code>, and a few others <span class="ec-setup-help" data-desc="Supported: &lt;b&gt;/&lt;strong&gt;, &lt;i&gt;/&lt;em&gt;, &lt;u&gt;, &lt;s&gt;, &lt;p&gt;, &lt;blockquote&gt;, &lt;br&gt;, &lt;a href=&quot;...&quot;&gt; (opens in a new tab automatically), and &lt;img src=&quot;...&quot;&gt;. All of these accept optional class and title attributes, except &lt;br&gt;, which never keeps any attribute. Attribute values must use double quotes.">?</span>. Use double quotes for attribute values. Anything else is shown as plain text.</p>
@@ -135,7 +136,12 @@ $backLabel  = trim((string) ($back_label ?? $ctxDisplay)) ?: 'Collective';
           <?= $is_edit ? 'Save Changes' : 'Post Entry' ?>
         </button>
         <button type="button" class="btn btn-preview" id="upd-preview-btn"><?= View::icon('eye-on') ?> Preview</button>
-        <button type="button" class="btn btn-quaternary js-form-reset"><?= $is_edit ? ' Reset to Original' : 'Clear' ?></button>
+        <?php if ($is_edit): ?>
+          <button type="reset" class="btn btn-quaternary">Reset to Original</button>
+        <?php else: ?>
+          <button type="reset" class="btn btn-ghost">Clear</button>
+        <?php endif; ?>
+        <a href="<?= View::e($back_url) ?>" class="btn btn-ghost">Cancel</a>
 
         <?php if ($is_edit): ?>
           <div class="flex-fill"></div>

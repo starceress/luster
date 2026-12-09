@@ -47,13 +47,14 @@ $b = rtrim(View::e($base_url), '/');
           <input type="number" id="wishlist_per_page" name="wishlist_per_page"
                  class="form form--compact" min="1" max="100"
                  value="<?= (int) $wishlist_per_page ?>">
-          <p class="form-hint">How many entries to show per page. Min 1, max 100. Default is 10.</p>
+          <p class="form-hint">How many entries to show per page. Min 1, max 100. Default 10.</p>
         </div>
       </div>
     </div>
 
     <div class="composer-footer">
       <button type="submit" class="btn btn-primary">Save Settings</button>
+      <button type="reset" class="btn btn-ghost">Clear</button>
       <a href="<?= $b ?>/admin/wishlist" class="btn btn-ghost">Cancel</a>
     </div>
   </div>

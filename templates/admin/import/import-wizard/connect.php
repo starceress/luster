@@ -224,7 +224,7 @@ $connectUrl = $b . '/admin/import/' . $src . '/connect';
         </div>
 
     <div class="composer-footer">
-      <a href="<?= $b ?>/admin/import" class="btn btn-quaternary">&#8592; Back</a>
+      <a href="<?= $b ?>/admin/import" class="btn btn-quaternary">&larr; Back</a>
       <button type="submit" id="js-submit-btn" class="btn btn-primary">
         Continue to Options &#8594;
       </button>

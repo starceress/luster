@@ -80,7 +80,7 @@ $returnUrl = $listBase . ($returnQuery !== [] ? '?' . http_build_query($returnQu
     </button>
   </div>
   <div class="actions-row actions-row--right">
-    <a href="<?= View::e($addUrl) ?>" class="btn btn-primary btn-sm"><?= View::icon('add') ?> Add Entry</a>
+    <a href="<?= View::e($addUrl) ?>" class="btn btn-primary btn-sm"><?= View::icon('add') ?> Post Entry</a>
   </div>
 </div>
 
@@ -103,7 +103,7 @@ $returnUrl = $listBase . ($returnQuery !== [] ? '?' . http_build_query($returnQu
 
     <div class="search-field-wrap">
       <?= View::icon('search', ['class' => 'search-field-icon', 'aria-hidden' => 'true']) ?>
-      <input type="text" name="search" class="form" placeholder="Search title or body&hellip;"
+      <input type="text" name="search" class="form" aria-label="Search entries by title or body" placeholder="Search title or body&hellip;"
              value="<?= View::e($search) ?>">
     </div>
     <button type="submit" class="btn btn-secondary btn-sm">Search</button>
@@ -171,7 +171,7 @@ $returnUrl = $listBase . ($returnQuery !== [] ? '?' . http_build_query($returnQu
       <input type="checkbox" class="sel-all" data-fid="upd-list" title="Select all">
       Bulk Actions:
       <div class="select-wrap">
-        <select name="bulk_action" class="select-xs">
+        <select aria-label="Bulk action" name="bulk_action" class="select-xs">
           <option value="" disabled selected>&mdash; Select &mdash;</option>
           <option value="delete">Delete</option>
         </select>

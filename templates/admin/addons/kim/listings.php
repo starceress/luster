@@ -65,8 +65,8 @@ $pageUrl = static function (int $p) use ($b, $sort, $dir): string {
 <div class="toolbar">
   <div class="actions-row"></div>
   <div class="actions-row actions-row--right">
-    <a href="<?= $b ?>/admin/kim" class="btn btn-primary btn-sm">Member View</a>
-    <a href="<?= $b ?>/admin/kim/settings" class="btn btn-quaternary btn-sm">Display Settings</a>
+    <a href="<?= $b ?>/admin/kim" class="btn btn-quaternary btn-sm">Member View</a>
+    <a href="<?= $b ?>/admin/kim/settings" class="btn btn-quaternary btn-sm"><?= View::icon('gear') ?>KIM Settings</a>
   </div>
 </div>
 

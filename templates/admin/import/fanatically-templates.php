@@ -12,7 +12,7 @@ $csrf = View::e($csrf_token);
 ?>
 
 <div class="toolbar">
-  <a href="<?= $b ?>/admin/import" class="link">&larr; Back to Import Data Wizard</a>
+  <a href="<?= $b ?>/admin/import" class="link">&larr; Back to Import Data</a>
 </div>
 
 <?php if (($success ?? '') !== ''): ?>

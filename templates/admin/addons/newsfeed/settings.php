@@ -47,13 +47,14 @@ $b = rtrim(View::e($base_url), '/');
           <input type="number" id="newsfeed_per_page" name="newsfeed_per_page"
                  class="form form--compact" min="5" max="25"
                  value="<?= (int) $newsfeed_per_page ?>">
-          <p class="form-hint">How many entries to show per page (min 5, max 25, default 10). Applies to the newsfeed index and all per-listing feeds.</p>
+          <p class="form-hint">How many entries to show per page, on the News Feed index and on every listing&rsquo;s feed. Min 5, max 25. Default 10.</p>
         </div>
       </div>
     </div>
 
     <div class="composer-footer">
       <button type="submit" class="btn btn-primary">Save Settings</button>
+      <button type="reset" class="btn btn-ghost">Clear</button>
       <a href="<?= $b ?>/admin/newsfeed" class="btn btn-ghost">Cancel</a>
     </div>
   </div>

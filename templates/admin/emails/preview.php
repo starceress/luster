@@ -80,12 +80,12 @@ $b = rtrim(View::e($base_url ?? ''), '/');
       <input type="hidden" name="subject"     value="<?= View::e($subject) ?>">
       <input type="hidden" name="body"        value="<?= htmlspecialchars($body, ENT_QUOTES, 'UTF-8') ?>">
       <button type="submit" class="btn btn-primary" data-once-submit="Sending...">
-        Send to <?= (int) $total ?> recipient<?= $total !== 1 ? 's' : '' ?>
+        Send to <?= (int) $total ?> Recipient<?= $total !== 1 ? 's' : '' ?>
       </button>
     </form>
     <?php endif; ?>
     <a href="<?= $b ?>/admin/emails?tab=bulk" class="btn btn-quaternary">
-      &larr; Back to compose
+      &larr; Back to Bulk Email
     </a>
   </div>
 </div>

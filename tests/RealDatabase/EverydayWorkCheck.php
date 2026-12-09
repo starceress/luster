@@ -346,7 +346,7 @@ final class EverydayWorkCheck
     }
 
     /**
-     * Collective Settings: settings saved through the page, then "Restore to Defaults",
+     * Collective Settings: settings saved through the page, then "Reset to Default",
      * which clears every one of them, so each is back to a fresh install's (switches
      * on, addresses blank). The site has Adoption and KIM on, so their addresses too.
      */
@@ -392,7 +392,7 @@ final class EverydayWorkCheck
         $page  = $site->browser->post('/public/admin/collective/settings', ['reset_defaults' => '1']);
         $after = $values();
         $report->check(
-            'Collective Settings: Restore to Defaults clears every setting on the page',
+            'Collective Settings: Reset to Default clears every setting on the page',
             $after === array_fill_keys($keys, null) && $page->contains('Collective settings restored to defaults.'),
             json_encode($after) . ' ' . $page->excerpt(300)
         );

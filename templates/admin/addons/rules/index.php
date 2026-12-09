@@ -85,44 +85,35 @@ $_modeChoices  = [
     'off'           => 'No listing has rules',
 ];
 ?>
-<form method="POST" action="<?= $b ?>/admin/rules/mode" class="mb-xl">
+<form method="POST" action="<?= $b ?>/admin/rules/mode" class="card rules-mode-bar">
   <input type="hidden" name="_csrf" value="<?= View::e($csrf_token) ?>">
-  <div class="card card--gradient">
-    <div class="panel-header">
-      <div class="panel-header-icon"><?= View::icon('rules') ?></div>
-      <div class="panel-header-meta">
-        <div class="panel-header-title">Rules for Every Listing</div>
-        <div class="panel-header-sub">One switch for all your listings. It never changes a listing&rsquo;s own setting, so switching back puts everything as it was.</div>
-      </div>
+  <div class="rules-mode-row">
+    <span class="rules-mode-label" id="rules-mode-label">Rules for Every Listing</span>
+    <div class="radio-group" role="radiogroup" aria-labelledby="rules-mode-label">
+      <?php foreach ($_modeChoices as $_modeValue => $_modeLabel):
+          // Every listing has rules needs the global text; a choice already saved stays pickable.
+          $_modeOff = $_modeValue === 'every_listing' && !$_globalHasText && $_rulesMode !== 'every_listing'; ?>
+      <label class="radio-label">
+        <input type="radio" name="rules_mode" value="<?= View::e($_modeValue) ?>"
+               <?= $_rulesMode === $_modeValue ? 'checked' : '' ?><?= $_modeOff ? ' disabled' : '' ?>> <?= View::e($_modeLabel) ?>
+      </label>
+      <?php endforeach; ?>
     </div>
-    <div class="card-body">
-      <div class="field-row">
-        <span class="field-label">Join Rules</span>
-        <div>
-          <div class="radio-group">
-            <?php foreach ($_modeChoices as $_modeValue => $_modeLabel):
-                // Every listing has rules needs the global text; a choice already saved stays pickable.
-                $_modeOff = $_modeValue === 'every_listing' && !$_globalHasText && $_rulesMode !== 'every_listing'; ?>
-            <label class="radio-label">
-              <input type="radio" name="rules_mode" value="<?= View::e($_modeValue) ?>"
-                     <?= $_rulesMode === $_modeValue ? 'checked' : '' ?><?= $_modeOff ? ' disabled' : '' ?>> <?= View::e($_modeLabel) ?>
-            </label>
-            <?php endforeach; ?>
-          </div>
-          <p class="form-hint"><strong>Choose per listing:</strong> each listing&rsquo;s own setting in the list below decides.
-            <strong>Every listing has rules:</strong> listings with custom rules keep them, and every other listing gets the
-            <a href="<?= $b ?>/admin/rules/global" class="link">global rules</a>.
-            <strong>No listing has rules:</strong> no rules show anywhere and nobody is asked to agree.</p>
-          <?php if (!$_globalHasText): ?>
-          <p class="form-hint">&ldquo;Every listing has rules&rdquo; needs rules text on the <a href="<?= $b ?>/admin/rules/global" class="link">Global Rules Template</a> first.</p>
-          <?php endif; ?>
-        </div>
-      </div>
-    </div>
-    <div class="composer-footer">
-      <button type="submit" class="btn btn-primary">Save</button>
-    </div>
+    <button type="submit" class="btn btn-primary btn-sm">Save</button>
   </div>
+  <?php if (!$_globalHasText): ?>
+  <p class="form-hint">&ldquo;Every listing has rules&rdquo; needs rules text on the <a href="<?= $b ?>/admin/rules/global" class="link">Global Rules Template</a> first.</p>
+  <?php endif; ?>
+  <details class="form-details form-details--plain">
+    <summary>What do these do?</summary>
+    <div class="form-details-body">
+      <p class="form-hint"><strong>Choose per listing:</strong> each listing&rsquo;s own setting in the list below decides.</p>
+      <p class="form-hint"><strong>Every listing has rules:</strong> listings with custom rules keep them, and every other listing gets the
+        <a href="<?= $b ?>/admin/rules/global" class="link">global rules</a>.</p>
+      <p class="form-hint"><strong>No listing has rules:</strong> no rules show anywhere and nobody is asked to agree.</p>
+      <p class="form-hint">This switch never changes a listing&rsquo;s own setting, so switching back puts everything as it was.</p>
+    </div>
+  </details>
 </form>
 
 <!-- ──── TOOLBAR ─────────────────────────────────────────────────────── -->
@@ -137,7 +128,7 @@ $_modeChoices  = [
     </button>
   </div>
   <div class="actions-row actions-row--right">
-    <a href="<?= $b ?>/admin/rules/global" class="btn btn-primary btn-sm"><?= View::icon('template') ?> Global Rules Template</a>
+    <a href="<?= $b ?>/admin/rules/global" class="btn btn-secondary btn-sm"><?= View::icon('template') ?> Global Rules Template</a>
     <a href="<?= $b ?>/admin/rules/settings" class="btn btn-quaternary btn-sm"><?= View::icon('gear') ?>Join Rules Settings</a>
   </div>
 </div>
@@ -148,7 +139,7 @@ $_modeChoices  = [
     <?php if ($sort !== 'id'): ?><input type="hidden" name="sort" value="<?= View::e($sort) ?>"><?php endif; ?>
     <?php if ($dir !== 'asc'): ?><input type="hidden" name="dir"  value="<?= View::e($dir)  ?>"><?php endif; ?>
     <div class="select-wrap">
-      <select name="type" class="form" id="rules-type-select">
+      <select aria-label="Filter by type" name="type" class="form" id="rules-type-select">
         <option value="">All Types</option>
         <?php foreach ($_typeLabels as $val => $label): ?>
           <?php if (!in_array($val, $used_types ?? [], true)) continue; ?>
@@ -158,7 +149,7 @@ $_modeChoices  = [
     </div>
     <div class="search-field-wrap">
       <?= View::icon('search', ['class' => 'search-field-icon', 'aria-hidden' => 'true']) ?>
-      <input type="text" name="search" class="form" placeholder="Search by subject&hellip;"
+      <input type="text" name="search" class="form" aria-label="Search listings by subject" placeholder="Search by subject&hellip;"
              value="<?= View::e($search) ?>" list="rules-subjects-list" autocomplete="on">
     </div>
     <button type="submit" class="btn btn-secondary btn-sm">Search</button>
@@ -196,7 +187,7 @@ $_modeChoices  = [
     <div class="bulk">
       Bulk Actions:
       <div class="select-wrap">
-        <select id="rules-bulk-sel" class="select-xs" name="bulk_action">
+        <select aria-label="Bulk action" id="rules-bulk-sel" class="select-xs" name="bulk_action">
           <option value="" disabled selected>&mdash; Select &mdash;</option>
           <option value="enable">Enable</option>
           <option value="disable">Disable</option>
@@ -299,7 +290,7 @@ $_modeChoices  = [
 
                 <?php if ($row['rules_id'] !== null): ?>
                   <button type="submit" form="toggle-rules-<?= (int) $row['listing_id'] ?>"
-                          class="btn btn-quaternary btn-xs">
+                          class="btn <?= $row['rules_enabled'] ? 'btn-danger' : 'btn-primary' ?> btn-xs">
                     <?= $row['rules_enabled'] ? 'Disable' : 'Enable' ?>
                   </button>
                   <button type="submit" form="del-rules-<?= (int) $row['listing_id'] ?>"

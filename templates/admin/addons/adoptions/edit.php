@@ -141,8 +141,7 @@ $statusLabels = [
 
     <div class="composer-footer">
       <button type="submit" class="btn btn-primary">Save Changes</button>
-      <button type="reset" class="btn btn-quaternary js-form-reset">Reset to Original</button>
-      <button type="button" class="btn btn-ghost" data-clear-target="adopt-edit-form">Clear</button>
+      <button type="reset" class="btn btn-quaternary">Reset to Original</button>
       <a href="<?= $b ?>/admin/adoptions" class="btn btn-ghost">Cancel</a>
     </div>
   </div>

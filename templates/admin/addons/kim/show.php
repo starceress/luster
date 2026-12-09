@@ -75,7 +75,7 @@ $fid = (int) $listing->id;
       <div class="bulk">
         Bulk Actions:
         <div class="select-wrap">
-          <select name="bulk_action" class="select-xs">
+          <select aria-label="Bulk action" name="bulk_action" class="select-xs">
             <option value="" disabled selected>&mdash; Select &mdash;</option>
             <option value="approve">Approve</option>
             <option value="email_selected">Email</option>
@@ -176,7 +176,7 @@ $fid = (int) $listing->id;
       <div class="bulk">
         Bulk Actions:
         <div class="select-wrap">
-          <select name="bulk_action" class="select-xs">
+          <select aria-label="Bulk action" name="bulk_action" class="select-xs">
             <option value="" disabled selected>&mdash; Select &mdash;</option>
             <option value="email_selected">Email</option>
             <option value="delete">Delete</option>

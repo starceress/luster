@@ -31,8 +31,8 @@ $fe = $field_errors ?? [];
     <div class="panel-header">
       <div class="panel-header-icon"><?= View::icon('admins') ?></div>
       <div class="panel-header-meta">
-        <div class="panel-header-title">Edit Admin Account</div>
-        <div class="panel-header-sub">Update login details or set a new password for this admin.</div>
+        <div class="panel-header-title"><?= View::e($user->username) ?></div>
+        <div class="panel-header-sub">Editing admin account &mdash; update login details or set a new password.</div>
       </div>
     </div>
 
@@ -104,6 +104,7 @@ $fe = $field_errors ?? [];
 
     <div class="composer-footer">
       <button type="submit" class="btn btn-primary">Save Changes</button>
+      <button type="reset" class="btn btn-quaternary">Reset to Original</button>
       <a href="<?= $b ?>/admin/settings#panel-accounts" class="btn btn-ghost">Cancel</a>
     </div>
   </div>
