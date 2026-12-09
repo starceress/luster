@@ -253,6 +253,10 @@ $oldBodyE    = htmlspecialchars($old_body ?? '', ENT_QUOTES, 'UTF-8');
 <?php if ($success !== ''): ?>
   <div class="alert alert-success"><?= View::e($success) ?></div>
 <?php endif; ?>
+<?php
+$template_check_labels = $typeLabels;
+include LUSTER_BASE . '/templates/admin/_template-check-flash.php';
+?>
 <?php if ($error !== ''): ?>
   <div class="alert alert-error"><?= View::e($error) ?></div>
 <?php endif; ?>
@@ -554,6 +558,7 @@ $oldBodyE    = htmlspecialchars($old_body ?? '', ENT_QUOTES, 'UTF-8');
                 <label class="et-toggle-wrap" title="Toggle whether this email is sent">
                   <input type="checkbox"
                          class="et-toggle-input et-enabled-cb"
+                         id="et-enabled-<?= View::e($type) ?>"
                          name="email_enabled_<?= View::e($type) ?>"
                          value="1"
                          <?= $card['isEnabled'] ? 'checked' : '' ?>>
@@ -606,10 +611,22 @@ $oldBodyE    = htmlspecialchars($old_body ?? '', ENT_QUOTES, 'UTF-8');
               </div>
             </div>
 
-            <div class="composer-footer">
+            <div class="composer-footer" id="et-footer-<?= View::e($type) ?>">
               <button type="submit" class="btn btn-primary">Save Template</button>
               <button type="button" class="btn btn-preview et-preview-toggle"
                       data-type="<?= View::e($type) ?>"><?= View::icon('eye-on') ?> Preview</button>
+              <button type="button" class="btn btn-secondary tpl-check-btn"
+                      data-check-url="<?= $b ?>/admin/templates/check"
+                      data-scope="email"
+                      data-csrf="<?= View::e($csrf_token) ?>"
+                      data-email-scope="<?= View::e($scope) ?>"
+                      data-tpltype="<?= View::e($type) ?>"
+                      data-subject="et-subject-<?= View::e($type) ?>"
+                      data-textarea="et-body-<?= View::e($type) ?>"
+                      data-enabled="et-enabled-<?= View::e($type) ?>"
+                      data-panel-after="et-footer-<?= View::e($type) ?>"
+                      <?php if (!$isGlobal && !$isCollective): ?>data-global-url="<?= $b ?>/admin/emails?tab=templates&amp;type=<?= View::e(urlencode($type)) ?>"
+                      data-global-label="Open the Global email"<?php endif; ?>>Check</button>
               <button type="submit"
                       form="et-reset-<?= View::e($type) ?>"
                       class="btn btn-quaternary">

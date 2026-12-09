@@ -19,6 +19,7 @@ use Luster\Core\Captcha;
 use Luster\Core\Response;
 use Luster\Support\FormGuard;
 use Luster\Support\FormQuestions;
+use Luster\Support\TemplateCheck\AfterSave;
 
 /**
  * Abstract base for all admin controllers.
@@ -64,9 +65,14 @@ abstract class AdminController
             ? $this->normalizeBreadcrumbs($breadcrumbs)
             : $this->breadcrumbsFromSubtitle($pageSubtitle);
 
+        // The line a template or email save left for this page (AfterSave), shown once.
+        $templateCheck = $session->get(AfterSave::FLASH);
+        $session->remove(AfterSave::FLASH);
+
         $inner = $view->render($template, array_merge($this->app->getAdminNavData(), $data, [
-            'base_url'   => $baseUrl,
-            'csrf_token' => $csrfToken,
+            'base_url'             => $baseUrl,
+            'csrf_token'           => $csrfToken,
+            'template_check_flash' => is_array($templateCheck) ? $templateCheck : null,
         ]));
 
         return Response::html($view->render('admin/layout.php', array_merge([

@@ -29,6 +29,36 @@ final class EmailReport
     ) {}
 
     /**
+     * The report as the Check panel shows it: the subject's findings, then the body's, each
+     * saying which box it's in, how many there are of each level, and how many are new.
+     *
+     * @return array{source: ?string, note: string, findings: list<array<string, mixed>>, counts: array<string, int>, new: int}
+     */
+    public function panel(): array
+    {
+        $counts   = [Finding::PROBLEM => 0, Finding::CHECK => 0, Finding::TIP => 0];
+        $new      = 0;
+        $findings = [];
+        foreach (['subject' => $this->subject, 'body' => $this->body] as $box => $found) {
+            foreach ($found as $finding) {
+                $counts[$finding->level]++;
+                if ($finding->new) {
+                    $new++;
+                }
+                $findings[] = $finding->toArray() + ['box' => $box];
+            }
+        }
+
+        return [
+            'source'   => $this->source,
+            'note'     => $this->note,
+            'findings' => $findings,
+            'counts'   => $counts,
+            'new'      => $new,
+        ];
+    }
+
+    /**
      * The report as the panel gets it.
      *
      * @return array{source: ?string, note: string, subject: list<array<string, mixed>>, body: list<array<string, mixed>>}

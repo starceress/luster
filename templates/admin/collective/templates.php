@@ -81,6 +81,7 @@ $srcBadge = static function (string $key) use ($ct): string {
 <?php if (($success ?? '') !== ''): ?>
   <div class="alert alert-success"><?= View::e($success) ?></div>
 <?php endif; ?>
+<?php include LUSTER_BASE . '/templates/admin/_template-check-flash.php'; ?>
 <?php if (($error ?? '') !== ''): ?>
   <div class="alert alert-error"><?= View::e($error) ?></div>
 <?php endif; ?>
@@ -178,6 +179,7 @@ $srcBadge = static function (string $key) use ($ct): string {
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="owned" data-textarea="owned_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
+            <button type="button" class="btn btn-secondary btn-xs tpl-check-btn" data-tpltype="owned" data-textarea="owned_template">Check</button> &nbsp;
             <button type="button" class="btn btn-quaternary btn-xs" data-textarea="owned_template">Reset to Luster Default</button>
           </div>
         </div>
@@ -191,6 +193,7 @@ $srcBadge = static function (string $key) use ($ct): string {
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="past_owned" data-textarea="past_owned_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
+            <button type="button" class="btn btn-secondary btn-xs tpl-check-btn" data-tpltype="past_owned" data-textarea="past_owned_template">Check</button> &nbsp;
             <button type="button" class="btn btn-quaternary btn-xs" data-textarea="past_owned_template">Reset to Luster Default</button>
           </div>
         </div>
@@ -204,6 +207,7 @@ $srcBadge = static function (string $key) use ($ct): string {
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="latest" data-textarea="latest_listing_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
+            <button type="button" class="btn btn-secondary btn-xs tpl-check-btn" data-tpltype="latest" data-textarea="latest_listing_template">Check</button> &nbsp;
             <button type="button" class="btn btn-quaternary btn-xs" data-textarea="latest_listing_template">Reset to Luster Default</button>
           </div>
         </div>
@@ -217,6 +221,7 @@ $srcBadge = static function (string $key) use ($ct): string {
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="random" data-textarea="random_listing_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
+            <button type="button" class="btn btn-secondary btn-xs tpl-check-btn" data-tpltype="random" data-textarea="random_listing_template">Check</button> &nbsp;
             <button type="button" class="btn btn-quaternary btn-xs" data-textarea="random_listing_template">Reset to Luster Default</button>
           </div>
         </div>
@@ -230,6 +235,7 @@ $srcBadge = static function (string $key) use ($ct): string {
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="collective_update_form" data-textarea="collective_update_form_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
+            <button type="button" class="btn btn-secondary btn-xs tpl-check-btn" data-tpltype="collective_update_form" data-textarea="collective_update_form_template">Check</button> &nbsp;
             <button type="button" class="btn btn-quaternary btn-xs" data-textarea="collective_update_form_template">Reset to Luster Default</button>
           </div>
         </div>
@@ -242,6 +248,7 @@ $srcBadge = static function (string $key) use ($ct): string {
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="joined" data-textarea="joined_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
+            <button type="button" class="btn btn-secondary btn-xs tpl-check-btn" data-tpltype="joined" data-textarea="joined_template">Check</button> &nbsp;
             <button type="button" class="btn btn-quaternary btn-xs" data-textarea="joined_template">Reset to Luster Default</button>
           </div>
         </div>
@@ -255,6 +262,7 @@ $srcBadge = static function (string $key) use ($ct): string {
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="latest-joined" data-textarea="latest_joined_listing_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
+            <button type="button" class="btn btn-secondary btn-xs tpl-check-btn" data-tpltype="latest-joined" data-textarea="latest_joined_listing_template">Check</button> &nbsp;
             <button type="button" class="btn btn-quaternary btn-xs" data-textarea="latest_joined_listing_template">Reset to Luster Default</button>
           </div>
         </div>
@@ -268,6 +276,7 @@ $srcBadge = static function (string $key) use ($ct): string {
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="random-joined" data-textarea="random_joined_listing_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
+            <button type="button" class="btn btn-secondary btn-xs tpl-check-btn" data-tpltype="random-joined" data-textarea="random_joined_listing_template">Check</button> &nbsp;
             <button type="button" class="btn btn-quaternary btn-xs" data-textarea="random_joined_listing_template">Reset to Luster Default</button>
           </div>
         </div>
@@ -280,6 +289,7 @@ $srcBadge = static function (string $key) use ($ct): string {
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="collective_stats" data-textarea="collective_stats_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
+            <button type="button" class="btn btn-secondary btn-xs tpl-check-btn" data-tpltype="collective_stats" data-textarea="collective_stats_template">Check</button> &nbsp;
             <button type="button" class="btn btn-quaternary btn-xs" data-textarea="collective_stats_template">Reset to Luster Default</button>
           </div>
         </div>
@@ -317,6 +327,7 @@ $srcBadge = static function (string $key) use ($ct): string {
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="collective_codes" data-textarea="collective_codes_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
+            <button type="button" class="btn btn-secondary btn-xs tpl-check-btn" data-tpltype="collective_codes" data-textarea="collective_codes_template">Check</button> &nbsp;
             <button type="button" class="btn btn-quaternary btn-xs" data-textarea="collective_codes_template">Reset to Luster Default</button>
           </div>
         </div>
@@ -330,6 +341,7 @@ $srcBadge = static function (string $key) use ($ct): string {
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="collective_codes_submit_form" data-textarea="collective_codes_submit_form_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
+            <button type="button" class="btn btn-secondary btn-xs tpl-check-btn" data-tpltype="collective_codes_submit_form" data-textarea="collective_codes_submit_form_template">Check</button> &nbsp;
             <button type="button" class="btn btn-quaternary btn-xs" data-textarea="collective_codes_submit_form_template">Reset to Luster Default</button>
           </div>
         </div>
@@ -367,6 +379,7 @@ $srcBadge = static function (string $key) use ($ct): string {
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="collective_affiliates_section" data-textarea="collective_affiliates_section_template"><?= View::icon('eye-on') ?> Preview</button>
+            <button type="button" class="btn btn-secondary btn-xs tpl-check-btn" data-tpltype="collective_affiliates_section" data-textarea="collective_affiliates_section_template">Check</button> &nbsp;
             <button type="button" class="btn btn-quaternary btn-xs" data-textarea="collective_affiliates_section_template">Reset to Luster Default</button>
           </div>
         </div>
@@ -380,6 +393,7 @@ $srcBadge = static function (string $key) use ($ct): string {
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="collective_affiliate_apply_form" data-textarea="collective_affiliate_apply_form_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
+            <button type="button" class="btn btn-secondary btn-xs tpl-check-btn" data-tpltype="collective_affiliate_apply_form" data-textarea="collective_affiliate_apply_form_template">Check</button> &nbsp;
             <button type="button" class="btn btn-quaternary btn-xs" data-textarea="collective_affiliate_apply_form_template">Reset to Luster Default</button>
           </div>
         </div>
@@ -393,6 +407,7 @@ $srcBadge = static function (string $key) use ($ct): string {
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="collective_contact_form" data-textarea="collective_contact_form_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
+            <button type="button" class="btn btn-secondary btn-xs tpl-check-btn" data-tpltype="collective_contact_form" data-textarea="collective_contact_form_template">Check</button> &nbsp;
             <button type="button" class="btn btn-quaternary btn-xs" data-textarea="collective_contact_form_template">Reset to Luster Default</button>
           </div>
         </div>
@@ -406,6 +421,7 @@ $srcBadge = static function (string $key) use ($ct): string {
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="collective_success" data-textarea="collective_success_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
+            <button type="button" class="btn btn-secondary btn-xs tpl-check-btn" data-tpltype="collective_success" data-textarea="collective_success_template">Check</button> &nbsp;
             <button type="button" class="btn btn-quaternary btn-xs" data-textarea="collective_success_template">Reset to Luster Default</button>
           </div>
           <?php
@@ -423,6 +439,7 @@ $srcBadge = static function (string $key) use ($ct): string {
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="collective_kim_list_overview" data-textarea="collective_kim_list_overview_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
+            <button type="button" class="btn btn-secondary btn-xs tpl-check-btn" data-tpltype="collective_kim_list_overview" data-textarea="collective_kim_list_overview_template">Check</button> &nbsp;
             <button type="button" class="btn btn-quaternary btn-xs" data-textarea="collective_kim_list_overview_template">Reset to Luster Default</button>
           </div>
         </div>
@@ -436,6 +453,7 @@ $srcBadge = static function (string $key) use ($ct): string {
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="collective_kim_list_subject" data-textarea="collective_kim_list_subject_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
+            <button type="button" class="btn btn-secondary btn-xs tpl-check-btn" data-tpltype="collective_kim_list_subject" data-textarea="collective_kim_list_subject_template">Check</button> &nbsp;
             <button type="button" class="btn btn-quaternary btn-xs" data-textarea="collective_kim_list_subject_template">Reset to Luster Default</button>
           </div>
         </div>
@@ -449,6 +467,7 @@ $srcBadge = static function (string $key) use ($ct): string {
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="collective_kim_list_grouped" data-textarea="collective_kim_list_grouped_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
+            <button type="button" class="btn btn-secondary btn-xs tpl-check-btn" data-tpltype="collective_kim_list_grouped" data-textarea="collective_kim_list_grouped_template">Check</button> &nbsp;
             <button type="button" class="btn btn-quaternary btn-xs" data-textarea="collective_kim_list_grouped_template">Reset to Luster Default</button>
           </div>
         </div>
@@ -462,6 +481,7 @@ $srcBadge = static function (string $key) use ($ct): string {
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="kim_signup_form" data-textarea="kim_signup_form_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
+            <button type="button" class="btn btn-secondary btn-xs tpl-check-btn" data-tpltype="kim_signup_form" data-textarea="kim_signup_form_template">Check</button> &nbsp;
             <button type="button" class="btn btn-quaternary btn-xs" data-textarea="kim_signup_form_template">Reset to Luster Default</button>
           </div>
         </div>
@@ -475,6 +495,7 @@ $srcBadge = static function (string $key) use ($ct): string {
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="kim_update_form" data-textarea="kim_update_form_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
+            <button type="button" class="btn btn-secondary btn-xs tpl-check-btn" data-tpltype="kim_update_form" data-textarea="kim_update_form_template">Check</button> &nbsp;
             <button type="button" class="btn btn-quaternary btn-xs" data-textarea="kim_update_form_template">Reset to Luster Default</button>
           </div>
         </div>
@@ -488,6 +509,7 @@ $srcBadge = static function (string $key) use ($ct): string {
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="kim_reset_form" data-textarea="kim_reset_form_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
+            <button type="button" class="btn btn-secondary btn-xs tpl-check-btn" data-tpltype="kim_reset_form" data-textarea="kim_reset_form_template">Check</button> &nbsp;
             <button type="button" class="btn btn-quaternary btn-xs" data-textarea="kim_reset_form_template">Reset to Luster Default</button>
           </div>
         </div>
@@ -501,6 +523,7 @@ $srcBadge = static function (string $key) use ($ct): string {
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="collective_adopt_form" data-textarea="collective_adoption_form_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
+            <button type="button" class="btn btn-secondary btn-xs tpl-check-btn" data-tpltype="collective_adopt_form" data-textarea="collective_adoption_form_template">Check</button> &nbsp;
             <button type="button" class="btn btn-quaternary btn-xs" data-textarea="collective_adoption_form_template">Reset to Luster Default</button>
           </div>
         </div>
@@ -514,6 +537,7 @@ $srcBadge = static function (string $key) use ($ct): string {
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="wishlist" data-textarea="wishlist_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
+            <button type="button" class="btn btn-secondary btn-xs tpl-check-btn" data-tpltype="wishlist" data-textarea="wishlist_template">Check</button> &nbsp;
             <button type="button" class="btn btn-quaternary btn-xs" data-textarea="wishlist_template">Reset to Luster Default</button>
           </div>
         </div>
@@ -527,6 +551,7 @@ $srcBadge = static function (string $key) use ($ct): string {
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="collective_newsfeed" data-textarea="collective_newsfeed_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
+            <button type="button" class="btn btn-secondary btn-xs tpl-check-btn" data-tpltype="collective_newsfeed" data-textarea="collective_newsfeed_template">Check</button> &nbsp;
             <button type="button" class="btn btn-quaternary btn-xs" data-textarea="collective_newsfeed_template">Reset to Luster Default</button>
           </div>
         </div>
@@ -1354,6 +1379,8 @@ $srcBadge = static function (string $key) use ($ct): string {
 
 <script type="application/json" id="luster-coltpl-meta"><?= json_encode([
     'previewUrl' => $b . '/admin/collective/templates/preview',
+    'checkUrl'   => $b . '/admin/templates/check',
+    'scope'      => 'collective',
     'csrf'       => $csrf_token ?? '',
 ], JSON_UNESCAPED_SLASHES | JSON_HEX_TAG) ?></script>
 

@@ -54,6 +54,7 @@ use Luster\Support\DateFormatter;
 use Luster\Support\ExpectedFailure;
 use Luster\Support\FormTemplateRenderer;
 use Luster\Support\ListingSuccessMessage;
+use Luster\Support\ListingTemplateBoxes;
 use Luster\Support\ListingTemplateResolver;
 use Luster\Support\MemberStatsService;
 use Luster\Support\MembersTemplateRenderer;
@@ -63,6 +64,9 @@ use Luster\Support\OwnListings\OwnListingsWatch;
 use Luster\Support\RulesBodyRenderer;
 use Luster\Support\SampleTemplateData;
 use Luster\Support\SuccessRenderer;
+use Luster\Support\TemplateCheck\AfterSave;
+use Luster\Support\TemplateCheck\SiteChecks;
+use Luster\Support\TemplateCheck\TemplateCatalog;
 
 /**
  * The primary admin listings controller.
@@ -1932,37 +1936,6 @@ final class ListingController extends AdminController
             return Response::notFound('Listing not found.');
         }
 
-        // Null if empty, matches the built-in default, or matches the current
-        // global default — so NULL in the DB means "follow cascade" rather than
-        // storing a literal copy of a higher-level value.
-        $builtIns = [
-            'stats_template'                => ListingSettingsRepo::defaultStatsTemplate(),
-            'members_template'              => ListingSettingsRepo::defaultMembersTemplate(),
-            'affiliates_section_template'   => ListingSettingsRepo::defaultAffiliatesSectionTemplate(),
-            'newsfeed_template'              => ListingSettingsRepo::defaultNewsfeedTemplate(),
-            'codes_submit_form_template'    => ListingSettingsRepo::defaultCodesSubmitFormTemplate(),
-            'join_form_template'            => ListingSettingsRepo::defaultJoinFormTemplate(),
-            'affiliate_apply_form_template' => ListingSettingsRepo::defaultAffiliateApplyFormTemplate(),
-            'contact_form_template'         => ListingSettingsRepo::defaultContactFormTemplate(),
-            'codes_template'                => ListingSettingsRepo::defaultCodesTemplate(),
-            'update_form_template'          => ListingSettingsRepo::defaultUpdateFormTemplate(),
-            'reset_form_template'           => ListingSettingsRepo::defaultResetFormTemplate(),
-            'success_template'              => SuccessRenderer::defaultListingTemplate(),
-        ];
-        $globalMap = [
-            'stats_template'                => 'listing_default_stats_template',
-            'members_template'              => 'listing_default_members_template',
-            'affiliates_section_template'   => 'listing_default_affiliates_section_template',
-            'newsfeed_template'              => 'listing_default_newsfeed_template',
-            'codes_submit_form_template'    => 'listing_default_codes_submit_form_template',
-            'join_form_template'            => 'listing_default_join_form_template',
-            'affiliate_apply_form_template' => 'listing_default_affiliate_apply_form_template',
-            'contact_form_template'         => 'listing_default_contact_form_template',
-            'codes_template'                => 'listing_default_codes_template',
-            'update_form_template'          => 'listing_default_update_form_template',
-            'reset_form_template'           => 'listing_default_reset_form_template',
-            'success_template'              => ListingSuccessMessage::GLOBAL_KEY,
-        ];
         $globalDefaults = (new SiteSettingsRepo($db))->getGlobalTemplates();
 
         // What the listing has saved now. A box sent back as it was keeps exactly
@@ -1988,27 +1961,16 @@ final class ListingController extends AdminController
         $resets = $request->post('reset_template', []);
         $resets = is_array($resets) ? $resets : [];
 
-        $normalize = static fn(string $v): string => trim(str_replace("\r\n", "\n", $v));
-        $nil = static function (string $raw, string $key = '') use ($builtIns, $globalMap, $globalDefaults, $normalize, $saved, $resets): ?string {
-            $n   = $normalize($raw);
-            $own = $saved[$key] ?? null;
-            if ($own !== null && $n !== '' && $n === $normalize($own) && ($resets[$key] ?? '') !== '1') {
-                return $own;
-            }
-            if ($n === '') {
-                return null;
-            }
-            if (isset($builtIns[$key]) && $n === $normalize($builtIns[$key])) {
-                return null;
-            }
-            if (isset($globalMap[$key])) {
-                $globalVal = $globalDefaults[$globalMap[$key]] ?? null;
-                if ($globalVal !== null && $n === $normalize($globalVal)) {
-                    return null;
-                }
-            }
-            return $raw;
-        };
+        // What each box stores, which the Check panel checks too (ListingTemplateBoxes::stored()):
+        // nothing for an empty box, Luster's built-in text or the Global text, so NULL in the
+        // database means "follow the Global template, then Luster's own".
+        $nil = static fn(string $raw, string $key): ?string => ListingTemplateBoxes::stored(
+            $key,
+            $raw,
+            $saved[$key] ?? null,
+            $globalDefaults[ListingTemplateBoxes::globalKey($key)] ?? null,
+            ($resets[$key] ?? '') === '1',
+        );
 
         $statsTemplate             = $nil((string) $request->post('stats_template',               ''), 'stats_template');
         $membersTemplate           = $nil((string) $request->post('members_template',             ''), 'members_template');
@@ -2108,7 +2070,17 @@ final class ListingController extends AdminController
             $returnGroup = 'all';
         }
         $groupSuffix = $returnGroup !== 'all' ? '?group=' . $returnGroup : '';
-        return Response::redirect($this->app->getBaseUrl() . '/admin/listings/' . $id . '/edit' . $groupSuffix . '#tab-templates');
+        $back        = $this->app->getBaseUrl() . '/admin/listings/' . $id . '/edit' . $groupSuffix . '#tab-templates';
+
+        AfterSave::remember($this->app->getSession(), 'templates', 'template', $back, function () use ($id, $saved, $incoming): array {
+            $site    = new SiteChecks($this->app);
+            $checked = [];
+            foreach (AfterSave::changed($saved, $incoming) as $key => $text) {
+                $checked[] = [TemplateCatalog::profile($key)?->label ?? $key, $key, $site->listing($id, $key, $text)];
+            }
+            return $checked;
+        });
+        return Response::redirect($back);
     }
 
     // -----------------------------------------------------------------------
@@ -3886,7 +3858,17 @@ final class ListingController extends AdminController
         $session->set('lstr_flash_success', 'Global listing templates saved.');
         $returnGroup = (string) $request->post('return_group', '');
         $groupSuffix = ($returnGroup !== '' && $returnGroup !== 'all') ? '?group=' . urlencode($returnGroup) : '';
-        return Response::redirect($baseUrl . '/admin/listings/global-templates' . $groupSuffix);
+        $back        = $baseUrl . '/admin/listings/global-templates' . $groupSuffix;
+
+        AfterSave::remember($session, 'global-templates', 'template', $back, function () use ($oldValues, $newValues): array {
+            $site    = new SiteChecks($this->app);
+            $checked = [];
+            foreach (AfterSave::changed($oldValues, $newValues) as $key => $text) {
+                $checked[] = [TemplateCatalog::profile($key)?->label ?? $key, $key, $site->global($key, $text)];
+            }
+            return $checked;
+        });
+        return Response::redirect($back);
     }
 
     // -----------------------------------------------------------------------

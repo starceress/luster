@@ -19,6 +19,9 @@ use Luster\Core\Response;
 use Luster\Repositories\ActivityRepo;
 use Luster\Repositories\EmailTemplateRepo;
 use Luster\Repositories\ListingRepo;
+use Luster\Support\TemplateCheck\AfterSave;
+use Luster\Support\TemplateCheck\CheckContext;
+use Luster\Support\TemplateCheck\SiteChecks;
 
 /**
  * POST-only controller for transactional email template management.
@@ -136,10 +139,16 @@ final class EmailTemplatesController extends AdminController
             return Response::redirect($baseUrl . '/admin/emails' . $qs);
         }
 
+        // The emails this save changes are checked after it (AfterSave).
+        $changed = [];
         foreach ($toSave as $type) {
             $subject = trim((string) $request->post('email_subject_' . $type, ''));
             $body    = trim((string) $request->post('email_body_'    . $type, ''));
             $enabled = $request->post('email_enabled_' . $type) === '1';
+            $before  = $emailRepo->get($listingId, $type);
+            if ($before === null || (string) $before->subject !== $subject || (string) $before->body !== $body || (bool) $before->enabled !== $enabled) {
+                $changed[$type] = ['subject' => $subject, 'body' => $body, 'enabled' => $enabled];
+            }
             $emailRepo->save($listingId, $type, $subject, $body, $enabled);
         }
 
@@ -157,7 +166,17 @@ final class EmailTemplatesController extends AdminController
 
         $session->set('lstr_flash_success', 'Email templates saved.');
 
-        return Response::redirect($baseUrl . '/admin/emails' . $qs);
+        $back       = $baseUrl . '/admin/emails' . $qs;
+        $checkScope = self::checkScope($isCollective, $listingId);
+        AfterSave::remember($session, 'emails', 'email', $back, function () use ($changed, $checkScope, $listingId): array {
+            $site    = new SiteChecks($this->app);
+            $checked = [];
+            foreach ($changed as $type => $email) {
+                $checked[] = [$type, 'et-body-' . $type, $site->email($checkScope, $listingId, $type, $email)];
+            }
+            return $checked;
+        });
+        return Response::redirect($back);
     }
 
     // -----------------------------------------------------------------------
@@ -221,7 +240,47 @@ final class EmailTemplatesController extends AdminController
             $request->ip(),
         );
 
-        return Response::json(['ok' => true]);
+        return Response::json(['ok' => true, 'check' => $enabled ? $this->switchedOnCheck($isCollective, $listingId, $type) : null]);
+    }
+
+    /**
+     * The Check panel's answer (EmailReport::panel()) for an email the switch just turned on,
+     * as saved, when it has a Problem or a Check of its own (AfterSave::counts()); otherwise
+     * null. The page shows it in the email's panel. The switch saves on its own, so Save
+     * Template sees no change to check, and the editor may hold changes not saved yet: this is
+     * the email that goes out. A check that fails gives null.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function switchedOnCheck(bool $isCollective, int $listingId, string $type): ?array
+    {
+        try {
+            $saved  = (new EmailTemplateRepo($this->app->getDatabase()))->get($listingId, $type);
+            $report = (new SiteChecks($this->app))->email(self::checkScope($isCollective, $listingId), $listingId, $type, [
+                'subject' => (string) ($saved?->subject ?? ''),
+                'body'    => (string) ($saved?->body ?? ''),
+                'enabled' => true,
+            ]);
+        } catch (\Throwable $e) {
+            error_log('[Luster] Checking the email switched on failed: ' . $e->getMessage());
+            return null;
+        }
+        if ($report === null || array_sum(AfterSave::counts($report)) === 0) {
+            return null;
+        }
+        $panel         = $report->panel();
+        $panel['note'] = trim('Switched on, this email goes out as it was last saved, so this checks that. Changes you haven\'t saved aren\'t in it. ' . $panel['note']);
+        return $panel;
+    }
+
+    /** The Template Checker's scope (CheckContext) for the Emails page's. */
+    private static function checkScope(bool $isCollective, int $listingId): string
+    {
+        return match (true) {
+            $isCollective    => CheckContext::COLLECTIVE,
+            $listingId === 0 => CheckContext::GLOBAL,
+            default          => CheckContext::LISTING,
+        };
     }
 
     // -----------------------------------------------------------------------

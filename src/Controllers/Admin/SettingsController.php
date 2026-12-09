@@ -67,6 +67,9 @@ use Luster\Support\VisitorChecks;
 use Luster\Support\CheckingLink;
 use Luster\Support\OwnListings\OwnListingsWatch;
 use Luster\Support\FanaticallyBridgeSources;
+use Luster\Support\TemplateCheck\AfterSave;
+use Luster\Support\TemplateCheck\SiteChecks;
+use Luster\Support\TemplateCheck\TemplateCatalog;
 use Luster\Import\ListingAdminSourceKey;
 use RuntimeException;
 
@@ -2688,6 +2691,15 @@ final class SettingsController extends AdminController
         if ($returnGroup !== 'all') {
             $redirect .= '?group=' . rawurlencode($returnGroup);
         }
+
+        AfterSave::remember($session, 'collective-templates', 'template', $redirect, function () use ($oldValues, $incomingRev): array {
+            $site    = new SiteChecks($this->app);
+            $checked = [];
+            foreach (AfterSave::changed($oldValues, $incomingRev) as $key => $text) {
+                $checked[] = [TemplateCatalog::profile($key)?->label ?? $key, $key, $site->collective($key, $text)];
+            }
+            return $checked;
+        });
         return Response::redirect($redirect);
     }
 

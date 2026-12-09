@@ -78,6 +78,7 @@ $srcBadge = static function (string $key) use ($tplSrc): string {
 <?php if (($success ?? '') !== ''): ?>
   <div class="alert alert-success"><?= View::e($success) ?></div>
 <?php endif; ?>
+<?php include LUSTER_BASE . '/templates/admin/_template-check-flash.php'; ?>
 <?php if (($error ?? '') !== ''): ?>
   <div class="alert alert-error"><?= View::e($error) ?></div>
 <?php endif; ?>
@@ -193,6 +194,7 @@ $_grp = static fn(string $g) => ($activeGroup !== 'all' && $activeGroup !== $g) 
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="members" data-textarea="listing_default_members_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
+            <button type="button" class="btn btn-secondary btn-xs tpl-check-btn" data-tpltype="members" data-textarea="listing_default_members_template">Check</button> &nbsp;
             <button type="button" class="btn btn-quaternary btn-xs" data-textarea="listing_default_members_template">Reset to Luster Default</button>
           </div>
         </div>
@@ -205,6 +207,7 @@ $_grp = static fn(string $g) => ($activeGroup !== 'all' && $activeGroup !== $g) 
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="join_form" data-textarea="listing_default_join_form_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
+            <button type="button" class="btn btn-secondary btn-xs tpl-check-btn" data-tpltype="join_form" data-textarea="listing_default_join_form_template">Check</button> &nbsp;
             <button type="button" class="btn btn-quaternary btn-xs" data-textarea="listing_default_join_form_template">Reset to Luster Default</button>
           </div>
         </div>
@@ -217,6 +220,7 @@ $_grp = static fn(string $g) => ($activeGroup !== 'all' && $activeGroup !== $g) 
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="update_form" data-textarea="listing_default_update_form_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
+            <button type="button" class="btn btn-secondary btn-xs tpl-check-btn" data-tpltype="update_form" data-textarea="listing_default_update_form_template">Check</button> &nbsp;
             <button type="button" class="btn btn-quaternary btn-xs" data-textarea="listing_default_update_form_template">Reset to Luster Default</button>
           </div>
         </div>
@@ -229,6 +233,7 @@ $_grp = static fn(string $g) => ($activeGroup !== 'all' && $activeGroup !== $g) 
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="reset_form" data-textarea="listing_default_reset_form_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
+            <button type="button" class="btn btn-secondary btn-xs tpl-check-btn" data-tpltype="reset_form" data-textarea="listing_default_reset_form_template">Check</button> &nbsp;
             <button type="button" class="btn btn-quaternary btn-xs" data-textarea="listing_default_reset_form_template">Reset to Luster Default</button>
           </div>
         </div>
@@ -241,6 +246,7 @@ $_grp = static fn(string $g) => ($activeGroup !== 'all' && $activeGroup !== $g) 
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="success" data-textarea="listing_default_success_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
+            <button type="button" class="btn btn-secondary btn-xs tpl-check-btn" data-tpltype="success" data-textarea="listing_default_success_template">Check</button> &nbsp;
             <button type="button" class="btn btn-quaternary btn-xs" data-textarea="listing_default_success_template">Reset to Luster Default</button>
           </div>
         </div>
@@ -267,6 +273,7 @@ $_grp = static fn(string $g) => ($activeGroup !== 'all' && $activeGroup !== $g) 
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="stats" data-textarea="listing_default_stats_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
+            <button type="button" class="btn btn-secondary btn-xs tpl-check-btn" data-tpltype="stats" data-textarea="listing_default_stats_template">Check</button> &nbsp;
             <button type="button" class="btn btn-quaternary btn-xs" data-textarea="listing_default_stats_template">Reset to Luster Default</button>
           </div>
         </div>
@@ -303,6 +310,7 @@ $_grp = static fn(string $g) => ($activeGroup !== 'all' && $activeGroup !== $g) 
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="codes" data-textarea="listing_default_codes_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
+            <button type="button" class="btn btn-secondary btn-xs tpl-check-btn" data-tpltype="codes" data-textarea="listing_default_codes_template">Check</button> &nbsp;
             <button type="button" class="btn btn-quaternary btn-xs" data-textarea="listing_default_codes_template">Reset to Luster Default</button>
           </div>
         </div>
@@ -315,6 +323,7 @@ $_grp = static fn(string $g) => ($activeGroup !== 'all' && $activeGroup !== $g) 
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="codes_submit_form" data-textarea="listing_default_codes_submit_form_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
+            <button type="button" class="btn btn-secondary btn-xs tpl-check-btn" data-tpltype="codes_submit_form" data-textarea="listing_default_codes_submit_form_template">Check</button> &nbsp;
             <button type="button" class="btn btn-quaternary btn-xs" data-textarea="listing_default_codes_submit_form_template">Reset to Luster Default</button>
           </div>
         </div>
@@ -351,6 +360,7 @@ $_grp = static fn(string $g) => ($activeGroup !== 'all' && $activeGroup !== $g) 
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="affiliates_section" data-textarea="listing_default_affiliates_section_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
+            <button type="button" class="btn btn-secondary btn-xs tpl-check-btn" data-tpltype="affiliates_section" data-textarea="listing_default_affiliates_section_template">Check</button> &nbsp;
             <button type="button" class="btn btn-quaternary btn-xs" data-textarea="listing_default_affiliates_section_template">Reset to Luster Default</button>
           </div>
         </div>
@@ -363,6 +373,7 @@ $_grp = static fn(string $g) => ($activeGroup !== 'all' && $activeGroup !== $g) 
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="affiliate_apply_form" data-textarea="listing_default_affiliate_apply_form_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
+            <button type="button" class="btn btn-secondary btn-xs tpl-check-btn" data-tpltype="affiliate_apply_form" data-textarea="listing_default_affiliate_apply_form_template">Check</button> &nbsp;
             <button type="button" class="btn btn-quaternary btn-xs" data-textarea="listing_default_affiliate_apply_form_template">Reset to Luster Default</button>
           </div>
         </div>
@@ -375,6 +386,7 @@ $_grp = static fn(string $g) => ($activeGroup !== 'all' && $activeGroup !== $g) 
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="contact_form" data-textarea="listing_default_contact_form_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
+            <button type="button" class="btn btn-secondary btn-xs tpl-check-btn" data-tpltype="contact_form" data-textarea="listing_default_contact_form_template">Check</button> &nbsp;
             <button type="button" class="btn btn-quaternary btn-xs" data-textarea="listing_default_contact_form_template">Reset to Luster Default</button>
           </div>
         </div>
@@ -387,6 +399,7 @@ $_grp = static fn(string $g) => ($activeGroup !== 'all' && $activeGroup !== $g) 
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="newsfeed" data-textarea="listing_default_newsfeed_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
+            <button type="button" class="btn btn-secondary btn-xs tpl-check-btn" data-tpltype="newsfeed" data-textarea="listing_default_newsfeed_template">Check</button> &nbsp;
             <button type="button" class="btn btn-quaternary btn-xs" data-textarea="listing_default_newsfeed_template">Reset to Luster Default</button>
           </div>
         </div>
@@ -791,6 +804,8 @@ $_grp = static fn(string $g) => ($activeGroup !== 'all' && $activeGroup !== $g) 
 
 <script type="application/json" id="luster-coltpl-meta"><?= json_encode([
     'previewUrl' => $b . '/admin/listings/global-templates/preview',
+    'checkUrl'   => $b . '/admin/templates/check',
+    'scope'      => 'global',
     'csrf'       => $csrf_token ?? '',
 ], JSON_UNESCAPED_SLASHES | JSON_HEX_TAG) ?></script>
 

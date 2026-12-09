@@ -52,6 +52,7 @@ $_mode     = (string) ($rules_mode ?? 'per_listing');
 <?php if ($success !== ''): ?>
 <div class="alert alert-success mb-xl"><?= View::e($success) ?></div>
 <?php endif; ?>
+<?php include LUSTER_BASE . '/templates/admin/_template-check-flash.php'; ?>
 <?php if ($error !== ''): ?>
 <div class="alert alert-error" style="margin-bottom:1.25rem"><?= View::e($error) ?></div>
 <?php endif; ?>
@@ -102,6 +103,7 @@ $_mode     = (string) ($rules_mode ?? 'per_listing');
               <p class="form-hint">This is the default rules page fans see before they can join. It applies to every listing unless that listing has its own custom rules. You can use HTML and tokens like <code>{subject}</code> or <code>{gate_button}</code> to fill in listing details automatically. If you change this text, fans who already agreed will need to agree again next time they visit.</p>
               <div class="tpl-reset-row">
                 <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="rules" data-textarea="global-rules-body"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
+                <button type="button" class="btn btn-secondary btn-xs tpl-check-btn" data-tpltype="rules" data-textarea="global-rules-body">Check</button> &nbsp;
                 <button type="button" class="btn btn-quaternary btn-xs" data-textarea="global-rules-body">Reset to Luster Default</button>
               </div>
             </div>
@@ -170,6 +172,8 @@ $_mode     = (string) ($rules_mode ?? 'per_listing');
 
 <script type="application/json" id="luster-coltpl-meta"><?= json_encode([
     'previewUrl' => $b . '/admin/rules/global/preview',
+    'checkUrl'   => $b . '/admin/templates/check',
+    'scope'      => 'global',
     'csrf'       => $csrf_token ?? '',
 ], JSON_UNESCAPED_SLASHES | JSON_HEX_TAG) ?></script>
 

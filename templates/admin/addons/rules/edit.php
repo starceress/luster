@@ -65,6 +65,12 @@ $_globalHasText = (bool) ($global_has_text ?? true);
 <div class="alert alert-success" style="margin-bottom:1.25rem"><?= View::e($success) ?></div>
 <?php endif; ?>
 <?php endif; ?>
+<?php
+// Inside Edit Listing, a save comes back to this section (?tab=rules), so its line is here.
+$template_check_form = ($_rules_embedded ?? false) ? 'rules' : null;
+include LUSTER_BASE . '/templates/admin/_template-check-flash.php';
+unset($template_check_form);
+?>
 
 <?php
 // Edit Listing's Forms tab (Join Rules plan, J4) has the editor for Custom rules only.
@@ -185,6 +191,8 @@ $_rulesOwnPage = $b . '/admin/rules/' . (int) $listing_id . '/edit';
               <p class="form-hint">HTML is allowed. Use tokens like <code>{subject}</code>, <code>{gate_checkbox}</code>, and <code>{gate_button}</code> to insert dynamic content. Editing this text will increment the version number and require fans to agree again on their next visit.</p>
               <div class="tpl-reset-row">
                 <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="rules" data-textarea="rules-body"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
+                <button type="button" class="btn btn-secondary btn-xs tpl-check-btn" data-tpltype="rules" data-textarea="rules-body"
+                        data-global-url="<?= $b ?>/admin/rules/global" data-global-label="Open the Global Rules Template">Check</button> &nbsp;
                 <button type="button" class="btn btn-quaternary btn-xs" data-textarea="rules-body">Reset to Luster Default</button>
               </div>
             </div>
@@ -273,6 +281,9 @@ $_rulesOwnPage = $b . '/admin/rules/' . (int) $listing_id . '/edit';
 
 <script type="application/json" id="luster-coltpl-meta"><?= json_encode([
     'previewUrl' => $b . '/admin/listings/' . (int) $listing_id . '/templates/preview',
+    'checkUrl'   => $b . '/admin/templates/check',
+    'scope'      => 'listing',
+    'listingId'  => (int) $listing_id,
     'csrf'       => $csrf_token ?? '',
 ], JSON_UNESCAPED_SLASHES | JSON_HEX_TAG) ?></script>
 

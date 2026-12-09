@@ -25,6 +25,9 @@ use Luster\Repositories\ListingLifecycleRepo;
 use Luster\Repositories\SiteSettingsRepo;
 use Luster\Support\RulesBodyRenderer;
 use Luster\Support\SampleTemplateData;
+use Luster\Support\TemplateCheck\AfterSave;
+use Luster\Support\TemplateCheck\SiteChecks;
+use Luster\Support\TemplateCheck\TemplateCatalog;
 
 /**
  * Admin management of per-listing rules.
@@ -410,12 +413,18 @@ final class RulesAdminController extends AdminController
         $session = $this->app->getSession();
         $session->set('lstr_flash_success', 'Rules saved.' . ($bumped ? ' All existing fan agreements have been reset.' : ''));
 
-        // ?tab=rules opens the listing's Forms tab at its Join Rules section.
-        if ($redirectListingId > 0 && $redirectListingId === $listingId) {
-            return Response::redirect($this->adminUrl('/admin/listings/' . $listingId . '/edit?tab=rules'));
-        }
-
-        return Response::redirect($this->adminUrl('/admin/rules/' . $listingId . '/edit'));
+        // Custom rules whose text fans now get for the first time are checked (AfterSave).
+        // $backUrl's ?tab=rules opens the listing's Forms tab at its Join Rules section.
+        $back    = $this->adminUrl($backUrl);
+        $site    = new SiteChecks($this->app);
+        $changed = $site->rulesOn() && $enabled && !$useGlobal
+            && ($existing === null || !$existing->enabled || $existing->useGlobal || !RulesRepo::sameText($body, $existing->body));
+        AfterSave::remember($session, 'rules', 'template', $back, fn(): array => $changed ? [[
+            TemplateCatalog::profile(SiteChecks::RULES)?->label ?? 'Join Rules',
+            'rules-body',
+            $site->listing($listingId, SiteChecks::RULES, $body),
+        ]] : []);
+        return Response::redirect($back);
     }
 
     // -----------------------------------------------------------------------
@@ -574,6 +583,14 @@ final class RulesAdminController extends AdminController
             $request->ip(),
         );
 
+        $back = $this->adminUrl('/admin/rules/global');
+        $site = new SiteChecks($this->app);
+        AfterSave::remember($this->app->getSession(), 'global-rules', 'template', $back, fn(): array => $bumpVersion && $site->rulesOn() ? [[
+            TemplateCatalog::profile(SiteChecks::RULES)?->label ?? 'Join Rules',
+            'global-rules-body',
+            $site->global(SiteChecks::RULES, $body),
+        ]] : []);
+
         // Emptied while listings still use it: say so, since they now show no rules.
         [$users] = $this->globalRulesUsers(ActiveRules::modeFrom($siteRepo));
         $this->app->getSession()->set(
@@ -585,7 +602,7 @@ final class RulesAdminController extends AdminController
                     : ''),
         );
 
-        return Response::redirect($this->adminUrl('/admin/rules/global'));
+        return Response::redirect($back);
     }
 
     // -----------------------------------------------------------------------

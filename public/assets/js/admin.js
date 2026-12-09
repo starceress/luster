@@ -1600,6 +1600,15 @@ function lstrTodayIso() {
       })
         .then(function (r) { return r.json(); })
         .then(function (data) {
+          if (data.ok && data.check) {
+            // Switched on with a Problem or a Check, as saved: its Check panel shows that
+            // answer as it is (section 61), since the editor may hold changes not saved yet.
+            document.querySelectorAll('.tpl-check-btn').forEach(function (btn) {
+              if (btn.dataset.textarea === 'et-body-' + type) {
+                btn.dispatchEvent(new CustomEvent('lstr:checked', { bubbles: true, detail: data.check }));
+              }
+            });
+          }
           if (data.ok && window.lstrToast) {
             window.lstrToast('success', cb.checked ? 'Email enabled.' : 'Email disabled.');
           } else if (!data.ok && window.lstrToast) {
@@ -5119,7 +5128,7 @@ function adminWireFilterPanel(btnId, panelId, htmlClass) {
 
   document.addEventListener('click', function (e) {
     var btn = e.target.closest('button[data-layout-preset], .tpl-reset-row button[data-textarea]');
-    if (!btn || btn.classList.contains('coltpl-preview-btn')) return;
+    if (!btn || btn.classList.contains('coltpl-preview-btn') || btn.classList.contains('tpl-check-btn')) return;
     // Layout preset buttons use a different defaults key
     var key = btn.dataset.layoutPreset || btn.dataset.textarea;
     var ta  = document.getElementById(btn.dataset.textarea);
@@ -9117,4 +9126,261 @@ document.addEventListener('click', function (e) {
     });
     sync();
   });
+}());
+
+// ── 61. Template Checker: the Check button beside each template's Preview ──────
+//
+// A .tpl-check-btn names its box the way Preview does (data-tpltype, data-textarea).
+// The page's #luster-coltpl-meta says where to post (checkUrl, scope, listingId, csrf,
+// and globalUrl on a listing's pages); a button with its own data-check-url,
+// data-scope, data-csrf, data-global-url and data-global-label uses those instead.
+// An email's button also names its subject box (data-subject), its switch
+// (data-enabled) and the page's scope (data-email-scope). The results go in a panel
+// right under the button's row, or after the element data-panel-after names, built
+// with textContent only. Show selects the finding in its box, but only while the box
+// still has the same text there: positions are UTF-16 units of the text that was
+// checked, which is what setSelectionRange() counts.
+//
+// The line a save leaves (templates/admin/_template-check-flash.php) links each box it
+// names with data-check-open="<box id>": its panel opens where the box is, after its
+// tab, group or email is brought up. ?check=<box id> does the same once on load.
+
+(function () {
+  var meta   = {};
+  var metaEl = document.getElementById('luster-coltpl-meta');
+  if (metaEl) { try { meta = JSON.parse(metaEl.textContent); } catch (err) {} }
+
+  var LEVELS = {
+    problem: { word: 'Problem', badge: 'badge-error' },
+    check:   { word: 'Check',   badge: 'badge-redirect' },
+    tip:     { word: 'Tip',     badge: 'badge-info' }
+  };
+  var FAILED  = 'Luster couldn\'t check this template. Reload the page, then press Check again.';
+  var CHANGED = 'The template has changed since it was checked. Press Check again.';
+
+  function make(tag, className, text) {
+    var node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function counted(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
+
+  // Each answer a panel is waiting for gets a ticket; only the latest one is shown there, so
+  // a Check that comes back after a newer answer (the Emails switch's) is left out.
+  var tickets = 0;
+  function ticket(panel) {
+    tickets++;
+    panel.dataset.ticket = String(tickets);
+    return panel.dataset.ticket;
+  }
+
+  function summary(data) {
+    var counts = data.counts || {};
+    var parts  = [];
+    if (counts.problem) parts.push(counted(counts.problem, 'problem', 'problems'));
+    if (counts.check)   parts.push(counted(counts.check, 'check', 'checks'));
+    if (counts.tip)     parts.push(counted(counts.tip, 'tip', 'tips'));
+    if (!parts.length) return 'Nothing to fix.';
+    var text = parts.length > 1 ? parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1] : parts[0];
+    if (data['new']) text += ' (' + data['new'] + ' new since the last save)';
+    return text + '.';
+  }
+
+  function panelFor(btn) {
+    var after  = btn.dataset.panelAfter ? document.getElementById(btn.dataset.panelAfter) : null;
+    var anchor = after || btn.closest('.tpl-reset-row') || btn;
+    var next   = anchor.nextElementSibling;
+    if (next && next.classList.contains('tpl-check-panel')) return next;
+
+    var panel  = make('div', 'tpl-check-panel callout callout-info');
+    var head   = make('div', 'tpl-check-head');
+    var status = make('p', 'tpl-check-status');
+    status.setAttribute('role', 'status');
+    var close  = make('button', 'btn btn-quaternary btn-xs', 'Close');
+    close.type = 'button';
+    close.addEventListener('click', function () {
+      if (panel.parentNode) panel.parentNode.removeChild(panel);
+      btn.focus();
+    });
+    head.appendChild(status);
+    head.appendChild(close);
+    panel.appendChild(head);
+    panel.appendChild(make('div', 'tpl-check-body'));
+    anchor.parentNode.insertBefore(panel, anchor.nextSibling);
+    return panel;
+  }
+
+  function show(ta, finding, status) {
+    var end = finding.start + finding.length;
+    if (ta.value.substring(finding.start, end) !== finding.text) {
+      status.textContent = CHANGED;
+      return;
+    }
+    ta.focus();
+    ta.setSelectionRange(finding.start, end);
+  }
+
+  function item(finding, boxes, status) {
+    var level   = LEVELS[finding.level] || LEVELS.tip;
+    var subject = finding.box === 'subject';
+    var ta      = subject ? boxes.subject : boxes.body;
+    var li      = make('li', 'tpl-check-item');
+    var head    = make('div', 'tpl-check-item-head');
+    head.appendChild(make('span', 'badge ' + level.badge, level.word));
+    if (finding['new']) head.appendChild(make('span', 'badge badge-info2', 'New'));
+    if (subject) head.appendChild(make('span', 'tpl-check-line', 'Subject'));
+    else if (finding.line) head.appendChild(make('span', 'tpl-check-line', 'Line ' + finding.line));
+    li.appendChild(head);
+    li.appendChild(make('p', 'tpl-check-message', finding.message));
+    if (finding.quote) {
+      var quote = make('p', 'tpl-check-quote');
+      quote.appendChild(make('code', '', finding.quote));
+      li.appendChild(quote);
+    }
+    if (finding.suggestion) li.appendChild(make('p', 'tpl-check-fix', finding.suggestion));
+    if (ta && finding.source === 'box' && typeof finding.start === 'number' && typeof finding.length === 'number') {
+      var showBtn = make('button', 'btn btn-tertiary btn-xs', 'Show');
+      var where   = subject ? ' in the subject' : (finding.line ? ' on line ' + finding.line : '') + ' in the template';
+      showBtn.type = 'button';
+      showBtn.setAttribute('aria-label', 'Show this ' + level.word.toLowerCase() + where);
+      showBtn.addEventListener('click', function () { show(ta, finding, status); });
+      li.appendChild(showBtn);
+    }
+    return li;
+  }
+
+  function render(panel, data, btn, boxes) {
+    var status   = panel.querySelector('.tpl-check-status');
+    var body     = panel.querySelector('.tpl-check-body');
+    var findings = data.findings || [];
+    body.textContent = '';
+    // Nothing checked can still have something to say: an email's text that isn't sent.
+    if (data.source === null && !findings.length) {
+      status.textContent = data.note || 'There\'s nothing to check.';
+      return;
+    }
+    if (data.note) {
+      var note      = make('p', 'tpl-check-note', data.note);
+      var globalUrl = btn.dataset.globalUrl || meta.globalUrl;
+      if (data.source === 'global' && globalUrl) {
+        var section = boxes.body.closest('[data-tpl-group]');
+        var group   = section ? section.getAttribute('data-tpl-group') : '';
+        var link    = make('a', '', btn.dataset.globalLabel || 'Open the Global template');
+        link.href   = globalUrl + (group ? (globalUrl.indexOf('?') === -1 ? '?' : '&') + 'group=' + encodeURIComponent(group) : '');
+        note.appendChild(document.createTextNode(' '));
+        note.appendChild(link);
+      }
+      body.appendChild(note);
+    }
+    if (findings.length) {
+      var list = make('ul', 'tpl-check-list');
+      findings.forEach(function (finding) { list.appendChild(item(finding, boxes, status)); });
+      body.appendChild(list);
+    }
+    status.textContent = summary(data);
+  }
+
+  document.addEventListener('click', function (e) {
+    var btn = e.target.closest('.tpl-check-btn');
+    if (!btn || btn.getAttribute('aria-busy') === 'true') return;
+    var url     = btn.dataset.checkUrl || meta.checkUrl;
+    var ta      = document.getElementById(btn.dataset.textarea || '');
+    var subject = btn.dataset.subject ? document.getElementById(btn.dataset.subject) : null;
+    var enabled = btn.dataset.enabled ? document.getElementById(btn.dataset.enabled) : null;
+    if (!url || !ta) return;
+
+    var panel  = panelFor(btn);
+    var status = panel.querySelector('.tpl-check-status');
+    var mine   = ticket(panel);
+    panel.querySelector('.tpl-check-body').textContent = '';
+    status.textContent = 'Checking…';
+    btn.setAttribute('aria-busy', 'true');
+
+    var fd = new FormData();
+    fd.append('_csrf', btn.dataset.csrf || meta.csrf || '');
+    fd.append('scope', btn.dataset.scope || meta.scope || '');
+    if (meta.listingId) fd.append('listing_id', String(meta.listingId));
+    fd.append('template_type', btn.dataset.tpltype || '');
+    fd.append('template_html', ta.value);
+    if (btn.dataset.emailScope) fd.append('email_scope', btn.dataset.emailScope);
+    if (subject) fd.append('subject', subject.value);
+    if (enabled) fd.append('enabled', enabled.checked ? '1' : '0');
+
+    fetch(url, { method: 'POST', body: fd, credentials: 'same-origin' })
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        if (panel.dataset.ticket !== mine) return;
+        if (!data || data.ok !== true) {
+          status.textContent = (data && typeof data.error === 'string' && data.error) || FAILED;
+          return;
+        }
+        render(panel, data, btn, { body: ta, subject: subject });
+      })
+      .catch(function () { if (panel.dataset.ticket === mine) status.textContent = FAILED; })
+      .then(function () { btn.removeAttribute('aria-busy'); });
+  });
+
+  // An answer worked out elsewhere (the Emails switch checks the email it turns on as
+  // saved): shown in the button's panel as it is, without checking the editor again.
+  document.addEventListener('lstr:checked', function (e) {
+    var btn = e.target.closest ? e.target.closest('.tpl-check-btn') : null;
+    var ta  = btn ? document.getElementById(btn.dataset.textarea || '') : null;
+    if (!ta || !e.detail) return;
+    var subject = btn.dataset.subject ? document.getElementById(btn.dataset.subject) : null;
+    var panel   = panelFor(btn);
+    ticket(panel);
+    render(panel, e.detail, btn, { body: ta, subject: subject });
+    panel.scrollIntoView({ block: 'nearest' });
+  });
+
+  function openCheck(box) {
+    var btn = null;
+    document.querySelectorAll('.tpl-check-btn').forEach(function (b) {
+      if (!btn && b.dataset.textarea === box) btn = b;
+    });
+    if (!btn) return false;
+    var tab = btn.closest('.tabs-panel');
+    if (tab && !tab.classList.contains('active') && tab.id.indexOf('tab-') === 0) {
+      var tabBtn = document.querySelector('.tabs-btn[data-tab="' + tab.id.slice('tab-'.length) + '"]');
+      if (tabBtn) tabBtn.click();
+    }
+    var section = btn.closest('[data-tpl-group]');
+    var groups  = document.getElementById('tpl-group-select');
+    if (section && section.hidden && groups) {
+      groups.value = section.getAttribute('data-tpl-group');
+      groups.dispatchEvent(new Event('change'));
+    }
+    var email = btn.closest('.et-panel');
+    if (email && !email.classList.contains('active')) {
+      var navItem = document.querySelector('.mini-nav-item[data-et-tab="' + email.id.slice('et-tab-'.length) + '"]');
+      if (navItem) navItem.click();
+    }
+    btn.scrollIntoView({ block: 'center' });
+    btn.click();
+    return true;
+  }
+
+  document.addEventListener('click', function (e) {
+    var link = e.target.closest('[data-check-open]');
+    if (link && openCheck(link.dataset.checkOpen)) e.preventDefault();
+  });
+
+  var opening = new URLSearchParams(window.location.search).get('check');
+  if (opening) {
+    var address = new URL(window.location.href);
+    address.searchParams.delete('check');
+    history.replaceState(null, '', address.toString());
+    openCheck(opening);
+  } else {
+    // A save on Edit Listing comes back to its tab (#tab-templates), which the browser
+    // scrolls under the page's sticky bars: the line is brought into view once it has.
+    var said = document.querySelector('.callout [data-check-open]');
+    if (said) {
+      window.addEventListener('load', function () {
+        setTimeout(function () { said.closest('.callout').scrollIntoView({ block: 'center' }); }, 0);
+      });
+    }
+  }
 }());

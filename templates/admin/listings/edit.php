@@ -738,6 +738,12 @@ $_tplCsrf = View::e($csrf_token ?? '');
 <div id="tab-templates" class="tabs-panel"
      data-tpl-base="<?= View::e($_tplBaseEndpoint) ?>"
      data-tpl-csrf="<?= $_tplCsrf ?>">
+<?php
+// A save comes back to this tab (#tab-templates), so its line is here.
+$template_check_form = 'templates';
+include LUSTER_BASE . '/templates/admin/_template-check-flash.php';
+unset($template_check_form);
+?>
 
 <div class="filter-panel is-open" id="tpl-filter-panel">
   <div class="filter-row" id="tpl-filter-row">
@@ -840,6 +846,7 @@ $_tplCsrf = View::e($csrf_token ?? '');
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="members" data-textarea="members_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
+            <button type="button" class="btn btn-secondary btn-xs tpl-check-btn" data-tpltype="members" data-textarea="members_template">Check</button> &nbsp;
             <button type="button" class="btn btn-quaternary btn-xs" data-textarea="members_template">Reset to Default</button>
           </div>
         </div>
@@ -852,6 +859,7 @@ $_tplCsrf = View::e($csrf_token ?? '');
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="join_form" data-textarea="join_form_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
+            <button type="button" class="btn btn-secondary btn-xs tpl-check-btn" data-tpltype="join_form" data-textarea="join_form_template">Check</button> &nbsp;
             <button type="button" class="btn btn-quaternary btn-xs" data-textarea="join_form_template">Reset to Default</button>
           </div>
         </div>
@@ -864,6 +872,7 @@ $_tplCsrf = View::e($csrf_token ?? '');
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="update_form" data-textarea="update_form_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
+            <button type="button" class="btn btn-secondary btn-xs tpl-check-btn" data-tpltype="update_form" data-textarea="update_form_template">Check</button> &nbsp;
             <button type="button" class="btn btn-quaternary btn-xs" data-textarea="update_form_template">Reset to Default</button>
           </div>
         </div>
@@ -876,6 +885,7 @@ $_tplCsrf = View::e($csrf_token ?? '');
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="reset_form" data-textarea="reset_form_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
+            <button type="button" class="btn btn-secondary btn-xs tpl-check-btn" data-tpltype="reset_form" data-textarea="reset_form_template">Check</button> &nbsp;
             <button type="button" class="btn btn-quaternary btn-xs" data-textarea="reset_form_template">Reset to Default</button>
           </div>
         </div>
@@ -888,6 +898,7 @@ $_tplCsrf = View::e($csrf_token ?? '');
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="success" data-textarea="success_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
+            <button type="button" class="btn btn-secondary btn-xs tpl-check-btn" data-tpltype="success" data-textarea="success_template">Check</button> &nbsp;
             <button type="button" class="btn btn-quaternary btn-xs" data-textarea="success_template">Reset to Default</button>
           </div>
           <?php include LUSTER_BASE . '/templates/admin/listings/_old-success-messages.php'; ?>
@@ -916,6 +927,7 @@ $_tplCsrf = View::e($csrf_token ?? '');
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="stats" data-textarea="stats_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
+            <button type="button" class="btn btn-secondary btn-xs tpl-check-btn" data-tpltype="stats" data-textarea="stats_template">Check</button> &nbsp;
             <button type="button" class="btn btn-quaternary btn-xs" data-textarea="stats_template">Reset to Default</button>
           </div>
         </div>
@@ -955,6 +967,7 @@ $_tplCsrf = View::e($csrf_token ?? '');
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="codes" data-textarea="codes_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
+            <button type="button" class="btn btn-secondary btn-xs tpl-check-btn" data-tpltype="codes" data-textarea="codes_template">Check</button> &nbsp;
             <button type="button" class="btn btn-quaternary btn-xs" data-textarea="codes_template">Reset to Default</button>
           </div>
         </div>
@@ -968,6 +981,7 @@ $_tplCsrf = View::e($csrf_token ?? '');
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="codes_submit_form" data-textarea="codes_submit_form_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
+            <button type="button" class="btn btn-secondary btn-xs tpl-check-btn" data-tpltype="codes_submit_form" data-textarea="codes_submit_form_template">Check</button> &nbsp;
             <button type="button" class="btn btn-quaternary btn-xs" data-textarea="codes_submit_form_template">Reset to Default</button>
           </div>
         </div>
@@ -1010,6 +1024,7 @@ $_tplCsrf = View::e($csrf_token ?? '');
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="affiliates_section" data-textarea="affiliates_section_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
+            <button type="button" class="btn btn-secondary btn-xs tpl-check-btn" data-tpltype="affiliates_section" data-textarea="affiliates_section_template">Check</button> &nbsp;
             <button type="button" class="btn btn-quaternary btn-xs" data-textarea="affiliates_section_template">Reset to Default</button>
           </div>
         </div>
@@ -1023,6 +1038,7 @@ $_tplCsrf = View::e($csrf_token ?? '');
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="affiliate_apply_form" data-textarea="affiliate_apply_form_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
+            <button type="button" class="btn btn-secondary btn-xs tpl-check-btn" data-tpltype="affiliate_apply_form" data-textarea="affiliate_apply_form_template">Check</button> &nbsp;
             <button type="button" class="btn btn-quaternary btn-xs" data-textarea="affiliate_apply_form_template">Reset to Default</button>
           </div>
         </div>
@@ -1038,6 +1054,7 @@ $_tplCsrf = View::e($csrf_token ?? '');
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="contact_form" data-textarea="contact_form_template"><?= View::icon('eye-on') ?> Preview</button> &nbsp;
+            <button type="button" class="btn btn-secondary btn-xs tpl-check-btn" data-tpltype="contact_form" data-textarea="contact_form_template">Check</button> &nbsp;
             <button type="button" class="btn btn-quaternary btn-xs" data-textarea="contact_form_template">Reset to Default</button>
           </div>
         </div>
@@ -1051,6 +1068,7 @@ $_tplCsrf = View::e($csrf_token ?? '');
           </div>
           <div class="tpl-reset-row">
             <button type="button" class="btn btn-preview btn-xs coltpl-preview-btn" data-tpltype="newsfeed" data-textarea="newsfeed_template"><?= View::icon('eye-on') ?> Preview</button>&nbsp;
+            <button type="button" class="btn btn-secondary btn-xs tpl-check-btn" data-tpltype="newsfeed" data-textarea="newsfeed_template">Check</button> &nbsp;
             <button type="button" class="btn btn-quaternary btn-xs" data-textarea="newsfeed_template">Reset to Default</button>
           </div>
         </div>
@@ -1482,6 +1500,10 @@ $_tplCsrf = View::e($csrf_token ?? '');
 
 <script type="application/json" id="luster-coltpl-meta"><?= json_encode([
     'previewUrl' => $b . '/admin/listings/' . (int) $listing->id . '/templates/preview',
+    'checkUrl'   => $b . '/admin/templates/check',
+    'scope'      => 'listing',
+    'listingId'  => (int) $listing->id,
+    'globalUrl'  => $b . '/admin/listings/global-templates',
     'csrf'       => $csrf_token ?? '',
 ], JSON_UNESCAPED_SLASHES | JSON_HEX_TAG) ?></script>
 

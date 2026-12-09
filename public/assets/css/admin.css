@@ -1025,6 +1025,30 @@ code { display: inline; background: color-mix(in srgb, var(--accent3) 10%, var(-
 
 .tpl-reset-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .15rem; margin-top: .25rem; margin-bottom: 1.25rem; }
 
+.tpl-check-panel { margin-top: -.5rem; }
+
+.composer-footer + .tpl-check-panel { margin: 0 1.25rem 1.25rem; }
+
+.tpl-check-head { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+
+.tpl-check-status { margin: 0; font-weight: 600; }
+
+.tpl-check-note { margin: .75rem 0 0; }
+
+.tpl-check-list { list-style: none; margin: .75rem 0 0; padding: 0; }
+
+.tpl-check-item { padding: .75rem 0 0; margin-top: .75rem; border-top: 1px solid var(--hairline); }
+
+.tpl-check-item-head { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+
+.tpl-check-line { font-size: var(--fs-sm); color: var(--text-muted); }
+
+.tpl-check-message, .tpl-check-quote, .tpl-check-fix { margin: .4rem 0 0; }
+
+.tpl-check-quote code { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.tpl-check-item > .btn { margin-top: .5rem; }
+
 /* ---- INLINE LISTING FIELDS ---------------------------- */
 
 .field-row { display: grid; grid-template-columns: 160px 1fr; align-items: flex-start; gap: .75rem; padding: .6rem 0; }
