@@ -39,6 +39,12 @@ final class TemplateProfile
     /** @var array<string, string> each condition's opposite, both ways */
     private readonly array $oppositeOf;
 
+    /** @var array<string, string> each condition that's another name for one ($derived with one name) => that one */
+    private readonly array $aliasOf;
+
+    /** @var list<array{0: string, 1: string}> the opposites as given, for with() */
+    private readonly array $opposites;
+
     /**
      * @param list<string>              $values          page values, such as 'member_count'
      * @param list<string>              $conditions      page conditions, such as 'members'
@@ -87,10 +93,13 @@ final class TemplateProfile
         public readonly ?FormProfile $form = null,
         /**
          * Conditions the renderer works out from others: each is on exactly when any of
-         * its list is on, such as Join's 'any_link' => ['update_url', 'lost_password_url'];
-         * with one name, it's another name for that one. Only the ways that can happen are
-         * tried where conditions are tried together (a form's needs). Neither it nor its
-         * list is an early condition: those are settled one at a time, before this is used.
+         * its list is on, such as Join's 'any_link' => ['update_url', 'lost_password_url'].
+         * Only the ways that can happen are tried where conditions are tried together (a
+         * form's needs). With one name, it's another name for that one: the same decision
+         * everywhere (conditionKey()), such as Members' {if_fan_field:name} for a field
+         * called name, which is settled from the same answer as {if_fan_name}. Neither it
+         * nor its list is an early condition: those are settled one at a time, before
+         * this is used.
          *
          * @var array<string, list<string>>
          */
@@ -108,6 +117,62 @@ final class TemplateProfile
             $oppositeOf[$b] = $a;
         }
         $this->oppositeOf = $oppositeOf;
+        $this->opposites  = $opposites;
+
+        $aliasOf = [];
+        foreach ($derived as $name => $bases) {
+            if (count($bases) === 1) {
+                $aliasOf[$name] = $bases[0];
+            }
+        }
+        $this->aliasOf = $aliasOf;
+    }
+
+    /**
+     * The same profile with some of its parts given again, for a template checked where
+     * more is known (TemplateCatalog::inContext(): a listing's own fields, its Country).
+     *
+     * @param list<LoopProfile>|null                  $loops
+     * @param list<array{0: string, 1: string}>|null $opposites
+     * @param list<Need>|null                         $needs
+     * @param array<string, string>|null              $tokenTips
+     * @param list<string>|null                       $looseConditions
+     * @param array<string, list<string>>|null        $derived
+     */
+    public function with(
+        ?array $loops = null,
+        ?array $opposites = null,
+        ?array $needs = null,
+        ?array $tokenTips = null,
+        ?array $looseConditions = null,
+        ?FormProfile $form = null,
+        ?array $derived = null,
+    ): self {
+        return new self(
+            $this->key,
+            $this->label,
+            $this->values,
+            $this->conditions,
+            $loops ?? array_values($this->loops),
+            $this->modes,
+            $opposites ?? $this->opposites,
+            $needs ?? $this->needs,
+            $tokenTips ?? $this->tokenTips,
+            $looseConditions ?? $this->looseConditions,
+            $this->earlyValues,
+            $this->earlyConditions,
+            $this->view,
+            $this->rowsWhen,
+            $this->fixed,
+            $form ?? $this->form,
+            $derived ?? $this->derived,
+        );
+    }
+
+    /** @return list<array{0: string, 1: string}> the conditions that are never both on, as given */
+    public function opposites(): array
+    {
+        return $this->opposites;
     }
 
     /**
@@ -251,13 +316,22 @@ final class TemplateProfile
 
     /**
      * One key for a condition and its opposite, and whether this condition is the key
-     * itself (true) or its opposite (false): {if_x} on is the same as {if_no_x} off.
+     * itself (true) or its opposite (false): {if_x} on is the same as {if_no_x} off. A
+     * condition that's another name for one ($derived) has that one's key, and so does
+     * its opposite, the other way round.
      *
      * @return array{0: string, 1: bool}
      */
     public function conditionKey(string $condition): array
     {
+        if (isset($this->aliasOf[$condition])) {
+            return $this->conditionKey($this->aliasOf[$condition]);
+        }
         $opposite = $this->opposite($condition);
+        if ($opposite !== null && isset($this->aliasOf[$opposite])) {
+            [$key, $isKey] = $this->conditionKey($this->aliasOf[$opposite]);
+            return [$key, !$isKey];
+        }
         return $opposite !== null && strcmp($opposite, $condition) < 0 ? [$opposite, false] : [$condition, true];
     }
 

@@ -11,11 +11,17 @@ declare(strict_types=1);
 
 namespace Luster\Support\TemplateCheck;
 
+use Luster\Core\FieldRenderer;
+use Luster\Core\FieldWrapper;
+use Luster\Models\AdditionalField;
+use Luster\Support\FormFieldBuilder;
+
 /**
  * Every template the checker knows, by its setting name.
  *
- * Page and form templates, for now: a listing's own fields (the Join form's Country and
- * required fields among them) and the email templates come later.
+ * Page and form templates. What depends on where a template is checked (a listing's own
+ * fields, its Join form's Country) is added by inContext(); the email templates are
+ * EmailCheck's.
  *
  * Each entry is written from the renderer that fills it (the file named above it),
  * not from the docs or the editors' token lists, and the placement test in
@@ -71,6 +77,218 @@ final class TemplateCatalog
     {
         $build = self::builders()[$key] ?? null;
         return $build === null ? null : $build();
+    }
+
+    /**
+     * A profile as it is where it's checked (CheckContext): on a listing's Templates tab,
+     * Members fills that listing's own fields and Join needs its Country (when it asks)
+     * and its required fields. On Global Templates, used by listings with different
+     * fields, Members takes the tokens of any field some listing has, with a Tip, and
+     * Join gets Tips for what some listings need. Anything else is the profile as it is.
+     *
+     * @param string $text the template being checked, for the field tokens it uses
+     */
+    public static function inContext(TemplateProfile $profile, CheckContext $context, string $text): TemplateProfile
+    {
+        $members = in_array($profile->key, ['members_template', 'listing_default_members_template'], true);
+        $join    = in_array($profile->key, ['join_form_template', 'listing_default_join_form_template'], true);
+        if ($context->scope === CheckContext::LISTING && $context->fields !== null) {
+            return match (true) {
+                $members => self::membersWith($profile, $context->fields, false, $text),
+                $join    => self::joinWith($profile, $context->fields, $context->countryOn === true),
+                default  => $profile,
+            };
+        }
+        if ($context->scope === CheckContext::GLOBAL) {
+            return match (true) {
+                $members => self::membersWith($profile, $context->anyFields, true, $text),
+                $join    => self::joinForAnyListing($profile, $context->anyFields),
+                default  => $profile,
+            };
+        }
+        return $profile;
+    }
+
+    /**
+     * Members with these fields (MembersTemplateRenderer::render()): each one's answer is
+     * {fan_<key>} (AdditionalField::tokenKey()), and its blocks are {if_fan_<name>} and
+     * {if_no_fan_<name>}, plus {if_fan_field:<name>} for a field that shares a member's
+     * own name. A field called url or country never sees {if_fan_<name>}: the member's
+     * own are settled first. One called name or added has both, settled from the same
+     * answer, so they're one decision (TemplateProfile::$derived). Each is removed with
+     * Members' own regex, like the rest. A field called email fills {fan_email}, so that
+     * token is no longer always blank.
+     *
+     * $some (Global Templates): the fields are every listing's, so each token gets a Tip
+     * that it only works on listings with that field, and only the blocks $text uses
+     * are taken (each is one more way the template can come out).
+     *
+     * @param list<AdditionalField> $fields
+     */
+    private static function membersWith(TemplateProfile $profile, array $fields, bool $some, string $text): TemplateProfile
+    {
+        $loop       = $profile->loops['member'];
+        $values     = $loop->values;
+        $conditions = $loop->conditions;
+        $opposites  = $profile->opposites();
+        $loose      = $profile->looseConditions;
+        $tips       = $profile->tokenTips;
+        $derived    = $profile->derived;
+        foreach ($fields as $field) {
+            $keys = [$field->name];
+            if ($field->sharesABuiltInToken()) {
+                $keys[] = AdditionalField::tokenKey($field->name);
+            }
+            $value  = 'fan_' . AdditionalField::tokenKey($field->name);
+            $used   = static fn(string $token): bool => !$some || str_contains($text, $token);
+            $tipFor = static fn(string $token): string => sprintf(
+                '%s only works on listings that have a field called %s.',
+                $token,
+                $field->name,
+            );
+            // Every field's answer, used or not, so a typo is told the closest one.
+            if (!in_array($value, $values, true)) {
+                $values[] = $value;
+                if ($some) {
+                    $tips['{' . $value . '}'] = $tipFor('{' . $value . '}');
+                }
+            }
+            if ($value === 'fan_email') {
+                // A field of that name fills it with what the fan typed in (only on the
+                // listings that have one, on Global Templates).
+                $some
+                    ? $tips['{fan_email}'] = self::FAN_EMAIL_TIP . ' On listings with a field called email, it shows that field instead.'
+                    : $tips = array_diff_key($tips, ['{fan_email}' => true]);
+            }
+            $added = [];
+            foreach ($keys as $key) {
+                [$on, $off] = ['fan_' . $key, 'no_fan_' . $key];
+                if (in_array($on, $conditions, true) || (!$used('{if_' . $on . '}') && !$used('{if_' . $off . '}'))) {
+                    continue;
+                }
+                array_push($conditions, $on, $off);
+                array_push($loose, $on, $off);
+                $opposites[] = [$on, $off];
+                $added[]     = $on;
+                if ($some) {
+                    $tips['{if_' . $on . '}']  = $tipFor('{if_' . $on . '}');
+                    $tips['{if_' . $off . '}'] = $tipFor('{if_' . $off . '}');
+                }
+            }
+            if (count($added) === 2) {
+                $derived[$added[1]] = [$added[0]];
+            }
+        }
+
+        $loops = [];
+        foreach ($profile->loops as $each) {
+            $loops[] = $each->name === 'member'
+                ? new LoopProfile($each->name, $values, $conditions, $each->parent, $each->once, $each->listed)
+                : $each;
+        }
+        return $profile->with(loops: $loops, opposites: $opposites, tokenTips: $tips, looseConditions: $loose, derived: $derived);
+    }
+
+    /**
+     * Join on one listing's Templates tab (JoinController::submit()): Country when the
+     * listing's form asks for one, and each required field (FieldAnswers::fromPost()),
+     * which {additional_fields} draws with the rest. The form reads field_ and each
+     * field's name, and no other field_ box. {additional_fields} and its _input draw the
+     * fields' boxes the way public/embed/join.php does, so a hand-written box of the
+     * same name is a second one.
+     *
+     * @param list<AdditionalField> $fields
+     */
+    private static function joinWith(TemplateProfile $profile, array $fields, bool $countryOn): TemplateProfile
+    {
+        $needs = $profile->needs;
+        if ($countryOn) {
+            $needs[] = self::boxNeed('country', '{field_country}', 'country', 'their country');
+        }
+        $names = [];
+        foreach ($fields as $field) {
+            $names[] = 'field_' . $field->name;
+            if ($field->required) {
+                $needs[] = new Need(
+                    'field:' . $field->name,
+                    ['{additional_fields}', '{additional_fields_input}'],
+                    sprintf(
+                        'This form has no {additional_fields}, so Luster turns down every form fans send with it: it needs their answer to %s, a required field.',
+                        $field->displayName(),
+                    ),
+                    orHtml: $field->controlKind() === 'checkboxes'
+                        ? FormProfile::boxOrListHtml('field_' . $field->name)
+                        : FormProfile::boxHtml('field_' . $field->name),
+                );
+            }
+        }
+        $form = $profile->form;
+        if ($form === null) {
+            return $profile->with(needs: $needs);
+        }
+        // Without their ids: only the names count here, and the page's ids stay unclaimed (FormIds).
+        $builder = new FormFieldBuilder(new FieldRenderer(), new FieldWrapper());
+        $drawn   = $builder->build(array_map(
+            static fn(array $descriptor): array => ['id' => ''] + $descriptor,
+            $builder->descriptorsFromAdditionalFields($fields, []),
+        ), '');
+        $html    = implode("
+", array_map(static fn(AdditionalField $field): string => $drawn['field_' . $field->name] ?? '', $fields));
+        return $profile->with(
+            needs: $needs,
+            form: new FormProfile($form->boxes, [], array_values(array_unique($names)), [
+                '{additional_fields}'       => $html,
+                '{additional_fields_input}' => $html,
+            ]),
+        );
+    }
+
+    /**
+     * Join on Global Templates: some listings' forms ask for a country, or have required
+     * fields of their own, and turn down a form without them. Tips, since it depends on
+     * the listing: one for each required field's name, met by {additional_fields} or a
+     * hand-written box of that name (a list too, when every listing's field of that name
+     * is a checkbox list). Which boxes {additional_fields} draws depends on the listing
+     * too, so two of one name are found on each listing's own Templates tab, where an
+     * empty box is checked as the Global template.
+     *
+     * @param list<AdditionalField> $anyFields every field any listing has
+     */
+    private static function joinForAnyListing(TemplateProfile $profile, array $anyFields): TemplateProfile
+    {
+        $needs   = $profile->needs;
+        $needs[] = new Need(
+            'country',
+            ['{field_country}', '{field_country_input}'],
+            'This form has no {field_country}, so listings whose Join form asks for a country turn down every form fans send with it.',
+            Finding::TIP,
+            orHtml: FormProfile::boxHtml('country'),
+        );
+        // A list only meets the need when every listing's field of that name takes one,
+        // required or not: a text field turns a list down even when it's optional.
+        $required = [];
+        $lists    = [];
+        foreach ($anyFields as $field) {
+            if ($field->required) {
+                $required[$field->name] = true;
+            }
+            $lists[$field->name] = ($lists[$field->name] ?? true) && $field->controlKind() === 'checkboxes';
+        }
+        foreach (array_keys($required) as $name) {
+            $name    = (string) $name;
+            $list    = $lists[$name];
+            $needs[] = new Need(
+                'field:' . $name,
+                ['{additional_fields}', '{additional_fields_input}'],
+                sprintf(
+                    'This form has no {additional_fields}, so listings with a required field called %s turn down every form fans send with it.',
+                    $name,
+                ),
+                Finding::TIP,
+                orHtml: $list ? FormProfile::boxOrListHtml('field_' . $name) : FormProfile::boxHtml('field_' . $name),
+            );
+        }
+        return $profile->with(needs: $needs);
     }
 
     /** @return array<string, \Closure(): TemplateProfile> */

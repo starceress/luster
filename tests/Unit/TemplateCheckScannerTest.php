@@ -412,7 +412,7 @@ final class TemplateCheckScannerTest extends TestCase
         $json = json_encode($finding->toArray());
 
         self::assertIsString($json);
-        self::assertSame(['level', 'code', 'message', 'suggestion', 'line', 'quote', 'text', 'start', 'length'], array_keys($finding->toArray()));
+        self::assertSame(['level', 'code', 'message', 'suggestion', 'line', 'quote', 'text', 'start', 'length', 'source', 'new'], array_keys($finding->toArray()));
     }
 
     // ---------------------------------------------------------------------

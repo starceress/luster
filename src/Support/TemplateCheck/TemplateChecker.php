@@ -139,8 +139,14 @@ final class TemplateChecker
     /** @var array<string, true> blocks whose removal opens up a comment, by block key ('if:x', 'each:x') */
     private array $reveals = [];
 
-    /** @var array<string, list<array{0: ScannedToken, 1: ScannedToken}>>|null the live blocks, by block key, once asked for (cutsFor()) */
+    /** @var array<string, list<array{0: ScannedToken, 1: ScannedToken}>>|null the live blocks, by block key, once asked for (liveByKey()) */
     private ?array $byKey = null;
+
+    /** @var array<string, list<ScannedToken>>|null the live condition tags left unpaired, by block key, once asked for (strayByKey()) */
+    private ?array $strays = null;
+
+    /** @var array<int, ScannedToken> unpaired tags a comment hides here, by offset: a block's removal can show them (without()) */
+    private array $hidden = [];
 
     /** @var list<array{0: int, 1: string, 2: list<array{0: array<string, bool>, 1: array{0: string, 1: bool, 2: array<string, string>}|null, 2: string|null}>}>|null the HTML tags, once asked for (tags()) */
     private ?array $tagsRead = null;
@@ -159,6 +165,10 @@ final class TemplateChecker
      * @param bool                $empty   whether the loops list nothing here
      *                                     (TemplateProfile::$rowsWhen is off): their
      *                                     blocks are already gone, and nothing is needed
+     * @param array<int, true>    $left    tags of settled blocks that the renderer leaves
+     *                                     where they are, by offset here: a comment hid
+     *                                     them so far, and each shows as typed wherever
+     *                                     nothing hides it (without())
      */
     private function __construct(
         private readonly TemplateProfile $profile,
@@ -166,6 +176,7 @@ final class TemplateChecker
         private readonly array $settled = [],
         private readonly array $spent = [],
         private readonly bool $empty = false,
+        private readonly array $left = [],
     ) {
         $this->scan = TemplateScanner::scan($text);
     }
@@ -177,6 +188,17 @@ final class TemplateChecker
      * @return list<Finding>
      */
     public static function checkProfile(TemplateProfile $profile, string $template): array
+    {
+        return self::checkProfileCounted($profile, $template)[0];
+    }
+
+    /**
+     * checkProfile(), and how often each finding comes up in all (counts()): more than
+     * the first MAX_FINDINGS it lists.
+     *
+     * @return array{0: list<Finding>, 1: array<string, int>}
+     */
+    public static function checkProfileCounted(TemplateProfile $profile, string $template): array
     {
         $text   = TextPositions::normalise($template);
         $pieces = new PieceCheck($profile);
@@ -273,7 +295,8 @@ final class TemplateChecker
             }
         }
         if ($pieced !== []) {
-            return self::piecedResult($text, $pieced);
+            $result = self::piecedResult($text, $pieced);
+            return [$result, self::counts($result)];
         }
         $written->reportEarlyCrossings($drawn, $text, $short);
         $written->tipEarlyTags();
@@ -318,7 +341,8 @@ final class TemplateChecker
             $found[$s]   = array_map(static fn(Finding $finding): Finding => self::leftoverExplained(self::mapped($finding, $map, $text), $notes), $list);
         }
         if ($pieced !== []) {
-            return self::piecedResult($text, $pieced);
+            $result = self::piecedResult($text, $pieced);
+            return [$result, self::counts($result)];
         }
         // Conditions are only named when every way they can come out was checked.
         $every = !$short && !$sized;
@@ -370,11 +394,12 @@ final class TemplateChecker
         $text  = $start->text;
         $found = [];
         $whole = true;
-        // Each look to take: its text, map, settled keys, what it took out, and its run once there is one.
-        $queue = [[$text, OffsetMap::identity(strlen($text)), $start->settled, [], $start]];
+        // Each look to take: its text, map, settled keys, what it took out, its run once
+        // there is one, and the tags its removals left (without()).
+        $queue = [[$text, OffsetMap::identity(strlen($text)), $start->settled, [], $start, []]];
         $seen  = [];
         while ($queue !== []) {
-            [$lookText, $map, $lookSettled, $removed, $run] = array_shift($queue);
+            [$lookText, $map, $lookSettled, $removed, $run, $lookLeft] = array_shift($queue);
             if ($run === null && ($runs >= self::MAX_RUNS || $budget->bytes <= 0)) {
                 $cut   = true;
                 $whole = false;
@@ -382,7 +407,7 @@ final class TemplateChecker
             }
             $budget->bytes -= strlen($lookText);
             if ($run === null) {
-                $run = new self($profile, $lookText, $lookSettled, $start->spent, $start->empty);
+                $run = new self($profile, $lookText, $lookSettled, $start->spent, $start->empty, $lookLeft);
                 $run->pairBlocks($start->mode);
                 $hit = $run->pieced($pieces);
                 if ($hit !== null) {
@@ -405,8 +430,8 @@ final class TemplateChecker
                     continue;
                 }
                 $seen[$id] = true;
-                [$nextText, $nextMap, $nextSettled] = $run->without($key, $map, $lookSettled);
-                $queue[] = [$nextText, $nextMap, $nextSettled, $took, null];
+                [$nextText, $nextMap, $nextSettled, $nextLeft] = $run->without($key, $map, $lookSettled);
+                $queue[] = [$nextText, $nextMap, $nextSettled, $took, null, $nextLeft];
             }
         }
         return [$found, $whole, null];
@@ -574,35 +599,106 @@ final class TemplateChecker
     /**
      * This text as the renderer leaves it once one block goes: a condition that's off
      * loses its blocks and its opposite's tags; a loop with nothing to list loses its
-     * blocks. Only the live blocks this check paired; both names are settled after that.
+     * blocks. Only the live blocks this check paired; their names are settled after
+     * that, so nothing pairs or takes them out again. What the renderer leaves of
+     * them, an unpaired tag a comment hid here, comes back by where it is in the new
+     * text: it's on the page as typed wherever nothing hides it, and a later look says
+     * so (checkTokens()).
      *
      * @param array<string, true> $settled
-     * @return array{0: string, 1: OffsetMap, 2: array<string, true>}
+     * @return array{0: string, 1: OffsetMap, 2: array<string, true>, 3: array<int, true>}
      */
     private function without(string $key, OffsetMap $map, array $settled): array
     {
-        $settled[$key] = true;
-        $opposite      = $this->oppositeKey($key);
-        if ($opposite !== null) {
-            $settled[$opposite] = true;
+        $goes = $this->goesWith($key);
+        $cuts = $this->cutsFor($goes);
+        foreach (array_keys($goes) as $gone) {
+            $settled[$gone] = true;
         }
-        [$text, $newMap] = $map->cut($this->text, $this->cutsFor($key));
-        return [$text, $newMap, $settled];
+        $left = [];
+        foreach ($this->hidden as $offset => $tag) {
+            if (!isset($goes[$tag->blockKey()]) && !isset($this->left[$offset])) {
+                continue;
+            }
+            $moved = self::afterCuts($offset, $tag->length(), $cuts);
+            if ($moved !== null) {
+                $left[$moved] = true;
+            }
+        }
+        [$text, $newMap] = $map->cut($this->text, $cuts);
+        return [$text, $newMap, $settled, $left];
     }
 
     /**
-     * What filling one block takes out of this text (without()), as [start, end) ranges.
+     * Where [offset, offset + length) is once these ranges are cut out, or null when
+     * a cut takes any of it.
      *
-     * @return list<array{0: int, 1: int}>
+     * @param list<array{0: int, 1: int}> $cuts [start, end), in any order; they may overlap
      */
-    private function cutsFor(string $key): array
+    private static function afterCuts(int $offset, int $length, array $cuts): ?int
     {
-        // Its blocks go whole, and its opposite's tags.
+        usort($cuts, static fn(array $a, array $b): int => $a[0] <=> $b[0]);
+        $gone = 0;
+        $pos  = 0;
+        foreach ($cuts as [$from, $to]) {
+            $from = max($from, $pos);
+            if ($from >= $to) {
+                continue;
+            }
+            if ($to <= $offset) {
+                $gone += $to - $from;
+                $pos   = $to;
+                continue;
+            }
+            if ($from < $offset + $length) {
+                return null;
+            }
+            break;
+        }
+        return $offset - $gone;
+    }
+
+    /**
+     * Every block key one block's removal settles: its own (whose blocks go whole,
+     * true) and its opposite's (whose tags go, false), and the same for every other
+     * name of that decision in this text (TemplateProfile::conditionKey()), paired or
+     * not: a field called name has {if_fan_name} and {if_fan_field:name}, and both go
+     * at once.
+     *
+     * @return array<string, bool>
+     */
+    private function goesWith(string $key): array
+    {
         $goes     = [$key => true];
         $opposite = $this->oppositeKey($key);
         if ($opposite !== null) {
             $goes[$opposite] = false;
         }
+        [$block, $name] = explode(':', $key, 2);
+        if ($block !== ScannedToken::IF) {
+            return $goes;
+        }
+        [$decision, $isKey] = $this->profile->conditionKey($name);
+        foreach (array_keys($this->liveByKey() + $this->strayByKey()) as $other) {
+            [$otherBlock, $otherName] = explode(':', $other, 2);
+            if ($otherBlock !== ScannedToken::IF || isset($goes[$other])) {
+                continue;
+            }
+            [$otherDecision, $otherIsKey] = $this->profile->conditionKey($otherName);
+            if ($otherDecision === $decision) {
+                $goes[$other] = $otherIsKey === $isKey;
+            }
+        }
+        return $goes;
+    }
+
+    /**
+     * The live blocks this check paired, by block key.
+     *
+     * @return array<string, list<array{0: ScannedToken, 1: ScannedToken}>>
+     */
+    private function liveByKey(): array
+    {
         if ($this->byKey === null) {
             $this->byKey = [];
             foreach ([$this->conditionSpans, ...array_values($this->loopSpans)] as $list) {
@@ -611,14 +707,60 @@ final class TemplateChecker
                 }
             }
         }
-        $cuts = [];
+        return $this->byKey;
+    }
+
+    /**
+     * The live condition tags this check didn't pair, by block key.
+     *
+     * @return array<string, list<ScannedToken>>
+     */
+    private function strayByKey(): array
+    {
+        if ($this->strays === null) {
+            $paired = [];
+            foreach ($this->conditionSpans as [$open, $close]) {
+                $paired[$open->offset]  = true;
+                $paired[$close->offset] = true;
+            }
+            $this->strays = [];
+            foreach ($this->scan->tokens as $i => $token) {
+                if ($token->block === ScannedToken::IF && ($this->live[$i] ?? false) && !isset($paired[$token->offset])) {
+                    $this->strays[$token->blockKey()][] = $token;
+                }
+            }
+        }
+        return $this->strays;
+    }
+
+    /**
+     * What filling blocks takes out of this text (without()), as [start, end) ranges:
+     * for each block key, its blocks whole (true) or only their tags (false). A loose
+     * condition's tags go with its unpaired ones (the renderer replaces each tag on its
+     * own); whole blocks go in pairs, so an unpaired tag stays.
+     *
+     * @param array<string, bool> $goes
+     * @return list<array{0: int, 1: int}>
+     */
+    private function cutsFor(array $goes): array
+    {
+        $byKey = $this->liveByKey();
+        $cuts  = [];
         foreach ($goes as $spanKey => $whole) {
-            foreach ($this->byKey[$spanKey] ?? [] as [$open, $close]) {
+            foreach ($byKey[$spanKey] ?? [] as [$open, $close]) {
                 if ($whole) {
                     $cuts[] = [$open->offset, $close->offset + $close->length()];
                 } else {
                     $cuts[] = [$open->offset, $open->offset + $open->length()];
                     $cuts[] = [$close->offset, $close->offset + $close->length()];
+                }
+            }
+            if ($whole) {
+                continue;
+            }
+            foreach ($this->strayByKey()[$spanKey] ?? [] as $tag) {
+                if ($this->isLoose($tag)) {
+                    $cuts[] = [$tag->offset, $tag->offset + $tag->length()];
                 }
             }
         }
@@ -648,8 +790,10 @@ final class TemplateChecker
     }
 
     /**
+     * The findings as listed, and how often each comes up in all (counts()).
+     *
      * @param list<Finding> $findings
-     * @return list<Finding>
+     * @return array{0: list<Finding>, 1: array<string, int>}
      */
     private function result(array $findings, WorkBudget $budget): array
     {
@@ -659,7 +803,17 @@ final class TemplateChecker
                 . 'them, or paste the template again from a plain text editor.');
         }
 
-        return TextPositions::place($this->text, $this->withSuggestions(self::ordered($findings), $budget), $valid);
+        $listed = $this->withSuggestions(self::ordered($findings), $budget);
+        $counts = self::counts($findings);
+        // What the list gets once it's made (withSuggestions()'s Tip) counts as listed.
+        $late = [];
+        foreach ($listed as $finding) {
+            $signature = $finding->signature();
+            if (!isset($counts[$signature])) {
+                $late[$signature] = ($late[$signature] ?? 0) + 1;
+            }
+        }
+        return [TextPositions::place($this->text, $listed, $valid), $counts + $late];
     }
 
     // ---------------------------------------------------------------------
@@ -1498,7 +1652,8 @@ final class TemplateChecker
      * block tags that aren't live there (their tags are text). One finding per block,
      * on its opening tag; a closing tag gets one only when no opening tag of the same
      * block was reported before it. Nothing is reported where nobody sees it, or for
-     * blocks settled before this text (their leftovers were reported as written).
+     * blocks settled before this text (their leftovers were reported as written),
+     * except a tag their removal left that a comment hid until now (without()).
      */
     private function checkTokens(): void
     {
@@ -1508,6 +1663,16 @@ final class TemplateChecker
         foreach ($this->scan->tokens as $i => $token) {
             if ($token->block === null) {
                 $this->checkValue($i, $token);
+                continue;
+            }
+            if (isset($this->left[$token->offset])) {
+                if (!$this->canShow($i, $token)) {
+                    $this->hidden[$token->offset] = $token;
+                } elseif ($token->kind === ScannedToken::OPEN) {
+                    $this->reportUnclosed($token, $token->block === ScannedToken::IF);
+                } else {
+                    $this->reportStray($token, $token->block === ScannedToken::IF);
+                }
                 continue;
             }
             if (($this->live[$i] ?? false) || isset($this->settled[$token->blockKey()])) {
@@ -1883,8 +2048,10 @@ final class TemplateChecker
 
     private function reportStray(ScannedToken $tag, bool $isCondition): void
     {
-        // Inside a comment it stays hidden, whatever the renderer does with it.
+        // Inside a comment it stays hidden, whatever the renderer does with it, until a
+        // block's removal opens the comment (without()).
         if ($tag->where === ScannedToken::IN_COMMENT) {
+            $this->hidden[$tag->offset] = $tag;
             return;
         }
         $this->structureBroken = true;
@@ -1899,8 +2066,10 @@ final class TemplateChecker
 
     private function reportUnclosed(ScannedToken $tag, bool $isCondition): void
     {
-        // Inside a comment it stays hidden, whatever the renderer does with it.
+        // Inside a comment it stays hidden, whatever the renderer does with it, until a
+        // block's removal opens the comment (without()).
         if ($tag->where === ScannedToken::IN_COMMENT) {
+            $this->hidden[$tag->offset] = $tag;
             return;
         }
         $this->structureBroken = true;
@@ -2233,6 +2402,10 @@ final class TemplateChecker
     {
         $derived = [];
         foreach ($this->profile->derived as $name => $bases) {
+            if (count($bases) === 1) {
+                // Another name for one: conditionKey() already gives it that one's key.
+                continue;
+            }
             [$key, $isKey] = $this->profile->conditionKey($name);
             $derived[$key] = [$isKey, array_map(fn(string $base): array => $this->profile->conditionKey($base), $bases)];
         }
@@ -2847,16 +3020,23 @@ final class TemplateChecker
      */
     private function checkForm(FormProfile $form): void
     {
-        // Every box, as [offset, text, the name it sends, where it's there (boxPlaces())].
+        // Every box, as [offset, text, the name it sends, where it's there (boxPlaces()),
+        // whether a token draws it among boxes of its own, its kind (handWrittenBox())].
         $boxes = [];
+        // Hand-written radio button groups so far, by name: one box, said unread once.
+        $radios = [];
         foreach ($this->scan->tokens as $i => $token) {
-            $name = $token->block === null ? ($form->boxes[$token->raw] ?? null) : null;
-            if ($name !== null && ($this->filledValues[$i] ?? false) && $this->isVisible($token) && $this->canSend($token->offset)) {
-                $boxes[] = [$token->offset, $token->raw, $name, $this->boxPlaces($token->offset, [[]])];
+            if ($token->block !== null || !($this->filledValues[$i] ?? false) || !$this->isVisible($token) || !$this->canSend($token->offset)) {
+                continue;
+            }
+            $name = $form->boxes[$token->raw] ?? null;
+            if ($name !== null) {
+                $boxes[] = [$token->offset, $token->raw, $name, $this->boxPlaces($token->offset, [[]]), false, 'box'];
+            }
+            foreach (self::boxesDrawn($form->draws[$token->raw] ?? '') as $drawn => $kind) {
+                $boxes[] = [$token->offset, $token->raw, (string) $drawn, $this->boxPlaces($token->offset, [[]]), true, $kind];
             }
         }
-        // Each radio button group: its first button's place in $boxes, by name.
-        $radios = [];
         foreach ($this->tags() as [$start, $tag, $ways]) {
             $at = $this->conditionsAt($start);
             if ($at === null) {
@@ -2887,43 +3067,78 @@ final class TemplateChecker
                 }
             }
             foreach ($found as [[$name, $kind], $owns]) {
-                // Radio buttons sharing a name are one box, said once: it's there wherever one of them is.
-                if ($kind === 'radio' && isset($radios[$name])) {
-                    array_push($boxes[$radios[$name]][3], ...$this->boxPlaces($start, $owns));
-                    continue;
+                $again = $kind === 'radio' && isset($radios[$name]);
+                if ($kind === 'radio') {
+                    $radios[$name] = true;
                 }
-                if ($kind !== 'hidden' && !$form->reads($name)) {
+                if (!$again && $kind !== 'hidden' && !$form->reads($name)) {
                     $this->add(Finding::CHECK, 'unread_box', sprintf(
                         'Luster doesn\'t read a box called "%s" on this form, so whatever fans put in it is lost.',
                         $name,
                     ), self::boxSuggestion($form, $name), $start, $tag);
                 }
-                // A list (name="x[]") sends every answer.
-                if ($kind === 'list') {
-                    continue;
-                }
-                $boxes[] = [$start, $tag, $name, $this->boxPlaces($start, $owns)];
-                if ($kind === 'radio') {
-                    $radios[$name] = array_key_last($boxes);
-                }
+                $boxes[] = [$start, $tag, $name, $this->boxPlaces($start, $owns), false, $kind];
             }
         }
 
-        // Two boxes of one name some way the conditions come out: said on the later one.
+        // Two boxes of one name some way the conditions come out: said on the later one,
+        // or on the hand-written one when a token draws the other. Lists (name="x[]") send
+        // every answer, and radio buttons of one name are one box, so neither clashes with
+        // its own kind; a list and a box of one name do (PHP keeps whichever comes last).
+        // A radio group and a box are said once, on the first radio that clashes. A token
+        // that draws several twice says the same thing in one place, which merged() says once.
         usort($boxes, static fn(array $a, array $b): int => $a[0] <=> $b[0]);
         $before = [];
-        foreach ($boxes as [$offset, $text, $name, $places]) {
-            foreach ($before[$name] ?? [] as $earlier) {
-                if ($this->sendTogether([$earlier, $places])) {
-                    $this->add(Finding::CHECK, 'same_box', sprintf(
-                        'Take out one of the two boxes called "%s": when a form has two, only what\'s in the last one is kept.',
-                        $name,
-                    ), null, $offset, $text);
-                    break;
+        $said   = [];
+        foreach ($boxes as [$offset, $text, $name, $places, $drawn, $kind]) {
+            $self = $kind === 'radio' ? 'radio' : (string) $offset;
+            foreach ($before[$name] ?? [] as [$earlierOffset, $earlierText, $earlierPlaces, $earlierDrawn, $earlierKind]) {
+                if ($kind === $earlierKind && ($kind === 'list' || $kind === 'radio')) {
+                    continue;
                 }
+                $pair = [$self, $earlierKind === 'radio' ? 'radio' : (string) $earlierOffset];
+                sort($pair);
+                $pair = implode(' ', $pair);
+                if (isset($said[$name][$pair]) || !$this->sendTogether([$earlierPlaces, $places])) {
+                    continue;
+                }
+                $said[$name][$pair] = true;
+                [$at, $written, $message] = match (true) {
+                    $drawn && $earlierDrawn => [$offset, $text, $text === $earlierText
+                        ? sprintf('Take out one of the two %s: each draws the same boxes, and when a form has two boxes of one name, only what\'s in the last one is kept.', $text)
+                        : sprintf('Take out %s or %s: both draw the same boxes, and when a form has two boxes of one name, only what\'s in the last one is kept.', $earlierText, $text)],
+                    $drawn          => [$earlierOffset, $earlierText, sprintf('Take out this box: %s draws one called "%s" too, and when a form has two, only what\'s in the last one is kept.', $text, $name)],
+                    $earlierDrawn   => [$offset, $text, sprintf('Take out this box: %s draws one called "%s" too, and when a form has two, only what\'s in the last one is kept.', $earlierText, $name)],
+                    default         => [$offset, $text, sprintf('Take out one of the two boxes called "%s": when a form has two, only what\'s in the last one is kept.', $name)],
+                };
+                $this->add(Finding::CHECK, 'same_box', $message, null, $at, $written);
+                break;
             }
-            $before[$name][] = $places;
+            $before[$name][] = [$offset, $text, $places, $drawn, $kind];
         }
+    }
+
+    /**
+     * The boxes in HTML a token draws (FormProfile::$draws), as name => kind
+     * (handWrittenBox()), each name once.
+     *
+     * @return array<string, string>
+     */
+    private static function boxesDrawn(string $html): array
+    {
+        $boxes = [];
+        if ($html === '') {
+            return $boxes;
+        }
+        preg_match_all('/<[^<>]*>/', $html, $tags);
+        foreach ($tags[0] as $tag) {
+            $read = TagReader::read($tag);
+            $box  = $read === null ? null : self::handWrittenBox($read);
+            if ($box !== null) {
+                $boxes[$box[0]] ??= $box[1];
+            }
+        }
+        return $boxes;
     }
 
     /**
@@ -3046,12 +3261,13 @@ final class TemplateChecker
 
     /**
      * Problems, then Checks, then Tips; within each, ones without a spot first, then
-     * in the order they appear. Cut at MAX_FINDINGS, with a Tip saying so.
+     * in the order they appear. Cut at MAX_FINDINGS, with a Tip saying so. EmailCheck
+     * orders each box's with it too.
      *
      * @param list<Finding> $findings
      * @return list<Finding>
      */
-    private static function ordered(array $findings): array
+    public static function ordered(array $findings): array
     {
         usort($findings, static fn(Finding $a, Finding $b): int =>
             [Finding::LEVEL_ORDER[$a->level], $a->offset ?? -1] <=> [Finding::LEVEL_ORDER[$b->level], $b->offset ?? -1]);
@@ -3060,8 +3276,35 @@ final class TemplateChecker
             return $findings;
         }
         $findings   = array_slice($findings, 0, self::MAX_FINDINGS);
-        $findings[] = new Finding(Finding::TIP, 'too_many', 'Only the first ' . self::MAX_FINDINGS
-            . ' things found are listed. Fix these, then press Check again.');
+        $findings[] = self::tooMany();
         return $findings;
+    }
+
+    /**
+     * How often each finding in $findings comes up (Finding::signature() => count), all
+     * of them, with the Tip ordered() adds when it cuts the list. What's new since the
+     * saved text is worked out from these (TemplateCheck::markNew()), so a finding the
+     * saved text had past the cut isn't new just because this list shows it.
+     *
+     * @param list<Finding> $findings
+     * @return array<string, int>
+     */
+    public static function counts(array $findings): array
+    {
+        if (count($findings) > self::MAX_FINDINGS) {
+            $findings[] = self::tooMany();
+        }
+        $counts = [];
+        foreach ($findings as $finding) {
+            $signature          = $finding->signature();
+            $counts[$signature] = ($counts[$signature] ?? 0) + 1;
+        }
+        return $counts;
+    }
+
+    private static function tooMany(): Finding
+    {
+        return new Finding(Finding::TIP, 'too_many', 'Only the first ' . self::MAX_FINDINGS
+            . ' things found are listed. Fix these, then press Check again.');
     }
 }

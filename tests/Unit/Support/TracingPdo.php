@@ -122,6 +122,12 @@ final class TracingPdo extends PDO
         parent::exec($sql);
     }
 
+    /** Like quiet(), with its values as parameters, never in the SQL text. */
+    public function quietWith(string $sql, array $params): void
+    {
+        parent::prepare($sql)->execute($params);
+    }
+
     public function prepare(string $query, array $options = []): PDOStatement|false
     {
         $this->trace($query);

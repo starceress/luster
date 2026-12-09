@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Luster\Tests\Unit;
 
 use Closure;
+use Luster\Models\AdditionalField;
 use Luster\Models\JoinedListing;
 use Luster\Models\Listing;
 use Luster\Models\Member;
@@ -12,9 +13,11 @@ use Luster\Support\JoinedListingRowRenderer;
 use Luster\Support\ListingRowRenderer;
 use Luster\Support\MembersTemplateRenderer;
 use Luster\Support\SuccessRenderer;
+use Luster\Support\TemplateCheck\CheckContext;
 use Luster\Support\TemplateCheck\Finding;
 use Luster\Support\TemplateCheck\TemplateCatalog;
 use Luster\Support\TemplateCheck\TemplateChecker;
+use Luster\Support\TemplateCheck\TemplateProfile;
 use Luster\Tests\Unit\Support\PlacementProbes;
 use Luster\Tests\Unit\Support\RunsMemberAuthHarness;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -137,6 +140,59 @@ final class TemplatePlacementTest extends TestCase
                 $early,
             ],
         ], $draw);
+    }
+
+    /**
+     * One listing's own fields, as the checker has them on its Templates tab: each
+     * field's answer and blocks, drawn by the renderer with those fields. A field
+     * shares a member's own name (name, url, country), and one is called email.
+     */
+    public function testMembersWithAListingsOwnFields(): void
+    {
+        // As the listing has them (not from the profile, which is what's being tested).
+        $fields = [
+            new AdditionalField('fave', 'Favourite', 'text', false),
+            new AdditionalField('name', 'Nickname', 'text', false),
+            new AdditionalField('url', 'Other site', 'text', false),
+            new AdditionalField('country', 'Home', 'text', false),
+            new AdditionalField('added', 'Added', 'text', false),
+            new AdditionalField('email', 'Contact', 'text', false),
+        ];
+        $row = ['pending' => 0, 'password' => '', 'showurl' => 1, 'added' => '2024-01-02'];
+        $members = [
+            Member::fromRow($row + ['email' => 'a@example.test', 'name' => 'Ann', 'country' => 'Norway', 'url' => 'https://a.example',
+                'additional_fave' => 'Cats', 'additional_name' => 'Annie', 'additional_url' => 'https://b.example',
+                'additional_country' => 'Iceland', 'additional_added' => 'Monday', 'additional_email' => 'typed@example.test']),
+            Member::fromRow($row + ['email' => 'b@example.test', 'name' => 'Bob', 'country' => '', 'url' => '',
+                'additional_fave' => '', 'additional_name' => '', 'additional_url' => '', 'additional_country' => '',
+                'additional_added' => '', 'additional_email' => '']),
+        ];
+        $draw = static function (string $tpl) use ($members, $fields): array {
+            $drawn = [MembersTemplateRenderer::render($tpl, [], $fields, '/join', 0, 'stats', 'd', 'n', 'c')];
+            foreach ([true, false] as $search) {
+                $drawn[] = MembersTemplateRenderer::render($tpl, $members, $fields, '/join', 2, 'stats', 'd', 'n', 'c', $search);
+            }
+            return $drawn;
+        };
+        // What the page fills for these fields (MembersTemplateRenderer), so a profile that
+        // misses one is told the page fills it.
+        $names = [];
+        foreach (['fave', 'field:name', 'field:url', 'field:country', 'field:added', 'email'] as $key) {
+            array_push($names, 'fan_' . $key, 'no_fan_' . $key);
+        }
+        $profile = TemplateCatalog::inContext(
+            TemplateCatalog::profile('members_template') ?? self::fail('no Members profile'),
+            CheckContext::forListing(1, $fields, false),
+            '',
+        );
+
+        self::assertAgree($profile, [
+            'loop'   => [
+                static fn(Closure $at): string => $at() . '{each_member}' . $at() . '{/each_member}',
+                static fn(PlacementProbes $p): string => '{each_member}' . $p->one('{fan_name}') . '{/each_member}' . $p->one('{typo}'),
+            ],
+            'legacy' => [static fn(Closure $at): string => $at(), self::typo(...)],
+        ], $draw, self::lists('members', 'no_members'), $names);
     }
 
     /** @return array<string, array{string, list<string>}> Members templates, and the Problems the checker finds in them */
@@ -909,13 +965,15 @@ final class TemplatePlacementTest extends TestCase
      *        case's own probes, after it; and names this mode leaves out
      * @param callable(string): list<string> $draw every drawing of one template
      * @param list<string>                   $more more probes' bodies for every place
+     * @param list<string>                   $alsoNames more names the profile mustn't leave out, if the page fills them
      */
-    private static function assertAgree(string $key, array $cases, callable $draw, array $more = []): void
+    private static function assertAgree(string|TemplateProfile $key, array $cases, callable $draw, array $more = [], array $alsoNames = []): void
     {
-        $profile = TemplateCatalog::profile($key);
-        self::assertNotNull($profile, $key);
+        $profile = $key instanceof TemplateProfile ? $key : TemplateCatalog::profile($key);
+        self::assertNotNull($profile, (string) ($key instanceof TemplateProfile ? $key->key : $key));
+        $key = $profile->key;
         [$values, $conditions] = PlacementProbes::names($profile);
-        [$otherValues, $otherConditions] = PlacementProbes::others($profile);
+        [$otherValues, $otherConditions] = PlacementProbes::others($profile, $alsoNames);
         foreach ($cases as $mode => $case) {
             [$shape, $also] = $case;
             $out            = $case[2] ?? [];

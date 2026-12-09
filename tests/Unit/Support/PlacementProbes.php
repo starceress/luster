@@ -47,14 +47,15 @@ final class PlacementProbes
     /**
      * Every name this profile doesn't know at all, as a value and as a condition: what the
      * catalog knows for other templates, and every name the code that draws pages writes
-     * (namesInCode()). The checker says each of them is left as typed, wherever it is.
+     * (namesInCode()), and $also. The checker says each of them is left as typed, wherever it is.
      *
+     * @param list<string> $also more names to try, such as the tokens a listing's own fields fill
      * @return array{list<string>, list<string>} the values, then the conditions
      */
-    public static function others(TemplateProfile $profile): array
+    public static function others(TemplateProfile $profile, array $also = []): array
     {
-        $values     = self::namesInCode();
-        $conditions = self::namesInCode();
+        $values     = [...self::namesInCode(), ...$also];
+        $conditions = [...self::namesInCode(), ...$also];
         foreach (TemplateCatalog::keys() as $key) {
             [$v, $c]    = self::names(TemplateCatalog::profile($key));
             $values     = [...$values, ...$v];

@@ -237,18 +237,19 @@ final class TemplateCheckFormTest extends TestCase
     {
         $profile = self::form(['any_link' => ['link', 'other'], 'alias' => ['link'], 'unlinked' => ['no_link']]);
         self::assertSame([], self::needs(self::OK . '{if_no_link}{field_password}{/if_no_link}{if_unlinked}{field_password_confirm}{/if_unlinked}', $profile));
-        // One written down by its opposite's name: {if_none} is on when {if_link} is.
+        // One written down by its opposite's name: {if_none} is on when {if_link} is, so {if_some}
+        // is one decision with {if_link}, named by the first one written.
         $opposite = self::form(['none' => ['link']], ['some'], [['some', 'none']]);
         self::assertSame([], self::needs(self::OK . '{if_link}{field_password}{/if_link}{if_none}{field_password_confirm}{/if_none}', $opposite));
         self::assertSame(
-            ['needs:confirm {field_password_confirm}: When {if_some} is off, no confirm box.'],
+            ['needs:confirm {field_password_confirm}: When {if_link} is on, no confirm box.'],
             self::needs(self::OK . '{if_link}{field_password}{/if_link}{if_some}{field_password_confirm}{/if_some}', $opposite),
         );
         // And one written down by the name of the pair that sorts second: {if_zero} is on when {if_link} is.
         $second = self::form(['zero' => ['link']], ['alpha'], [['alpha', 'zero']]);
         self::assertSame([], self::needs(self::OK . '{if_link}{field_password}{/if_link}{if_zero}{field_password_confirm}{/if_zero}', $second));
         self::assertSame(
-            ['needs:confirm {field_password_confirm}: When {if_alpha} is off, no confirm box.'],
+            ['needs:confirm {field_password_confirm}: When {if_link} is on, no confirm box.'],
             self::needs(self::OK . '{if_link}{field_password}{/if_link}{if_alpha}{field_password_confirm}{/if_alpha}', $second),
         );
         self::assertSame([], self::needs(self::OK . '{if_link}{field_password}{/if_link}{if_any_link}{field_password_confirm}{/if_any_link}', $profile));
@@ -264,8 +265,9 @@ final class TemplateCheckFormTest extends TestCase
         );
         // A box that's there only when it's disabled sends nothing.
         self::assertSame([], self::found(self::OK . '{if_alias}<input name="pet" {if_link}disabled{/if_link}>{/if_alias}', $profile));
+        // {if_alias} is another name for {if_link}, so {if_no_link} never shows inside it.
         self::assertSame(
-            ['check unread_box <input name="pet" {if_no_link}disabled{/if_no_link}>'],
+            ['check unread_box <input name="pet" {if_no_link}disabled{/if_no_link}>', 'check never_shown {if_no_link}'],
             self::found(self::OK . '{if_alias}<input name="pet" {if_no_link}disabled{/if_no_link}>{/if_alias}', $profile),
         );
         // A box that's only ever there disabled isn't turned off by a fieldset: there's none.
@@ -289,7 +291,10 @@ final class TemplateCheckFormTest extends TestCase
         // A form tag only a way the blocks around it never let it be drawn isn't one.
         self::assertSame([], self::found(self::OK . '{if_alias}<form{if_link}-x{/if_link}>Text</form{if_link}-x{/if_link}>{/if_alias}', $profile));
         self::assertSame(
-            ['problem form_tag <form{if_no_link}-x{/if_no_link}>', 'problem form_tag </form{if_no_link}-x{/if_no_link}>'],
+            [
+                'problem form_tag <form{if_no_link}-x{/if_no_link}>', 'problem form_tag </form{if_no_link}-x{/if_no_link}>',
+                'check never_shown {if_no_link}', 'check never_shown {if_no_link}',
+            ],
             self::found(self::OK . '{if_alias}<form{if_no_link}-x{/if_no_link}>Text</form{if_no_link}-x{/if_no_link}>{/if_alias}', $profile),
         );
     }

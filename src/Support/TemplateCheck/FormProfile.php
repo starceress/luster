@@ -44,10 +44,18 @@ final class FormProfile
      *                                        such as '{field_name}' => 'name'
      * @param list<string>          $prefixes names starting with one of these are read too, such as
      *                                        'field_' for a listing's own fields on the Join form
+     * @param list<string>          $also     names read that no token of this form sends on its own,
+     *                                        such as 'field_fave' for one listing's own field
+     * @param array<string, string> $draws    a token as written that draws boxes of its own => their
+     *                                        HTML, as the page draws them, such as '{additional_fields}'
+     *                                        => one listing's fields' boxes; two boxes of one name count
+     *                                        there too
      */
     public function __construct(
         public readonly array $boxes,
         public readonly array $prefixes = [],
+        public readonly array $also = [],
+        public readonly array $draws = [],
     ) {}
 
     /**
@@ -63,10 +71,21 @@ final class FormProfile
             . self::ENABLED . '[^>]* name="' . preg_quote(TagReader::escaped($name), '/') . '"/';
     }
 
+    /**
+     * Like boxHtml(), but a list (name="x[]") counts too: a checkbox group with more than
+     * one choice sends its answers that way (FieldRenderer::checkboxGroup()), and the form
+     * reads it either way (AdditionalField::answerFrom()).
+     */
+    public static function boxOrListHtml(string $name): string
+    {
+        return '/\A<(?:input(?=[ >])(?![^>]* type="(?i:submit|button|reset|image)")|select(?=[ >])|textarea(?=[ >]))'
+            . self::ENABLED . '[^>]* name="' . preg_quote(TagReader::escaped($name), '/') . '(?:\[\])?"/';
+    }
+
     /** Whether the form reads a box with this name (without any "[]"), or it's one of Luster's own. */
     public function reads(string $name): bool
     {
-        if ($name === '' || str_starts_with($name, '_') || in_array($name, $this->boxes, true)) {
+        if ($name === '' || str_starts_with($name, '_') || in_array($name, $this->boxes, true) || in_array($name, $this->also, true)) {
             return true;
         }
         foreach ($this->prefixes as $prefix) {
@@ -77,10 +96,10 @@ final class FormProfile
         return false;
     }
 
-    /** @return list<string> every name the boxes send, in order */
+    /** @return list<string> every name the form reads by name, in order: the boxes', then $also */
     public function names(): array
     {
-        return array_values(array_unique($this->boxes));
+        return array_values(array_unique([...array_values($this->boxes), ...$this->also]));
     }
 
     /** The box token that sends this name (the full one, not the _input one), or null. */

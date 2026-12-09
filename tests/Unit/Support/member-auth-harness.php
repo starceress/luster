@@ -676,7 +676,9 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
                     $pdo->prepare('UPDATE lstr_fanlisting_settings SET contact_recipient = ? WHERE fanlisting_id = ?')->execute([$step['address'], $listing]);
                     break;
                 case 'site_setting':
-                    $pdo->prepare('INSERT INTO lstr_site_settings (setting_key, setting_value) VALUES (?, ?)')->execute([$step['key'], $step['value']]);
+                    // A key set again takes the new value, as SiteSettingsRepo::set() does.
+                    $pdo->prepare('INSERT INTO lstr_site_settings (setting_key, setting_value) VALUES (?, ?)
+                        ON CONFLICT (setting_key) DO UPDATE SET setting_value = excluded.setting_value')->execute([$step['key'], $step['value']]);
                     break;
                 case 'session_set':
                     // A value the session holds when the next embed draws, as an earlier
@@ -715,7 +717,12 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
                     };
                     break;
                 case 'sql':
-                    $pdo->quiet((string) $step['sql']);
+                    // Values go in as parameters ('params'), never in the SQL text.
+                    if (isset($step['params'])) {
+                        $pdo->quietWith((string) $step['sql'], (array) $step['params']);
+                    } else {
+                        $pdo->quiet((string) $step['sql']);
+                    }
                     break;
                 case 'read':
                     $reads[] = $pdo->query((string) $step['sql'])->fetchAll(PDO::FETCH_ASSOC);
@@ -952,6 +959,16 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
                 // emails whoever sent it.
                 case 'affiliate_approve':
                     (new AffiliateController($app))->approve($post([]), ['id' => (string) $maxId('lstr_affiliates')]);
+                    break;
+                case 'affiliate_reject':
+                    (new AffiliateController($app))->reject($post([]), ['id' => (string) $maxId('lstr_affiliates')]);
+                    break;
+                // The owner deciding the newest adoption application, which emails the applicant.
+                case 'adoption_approve':
+                    (new AdoptionAdminController($app))->approve($post(['_csrf' => $app->getCSRF()->token()]), ['id' => (string) $maxId('lstr_adoption_applications')]);
+                    break;
+                case 'adoption_reject':
+                    (new AdoptionAdminController($app))->reject($post(['_csrf' => $app->getCSRF()->token()]), ['id' => (string) $maxId('lstr_adoption_applications')]);
                     break;
                 case 'code_approve':
                     (new GlobalCodesController($app))->approve($post([]), ['id' => (string) $maxId('lstr_codes')]);
@@ -1263,6 +1280,12 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
                     [$composerClass, $composerMethod] = $composers[(string) $step['page']];
                     $opened  = new Request((array) ($step['query'] ?? []), [], ['REQUEST_METHOD' => 'GET', 'REMOTE_ADDR' => '127.0.0.1', 'HTTP_HOST' => 'luster.test'], [], []);
                     $reads[] = (new $composerClass($app))->{$composerMethod}($opened, ['id' => (string) ($ids[$step['id']] ?? $step['id'])])->getBody();
+                    break;
+                case 'emails_page':
+                    // The Emails page as the admin opens it, read back as its HTML. "query" is
+                    // its address's query, such as ['tab' => 'templates', 'listing' => 'global'].
+                    $opened  = new Request((array) ($step['query'] ?? []), [], ['REQUEST_METHOD' => 'GET', 'REMOTE_ADDR' => '127.0.0.1', 'HTTP_HOST' => 'luster.test'], [], []);
+                    $reads[] = (new \Luster\Controllers\Admin\EmailsController($app))->index($opened, [])->getBody();
                     break;
                 case 'kim_email_member':
                     (new KimAdminController($app))->emailMember($post(['subject_suffix' => (string) $step['subject'], 'body' => (string) $step['body']]), ['id' => (string) $ids[$step['entry']]]);

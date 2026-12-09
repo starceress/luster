@@ -58,6 +58,44 @@ final class EnthusiastImportSource implements ImportSourceInterface, WritesMembe
     public const LINK_NOT_IMPORTED = 'not-imported';
     public const LINK_TWO_LISTINGS = 'two-listings';
 
+    /**
+     * Enthusiast's email tokens and what Luster calls them, in the order they're
+     * replaced. Enthusiast uses $$double_dollar$$ delimiters; Luster uses {single_brace}.
+     * The {password} single-brace form appears in some Erin's-fork template fields.
+     * Variant/alias forms ($$site_owner$$, $$site_name$$, etc.) appear in some
+     * customised Enthusiast installs and are normalised to their Luster equivalents.
+     * The emails and the saved emails are imported with it, and the Template Checker
+     * reads it to suggest the Luster token for an Enthusiast one.
+     */
+    public const EMAIL_TOKENS = [
+        '$$fan_name$$'              => '{fan_name}',
+        '$$fan_email$$'             => '{fan_email}',
+        '$$fan_url$$'               => '{fan_url}',
+        '$$fan_country$$'           => '{fan_country}',
+        '$$fanlisting_title$$'      => '{listing_title}',
+        '$$fanlisting_subject$$'    => '{listing_subject}',
+        '$$fanlisting_url$$'        => '{listing_url}',
+        '$$owner_name$$'            => '{owner_name}',
+        '$$owner_email$$'           => '{owner_email}',
+        '$$site_owner$$'            => '{owner_name}',
+        '$$site_email$$'            => '{owner_email}',
+        '$$site_name$$'             => '{site_name}',
+        '$$site_title$$'            => '{site_name}',
+        '$$site_url$$'              => '{listing_url}',
+        '$$site_aff_title$$'        => '{aff_name}',
+        '$$site_aff_url$$'          => '{aff_url}',
+        '$$fanlisting_owner$$'      => '{owner_name}',
+        '$$fanlisting_email$$'      => '{listing_email}',
+        '$$fanlisting_join$$'       => '{join_url}',
+        '$$fanlisting_update$$'     => '{update_url}',
+        '$$fanlisting_lostpass$$'   => '{form_url_reset}',
+        '$$listing_type$$'          => 'fanlisting',
+        '$$fan_password$$'          => '{reset_url}',
+        '$$password$$'              => '{reset_url}',
+        '$$lostpass_link$$'         => '{reset_url}',
+        '{password}'                => '{reset_url}',
+    ];
+
     /** Said whenever Luster reads member tables where they are, instead of copying them. */
     private const IN_PLACE_NOTE = 'These member tables are in this database, and Luster is already reading them directly, so keep this database and these tables. To stop using Enthusiast, remove only its PHP files.';
 
@@ -1501,67 +1539,9 @@ final class EnthusiastImportSource implements ImportSourceInterface, WritesMembe
             'UPDATE lstr_email_templates SET body = :body WHERE fanlisting_id = :fanlisting_id AND type = :type'
         );
 
-        // Comprehensive Enthusiast → Luster token translation table.
-        // Enthusiast uses $$double_dollar$$ delimiters; Luster uses {single_brace}.
-        // The {password} single-brace form appears in some Erin's-fork template fields.
-        // Variant/alias forms ($$site_owner$$, $$site_name$$, etc.) appear in some
-        // customised Enthusiast installs and are normalised to their Luster equivalents.
-        $tokenSearch  = [
-            '$$fan_name$$',
-            '$$fan_email$$',
-            '$$fan_url$$',
-            '$$fan_country$$',
-            '$$fanlisting_title$$',
-            '$$fanlisting_subject$$',
-            '$$fanlisting_url$$',
-            '$$owner_name$$',
-            '$$owner_email$$',
-            '$$site_owner$$',
-            '$$site_email$$',
-            '$$site_name$$',
-            '$$site_title$$',
-            '$$site_url$$',
-            '$$site_aff_title$$',
-            '$$site_aff_url$$',
-            '$$fanlisting_owner$$',
-            '$$fanlisting_email$$',
-            '$$fanlisting_join$$',
-            '$$fanlisting_update$$',
-            '$$fanlisting_lostpass$$',
-            '$$listing_type$$',
-            '$$fan_password$$',
-            '$$password$$',
-            '$$lostpass_link$$',
-            '{password}',
-        ];
-        $tokenReplace = [
-            '{fan_name}',
-            '{fan_email}',
-            '{fan_url}',
-            '{fan_country}',
-            '{listing_title}',
-            '{listing_subject}',
-            '{listing_url}',
-            '{owner_name}',
-            '{owner_email}',
-            '{owner_name}',
-            '{owner_email}',
-            '{site_name}',
-            '{site_name}',
-            '{listing_url}',
-            '{aff_name}',
-            '{aff_url}',
-            '{owner_name}',
-            '{listing_email}',
-            '{join_url}',
-            '{update_url}',
-            '{form_url_reset}',
-            'fanlisting',
-            '{reset_url}',
-            '{reset_url}',
-            '{reset_url}',
-            '{reset_url}',
-        ];
+        // Enthusiast's $$double_dollar$$ tokens, in Luster's {single_brace} form (EMAIL_TOKENS).
+        $tokenSearch  = array_keys(self::EMAIL_TOKENS);
+        $tokenReplace = array_values(self::EMAIL_TOKENS);
 
         foreach ($srcRows as $row) {
             $listingId = (int) ($row[$idCol] ?? 0);
@@ -1661,32 +1641,9 @@ final class EnthusiastImportSource implements ImportSourceInterface, WritesMembe
             'UPDATE lstr_saved_emails SET subject = :subject, body = :body WHERE name = :name'
         );
 
-        // Token translation for saved/reusable templates.
-        // Includes the affiliate-specific tokens that appear in affiliation-notification emails.
-        $tokenSearch  = [
-            '$$fan_name$$', '$$fan_email$$', '$$fan_url$$', '$$fan_country$$',
-            '$$fanlisting_title$$', '$$fanlisting_subject$$', '$$fanlisting_url$$',
-            '$$owner_name$$', '$$owner_email$$',
-            '$$site_owner$$', '$$site_email$$', '$$site_name$$', '$$site_title$$', '$$site_url$$',
-            '$$site_aff_title$$', '$$site_aff_url$$',
-            '$$fanlisting_owner$$',
-            '$$fanlisting_email$$',
-            '$$fanlisting_join$$', '$$fanlisting_update$$', '$$fanlisting_lostpass$$',
-            '$$listing_type$$',
-            '$$fan_password$$', '$$password$$', '$$lostpass_link$$', '{password}',
-        ];
-        $tokenReplace = [
-            '{fan_name}', '{fan_email}', '{fan_url}', '{fan_country}',
-            '{listing_title}', '{listing_subject}', '{listing_url}',
-            '{owner_name}', '{owner_email}',
-            '{owner_name}', '{owner_email}', '{site_name}', '{site_name}', '{listing_url}',
-            '{aff_name}', '{aff_url}',
-            '{owner_name}',
-            '{listing_email}',
-            '{join_url}', '{update_url}', '{form_url_reset}',
-            'fanlisting',
-            '{reset_url}', '{reset_url}', '{reset_url}', '{reset_url}',
-        ];
+        // The same tokens as the emails (EMAIL_TOKENS), the affiliate ones included.
+        $tokenSearch  = array_keys(self::EMAIL_TOKENS);
+        $tokenReplace = array_values(self::EMAIL_TOKENS);
 
         $imported     = 0;
         $skipped      = 0;

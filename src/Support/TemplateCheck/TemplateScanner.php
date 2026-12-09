@@ -44,7 +44,8 @@ namespace Luster\Support\TemplateCheck;
  */
 final class TemplateScanner
 {
-    private const TOKEN = '/\{(\/?)([A-Za-z_][A-Za-z0-9_:.\-]{0,63})\}/';
+    /** Anything that reads as a token: an optional "/", then a name of up to 64 characters. EmailCheck reads emails with it too. */
+    public const TOKEN = '/\{(\/?)([A-Za-z_][A-Za-z0-9_:.\-]{0,63})\}/';
 
     /** A block tag, at the offset it's matched from (a token's 64-character limit included). */
     public const BLOCK_TAG = '/\G\{\/?(?:if_[A-Za-z0-9_:.\-]{1,61}|each_[A-Za-z0-9_:.\-]{1,59})\}/';

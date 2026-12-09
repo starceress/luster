@@ -10,6 +10,7 @@ use Luster\Support\MembersTemplateRenderer;
 use Luster\Support\TemplateCheck\Finding;
 use Luster\Support\TemplateCheck\LoopProfile;
 use Luster\Support\TemplateCheck\Need;
+use Luster\Support\TemplateCheck\TemplateCheck;
 use Luster\Support\TemplateCheck\TemplateChecker;
 use Luster\Support\TemplateCheck\TemplateMode;
 use Luster\Support\TemplateCheck\TemplateProfile;
@@ -825,16 +826,7 @@ final class TemplateCheckerTest extends TestCase
      */
     public function testManyTyposOfLongSimilarNamesAreQuick(): void
     {
-        $prefix = 'fan_' . str_repeat('a', 49);
-        $values = [];
-        for ($i = 0; $i < 150; $i++) {
-            $values[] = $prefix . sprintf('%03d', $i);
-        }
-        $template = '';
-        for ($i = 150; $i < 350; $i++) {
-            $template .= '{' . $prefix . sprintf('%03d', $i) . '}';
-        }
-        $template .= str_repeat('x', 65535 - strlen($template));
+        [$prefix, $values, $template] = self::longTypos();
 
         $started = microtime(true);
         $found   = TemplateChecker::checkProfile(new TemplateProfile('t', 'T', values: $values), $template);
@@ -855,6 +847,41 @@ final class TemplateCheckerTest extends TestCase
         $found    = TemplateChecker::checkProfile(new TemplateProfile('t', 'T', values: $values), $repeated);
         self::assertNull($found[99]->suggestion);
         self::assertSame('Did you mean {' . $prefix . '050}?', $found[100]->suggestion);
+    }
+
+    /** The Tip added once the list is made counts too, so the same text never has it new. */
+    public function testTheSuggestionTipIsCountedWithTheRest(): void
+    {
+        [, $values, $template] = self::longTypos();
+        [$found, $counts] = TemplateChecker::checkProfileCounted(new TemplateProfile('t', 'T', values: $values), $template);
+
+        self::assertSame('suggest_limit', $found[200]->code);
+        self::assertSame(1, $counts[$found[200]->signature()] ?? 0);
+        foreach ($found as $finding) {
+            self::assertArrayHasKey($finding->signature(), $counts, $finding->code);
+        }
+        $new = array_filter(TemplateCheck::markNew($found, $counts), static fn(Finding $f): bool => $f->new);
+        self::assertSame([], $new);
+    }
+
+    /**
+     * 150 values with one long shared start, and 200 typos of them filling a template
+     * to the most Luster saves.
+     *
+     * @return array{0: string, 1: list<string>, 2: string}
+     */
+    private static function longTypos(): array
+    {
+        $prefix = 'fan_' . str_repeat('a', 49);
+        $values = [];
+        for ($i = 0; $i < 150; $i++) {
+            $values[] = $prefix . sprintf('%03d', $i);
+        }
+        $template = '';
+        for ($i = 150; $i < 350; $i++) {
+            $template .= '{' . $prefix . sprintf('%03d', $i) . '}';
+        }
+        return [$prefix, $values, $template . str_repeat('x', 65535 - strlen($template))];
     }
 
     // ---------------------------------------------------------------------

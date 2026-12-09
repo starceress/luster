@@ -30,6 +30,13 @@ final class Finding
     /** Worth knowing. */
     public const TIP = 'tip';
 
+    /** Found in the text in the box being checked. */
+    public const IN_BOX = 'box';
+    /** Found in the Global template an empty listing box hands on to. */
+    public const IN_GLOBAL = 'global';
+    /** Found in Luster's built-in template an empty box hands on to. */
+    public const IN_BUILT_IN = 'built_in';
+
     /** Problems first, then Checks, then Tips. */
     public const LEVEL_ORDER = [self::PROBLEM => 0, self::CHECK => 1, self::TIP => 2];
 
@@ -52,6 +59,10 @@ final class Finding
         public readonly ?int $span = null,
         /** The token as the checker read it, when `text` is a longer stretch around it (spanning()). */
         public readonly string $seen = '',
+        /** Where the text it's in comes from (IN_BOX, IN_GLOBAL, IN_BUILT_IN): only text in the box has a spot to Show. */
+        public readonly string $source = self::IN_BOX,
+        /** Whether it's new since the box was last saved: the saved text didn't have it (TemplateCheck). */
+        public readonly bool $new = false,
     ) {}
 
     /** The token as the checker read it, for suggestions: `seen`, or `text` when they're the same. */
@@ -79,6 +90,8 @@ final class Finding
             $start,
             $span,
             $this->seen,
+            $this->source,
+            $this->new,
         );
     }
 
@@ -115,6 +128,55 @@ final class Finding
             $this->start,
             $this->span,
             $this->seen,
+            $this->source,
+            $this->new,
+        );
+    }
+
+    /**
+     * The same finding in text from somewhere else ($source): a Global or built-in
+     * template an empty box hands on to. That text isn't in the box, so it has no spot
+     * to Show there; where it is in its own template stays in `line` and `quote`.
+     */
+    public function from(string $source): self
+    {
+        $here = $source === self::IN_BOX;
+        return new self(
+            $this->level,
+            $this->code,
+            $this->message,
+            $this->suggestion,
+            $this->offset,
+            $this->length,
+            $this->text,
+            $this->line,
+            $this->quote,
+            $here ? $this->start : null,
+            $here ? $this->span : null,
+            $this->seen,
+            $source,
+            $this->new,
+        );
+    }
+
+    /** The same finding, marked as new since the box was last saved. */
+    public function asNew(): self
+    {
+        return new self(
+            $this->level,
+            $this->code,
+            $this->message,
+            $this->suggestion,
+            $this->offset,
+            $this->length,
+            $this->text,
+            $this->line,
+            $this->quote,
+            $this->start,
+            $this->span,
+            $this->seen,
+            $this->source,
+            true,
         );
     }
 
@@ -132,7 +194,7 @@ final class Finding
      * The finding as the panel gets it. Every string is valid UTF-8 (text from an
      * invalid template is scrubbed), so json_encode() never fails on it.
      *
-     * @return array{level: string, code: string, message: string, suggestion: ?string, line: ?int, quote: string, text: string, start: ?int, length: ?int}
+     * @return array{level: string, code: string, message: string, suggestion: ?string, line: ?int, quote: string, text: string, start: ?int, length: ?int, source: string, new: bool}
      */
     public function toArray(): array
     {
@@ -146,6 +208,8 @@ final class Finding
             'text'       => self::scrub($this->text),
             'start'      => $this->start,
             'length'     => $this->span,
+            'source'     => $this->source,
+            'new'        => $this->new,
         ];
     }
 
