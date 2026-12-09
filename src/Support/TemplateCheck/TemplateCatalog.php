@@ -664,11 +664,11 @@ final class TemplateCatalog
     /**
      * public/embed/reset.php's first step (ResetController, the request): the only step
      * the template draws, with the second step's tokens filled with nothing and its
-     * blocks settled the one way they always are now. {field_email_input} isn't filled.
+     * blocks settled the one way they always are now.
      */
     private static function resetForm(string $key): TemplateProfile
     {
-        $boxes = ['{field_email}' => 'email'];
+        $boxes = self::boxes(['{field_email}' => 'email']);
         $tips  = self::resetTips();
         foreach (['field_new_password', 'field_new_password_confirm'] as $name) {
             $tips['{' . $name . '}'] = '{' . $name . '} is always blank here: ' . self::RESET_LATER . '.';
@@ -685,7 +685,7 @@ final class TemplateCatalog
                 'submit_button', 'clear_button',
             ],
             conditions: ['update_url'],
-            needs: [self::sendNeed(), self::boxNeed('email', '{field_email}', 'email', 'the email address they joined with', false)],
+            needs: [self::sendNeed(), self::boxNeed('email', '{field_email}', 'email', 'the email address they joined with')],
             tokenTips: $tips,
             earlyConditions: self::RESET_STEPS,
             fixed: self::resetFixed(),
@@ -725,7 +725,8 @@ final class TemplateCatalog
 
     /**
      * public/embed/codes-submit.php, and collective-codes-submit.php for the collective's
-     * own (CodesSubmitController). The question is sent as "captcha".
+     * own (CodesSubmitController): there {listing_title} and {listing_subject} are the
+     * site's name and {listing_url} its address. The question is sent as "captcha".
      */
     private static function codesSubmitForm(string $key, bool $collective): TemplateProfile
     {
@@ -737,7 +738,7 @@ final class TemplateCatalog
             $key,
             'Code Donation Form',
             values: [
-                ...self::names($boxes), ...($collective ? ['site_name'] : ['listing_title', 'listing_subject', 'listing_url']),
+                ...self::names($boxes), ...($collective ? ['site_name'] : []), 'listing_title', 'listing_subject', 'listing_url',
                 'captcha_question', 'submit_button', 'clear_button',
             ],
             needs: [

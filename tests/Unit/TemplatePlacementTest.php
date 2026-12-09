@@ -701,7 +701,7 @@ final class TemplatePlacementTest extends TestCase
         }
         foreach ([
             'collective_contact_form_template'         => [['collective-contact', 0]],
-            'collective_codes_submit_form_template'    => [['collective-codes-submit', 0]],
+            'collective_codes_submit_form_template'    => [['collective-codes-submit', 0], ['codes-submit', 0]],
             'collective_affiliate_apply_form_template' => [['affiliate-apply', 0]],
             'collective_adoption_form_template'        => [['adopt', 0]],
             'kim_signup_form_template'                 => [['kim-join', 0]],

@@ -261,6 +261,7 @@ if ($_lusterStep === 'confirm') {
             '{listing_subject}'           => View::e((string) $_lusterListing->subject),
             '{listing_url}'               => View::e((string) $_lusterListing->url),
             '{field_email}'               => $_lusterF['email'],
+            '{field_email_input}'         => $_lusterF['email_input'],
             '{captcha_block}'             => '',
             '{captcha_block_input}'       => '',
             '{captcha_question}'          => '',

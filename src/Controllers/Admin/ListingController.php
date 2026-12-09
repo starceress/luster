@@ -75,6 +75,25 @@ use Luster\Support\SuccessRenderer;
  */
 final class ListingController extends AdminController
 {
+    /**
+     * The Update form page (public/embed/update.php) only draws the sign-in step, and fills
+     * the tokens of the step that came after it like this, so its Preview does too.
+     */
+    private const UPDATE_FORM_BLANKS = [
+        '{field_new_name}'         => '',
+        '{field_new_email}'        => '',
+        '{field_new_url}'          => '',
+        '{field_new_country}'      => '',
+        '{additional_fields}'      => '',
+        '{field_password}'         => '',
+        '{field_password_confirm}' => '',
+        '{captcha_block}'          => '',
+        '{captcha_block_input}'    => '',
+        '{captcha_question}'       => '',
+        '{field_remove}'           => '',
+        '{sign_out_url}'           => '#',
+        '{field_email}'            => '',
+    ];
 
     // -----------------------------------------------------------------------
     // GET /admin/listings
@@ -3516,7 +3535,7 @@ final class ListingController extends AdminController
             '{submit_button}'         => '<button type="submit" class="fl-submit">Sign In</button>',
             '{clear_button}'          => '<button type="reset" class="fl-btn-secondary">Clear</button>',
             '{lost_password_url}'     => '#',
-        ];
+        ] + self::UPDATE_FORM_BLANKS;
 
         // Templates saved before Step 2 was locked down may still physically
         // contain an {if_signed_in}...{/if_signed_in} block; strip it here so
@@ -3555,6 +3574,8 @@ final class ListingController extends AdminController
             '{captcha_block}'       => '',
             '{captcha_block_input}' => '',
             '{captcha_question}'    => '',
+            '{field_new_password}'         => '',
+            '{field_new_password_confirm}' => '',
             '{reset_request_url}' => '#',
             '{update_url}'        => '#',
             '{submit_button}'     => '<button type="submit" class="fl-submit">Send Reset Link</button>',
@@ -4281,7 +4302,7 @@ final class ListingController extends AdminController
             '{submit_button}'         => '<button type="submit" class="fl-submit">Sign In</button>',
             '{clear_button}'          => '<button type="reset" class="fl-btn-secondary">Clear</button>',
             '{lost_password_url}'     => '#',
-        ];
+        ] + self::UPDATE_FORM_BLANKS;
 
         // Templates saved before Step 2 was locked down may still physically
         // contain an {if_signed_in}...{/if_signed_in} block; strip it here so
@@ -4318,6 +4339,8 @@ final class ListingController extends AdminController
             '{captcha_block}'       => '',
             '{captcha_block_input}' => '',
             '{captcha_question}'    => '',
+            '{field_new_password}'         => '',
+            '{field_new_password_confirm}' => '',
             '{reset_request_url}' => '#',
             '{update_url}'        => '#',
             '{submit_button}'     => '<button type="submit" class="fl-submit">Send Reset Link</button>',

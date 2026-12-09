@@ -225,8 +225,13 @@ if (!$_lusterIsCollective) {
 } else {
     $_lusterCollectiveCsTpl = (new SiteSettingsRepo($_lusterDb))->get('collective_codes_submit_form_template');
     if ($_lusterCollectiveCsTpl !== null && trim($_lusterCollectiveCsTpl) !== '') {
+        // The collective's own form: the listing tokens are the site, as on its Contact and
+        // Affiliate Application forms.
         $_lusterCsTokens = [
             '{site_name}'                    => View::e($_lusterListingName),
+            '{listing_title}'                => View::e($_lusterListingName),
+            '{listing_subject}'              => View::e($_lusterListingName),
+            '{listing_url}'                  => View::e((string) $_lusterConfig->get('site_url', '')),
             '{field_code_image}'            => $_lusterF['code_image'],
             '{field_code_image_input}'      => $_lusterF['code_image_input'],
             '{field_submitter_name}'        => $_lusterF['submitter_name'],

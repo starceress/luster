@@ -523,6 +523,7 @@ $_grp = static fn(string $g) => ($activeGroup !== 'all' && $activeGroup !== $g) 
           <p class="form-hint form-hint--spaced" data-token-search-help>Controls only the email-entry step. The step where a member actually sets their new password is fixed and cannot be customized, so a mistake here can never lock anyone out of resetting their password.</p>
           <table class="et-token-table et-token-table--compact"><tbody>
             <?= $tok('listing_default_reset_form_template', '{field_email}',   '{field_email}',   'The Email field, with label and wrapper.') ?>
+            <?= $tok('listing_default_reset_form_template', '{field_email_input}', '{field_email_input}', 'Just the Email input, no label or wrapper.') ?>
             <?= $tok('listing_default_reset_form_template', '{submit_button}', '{submit_button}', 'The submit button.') ?>
             <?= $tok('listing_default_reset_form_template', '{clear_button}',  '{clear_button}',  'The &ldquo;Clear&rdquo; reset button.') ?>
             <?= $tok('listing_default_reset_form_template', '{update_url}', '{update_url}', 'URL of the Update form page, for a &ldquo;Back to Update&rdquo; link.') ?>

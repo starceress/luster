@@ -1015,6 +1015,7 @@ final class SettingsController extends AdminController
         $tokens = [
             '{site_name}'             => View::e($siteName),
             '{listing_title}'         => View::e($siteName),
+            '{listing_subject}'       => View::e($siteName),
             '{listing_url}'           => View::e($siteUrl),
             '{field_name}'            => $f['name'],
             '{field_name_input}'      => $f['name_input'],
@@ -1631,6 +1632,7 @@ final class SettingsController extends AdminController
 
         $tokens = [
             '{listing_title}'               => View::e($siteName),
+            '{listing_subject}'             => View::e($siteName),
             '{listing_url}'                 => View::e($siteUrl),
             '{site_name}'                   => View::e($siteName),
             '{field_code_image}'            => $f['code_image'],
@@ -1681,6 +1683,7 @@ final class SettingsController extends AdminController
         $tokens = [
             '{site_name}'            => View::e($siteName),
             '{listing_title}'        => View::e($siteName),
+            '{listing_subject}'      => View::e($siteName),
             '{listing_url}'          => View::e($siteUrl),
             '{field_name}'           => $f['name'],
             '{field_name_input}'     => $f['name_input'],

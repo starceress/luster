@@ -132,12 +132,18 @@ $_lusterF = $_lusterApp->getFormFieldBuilder()->build([
 ], $_lusterWrapperTpl);
 
 $_lusterSiteName = (string) ($_lusterConfig->get('site_name', '') ?: 'Collective');
+$_lusterSiteUrl  = (string) $_lusterConfig->get('site_url', '');
 
 $_lusterFormHtml = null;
 $_lusterCsTpl    = (new SiteSettingsRepo($_lusterDb))->get('collective_codes_submit_form_template');
 if ($_lusterCsTpl !== null && trim($_lusterCsTpl) !== '') {
+    // The collective's own form: the listing tokens are the site, as on its Contact and
+    // Affiliate Application forms.
     $_lusterCsTokens = [
         '{site_name}'                    => View::e($_lusterSiteName),
+        '{listing_title}'                => View::e($_lusterSiteName),
+        '{listing_subject}'              => View::e($_lusterSiteName),
+        '{listing_url}'                  => View::e($_lusterSiteUrl),
         '{field_code_image}'            => $_lusterF['code_image'],
         '{field_code_image_input}'      => $_lusterF['code_image_input'],
         '{field_submitter_name}'        => $_lusterF['submitter_name'],

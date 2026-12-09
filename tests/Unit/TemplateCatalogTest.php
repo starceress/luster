@@ -228,6 +228,41 @@ final class TemplateCatalogTest extends TestCase
     }
 
     /**
+     * A box a form needs is there as its token or the token's _input twin (the box without
+     * its label), wherever the form has both: either one sends the same name.
+     */
+    #[DataProvider('formNeeds')]
+    public function testANeededBoxIsThereAsItsTokenOrItsTwin(string $key): void
+    {
+        $form = TemplateCatalog::profile($key)?->form;
+        self::assertNotNull($form, $key);
+        foreach (TemplateCatalog::profile($key)->needs as $need) {
+            // A need that isn't only boxes, like the question shown with its box, has its own list.
+            if (array_diff($need->anyOf, array_keys($form->boxes)) !== []) {
+                continue;
+            }
+            foreach ($need->anyOf as $token) {
+                $twin = substr($token, 0, -1) . '_input}';
+                if (isset($form->boxes[$token], $form->boxes[$twin])) {
+                    self::assertContains($twin, $need->anyOf, "{$key}: {$need->id}");
+                }
+            }
+        }
+    }
+
+    public function testResetsEmailBoxCanBeTheBoxAlone(): void
+    {
+        foreach (['reset_form_template', 'listing_default_reset_form_template'] as $key) {
+            self::assertSame([], self::said(TemplateCatalog::profile($key), '{field_email_input}{submit_button}'), $key);
+            self::assertSame(
+                ['needs:email This form has no {field_email}, so Luster turns down every form fans send with it: it needs the email address they joined with.'],
+                self::said(TemplateCatalog::profile($key), '{submit_button}'),
+                $key,
+            );
+        }
+    }
+
+    /**
      * A box a form needs, inside a block that can be off, is needed that way too: Reset's
      * email box inside {if_update_url} is gone when a host page leaves that link out.
      */

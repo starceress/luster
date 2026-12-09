@@ -12,8 +12,7 @@ use PHPUnit\Framework\TestCase;
 /**
  * Each form template's admin Preview, against the form's profile (which TemplatePlacementTest
  * holds to the real page): every token the profile knows and every name it doesn't, drawn by
- * the Preview. Where the Preview and the page disagree, one of them is wrong, and which is the
- * owner's call: KNOWN lists every difference found, so a new one fails here.
+ * the Preview. The Preview draws each one the way the page does.
  */
 final class TemplateFormPreviewsTest extends TestCase
 {
@@ -41,60 +40,6 @@ final class TemplateFormPreviewsTest extends TestCase
         'kim_update_form_template'                 => 'kim_update_form',
         'kim_reset_form_template'                  => 'kim_reset_form',
         'collective_update_form_template'          => 'collective_update_form',
-    ];
-
-    /** Where a Preview and the page differ (found Dec 8, for Star), by template. */
-    private const KNOWN = [
-        'collective_affiliate_apply_form_template' => [
-            '{listing_subject}: the Preview shows it as typed, the page fills it',
-        ],
-        'collective_codes_submit_form_template' => [
-            '{listing_title}: the Preview fills it, the page shows it as typed',
-            '{listing_url}: the Preview fills it, the page shows it as typed',
-        ],
-        'collective_contact_form_template' => [
-            '{listing_subject}: the Preview shows it as typed, the page fills it',
-        ],
-        'listing_default_reset_form_template' => [
-            '{field_new_password}: the Preview shows it as typed, the page fills it',
-            '{field_new_password_confirm}: the Preview shows it as typed, the page fills it',
-            '{field_email_input}: the Preview fills it, the page shows it as typed',
-        ],
-        'listing_default_update_form_template' => [
-            '{field_new_name}: the Preview shows it as typed, the page fills it',
-            '{field_new_email}: the Preview shows it as typed, the page fills it',
-            '{field_new_url}: the Preview shows it as typed, the page fills it',
-            '{field_new_country}: the Preview shows it as typed, the page fills it',
-            '{additional_fields}: the Preview shows it as typed, the page fills it',
-            '{field_password}: the Preview shows it as typed, the page fills it',
-            '{field_password_confirm}: the Preview shows it as typed, the page fills it',
-            '{field_remove}: the Preview shows it as typed, the page fills it',
-            '{captcha_block}: the Preview shows it as typed, the page fills it',
-            '{captcha_block_input}: the Preview shows it as typed, the page fills it',
-            '{captcha_question}: the Preview shows it as typed, the page fills it',
-            '{sign_out_url}: the Preview shows it as typed, the page fills it',
-            '{field_email}: the Preview shows it as typed, the page fills it',
-        ],
-        'reset_form_template' => [
-            'listing tab: {field_new_password}: the Preview shows it as typed, the page fills it',
-            'listing tab: {field_new_password_confirm}: the Preview shows it as typed, the page fills it',
-            'listing tab: {field_email_input}: the Preview fills it, the page shows it as typed',
-        ],
-        'update_form_template' => [
-            'listing tab: {field_new_name}: the Preview shows it as typed, the page fills it',
-            'listing tab: {field_new_email}: the Preview shows it as typed, the page fills it',
-            'listing tab: {field_new_url}: the Preview shows it as typed, the page fills it',
-            'listing tab: {field_new_country}: the Preview shows it as typed, the page fills it',
-            'listing tab: {additional_fields}: the Preview shows it as typed, the page fills it',
-            'listing tab: {field_password}: the Preview shows it as typed, the page fills it',
-            'listing tab: {field_password_confirm}: the Preview shows it as typed, the page fills it',
-            'listing tab: {field_remove}: the Preview shows it as typed, the page fills it',
-            'listing tab: {captcha_block}: the Preview shows it as typed, the page fills it',
-            'listing tab: {captcha_block_input}: the Preview shows it as typed, the page fills it',
-            'listing tab: {captcha_question}: the Preview shows it as typed, the page fills it',
-            'listing tab: {sign_out_url}: the Preview shows it as typed, the page fills it',
-            'listing tab: {field_email}: the Preview shows it as typed, the page fills it',
-        ],
     ];
 
     public function testEachFormsPreviewDrawsItLikeThePage(): void
@@ -175,6 +120,43 @@ final class TemplateFormPreviewsTest extends TestCase
         }
         ksort($found);
 
-        self::assertSame(self::KNOWN, $found);
+        self::assertSame([], $found);
+    }
+
+    /**
+     * The Update and Password Reset pages draw only their first step, and fill the later
+     * step's tokens with nothing (Update's {sign_out_url} with "#",
+     * public/embed/update.php and reset.php): their Previews draw exactly that, not a box.
+     */
+    public function testTheLaterStepsTokensAreFilledAsOnThePage(): void
+    {
+        $blank = [
+            'update_form' => [
+                'field_new_name' => '', 'field_new_email' => '', 'field_new_url' => '', 'field_new_country' => '',
+                'additional_fields' => '', 'field_password' => '', 'field_password_confirm' => '', 'captcha_block' => '',
+                'captcha_block_input' => '', 'captcha_question' => '', 'field_remove' => '', 'sign_out_url' => '#',
+                'field_email' => '',
+            ],
+            'reset_form' => ['field_new_password' => '', 'field_new_password_confirm' => ''],
+        ];
+        foreach ([true, false] as $listing) {
+            $templates = [];
+            foreach ($blank as $type => $tokens) {
+                $html = 'x';
+                foreach (array_keys($tokens) as $name) {
+                    $html .= '«' . $name . '»{' . $name . '}«/' . $name . '»';
+                }
+                $templates[] = [$type, $html];
+            }
+            $result = $this->runOne(['layout' => 'owned', 'action' => 'template_previews', 'listing' => $listing, 'templates' => $templates]);
+            self::assertNull($result['error'] ?? null);
+            foreach (array_keys($blank) as $i => $type) {
+                $drawn = [];
+                foreach (array_keys($blank[$type]) as $name) {
+                    $drawn[$name] = preg_match('/«' . $name . '»(.*?)«\/' . $name . '»/s', $result['display']['template:' . $i], $m) === 1 ? $m[1] : null;
+                }
+                self::assertSame($blank[$type], $drawn, ($listing ? 'listing tab: ' : 'Global: ') . $type);
+            }
+        }
     }
 }
