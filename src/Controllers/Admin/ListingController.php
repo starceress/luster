@@ -51,6 +51,7 @@ use Luster\Support\AffiliateRowRenderer;
 use Luster\Support\ApprovedByLink;
 use Luster\Support\CodesTemplateRenderer;
 use Luster\Support\DateFormatter;
+use Luster\Support\ExpectedFailure;
 use Luster\Support\FormTemplateRenderer;
 use Luster\Support\ListingSuccessMessage;
 use Luster\Support\ListingTemplateResolver;
@@ -596,7 +597,7 @@ final class ListingController extends AdminController
                     $allowed  = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
                     if (!in_array($mime, $allowed, true)) {
                         $formError = 'Image must be JPEG, PNG, GIF, or WebP.';
-                    } elseif (@getimagesize($tmp) === false) {
+                    } elseif (ExpectedFailure::run(static fn (): array|false => getimagesize($tmp)) === false) {
                         $formError = 'The uploaded file is not a valid image.';
                     } else {
                         $extMap   = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/gif' => 'gif', 'image/webp' => 'webp'];
@@ -1175,7 +1176,7 @@ final class ListingController extends AdminController
 
                         if ($mime === false || !in_array($mime, $allowedMimes, true)) {
                             $imageError = 'Image must be JPEG, PNG, GIF, or WebP.';
-                        } elseif (@getimagesize($tmpPath) === false) {
+                        } elseif (ExpectedFailure::run(static fn (): array|false => getimagesize($tmpPath)) === false) {
                             $imageError = 'The uploaded file is not a valid image.';
                         } else {
                             $extMap = [

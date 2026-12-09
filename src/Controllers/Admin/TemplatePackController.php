@@ -21,6 +21,7 @@ use Luster\Repositories\ListingRepo;
 use Luster\Repositories\ListingSettingsRepo;
 use Luster\Repositories\SiteSettingsRepo;
 use Luster\Repositories\TemplateRevisionRepo;
+use Luster\Support\ExpectedFailure;
 use Luster\Support\ListingSuccessMessage;
 use Luster\Support\ListingTemplateResolver;
 use Luster\Support\SuccessRenderer;
@@ -1625,7 +1626,7 @@ final class TemplatePackController
 
         $zip = new \ZipArchive();
         if ($zip->open($tempPath, \ZipArchive::CREATE | \ZipArchive::OVERWRITE) !== true) {
-            @unlink($tempPath);
+            ExpectedFailure::run(static fn (): bool => unlink($tempPath));
             throw new \RuntimeException('Could not create ZIP archive.');
         }
 

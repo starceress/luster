@@ -18,6 +18,7 @@ namespace Luster\Repositories;
 use Luster\Core\Config;
 use Luster\Core\Database;
 use Luster\Models\AdditionalField;
+use Luster\Support\ExpectedFailure;
 use Luster\Support\FieldColumnMap;
 use RuntimeException;
 
@@ -111,7 +112,7 @@ final class FieldRepo
 
         // Try unserialize first — handles data written by saveFields() as well
         // as any legacy PHP-serialized Enthusiast additional_info values.
-        $decoded = @unserialize($raw, ['allowed_classes' => false]);
+        $decoded = ExpectedFailure::run(static fn (): mixed => unserialize($raw, ['allowed_classes' => false]));
         if (is_array($decoded)) {
             return $this->parseSerializedFormat($raw);
         }
@@ -418,7 +419,7 @@ final class FieldRepo
      */
     private function parseSerializedFormat(string $raw): array
     {
-        $data = @unserialize($raw, ['allowed_classes' => false]);
+        $data = ExpectedFailure::run(static fn (): mixed => unserialize($raw, ['allowed_classes' => false]));
 
         if (!is_array($data)) {
             return [];

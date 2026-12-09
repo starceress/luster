@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Luster\Core;
 
 use Luster\Repositories\SiteSettingsRepo;
+use Luster\Support\ExpectedFailure;
 
 /**
  * Checks whether a newer Luster release is available on GitHub.
@@ -322,7 +323,7 @@ final class UpdateChecker
                         'verify_peer_name' => true,
                     ],
                 ]);
-                $result = @file_get_contents($url, false, $context);
+                $result = ExpectedFailure::run(static fn (): string|false => file_get_contents($url, false, $context));
                 if ($result !== false) {
                     return $result;
                 }

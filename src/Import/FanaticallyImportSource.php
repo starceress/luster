@@ -22,6 +22,7 @@ use Luster\Addons\Wishlist\WishlistAddon;
 use Luster\Models\AdditionalField;
 use Luster\Repositories\ImportRecordRepo;
 use Luster\Repositories\PendingUpdateRepo;
+use Luster\Support\ExpectedFailure;
 use Luster\Support\RequiredColumns;
 use PDO;
 
@@ -12588,7 +12589,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             return $existing;
         }
 
-        $decoded = @unserialize($raw, ['allowed_classes' => false]);
+        $decoded = ExpectedFailure::run(static fn (): mixed => unserialize($raw, ['allowed_classes' => false]));
         if (is_array($decoded)) {
             foreach ($decoded as $item) {
                 $n = (string) ($item['name'] ?? $item[0] ?? '');

@@ -72,6 +72,7 @@ use Luster\Repositories\ListingSettingsRepo;
 use Luster\Repositories\SiteSettingsRepo;
 use Luster\Repositories\TemplateRevisionRepo;
 use Luster\Support\EmailTemplateChanges;
+use Luster\Support\ExpectedFailure;
 use Luster\Support\MemberTableClaims;
 use Luster\Support\MemberTablesBusy;
 use Luster\Support\SuccessRenderer;
@@ -935,7 +936,7 @@ final class ImportController extends AdminController
 
         $zip = new ZipArchive();
         if ($zip->open($destPath) !== true) {
-            @unlink($destPath);
+            ExpectedFailure::run(static fn (): bool => unlink($destPath));
             return Response::json(['ok' => false, 'error' => 'Could not open uploaded ZIP — file may be corrupt.'], 422);
         }
         $entryCount = $zip->count();
@@ -958,7 +959,7 @@ final class ImportController extends AdminController
         if ($oldPath !== '' && $oldPath !== $path && is_file($oldPath)) {
             $this->keeps()->withNoneMade(static function (array $kept) use ($oldPath): void {
                 if (!in_array(basename($oldPath), $kept['files'], true)) {
-                    @unlink($oldPath);
+                    ExpectedFailure::run(static fn (): bool => unlink($oldPath));
                 }
             });
         }
@@ -2946,7 +2947,7 @@ final class ImportController extends AdminController
         $this->keeps()->withNoneMade(static function (array $kept) use ($paths): void {
             foreach ($paths as $path) {
                 if ($path !== '' && is_file($path) && !in_array(basename($path), $kept['files'], true)) {
-                    @unlink($path);
+                    ExpectedFailure::run(static fn (): bool => unlink($path));
                 }
             }
         });
@@ -3047,7 +3048,7 @@ final class ImportController extends AdminController
             foreach ($patterns as $pattern) {
                 foreach (glob($pattern) ?: [] as $file) {
                     if (filemtime($file) < $cutoff && !in_array(basename($file), $kept['files'], true)) {
-                        @unlink($file);
+                        ExpectedFailure::run(static fn (): bool => unlink($file));
                     }
                 }
             }

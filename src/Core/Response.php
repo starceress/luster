@@ -14,6 +14,8 @@ declare(strict_types=1);
 
 namespace Luster\Core;
 
+use Luster\Support\ExpectedFailure;
+
 /**
  * HTTP response builder.
  *
@@ -125,7 +127,7 @@ final class Response
             ->withHeader('Content-Disposition', 'attachment; filename="' . $safe . '"')
             ->withHeader('Cache-Control', 'no-cache, no-store');
 
-        $size = @filesize($path);
+        $size = is_file($path) ? filesize($path) : false;
         if ($size !== false) {
             $r = $r->withHeader('Content-Length', (string) $size);
         }
@@ -229,8 +231,8 @@ final class Response
         }
 
         if ($this->streamPath !== null) {
-            @readfile($this->streamPath);
-            @unlink($this->streamPath);
+            ExpectedFailure::run(fn (): int|false => readfile($this->streamPath));
+            ExpectedFailure::run(fn (): bool => unlink($this->streamPath));
 
             return;
         }

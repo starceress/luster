@@ -15,6 +15,7 @@ declare(strict_types=1);
 namespace Luster\Core;
 
 use Luster\Repositories\SiteSettingsRepo;
+use Luster\Support\ExpectedFailure;
 use RuntimeException;
 use ZipArchive;
 
@@ -181,7 +182,7 @@ final class UpdateApplier
                 $this->removeDirectory($stagingDir);
             }
             if ($downloadPath !== null && is_file($downloadPath)) {
-                @unlink($downloadPath);
+                ExpectedFailure::run(static fn (): bool => unlink($downloadPath));
             }
             if ($lockAcquired) {
                 $this->releaseLock();
@@ -388,7 +389,7 @@ final class UpdateApplier
             $this->removeDirectory($stagingDir);
         }
         if ($downloadPath !== null && $downloadPath !== '' && is_file($downloadPath)) {
-            @unlink($downloadPath);
+            ExpectedFailure::run(static fn (): bool => unlink($downloadPath));
         }
         $this->releaseLock();
     }
@@ -409,7 +410,7 @@ final class UpdateApplier
 
         foreach (glob($dir . '/luster_dl_*.zip') ?: [] as $file) {
             if (filemtime($file) < $cutoff) {
-                @unlink($file);
+                ExpectedFailure::run(static fn (): bool => unlink($file));
             }
         }
 
@@ -434,7 +435,7 @@ final class UpdateApplier
             return;
         }
         if (is_file($real)) {
-            @unlink($real);
+            ExpectedFailure::run(static fn (): bool => unlink($real));
         }
     }
 
@@ -461,7 +462,7 @@ final class UpdateApplier
         $appRoot = $this->detectAppRoot($stagingDir);
         $obsolete = [];
 
-        $liveEntries = @scandir($this->basePath);
+        $liveEntries = ExpectedFailure::run(fn (): array|false => scandir($this->basePath));
         if ($liveEntries !== false) {
             foreach ($liveEntries as $name) {
                 if ($name === '.' || $name === '..') {
@@ -553,7 +554,7 @@ final class UpdateApplier
             return;
         }
 
-        $entries = @scandir($livePath);
+        $entries = ExpectedFailure::run(static fn (): array|false => scandir($livePath));
         if ($entries === false) {
             return;
         }
@@ -606,7 +607,7 @@ final class UpdateApplier
             if (is_dir($real) && !is_link($real)) {
                 $deleted += $this->deleteLiveDirectory($real, $base);
             } elseif (is_file($real) || is_link($real)) {
-                if (@unlink($real)) {
+                if (ExpectedFailure::run(static fn (): bool => unlink($real))) {
                     $deleted++;
                 }
             }
@@ -637,12 +638,12 @@ final class UpdateApplier
 
         foreach ($iterator as $item) {
             if ($item->isDir() && !$item->isLink()) {
-                @rmdir($item->getPathname());
-            } elseif (@unlink($item->getPathname())) {
+                ExpectedFailure::run(static fn (): bool => rmdir($item->getPathname()));
+            } elseif (ExpectedFailure::run(static fn (): bool => unlink($item->getPathname()))) {
                 $count++;
             }
         }
-        @rmdir($real);
+        ExpectedFailure::run(static fn (): bool => rmdir($real));
 
         return $count;
     }
@@ -652,11 +653,11 @@ final class UpdateApplier
     {
         $real = realpath($dir);
         while ($real !== false && $this->isInside($real, $base) && $real !== $base) {
-            $entries = @scandir($real);
+            $entries = ExpectedFailure::run(static fn (): array|false => scandir($real));
             if ($entries === false || count($entries) > 2) {
                 break;
             }
-            if (!@rmdir($real)) {
+            if (!ExpectedFailure::run(static fn (): bool => rmdir($real))) {
                 break;
             }
             $real = realpath(dirname($real));
@@ -993,7 +994,7 @@ final class UpdateApplier
     private function deleteFileAt(string $path): void
     {
         if (is_file($path)) {
-            @unlink($path);
+            ExpectedFailure::run(static fn (): bool => unlink($path));
         }
     }
 
@@ -1414,7 +1415,7 @@ final class UpdateApplier
     private function acquireLock(): void
     {
         $lock = $this->lockPath();
-        $handle = @fopen($lock, 'x');
+        $handle = ExpectedFailure::run(static fn (): mixed => fopen($lock, 'x'));
         if ($handle === false) {
             throw new RuntimeException('Another update is already prepared or in progress.');
         }
@@ -1427,7 +1428,7 @@ final class UpdateApplier
     {
         $lock = $this->lockPath();
         if (is_file($lock)) {
-            @unlink($lock);
+            ExpectedFailure::run(static fn (): bool => unlink($lock));
         }
     }
 
@@ -1452,12 +1453,12 @@ final class UpdateApplier
 
         foreach ($iterator as $item) {
             if ($item->isDir()) {
-                @rmdir($item->getPathname());
+                ExpectedFailure::run(static fn (): bool => rmdir($item->getPathname()));
             } else {
-                @unlink($item->getPathname());
+                ExpectedFailure::run(static fn (): bool => unlink($item->getPathname()));
             }
         }
-        @rmdir($real);
+        ExpectedFailure::run(static fn (): bool => rmdir($real));
     }
 
     /** Throws RuntimeException when the PHP zip extension is not loaded. */
@@ -1575,7 +1576,7 @@ final class UpdateApplier
                         'verify_peer_name' => true,
                     ],
                 ]);
-                $result = @file_get_contents($url, false, $context);
+                $result = ExpectedFailure::run(static fn (): string|false => file_get_contents($url, false, $context));
                 if ($result !== false) {
                     return $result;
                 }

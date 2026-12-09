@@ -21,6 +21,7 @@ use Luster\Core\Validator;
 use Luster\Models\AdditionalField;
 use Luster\Repositories\ListingRepo;
 use Luster\Repositories\FieldRepo;
+use Luster\Support\ExpectedFailure;
 use Luster\Support\LegacyFieldTemplateScanner;
 
 /**
@@ -381,7 +382,7 @@ final class FieldController extends AdminController
             return Response::json(['ok' => false, 'error' => 'File is too large (max 256 KB).']);
         }
 
-        $raw = @file_get_contents((string) $file['tmp_name']);
+        $raw = ExpectedFailure::run(static fn (): string|false => file_get_contents((string) $file['tmp_name']));
         if ($raw === false) {
             return Response::json(['ok' => false, 'error' => 'Could not read the uploaded file.']);
         }

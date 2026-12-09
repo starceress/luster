@@ -579,7 +579,8 @@ final class SettingsController extends AdminController
             ENT_QUOTES | ENT_SUBSTITUTE,
             'UTF-8',
         );
-        $cssVer = @filemtime(rtrim(LUSTER_BASE, '/') . '/public/assets/css/default/style.css') ?: 0;
+        $cssPath = rtrim(LUSTER_BASE, '/') . '/public/assets/css/default/style.css';
+        $cssVer = is_file($cssPath) ? (int) filemtime($cssPath) : 0;
         $jsUrl = htmlspecialchars(
             rtrim($appUrl, '/') . '/assets/js/fl-embed.js',
             ENT_QUOTES | ENT_SUBSTITUTE,

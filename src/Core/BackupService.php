@@ -24,6 +24,7 @@ declare(strict_types=1);
 namespace Luster\Core;
 
 use Luster\Repositories\SiteSettingsRepo;
+use Luster\Support\ExpectedFailure;
 use PDO;
 use ZipArchive;
 
@@ -642,7 +643,7 @@ final class BackupService
         $cutoff = time() - 86400;
         foreach (array_merge(glob($dir . '/luster_backup_*.zip') ?: [], glob($dir . '/luster_backup_*.sql') ?: []) as $file) {
             if (filemtime($file) < $cutoff) {
-                @unlink($file);
+                ExpectedFailure::run(static fn (): bool => unlink($file));
             }
         }
     }

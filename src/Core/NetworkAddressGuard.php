@@ -14,6 +14,8 @@ declare(strict_types=1);
 
 namespace Luster\Core;
 
+use Luster\Support\ExpectedFailure;
+
 /**
  * SSRF protection guard for all outbound HTTP connections.
  *
@@ -152,7 +154,7 @@ final class NetworkAddressGuard
         }
 
         if (function_exists('dns_get_record')) {
-            $records = @dns_get_record($host, DNS_A + DNS_AAAA);
+            $records = ExpectedFailure::run(static fn (): array|false => dns_get_record($host, DNS_A + DNS_AAAA));
             if (is_array($records)) {
                 foreach ($records as $record) {
                     $candidate = (string) ($record['ip'] ?? $record['ipv6'] ?? '');
@@ -164,7 +166,7 @@ final class NetworkAddressGuard
         }
 
         if ($ips === [] && function_exists('gethostbynamel')) {
-            $resolved = @gethostbynamel($host);
+            $resolved = ExpectedFailure::run(static fn (): array|false => gethostbynamel($host));
             if (is_array($resolved)) {
                 foreach ($resolved as $candidate) {
                     if (self::isIpAddress($candidate)) {
@@ -260,7 +262,7 @@ final class NetworkAddressGuard
      */
     private static function extractEmbeddedIpv4(string $ip): ?string
     {
-        $packed = @inet_pton($ip);
+        $packed = inet_pton($ip);
         if ($packed === false || strlen($packed) !== 16) {
             return null;
         }
@@ -300,8 +302,8 @@ final class NetworkAddressGuard
      */
     private static function ipv6InCidr(string $ip, string $network, int $prefixLength): bool
     {
-        $ipPacked  = @inet_pton($ip);
-        $netPacked = @inet_pton($network);
+        $ipPacked  = inet_pton($ip);
+        $netPacked = inet_pton($network);
         if ($ipPacked === false || $netPacked === false || strlen($ipPacked) !== 16 || strlen($netPacked) !== 16) {
             return false;
         }

@@ -14,6 +14,8 @@ declare(strict_types=1);
 
 namespace Luster\Core;
 
+use Luster\Support\ExpectedFailure;
+
 /**
  * Resolves a writable session save path, falling back through a chain of
  * candidates when the PHP-configured default is not writable.
@@ -71,11 +73,11 @@ final class SessionPathResolver
         }
 
         $probe = rtrim($path, '/\\') . '/.lstr_probe_' . bin2hex(random_bytes(6));
-        if (@file_put_contents($probe, '1') === false) {
+        if (ExpectedFailure::run(static fn (): int|false => file_put_contents($probe, '1')) === false) {
             return false;
         }
 
-        @unlink($probe);
+        ExpectedFailure::run(static fn (): bool => unlink($probe));
         return true;
     }
 
@@ -88,7 +90,7 @@ final class SessionPathResolver
         $dir = rtrim($this->lusterBase, '/\\') . '/storage/sessions';
 
         if (!is_dir($dir)) {
-            @mkdir($dir, 0755, true);
+            ExpectedFailure::run(static fn (): bool => mkdir($dir, 0755, true));
         }
 
         return $dir;
