@@ -47,10 +47,17 @@ $_lstr_session_fallback = false;
             return false;
         }
         $f = rtrim($path, '/\\') . '/.lstr_probe_' . bin2hex(random_bytes(6));
-        if (@file_put_contents($f, '1') === false) {
-            return false;
+        // A folder that can't be written to is an answer here, not an error,
+        // so its warning is kept out of the log.
+        set_error_handler(static fn (): bool => true);
+        try {
+            if (file_put_contents($f, '1') === false) {
+                return false;
+            }
+            unlink($f);
+        } finally {
+            restore_error_handler();
         }
-        @unlink($f);
         return true;
     };
     if ($configured !== '' && $probe($configured)) {
@@ -64,7 +71,7 @@ $_lstr_session_fallback = false;
     }
     $fallback = LUSTER_BASE . '/storage/sessions';
     if (!is_dir($fallback)) {
-        @mkdir($fallback, 0755, true);
+        mkdir($fallback, 0755, true);
     }
     session_save_path($fallback);
     $_lstr_session_fallback = true;
@@ -96,8 +103,8 @@ if (isset($_GET['done']) && !empty($_SESSION['lstr_install_complete'])) {
     }
     unset($_SESSION['lstr_install_complete']);
     // Read the freshly-written config for the correct Luster URL.
-    $_doneCfg = @include CONFIG_PATH;
-    $_doneUrl = rtrim((string) ($_doneCfg['app_url'] ?? ''), '/');
+    $_doneCfg = include CONFIG_PATH;
+    $_doneUrl = is_array($_doneCfg) ? rtrim((string) ($_doneCfg['app_url'] ?? ''), '/') : '';
     renderPage('done', [], '', 5, ['site' => ['app_url' => $_doneUrl]]);
     exit;
 }
@@ -1547,8 +1554,8 @@ function e(string $v): string
 
 function renderAlreadyInstalled(): void
 {
-    $_cfg    = @include LUSTER_BASE . '/config/app.php';
-    $_appUrl = rtrim((string) ($_cfg['app_url'] ?? ''), '/');
+    $_cfg    = is_file(CONFIG_PATH) ? include CONFIG_PATH : [];
+    $_appUrl = is_array($_cfg) ? rtrim((string) ($_cfg['app_url'] ?? ''), '/') : '';
     $_migrateUrl = $_appUrl !== '' ? $_appUrl . '/migrate/' : '../public/migrate/';
     $_adminUrl   = $_appUrl !== '' ? $_appUrl . '/admin' : '../public/admin';
 
