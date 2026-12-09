@@ -675,6 +675,225 @@ final class TemplatePlacementTest extends TestCase
     }
 
     // ---------------------------------------------------------------------
+    // Forms, drawn by their embeds
+    // ---------------------------------------------------------------------
+
+    /**
+     * Each form template, and where the harness draws it: the setting it's saved in (a
+     * listing's through the Global template, as above), and each embed that draws it, for
+     * a listing (1) or the collective (0).
+     *
+     * @return array<string, array{string, string, list<array{0: string, 1: int}>}>
+     */
+    public static function forms(): array
+    {
+        $forms = [];
+        foreach ([
+            'join_form'            => [['join', 1]],
+            'update_form'          => [['update', 1]],
+            'reset_form'           => [['reset', 1]],
+            'contact_form'         => [['contact', 1]],
+            'codes_submit_form'    => [['codes-submit', 1]],
+            'affiliate_apply_form' => [['affiliate-apply', 1]],
+        ] as $form => $embeds) {
+            $forms[$form . '_template']                   = [$form . '_template', 'listing_default_' . $form . '_template', $embeds];
+            $forms['listing_default_' . $form . '_template'] = ['listing_default_' . $form . '_template', 'listing_default_' . $form . '_template', $embeds];
+        }
+        foreach ([
+            'collective_contact_form_template'         => [['collective-contact', 0]],
+            'collective_codes_submit_form_template'    => [['collective-codes-submit', 0]],
+            'collective_affiliate_apply_form_template' => [['affiliate-apply', 0]],
+            'collective_adoption_form_template'        => [['adopt', 0]],
+            'kim_signup_form_template'                 => [['kim-join', 0]],
+            'kim_update_form_template'                 => [['kim-update', 0]],
+            'kim_reset_form_template'                  => [['kim-reset', 0]],
+            'collective_update_form_template'          => [['collective-update', 0]],
+        ] as $key => $embeds) {
+            $forms[$key] = [$key, $key, $embeds];
+        }
+        return $forms;
+    }
+
+    /**
+     * @param list<array{0: string, 1: int}> $embeds
+     */
+    #[DataProvider('forms')]
+    public function testForm(string $key, string $setting, array $embeds): void
+    {
+        self::assertAgree($key, ['form' => [static fn(Closure $at): string => $at(), self::typos(...)]], function (string $tpl) use ($setting, $embeds): array {
+            $steps = [['do' => 'site_setting', 'key' => $setting, 'value' => $tpl]];
+            foreach ($embeds as [$embed, $listing]) {
+                $steps[] = ['do' => 'embed', 'embed' => $embed, 'listing' => $listing];
+            }
+            return $this->drawnByEmbeds($steps);
+        });
+    }
+
+    /**
+     * Each box token's box, drawn by the form's real embed, sends the name its profile
+     * says, which is the name the form reads.
+     *
+     * @param list<array{0: string, 1: int}> $embeds
+     */
+    #[DataProvider('forms')]
+    public function testEachBoxSendsTheNameItsProfileSays(string $key, string $setting, array $embeds): void
+    {
+        $boxes = TemplateCatalog::profile($key)?->form?->boxes ?? [];
+        self::assertNotSame([], $boxes, $key);
+        $tokens   = array_keys($boxes);
+        $template = '';
+        foreach ($tokens as $i => $token) {
+            $template .= '«' . $i . '»' . $token . '«/' . $i . '»';
+        }
+        $steps = [['do' => 'site_setting', 'key' => $setting, 'value' => $template]];
+        foreach ($embeds as [$embed, $listing]) {
+            $steps[] = ['do' => 'embed', 'embed' => $embed, 'listing' => $listing];
+        }
+        foreach ($this->drawnByEmbeds($steps) as $html) {
+            $sent = [];
+            foreach ($tokens as $i => $token) {
+                self::assertSame(1, preg_match('/«' . $i . '»(.*?)«\/' . $i . '»/s', $html, $drawn), "{$key}: {$token} isn't drawn");
+                preg_match_all('/<(?:input|select|textarea)\b[^>]*\bname="([^"]*)"/i', $drawn[1], $names);
+                $sent[$token] = array_values(array_unique($names[1]));
+            }
+            self::assertSame(array_map(static fn(string $name): array => [$name], $boxes), $sent, $key);
+        }
+    }
+
+    /**
+     * The conditions each form embed settles the same way every time, written here from
+     * its code (a true or false written into its TemplateEngine::conditionals() call). No
+     * other form embed writes one.
+     */
+    private const FIXED = [
+        'update'    => ['not_signed_in' => true, 'signed_in' => false],
+        'reset'     => ['step_email' => true, 'step_confirm' => false, 'token_valid' => false, 'token_invalid' => false],
+        'kim-reset' => ['step_email' => true, 'step_confirm' => false, 'token_valid' => false, 'token_invalid' => false],
+    ];
+
+    /**
+     * A form's conditions that never change are the ones its embed settles, each the way
+     * the embed draws it.
+     *
+     * @param list<array{0: string, 1: int}> $embeds
+     */
+    #[DataProvider('forms')]
+    public function testAFormsFixedConditionsAreTheOnesItsEmbedSettles(string $key, string $setting, array $embeds): void
+    {
+        $fixed = [];
+        foreach ($embeds as [$embed]) {
+            $fixed += self::FIXED[$embed] ?? [];
+        }
+        $profile = TemplateCatalog::profile($key)?->fixed ?? [];
+        ksort($fixed);
+        ksort($profile);
+        self::assertSame($fixed, $profile, $key);
+        if ($fixed === []) {
+            return;
+        }
+
+        $template = '';
+        foreach (array_keys($fixed) as $name) {
+            $template .= '«' . $name . '»{if_' . $name . '}on{/if_' . $name . '}«/' . $name . '»';
+        }
+        $steps = [['do' => 'site_setting', 'key' => $setting, 'value' => $template]];
+        foreach ($embeds as [$embed, $listing]) {
+            $steps[] = ['do' => 'embed', 'embed' => $embed, 'listing' => $listing];
+        }
+        foreach ($this->drawnByEmbeds($steps) as $html) {
+            foreach ($fixed as $name => $on) {
+                self::assertSame(1, preg_match('/«' . $name . '»(.*?)«\/' . $name . '»/s', $html, $drawn), "{$key}: {if_{$name}} isn't drawn");
+                self::assertSame($on ? 'on' : '', $drawn[1], "{$key}: {if_{$name}}");
+            }
+        }
+    }
+
+    /**
+     * The host page's $luster_* value for each link a form's conditions are worked out
+     * from (TemplateProfile::$derived), as its embed reads it: '' leaves the link out.
+     */
+    private const LINK_VARS = [
+        'update_url'        => 'luster_update_url',
+        'lost_password_url' => 'luster_lost_password_url',
+        'kim_update_url'    => 'luster_kim_update_url',
+        'kim_reset_url'     => 'luster_kim_reset_url',
+        'kim_list_url'      => 'luster_kim_list_url',
+        'kim_join_url'      => 'luster_kim_join_url',
+    ];
+
+    /**
+     * The forms whose profiles work some conditions out from others.
+     *
+     * @return array<string, array{string, string, list<array{0: string, 1: int}>}>
+     */
+    public static function formsWithDerived(): array
+    {
+        return array_filter(self::forms(), static fn(array $form): bool => (TemplateCatalog::profile($form[0])?->derived ?? []) !== []);
+    }
+
+    /**
+     * Each condition a form's profile works out from others is on, as its embed draws
+     * it, exactly when one of those is: drawn with each of them on and off.
+     *
+     * @param list<array{0: string, 1: int}> $embeds
+     */
+    #[DataProvider('formsWithDerived')]
+    public function testAFormsDerivedConditionsAreTheOnesItsEmbedWorksOut(string $key, string $setting, array $embeds): void
+    {
+        $derived  = TemplateCatalog::profile($key)?->derived ?? [];
+        $bases    = array_values(array_unique(array_merge(...array_values($derived))));
+        $names    = array_values(array_unique([...array_keys($derived), ...$bases]));
+        $template = '';
+        foreach ($names as $name) {
+            $template .= '«' . $name . '»{if_' . $name . '}on{/if_' . $name . '}«/' . $name . '»';
+        }
+        $steps = [['do' => 'site_setting', 'key' => $setting, 'value' => $template]];
+        $ways  = [];
+        for ($bits = 0; $bits < (1 << count($bases)); $bits++) {
+            $way  = [];
+            $vars = [];
+            foreach ($bases as $i => $base) {
+                self::assertArrayHasKey($base, self::LINK_VARS, $key);
+                $way[$base]                   = (($bits >> $i) & 1) === 1;
+                $vars[self::LINK_VARS[$base]] = $way[$base] ? 'https://fans.test/' . $base . '.php' : '';
+            }
+            foreach ($embeds as [$embed, $listing]) {
+                $steps[] = ['do' => 'embed', 'embed' => $embed, 'listing' => $listing, 'vars' => $vars];
+                $ways[]  = $way;
+            }
+        }
+        foreach ($this->drawnByEmbeds($steps) as $i => $html) {
+            foreach ($names as $name) {
+                $on = $ways[$i][$name] ?? in_array(true, array_map(static fn(string $base): bool => $ways[$i][$base], $derived[$name]), true);
+                self::assertSame(1, preg_match('/«' . $name . '»(.*?)«\/' . $name . '»/s', $html, $drawn), "{$key}: {if_{$name}} isn't drawn");
+                self::assertSame($on ? 'on' : '', $drawn[1], "{$key}: {if_{$name}} with " . json_encode($ways[$i]));
+            }
+        }
+    }
+
+    /**
+     * A token a form's embed always fills with nothing, or with "#" (a link to nowhere),
+     * as written in its code, has a Tip: an owner who uses it is told why it shows nothing.
+     */
+    public function testATokenAFormAlwaysLeavesEmptyHasATip(): void
+    {
+        $read = [];
+        foreach (self::forms() as [$key, , $embeds]) {
+            $tips = TemplateCatalog::profile($key)?->tokenTips ?? [];
+            foreach ($embeds as [$embed]) {
+                $code = (string) file_get_contents(dirname(__DIR__, 2) . '/public/embed/' . $embed . '.php');
+                preg_match_all("/'(\\{[a-z0-9_]+\\})'\\s*=>\\s*'#?'\\s*,/", $code, $empty);
+                foreach ($empty[1] as $token) {
+                    self::assertArrayHasKey($token, $tips, "{$key}: {$token}");
+                    $read[] = $token;
+                }
+            }
+        }
+        // The code is read at all: the Update form's sign-out link is "#".
+        self::assertContains('{sign_out_url}', $read);
+    }
+
+    // ---------------------------------------------------------------------
 
     /**
      * Each mode's shape (the places its loops make), filled twice:

@@ -535,6 +535,29 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
                 $display['forms_before']     = $sessionBefore[\Luster\Support\FormGuard::SESSION_KEY] ?? [];
                 $display['previewing_after'] = \Luster\Support\FormGuard::previewing();
                 break;
+            case 'template_previews':
+                // The template editors' Previews of each [type, template] in $s['templates']: a
+                // listing's through listing 1's Templates tab when "listing" is set, else through
+                // Global Templates; the collective's (collective_ and kim_ types) through
+                // Collective Templates. Each body is the Preview's whole page.
+                renderEmbed($app, $root, 'join'); // starts the session
+                $csrf = $app->getCSRF()->token();
+                foreach ((array) ($s['templates'] ?? []) as $i => [$type, $html]) {
+                    $body = ['_csrf' => $csrf, 'template_type' => $type, 'template_html' => $html];
+                    $_SERVER['REQUEST_METHOD'] = 'POST';
+                    $_POST = $body;
+                    $display['template:' . $i] = match (true) {
+                        str_starts_with($type, 'collective_') || str_starts_with($type, 'kim_')
+                            => (new \Luster\Controllers\Admin\SettingsController($app))->previewCollectiveTemplate($post($body), [])->getBody(),
+                        !empty($s['listing'])
+                            => (new \Luster\Controllers\Admin\ListingController($app))->templatesPreview($post($body), ['id' => '1'])->getBody(),
+                        default
+                            => (new \Luster\Controllers\Admin\ListingController($app))->globalTemplatesPreview($post($body), [])->getBody(),
+                    };
+                }
+                $_SERVER['REQUEST_METHOD'] = 'GET';
+                $_POST = [];
+                break;
             case 'embed_entries':
                 // Also through embed-preview-harness.php: each [embed, listing] in $s['embeds']
                 // is drawn for real, and the entry its form opened is recorded.

@@ -46,6 +46,12 @@ final class TemplateDefaultsCheckTest extends TestCase
             'collective_codes_template'    => SiteSettingsRepo::defaultCollectiveCodesTemplate(),
             'collective_newsfeed_template' => SiteSettingsRepo::defaultCollectiveNewsfeedTemplate(),
             'wishlist_template'            => SiteSettingsRepo::defaultWishlistTemplate(),
+            'join_form_template'           => ListingSettingsRepo::defaultJoinFormTemplate(),
+            'update_form_template'         => ListingSettingsRepo::defaultUpdateFormTemplate(),
+            'reset_form_template'          => ListingSettingsRepo::defaultResetFormTemplate(),
+            'contact_form_template'        => ListingSettingsRepo::defaultContactFormTemplate(),
+            'codes_submit_form_template'   => ListingSettingsRepo::defaultCodesSubmitFormTemplate(),
+            'affiliate_apply_form_template' => ListingSettingsRepo::defaultAffiliateApplyFormTemplate(),
         ];
         $collective = SiteSettingsRepo::collectiveDefaults();
         foreach ([
@@ -53,6 +59,9 @@ final class TemplateDefaultsCheckTest extends TestCase
             'joined_template', 'latest_joined_listing_template', 'random_joined_listing_template',
             'collective_stats_template', 'collective_affiliates_section_template', 'collective_success_template',
             'collective_kim_list_overview_template', 'collective_kim_list_subject_template', 'collective_kim_list_grouped_template',
+            'collective_contact_form_template', 'collective_codes_submit_form_template', 'collective_affiliate_apply_form_template',
+            'collective_adoption_form_template', 'collective_update_form_template', 'kim_signup_form_template',
+            'kim_update_form_template', 'kim_reset_form_template',
         ] as $key) {
             $cases[$key] = $collective[$key];
         }

@@ -14,8 +14,8 @@ namespace Luster\Support\TemplateCheck;
 /**
  * Every template the checker knows, by its setting name.
  *
- * Page templates only, for now: the forms, a listing's own fields and the email
- * templates come later.
+ * Page and form templates, for now: a listing's own fields (the Join form's Country and
+ * required fields among them) and the email templates come later.
  *
  * Each entry is written from the renderer that fills it (the file named above it),
  * not from the docs or the editors' token lists, and the placement test in
@@ -107,6 +107,28 @@ final class TemplateCatalog
             'collective_kim_list_grouped_template'   => static fn(): TemplateProfile => self::kimGrouped(),
             // Join Rules live in RulesRepo, not in settings: they're checked as type 'rules'.
             'rules_body'                             => static fn(): TemplateProfile => self::rules(),
+
+            // Forms
+            'join_form_template'                     => static fn(): TemplateProfile => self::joinForm('join_form_template'),
+            'listing_default_join_form_template'     => static fn(): TemplateProfile => self::joinForm('listing_default_join_form_template'),
+            'update_form_template'                   => static fn(): TemplateProfile => self::updateForm('update_form_template'),
+            'listing_default_update_form_template'   => static fn(): TemplateProfile => self::updateForm('listing_default_update_form_template'),
+            'reset_form_template'                    => static fn(): TemplateProfile => self::resetForm('reset_form_template'),
+            'listing_default_reset_form_template'    => static fn(): TemplateProfile => self::resetForm('listing_default_reset_form_template'),
+            'contact_form_template'                  => static fn(): TemplateProfile => self::contactForm('contact_form_template', false),
+            'listing_default_contact_form_template'  => static fn(): TemplateProfile => self::contactForm('listing_default_contact_form_template', false),
+            'collective_contact_form_template'       => static fn(): TemplateProfile => self::contactForm('collective_contact_form_template', true),
+            'codes_submit_form_template'             => static fn(): TemplateProfile => self::codesSubmitForm('codes_submit_form_template', false),
+            'listing_default_codes_submit_form_template' => static fn(): TemplateProfile => self::codesSubmitForm('listing_default_codes_submit_form_template', false),
+            'collective_codes_submit_form_template'  => static fn(): TemplateProfile => self::codesSubmitForm('collective_codes_submit_form_template', true),
+            'affiliate_apply_form_template'          => static fn(): TemplateProfile => self::affiliateApplyForm('affiliate_apply_form_template', false),
+            'listing_default_affiliate_apply_form_template' => static fn(): TemplateProfile => self::affiliateApplyForm('listing_default_affiliate_apply_form_template', false),
+            'collective_affiliate_apply_form_template' => static fn(): TemplateProfile => self::affiliateApplyForm('collective_affiliate_apply_form_template', true),
+            'collective_adoption_form_template'      => static fn(): TemplateProfile => self::adoptionForm(),
+            'kim_signup_form_template'               => static fn(): TemplateProfile => self::kimSignupForm(),
+            'kim_update_form_template'               => static fn(): TemplateProfile => self::kimUpdateForm(),
+            'kim_reset_form_template'                => static fn(): TemplateProfile => self::kimResetForm(),
+            'collective_update_form_template'        => static fn(): TemplateProfile => self::collectiveUpdateForm(),
         ];
     }
 
@@ -539,6 +561,437 @@ final class TemplateCatalog
             ],
             earlyValues: ['subject', 'listing_title', 'listing_type', 'listing_url', 'join_url', 'update_url'],
             earlyConditions: ['gate_checkbox'],
+        );
+    }
+
+    // ---------------------------------------------------------------------
+    // Forms (each embed settles its conditions, then fills every token in one
+    // FormTemplateRenderer::expandTokens(); wrapForm() puts Luster's own <form>
+    // around it). The boxes and what's needed come from each form's controller.
+    // ---------------------------------------------------------------------
+
+    /** What Update's second step is now, for the tokens and blocks left from before. */
+    private const UPDATE_LATER = 'fans change their details on the next page, which is always Luster\'s own form';
+
+    /** What the Password Reset forms' second step is now, likewise. */
+    private const RESET_LATER = 'fans choose their new password on the page the email links to, which is always Luster\'s own form';
+
+    /** The Password Reset forms' second-step blocks, settled before anything else. */
+    private const RESET_STEPS = ['step_email', 'step_confirm', 'token_valid', 'token_invalid'];
+
+    /** The KIM page tokens' older names, each on exactly when its page has an address (KimNav::OLD_TOKENS). */
+    private const KIM_ALIASES = [
+        'kim_overview_url'  => ['kim_list_url'],
+        'kim_signup_url'    => ['kim_join_url'],
+        'lost_password_url' => ['kim_reset_url'],
+    ];
+
+    /**
+     * public/embed/join.php and JoinController::submit(). Country (when it's on) and a
+     * listing's required fields depend on the listing; {additional_fields} holds every
+     * field's box, each sending field_ and its name.
+     */
+    private static function joinForm(string $key): TemplateProfile
+    {
+        $boxes = self::boxes([
+            '{field_name}' => 'name', '{field_email}' => 'email', '{field_url}' => 'url', '{field_country}' => 'country',
+            '{field_password}' => 'password', '{field_password_confirm}' => 'password_confirm', '{captcha_block}' => 'captcha_answer',
+        ]);
+        return new TemplateProfile(
+            $key,
+            'Join Form',
+            values: [
+                ...self::names($boxes), 'listing_title', 'listing_subject', 'listing_url', 'additional_fields',
+                'additional_fields_input', 'captcha_question', 'submit_button', 'clear_button', 'update_url', 'lost_password_url',
+            ],
+            conditions: ['any_link', 'update_url', 'lost_password_url'],
+            needs: [
+                self::sendNeed(),
+                ...self::questionNeeds('captcha_answer'),
+                self::boxNeed('name', '{field_name}', 'name', 'their name'),
+                self::boxNeed('email', '{field_email}', 'email', 'their email address'),
+                self::passwordNeed(),
+            ],
+            form: new FormProfile($boxes, ['field_']),
+            derived: ['any_link' => ['update_url', 'lost_password_url']],
+        );
+    }
+
+    /**
+     * public/embed/update.php's sign-in step (UpdateController::auth()): the only step
+     * the template draws. The tokens of the step that came after it are still filled,
+     * with nothing, and its blocks are settled the one way they always are now.
+     */
+    private static function updateForm(string $key): TemplateProfile
+    {
+        $boxes  = ['{field_signin_email}' => 'email', '{field_signin_password}' => 'password'];
+        $blanks = [
+            'field_new_name', 'field_new_email', 'field_new_url', 'field_new_country', 'additional_fields', 'field_password',
+            'field_password_confirm', 'field_remove',
+        ];
+        $tips = [
+            '{field_email}'   => '{field_email} is always blank on this form. The email box here is {field_signin_email}.',
+            '{sign_out_url}'  => '{sign_out_url} is always "#" here: fans aren\'t signed in yet on this form.',
+            '{if_signed_in}'  => '{if_signed_in} never shows now: ' . self::UPDATE_LATER . '.',
+        ];
+        foreach ($blanks as $name) {
+            $tips['{' . $name . '}'] = '{' . $name . '} is always blank here: ' . self::UPDATE_LATER . '.';
+        }
+        foreach (['captcha_block', 'captcha_block_input', 'captcha_question'] as $name) {
+            $tips['{' . $name . '}'] = '{' . $name . '} is always blank here: this form has no question.';
+        }
+        return new TemplateProfile(
+            $key,
+            'Update Form',
+            values: [
+                ...self::names($boxes), ...$blanks, 'listing_title', 'listing_subject', 'listing_url', 'captcha_block',
+                'captcha_block_input', 'captcha_question', 'submit_button', 'clear_button', 'sign_out_url', 'field_email',
+                'lost_password_url',
+            ],
+            conditions: ['lost_password_url'],
+            needs: [
+                self::sendNeed(),
+                self::boxNeed('email', '{field_signin_email}', 'email', 'the email address they joined with', false),
+                self::boxNeed('password', '{field_signin_password}', 'password', 'their password', false),
+            ],
+            tokenTips: $tips,
+            earlyConditions: ['not_signed_in', 'signed_in'],
+            fixed: ['not_signed_in' => true, 'signed_in' => false],
+            form: new FormProfile($boxes),
+        );
+    }
+
+    /**
+     * public/embed/reset.php's first step (ResetController, the request): the only step
+     * the template draws, with the second step's tokens filled with nothing and its
+     * blocks settled the one way they always are now. {field_email_input} isn't filled.
+     */
+    private static function resetForm(string $key): TemplateProfile
+    {
+        $boxes = ['{field_email}' => 'email'];
+        $tips  = self::resetTips();
+        foreach (['field_new_password', 'field_new_password_confirm'] as $name) {
+            $tips['{' . $name . '}'] = '{' . $name . '} is always blank here: ' . self::RESET_LATER . '.';
+        }
+        foreach (['captcha_block', 'captcha_block_input', 'captcha_question'] as $name) {
+            $tips['{' . $name . '}'] = '{' . $name . '} is always blank here: this form has no question.';
+        }
+        return new TemplateProfile(
+            $key,
+            'Password Reset Form',
+            values: [
+                ...self::names($boxes), 'listing_title', 'listing_subject', 'listing_url', 'captcha_block', 'captcha_block_input',
+                'captcha_question', 'field_new_password', 'field_new_password_confirm', 'reset_request_url', 'update_url',
+                'submit_button', 'clear_button',
+            ],
+            conditions: ['update_url'],
+            needs: [self::sendNeed(), self::boxNeed('email', '{field_email}', 'email', 'the email address they joined with', false)],
+            tokenTips: $tips,
+            earlyConditions: self::RESET_STEPS,
+            fixed: self::resetFixed(),
+            form: new FormProfile($boxes),
+        );
+    }
+
+    /**
+     * public/embed/contact.php and collective-contact.php (ContactController): on the
+     * collective's own form, {listing_title} and {listing_subject} are the site's name
+     * and {listing_url} its address.
+     */
+    private static function contactForm(string $key, bool $collective): TemplateProfile
+    {
+        $boxes = self::boxes([
+            '{field_name}' => 'name', '{field_email}' => 'email', '{field_url}' => 'url', '{field_subject}' => 'subject',
+            '{field_message}' => 'message', '{captcha_block}' => 'captcha_answer',
+        ]);
+        return new TemplateProfile(
+            $key,
+            'Contact Form',
+            values: [
+                ...self::names($boxes), ...($collective ? ['site_name'] : []), 'listing_title', 'listing_subject', 'listing_url',
+                'captcha_question', 'submit_button', 'clear_button',
+            ],
+            needs: [
+                self::sendNeed(),
+                ...self::questionNeeds('captcha_answer'),
+                self::boxNeed('name', '{field_name}', 'name', 'their name'),
+                self::boxNeed('email', '{field_email}', 'email', 'their email address'),
+                self::boxNeed('subject', '{field_subject}', 'subject', 'a subject'),
+                self::boxNeed('message', '{field_message}', 'message', 'a message'),
+            ],
+            form: new FormProfile($boxes),
+        );
+    }
+
+    /**
+     * public/embed/codes-submit.php, and collective-codes-submit.php for the collective's
+     * own (CodesSubmitController). The question is sent as "captcha".
+     */
+    private static function codesSubmitForm(string $key, bool $collective): TemplateProfile
+    {
+        $boxes = self::boxes([
+            '{field_code_image}' => 'code_image', '{field_submitter_name}' => 'submitter_name',
+            '{field_submitter_email}' => 'submitter_email', '{field_submitter_url}' => 'submitter_url', '{captcha_block}' => 'captcha',
+        ]);
+        return new TemplateProfile(
+            $key,
+            'Code Donation Form',
+            values: [
+                ...self::names($boxes), ...($collective ? ['site_name'] : ['listing_title', 'listing_subject', 'listing_url']),
+                'captcha_question', 'submit_button', 'clear_button',
+            ],
+            needs: [
+                self::sendNeed(),
+                ...self::questionNeeds('captcha'),
+                self::boxNeed('email', '{field_submitter_email}', 'submitter_email', 'their email address'),
+                self::boxNeed('image', '{field_code_image}', 'code_image', 'the code itself'),
+            ],
+            form: new FormProfile($boxes),
+        );
+    }
+
+    /**
+     * public/embed/affiliate-apply.php, listing and collective (AffiliateApplyController):
+     * on the collective's own form, {listing_title} and {listing_subject} are the site's
+     * name and {listing_url} its address.
+     */
+    private static function affiliateApplyForm(string $key, bool $collective): TemplateProfile
+    {
+        $boxes = self::boxes([
+            '{field_name}' => 'name', '{field_url}' => 'url', '{field_email}' => 'email', '{field_image}' => 'image',
+            '{field_message}' => 'message', '{captcha_block}' => 'captcha_answer',
+        ]);
+        return new TemplateProfile(
+            $key,
+            'Affiliate Application',
+            values: [
+                ...self::names($boxes), ...($collective ? ['site_name'] : []), 'listing_title', 'listing_subject', 'listing_url',
+                'captcha_question', 'submit_button', 'clear_button',
+            ],
+            needs: [
+                self::sendNeed(),
+                ...self::questionNeeds('captcha_answer'),
+                self::boxNeed('name', '{field_name}', 'name', 'the name of their site'),
+                self::boxNeed('url', '{field_url}', 'url', 'their site\'s address'),
+            ],
+            form: new FormProfile($boxes),
+        );
+    }
+
+    /** public/embed/adopt.php for the collective (AdoptPublicController). */
+    private static function adoptionForm(): TemplateProfile
+    {
+        $boxes = self::boxes([
+            '{field_listing_id}' => 'listing_id', '{field_name}' => 'name', '{field_email}' => 'email', '{field_url}' => 'url',
+            '{field_message}' => 'message', '{captcha_block}' => 'captcha_answer',
+        ]);
+        return new TemplateProfile(
+            'collective_adoption_form_template',
+            'Collective Adoption Form',
+            values: [...self::names($boxes), 'site_name', 'captcha_question', 'submit_button', 'clear_button'],
+            needs: [
+                self::sendNeed(),
+                ...self::questionNeeds('captcha_answer'),
+                self::boxNeed('listing', '{field_listing_id}', 'listing_id', 'the listing they\'d like to adopt'),
+                self::boxNeed('name', '{field_name}', 'name', 'their name'),
+                self::boxNeed('email', '{field_email}', 'email', 'their email address'),
+            ],
+            form: new FormProfile($boxes),
+        );
+    }
+
+    /**
+     * public/embed/kim-join.php (KimSignupController): the links' conditions
+     * (KimFormLinks::signUpConditions()), then KimNav::fill(), then the boxes.
+     */
+    private static function kimSignupForm(): TemplateProfile
+    {
+        $boxes = self::boxes([
+            '{field_name}' => 'name', '{field_url}' => 'url', '{field_email}' => 'email', '{field_fanlisting_id}' => 'fanlisting_id',
+            '{field_password}' => 'password', '{field_password_confirm}' => 'password_confirm', '{captcha_block}' => 'captcha_answer',
+        ]);
+        return new TemplateProfile(
+            'kim_signup_form_template',
+            'KIM Join Form',
+            values: [...self::names($boxes), 'site_name', 'kim_nav', ...self::KIM_PAGE_TOKENS, 'captcha_question', 'submit_button', 'clear_button'],
+            conditions: [...self::KIM_PAGE_TOKENS, 'kim_any_link', 'kim_link_before_list'],
+            needs: [
+                self::sendNeed(),
+                ...self::questionNeeds('captcha_answer'),
+                self::boxNeed('name', '{field_name}', 'name', 'their name'),
+                self::boxNeed('email', '{field_email}', 'email', 'their email address'),
+                self::boxNeed('listing', '{field_fanlisting_id}', 'fanlisting_id', 'the listing they\'re signing up for'),
+                self::passwordNeed(),
+            ],
+            form: new FormProfile($boxes),
+            derived: [
+                'kim_any_link'         => ['kim_update_url', 'kim_reset_url', 'kim_list_url'],
+                'kim_link_before_list' => ['kim_update_url', 'kim_reset_url'],
+                ...self::KIM_ALIASES,
+            ],
+        );
+    }
+
+    /**
+     * public/embed/kim-update.php's sign-in step (KimUpdateController): the links'
+     * conditions (KimFormLinks::updateConditions()), then KimNav::fill(), then the boxes.
+     */
+    private static function kimUpdateForm(): TemplateProfile
+    {
+        $boxes = self::boxes(['{field_email}' => 'email', '{field_password}' => 'password']);
+        return new TemplateProfile(
+            'kim_update_form_template',
+            'KIM Update Form',
+            values: [...self::names($boxes), 'site_name', 'kim_nav', ...self::KIM_PAGE_TOKENS, 'submit_button', 'clear_button'],
+            conditions: [...self::KIM_PAGE_TOKENS, 'kim_any_link'],
+            needs: [
+                self::sendNeed(),
+                self::boxNeed('email', '{field_email}', 'email', 'the email address they signed up with'),
+                self::boxNeed('password', '{field_password}', 'password', 'their password'),
+            ],
+            form: new FormProfile($boxes),
+            derived: ['kim_any_link' => ['kim_reset_url', 'kim_list_url'], ...self::KIM_ALIASES],
+        );
+    }
+
+    /**
+     * public/embed/kim-reset.php's first step (KimResetController): the second step's
+     * blocks settled the one way they always are now, then KimNav::fill().
+     */
+    private static function kimResetForm(): TemplateProfile
+    {
+        $boxes = self::boxes(['{field_email}' => 'email']);
+        return new TemplateProfile(
+            'kim_reset_form_template',
+            'KIM Reset Form',
+            values: [...self::names($boxes), 'site_name', 'kim_nav', ...self::KIM_PAGE_TOKENS, 'reset_request_url', 'submit_button', 'clear_button'],
+            conditions: self::KIM_PAGE_TOKENS,
+            needs: [self::sendNeed(), self::boxNeed('email', '{field_email}', 'email', 'the email address they signed up with')],
+            tokenTips: self::resetTips(),
+            earlyConditions: self::RESET_STEPS,
+            fixed: self::resetFixed(),
+            form: new FormProfile($boxes),
+            derived: self::KIM_ALIASES,
+        );
+    }
+
+    /** public/embed/collective-update.php's first step (CollectiveUpdateController). */
+    private static function collectiveUpdateForm(): TemplateProfile
+    {
+        $boxes = self::boxes(['{field_email}' => 'email']);
+        return new TemplateProfile(
+            'collective_update_form_template',
+            'Collective Update Membership Form',
+            values: [...self::names($boxes), 'site_name', 'submit_button', 'clear_button'],
+            needs: [self::sendNeed(), self::boxNeed('email', '{field_email}', 'email', 'the email address they joined with')],
+            form: new FormProfile($boxes),
+        );
+    }
+
+    /** @return array<string, bool> how the Password Reset forms always settle RESET_STEPS */
+    private static function resetFixed(): array
+    {
+        return ['step_email' => true, 'step_confirm' => false, 'token_valid' => false, 'token_invalid' => false];
+    }
+
+    /** @return array<string, string> a Tip for each Password Reset block that never shows now */
+    private static function resetTips(): array
+    {
+        $tips = [];
+        foreach (['step_confirm', 'token_valid', 'token_invalid'] as $name) {
+            $tips['{if_' . $name . '}'] = '{if_' . $name . '} never shows now: ' . self::RESET_LATER . '.';
+        }
+        return $tips;
+    }
+
+    /**
+     * Each box token with its _input twin (the box without its label and wrapper), both
+     * sending the same name.
+     *
+     * @param array<string, string> $boxes token => name
+     * @return array<string, string>
+     */
+    private static function boxes(array $boxes): array
+    {
+        $all = [];
+        foreach ($boxes as $token => $name) {
+            $all[$token]                            = $name;
+            $all[substr($token, 0, -1) . '_input}'] = $name;
+        }
+        return $all;
+    }
+
+    /**
+     * The values these tokens are, without their braces.
+     *
+     * @param array<string, string> $boxes token => name
+     * @return list<string>
+     */
+    private static function names(array $boxes): array
+    {
+        return array_map(static fn(string $token): string => substr($token, 1, -1), array_keys($boxes));
+    }
+
+    private static function sendNeed(): Need
+    {
+        return new Need(
+            'submit',
+            ['{submit_button}'],
+            'This form has no {submit_button}, or a submit button of your own, so nobody can send it.',
+            orHtml: FormProfile::SUBMIT_HTML,
+        );
+    }
+
+    /**
+     * A box the form's controller turns a form down without: its token, or the token's
+     * _input twin ($twin), or a hand-written box sending $name.
+     */
+    private static function boxNeed(string $id, string $token, string $name, string $what, bool $twin = true): Need
+    {
+        return new Need(
+            $id,
+            $twin ? [$token, substr($token, 0, -1) . '_input}'] : [$token],
+            sprintf('This form has no %s, so Luster turns down every form fans send with it: it needs %s.', $token, $what),
+            orHtml: FormProfile::boxHtml($name),
+        );
+    }
+
+    /**
+     * The question's box, which every form that asks one turns a form down without, and
+     * the question itself wherever the box is used alone ({captcha_block_input} or a
+     * box of the owner's own): {captcha_block} shows both.
+     *
+     * @return list<Need>
+     */
+    private static function questionNeeds(string $name): array
+    {
+        return [
+            new Need(
+                'question',
+                ['{captcha_block}', '{captcha_block_input}'],
+                'This form has no {captcha_block}, so Luster turns down every form fans send with it: it needs the answer to the form\'s question.',
+                orHtml: FormProfile::boxHtml($name),
+            ),
+            new Need(
+                'question_shown',
+                ['{captcha_question}', '{captcha_block}'],
+                'Add {captcha_question} next to the question\'s box: without it, fans can\'t see what to answer.',
+                when: ['{captcha_block_input}'],
+                whenHtml: FormProfile::boxHtml($name),
+            ),
+        ];
+    }
+
+    /** A password, when one is typed, has to be typed twice: a password box needs its confirm box. */
+    private static function passwordNeed(): Need
+    {
+        return new Need(
+            'password_confirm',
+            ['{field_password_confirm}', '{field_password_confirm_input}'],
+            'This form has {field_password} but no {field_password_confirm}, so Luster turns down every fan who types a password: it needs the password typed twice.',
+            orHtml: FormProfile::boxHtml('password_confirm'),
+            when: ['{field_password}', '{field_password_input}'],
+            whenHtml: FormProfile::boxHtml('password'),
         );
     }
 }

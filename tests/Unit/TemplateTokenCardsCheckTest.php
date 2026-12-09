@@ -13,22 +13,10 @@ use RecursiveIteratorIterator;
 /**
  * Every token an admin token card offers ($tok('textarea', '{token}') and $ltok(...) in
  * templates/admin) is one the checker knows for that textarea: a card token it calls
- * unknown means the profile or the card is wrong. And every card textarea has a profile,
- * but for the ones later units add.
+ * unknown means the profile or the card is wrong. And every card textarea has a profile.
  */
 final class TemplateTokenCardsCheckTest extends TestCase
 {
-    /** Card textareas without a profile yet: the forms. */
-    private const WAITING = [
-        'affiliate_apply_form_template', 'codes_submit_form_template', 'collective_adoption_form_template',
-        'collective_affiliate_apply_form_template', 'collective_codes_submit_form_template', 'collective_contact_form_template',
-        'collective_update_form_template', 'contact_form_template', 'join_form_template', 'kim_reset_form_template',
-        'kim_signup_form_template', 'kim_update_form_template', 'listing_default_affiliate_apply_form_template',
-        'listing_default_codes_submit_form_template', 'listing_default_contact_form_template',
-        'listing_default_join_form_template', 'listing_default_reset_form_template', 'listing_default_update_form_template',
-        'reset_form_template', 'update_form_template',
-    ];
-
     public function testEveryCardTokenIsKnownWhereItsOffered(): void
     {
         $unknown = [];
@@ -58,7 +46,7 @@ final class TemplateTokenCardsCheckTest extends TestCase
         $missing = array_keys(array_filter(self::cards(), static fn(string $textarea): bool => TemplateCatalog::profile($textarea) === null, ARRAY_FILTER_USE_KEY));
         sort($missing);
 
-        self::assertSame(self::WAITING, $missing);
+        self::assertSame([], $missing);
     }
 
     /**

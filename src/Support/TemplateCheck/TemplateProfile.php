@@ -26,7 +26,10 @@ namespace Luster\Support\TemplateCheck;
  * an early condition that's removed takes its loops with it before any loop is
  * looked for: before the mode is picked, and before a once-only loop's first block
  * is found. One early condition can draw another view when it's on (TemplateView:
- * Members' country view), which works in its own order.
+ * Members' country view), which works in its own order. Some early conditions are
+ * always settled the same way ($fixed: a form's steps that no longer change).
+ *
+ * A form template also has a FormProfile: what its boxes send and what the form reads.
  */
 final class TemplateProfile
 {
@@ -58,6 +61,9 @@ final class TemplateProfile
      *                                                   off, nothing is listed, so the loops' blocks are
      *                                                   gone, nothing is needed, and the way the template
      *                                                   is drawn doesn't show
+     * @param array<string, bool>       $fixed           early conditions the renderer always settles the
+     *                                                   same way, on (true) or off, such as Update's
+     *                                                   'signed_in' => false
      */
     public function __construct(
         /** The template's setting name, such as 'members_template'. */
@@ -76,6 +82,19 @@ final class TemplateProfile
         public readonly array $earlyConditions = [],
         public readonly ?TemplateView $view = null,
         public readonly ?string $rowsWhen = null,
+        public readonly array $fixed = [],
+        /** What a form template's boxes send and what the form reads; null for a page. */
+        public readonly ?FormProfile $form = null,
+        /**
+         * Conditions the renderer works out from others: each is on exactly when any of
+         * its list is on, such as Join's 'any_link' => ['update_url', 'lost_password_url'];
+         * with one name, it's another name for that one. Only the ways that can happen are
+         * tried where conditions are tried together (a form's needs). Neither it nor its
+         * list is an early condition: those are settled one at a time, before this is used.
+         *
+         * @var array<string, list<string>>
+         */
+        public readonly array $derived = [],
     ) {
         $byName = [];
         foreach ($loops as $loop) {

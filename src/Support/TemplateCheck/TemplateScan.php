@@ -24,7 +24,9 @@ final class TemplateScan
      * @param list<array{0: int, 1: string}>                     $php     each "<?php" or "<?=" outside comments,
      *                                                                    as [offset, text]
      * @param list<array{0: int, 1: int}>                        $markup  every HTML tag's own text, from its '<'
-     *                                                                    to just past its '>', in order
+     *                                                                    to just past its '>', in order; only
+     *                                                                    tags outside $regions (a "<form>" in a
+     *                                                                    comment or a <textarea> isn't a tag)
      */
     public function __construct(
         public readonly array $tokens,

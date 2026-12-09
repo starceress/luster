@@ -60,6 +60,18 @@ final class TemplateChecker
     /** The most times one template is checked, early states and looks together; past it, a Tip. */
     private const MAX_RUNS = 16;
 
+    /** The most conditions a form's need is tried every way with; past it, any place it's met at will do, and a Tip. */
+    private const MAX_NEED_KEYS = 10;
+
+    /**
+     * The most ways one tag is read, each a way the condition blocks inside it can come
+     * out (four conditions' worth); past it, it's read as written, and a form tag gets a Tip.
+     */
+    private const MAX_TAG_WAYS = 16;
+
+    /** HTML elements with no closing tag: nothing is ever inside one. */
+    private const VOID = ['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr'];
+
     /** @var list<Finding> */
     private array $findings = [];
 
@@ -130,6 +142,12 @@ final class TemplateChecker
     /** @var array<string, list<array{0: ScannedToken, 1: ScannedToken}>>|null the live blocks, by block key, once asked for (cutsFor()) */
     private ?array $byKey = null;
 
+    /** @var list<array{0: int, 1: string, 2: list<array{0: array<string, bool>, 1: array{0: string, 1: bool, 2: array<string, string>}|null, 2: string|null}>}>|null the HTML tags, once asked for (tags()) */
+    private ?array $tagsRead = null;
+
+    /** @var array{0: list<string>, 1: array<string, list<array{0: int, 1: int}>>}|null what disabled fieldsets turn off, once asked for (fieldsetsOff()) */
+    private ?array $fieldsets = null;
+
     /**
      * @param array<string, true> $settled block keys ('if:x', 'each:x') already filled in
      *                                     before this text: what's left of their tags is
@@ -180,7 +198,21 @@ final class TemplateChecker
             }
             $keys = $ordered;
         }
-        [$states, $short] = self::earlyStates(array_keys($keys));
+        // Conditions the renderer always settles the same way are only ever that way,
+        // and never named in a finding's "When ...".
+        $fixed = [];
+        foreach ($profile->fixed as $name => $on) {
+            [$key, $isKey] = $profile->conditionKey($name);
+            if (isset($keys[$key])) {
+                $fixed[$key] = $on === $isKey;
+            }
+        }
+        [$states, $short] = self::earlyStates(array_keys(array_diff_key($keys, $fixed)));
+        if ($fixed !== []) {
+            $order  = array_fill_keys(array_keys($keys), false);
+            $states = array_map(static fn(array $state): array => array_replace($order, $state, $fixed), $states);
+        }
+        $named = array_diff_key($keys, $fixed);
         // A view without its loop as written doesn't use the template: its page shows
         // something else, so nothing here is on it.
         if ($profile->view !== null && !$profile->view->usesTemplate($text)) {
@@ -244,6 +276,7 @@ final class TemplateChecker
             return self::piecedResult($text, $pieced);
         }
         $written->reportEarlyCrossings($drawn, $text, $short);
+        $written->tipEarlyTags();
         $unmet = $written->checkWrittenNeeds();
 
         $runs    = 0;
@@ -292,10 +325,10 @@ final class TemplateChecker
         // With nothing to list, the way a template is drawn doesn't show.
         $listing = array_filter($names, static fn(int $s): bool => !$profile->listsNothing($checked[$s]), ARRAY_FILTER_USE_KEY);
         if (count(array_unique($listing)) > 1) {
-            $written->reportModeDepends(array_intersect_key($checked, $listing), $listing, $keys, $every);
+            $written->reportModeDepends(array_intersect_key($checked, $listing), $listing, $named, $every);
         }
 
-        $merged   = self::withoutNeedsSaid($profile, $unmet, self::merged($found, $maps, $checked, $keys, $partial, $every, $empty));
+        $merged   = self::withoutNeedsSaid($profile, $unmet, self::merged($found, $maps, $checked, $named, $partial, $every, $empty));
         $findings = [...$written->findings, ...$written->withoutExplainedLeftovers($merged)];
         if ($short) {
             $findings[] = new Finding(Finding::TIP, 'early_limit', 'This template uses more than ' . self::MAX_EARLY
@@ -528,6 +561,9 @@ final class TemplateChecker
         $this->checkSplitComments();
         if ($firstLook) {
             $this->checkNeeds();
+        }
+        if ($this->profile->form !== null) {
+            $this->checkForm($this->profile->form);
         }
         $this->addTips();
         if (!$this->structureBroken) {
@@ -2027,20 +2063,642 @@ final class TemplateChecker
             if ($need->asWritten || ($need->modes !== [] && !in_array($this->mode->name, $need->modes, true))) {
                 continue;
             }
-            if ($this->needIsMet($need)) {
+            if ($this->profile->form !== null) {
+                $this->checkFormNeed($need);
                 continue;
             }
+            // One that's only needed when something else is there is said on that.
+            $because = null;
+            if ($need->isConditional()) {
+                $because = $this->metAt($need->when, $need->whenHtml);
+                if ($because === null) {
+                    continue;
+                }
+            }
+            if ($this->metAt($need->anyOf, $need->orHtml) === null) {
+                $this->reportUnmet($need, $because);
+            }
+        }
+    }
 
-            // A token that would have done it, but is somewhere nobody sees it.
-            foreach ($this->scan->tokens as $i => $token) {
-                $why = in_array($token->raw, $need->anyOf, true) ? $this->whyNotSeen($i, $token) : null;
-                if ($why !== null) {
-                    $this->add($need->level, 'needs:' . $need->id, $need->message . ' ' . sprintf('(%s is %s.)', $token->raw, $why), null, $token->offset, $token->raw);
+    /**
+     * A need that isn't met: on a token that would have met it but is somewhere nobody
+     * sees it, or else on what made it needed ($because), or else on the template.
+     *
+     * @param array{0: int, 1: string}|null $because
+     */
+    private function reportUnmet(Need $need, ?array $because): void
+    {
+        foreach ($this->scan->tokens as $i => $token) {
+            $why = in_array($token->raw, $need->anyOf, true) ? $this->whyNotSeen($i, $token) : null;
+            if ($why !== null) {
+                $this->add($need->level, 'needs:' . $need->id, $need->message . ' ' . sprintf('(%s is %s.)', $token->raw, $why), null, $token->offset, $token->raw);
+                return;
+            }
+        }
+        if ($because !== null) {
+            $this->add($need->level, 'needs:' . $need->id, $need->message, null, $because[0], $because[1]);
+            return;
+        }
+        $this->add($need->level, 'needs:' . $need->id, $need->message);
+    }
+
+    /**
+     * A need on a form, where what's around each place counts: a box inside
+     * {if_update_url} is gone when that's off, one whose own tag says disabled only in
+     * a block is turned off when that's on, and a box or button inside a disabled
+     * <fieldset> sends nothing (for a need a hand-written box or button can meet).
+     * Every way the conditions around those places can come out together is tried
+     * (formStates()). A need that's met some ways and not others is said with when, on
+     * the place that's gone then.
+     */
+    private function checkFormNeed(Need $need): void
+    {
+        $meets  = $this->places($need->anyOf, $need->orHtml, $need->orHtml !== null);
+        $needed = $need->isConditional() ? $this->places($need->when, $need->whenHtml, $need->whenHtml !== null) : null;
+        if ($needed === []) {
+            return;
+        }
+        $keys   = self::keysOf([...$meets, ...($needed ?? [])]);
+        $states = $this->formStates($keys);
+        $in     = [];
+        if ($states === null) {
+            // Too many ways to try: any place it's met at will do.
+            $this->tipFormLimit();
+            $in = $meets === [] ? [0] : [];
+        } else {
+            foreach ($states as $s => $state) {
+                if (($needed === null || self::sendsIn($needed, $state)) && !self::sendsIn($meets, $state)) {
+                    $in[] = $s;
+                }
+            }
+        }
+        if ($in === []) {
+            return;
+        }
+        if ($states !== null && count($in) < count($states)) {
+            // The template's own conditions first: when() names the first that fits.
+            $names = [];
+            foreach (array_unique([...$keys, ...array_keys($states[0])]) as $key) {
+                $names[$key] = $this->keyName($key);
+            }
+            [$offset, $text] = self::thereIn($meets, $states) ?? self::thereIn($needed ?? [], $states) ?? [null, ''];
+            $message = self::prefixed(self::when($in, array_keys($states), $states, $names, true), $need->message);
+            $this->add($need->level, 'needs:' . $need->id, $message, null, $offset, $text);
+            return;
+        }
+        // Never sending, so one that's there some way is turned off by a disabled fieldset
+        // every way it's there. One that's never there (only with conditions that can't
+        // come out together) isn't, and doesn't count.
+        $there = $states === null ? null : self::thereIn($meets, $states);
+        if ($there !== null) {
+            [$offset, $text] = $there;
+            $this->add($need->level, 'needs:' . $need->id, $need->message . ' ' . sprintf(
+                '(%s is inside a disabled <fieldset>, which turns off the boxes and buttons in it.)',
+                $text,
+            ), null, $offset, $text);
+            return;
+        }
+        $this->reportUnmet($need, ($states === null ? null : self::thereIn($needed ?? [], $states)) ?? $needed[0] ?? null);
+    }
+
+    /**
+     * Each place meetings() finds, with what has to be so for it to be there and do it
+     * (the conditions of the blocks around it, and for a tag, of the blocks inside it,
+     * as key => on) and, for a box or button ($control), the ways a disabled
+     * <fieldset> turns it off (offAt()).
+     *
+     * @param list<string> $tokens
+     * @return list<array{0: int, 1: string, 2: array<string, bool>, 3: array{0: list<string>, 1: array<string, true>}}>
+     */
+    private function places(array $tokens, ?string $html, bool $control): array
+    {
+        $places = [];
+        foreach ($this->meetings($tokens, $html) as [$offset, $text, $own]) {
+            $literals = self::both($this->conditionsAt($offset), $own);
+            if ($literals !== null) {
+                $places[] = [$offset, $text, $literals, $control ? $this->offAt($offset) : [[], []]];
+            }
+        }
+        return $places;
+    }
+
+    /**
+     * The first of these places that's there some way $states has (its conditions all
+     * so in one of them), or null.
+     *
+     * @param list<array{0: int, 1: string, 2: array<string, bool>, 3: array{0: list<string>, 1: array<string, true>}}> $places
+     * @param list<array<string, bool>> $states
+     * @return array{0: int, 1: string, 2: array<string, bool>, 3: array{0: list<string>, 1: array<string, true>}}|null
+     */
+    private static function thereIn(array $places, array $states): ?array
+    {
+        foreach ($places as $place) {
+            foreach ($states as $state) {
+                if (self::holds($place[2], $state)) {
+                    return $place;
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Every condition key these places depend on.
+     *
+     * @param list<array{0: int, 1: string, 2: array<string, bool>, 3: array{0: list<string>, 1: array<string, true>}}> $places
+     * @return list<string>
+     */
+    private static function keysOf(array $places): array
+    {
+        $keys = [];
+        foreach ($places as [, , $literals, [$offKeys]]) {
+            $keys += $literals;
+            foreach ($offKeys as $key) {
+                $keys[$key] = true;
+            }
+        }
+        return array_map('strval', array_keys($keys));
+    }
+
+    /**
+     * Every way these condition keys can come out together, as key => on: each one the
+     * renderer works out from others (TemplateProfile::$derived) follows them (which
+     * are tried too), so a way that can't happen isn't. Null past $limit keys to try.
+     *
+     * @param list<string> $keys
+     * @return list<array<string, bool>>|null
+     */
+    private function formStates(array $keys, int $limit = self::MAX_NEED_KEYS): ?array
+    {
+        $derived = [];
+        foreach ($this->profile->derived as $name => $bases) {
+            [$key, $isKey] = $this->profile->conditionKey($name);
+            $derived[$key] = [$isKey, array_map(fn(string $base): array => $this->profile->conditionKey($base), $bases)];
+        }
+        $free = [];
+        foreach ($keys as $key) {
+            if (!isset($derived[$key])) {
+                $free[$key] = true;
+                continue;
+            }
+            foreach ($derived[$key][1] as [$base]) {
+                $free[$base] = true;
+            }
+        }
+        if (count($free) > $limit) {
+            return null;
+        }
+        $states = [];
+        foreach (self::allStates(array_map('strval', array_keys($free))) as $state) {
+            foreach ($keys as $key) {
+                if (isset($derived[$key])) {
+                    [$isKey, $bases] = $derived[$key];
+                    $any = false;
+                    foreach ($bases as [$base, $baseIsKey]) {
+                        $any = $any || $state[$base] === $baseIsKey;
+                    }
+                    $state[$key] = $any === $isKey;
+                }
+            }
+            $states[] = $state;
+        }
+        return $states;
+    }
+
+    /** The Tip for a form with too many conditions around its boxes to try every way, once. */
+    private function tipFormLimit(): void
+    {
+        foreach ($this->findings as $finding) {
+            if ($finding->code === 'form_limit') {
+                return;
+            }
+        }
+        $this->add(Finding::TIP, 'form_limit', 'This form\'s boxes are inside so many conditions that, to keep the check '
+            . 'quick, Luster didn\'t try every way they can come out, so it may have missed a box that\'s sometimes gone or turned off.');
+    }
+
+    /**
+     * Whether any of these places is there and sends (no disabled fieldset turns it
+     * off) when the conditions come out as $state has them.
+     *
+     * @param list<array{0: int, 1: string, 2: array<string, bool>, 3: array{0: list<string>, 1: array<string, true>}}> $places
+     * @param array<string, bool> $state
+     */
+    private static function sendsIn(array $places, array $state): bool
+    {
+        foreach ($places as [, , $literals, [$offKeys, $off]]) {
+            if (self::holds($literals, $state) && ($off === [] || !isset($off[self::wayCode($offKeys, $state)]))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * How these keys come out in $state, as one string ("1" on, "0" off, in their order).
+     *
+     * @param list<string>        $keys
+     * @param array<string, bool> $state
+     */
+    private static function wayCode(array $keys, array $state): string
+    {
+        $code = '';
+        foreach ($keys as $key) {
+            $code .= $state[$key] ? '1' : '0';
+        }
+        return $code;
+    }
+
+    /**
+     * @param array<string, bool> $literals
+     * @param array<string, bool> $state
+     */
+    private static function holds(array $literals, array $state): bool
+    {
+        foreach ($literals as $key => $on) {
+            if ($state[$key] !== $on) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Two sets of conditions that both have to be so, or null when they can't be (one
+     * is null, or they want a key both ways).
+     *
+     * @param array<string, bool>|null $a
+     * @param array<string, bool>      $b
+     * @return array<string, bool>|null
+     */
+    private static function both(?array $a, array $b): ?array
+    {
+        if ($a === null) {
+            return null;
+        }
+        foreach ($b as $key => $on) {
+            if (isset($a[$key]) && $a[$key] !== $on) {
+                return null;
+            }
+            $a[$key] = $on;
+        }
+        return $a;
+    }
+
+    /**
+     * What has to be so for an offset to be drawn: each block around it, as its
+     * condition's key => on (a loop's row counting as findImpossible() says), or null
+     * when it can't be (it's inside a block and its own opposite).
+     *
+     * @return array<string, bool>|null
+     */
+    private function conditionsAt(int $offset): ?array
+    {
+        $spans = $this->listedSpans();
+        foreach ($this->conditionSpans as [$open, $close]) {
+            $spans[] = [$open, $close, $this->profile->conditionKey($open->name)];
+        }
+        $literals = [];
+        foreach ($spans as [$open, $close, $given]) {
+            if ($offset >= $open->offset + $open->length() && $offset < $close->offset) {
+                if (isset($literals[$given[0]]) && $literals[$given[0]] !== $given[1]) {
+                    return null;
+                }
+                $literals[$given[0]] = $given[1];
+            }
+        }
+        return $literals;
+    }
+
+    /**
+     * A condition key as when() says it: the name of a block of it written here, and
+     * whether that name is the key itself.
+     *
+     * @return array{0: string, 1: bool}
+     */
+    private function keyName(string $key): array
+    {
+        foreach ($this->conditionSpans as [$open]) {
+            [$openKey, $isKey] = $this->profile->conditionKey($open->name);
+            if ($openKey === $key) {
+                return [$open->name, $isKey];
+            }
+        }
+        return [$key, true];
+    }
+
+    /**
+     * The ways a disabled <fieldset> turns off a box or button at this offset (it's
+     * inside one drawn disabled then, and not in that one's first <legend> child drawn
+     * then), as the keys of those ways and each way as wayCode() writes it.
+     *
+     * @return array{0: list<string>, 1: array<string, true>}
+     */
+    private function offAt(int $offset): array
+    {
+        [$keys, $ways] = $this->fieldsetsOff();
+        $off = [];
+        foreach ($ways as $code => $stretches) {
+            foreach ($stretches as [$start, $end]) {
+                if ($offset >= $start && $offset < $end) {
+                    $off[$code] = true;
+                    break;
+                }
+            }
+        }
+        return $off === [] ? [[], []] : [$keys, $off];
+    }
+
+    /**
+     * What disabled <fieldset>s turn off each way the conditions can come out that
+     * decide which tags are drawn and what each is (the blocks around and inside every
+     * tag that isn't void): those conditions' keys, and for each way (wayCode()), the
+     * stretches turned off (turnedOff()). Nothing when no tag is ever a disabled
+     * fieldset; past MAX_NEED_KEYS conditions, nothing either, and the Tip.
+     *
+     * @return array{0: list<string>, 1: array<string, list<array{0: int, 1: int}>>}
+     */
+    private function fieldsetsOff(): array
+    {
+        if ($this->fieldsets !== null) {
+            return $this->fieldsets;
+        }
+        $this->fieldsets = [[], []];
+        $disabled = false;
+        $keys     = [];
+        $shaping  = [];
+        foreach ($this->tags() as [$offset, $tag, $ways]) {
+            $shapes = false;
+            foreach ($ways as [, $read]) {
+                if ($read !== null) {
+                    [$name, $closing, $attributes] = $read;
+                    $disabled = $disabled || ($name === 'fieldset' && !$closing && isset($attributes['disabled']));
+                    $shapes   = $shapes || $closing || !in_array($name, self::VOID, true);
+                }
+            }
+            $at = $this->conditionsAt($offset);
+            if (!$shapes || $at === null) {
+                continue;
+            }
+            foreach ([$at, ...array_column($ways, 0)] as $set) {
+                $keys += $set;
+            }
+            $shaping[] = [$offset, $tag, $ways, $at];
+        }
+        if (!$disabled) {
+            return $this->fieldsets;
+        }
+        $keys   = array_map('strval', array_keys($keys));
+        $states = $this->formStates($keys);
+        if ($states === null) {
+            $this->tipFormLimit();
+            return $this->fieldsets;
+        }
+        $ways = [];
+        foreach ($states as $state) {
+            $ways[self::wayCode($keys, $state)] ??= self::turnedOff($shaping, $state, strlen($this->text));
+        }
+        $this->fieldsets = [$keys, $ways];
+        return $this->fieldsets;
+    }
+
+    /**
+     * The stretches disabled <fieldset>s turn off when the conditions come out as
+     * $state has them: each one's inside, but for its first <legend> child's inside.
+     * Read from the tags drawn then, in order, each as it's drawn then: a closing tag
+     * closes the nearest open element of its name and every one opened since.
+     *
+     * @param list<array{0: int, 1: string, 2: list<array{0: array<string, bool>, 1: array{0: string, 1: bool, 2: array<string, string>}|null, 2: string|null}>, 3: array<string, bool>}> $tags
+     *        each tag that isn't void, with the conditions of the blocks around it
+     * @param array<string, bool> $state
+     * @return list<array{0: int, 1: int}>
+     */
+    private static function turnedOff(array $tags, array $state, int $length): array
+    {
+        // Each fieldset: where its inside starts and ends, whether it's disabled, and its first legend child's inside.
+        $sets = [];
+        // Each open element: its name, its fieldset in $sets (or null), and the fieldset it's the first legend child of (or null).
+        $stack = [];
+        foreach ($tags as [$offset, $tag, $ways, $at]) {
+            if (!self::holds($at, $state)) {
+                continue;
+            }
+            $read = null;
+            foreach ($ways as [$own, $wayRead]) {
+                if (self::holds($own, $state)) {
+                    $read = $wayRead;
+                    break;
+                }
+            }
+            if ($read === null) {
+                continue;
+            }
+            [$name, $closing, $attributes] = $read;
+            if (!$closing) {
+                if (in_array($name, self::VOID, true)) {
+                    continue;
+                }
+                $set    = null;
+                $legend = null;
+                $parent = $stack === [] ? null : $stack[array_key_last($stack)][1];
+                if ($name === 'fieldset') {
+                    $sets[] = [$offset + strlen($tag), $length, isset($attributes['disabled']), null];
+                    $set    = array_key_last($sets);
+                } elseif ($name === 'legend' && $parent !== null && $sets[$parent][3] === null) {
+                    $sets[$parent][3] = [$offset + strlen($tag), $length];
+                    $legend           = $parent;
+                }
+                $stack[] = [$name, $set, $legend];
+                continue;
+            }
+            $open = null;
+            foreach ($stack as $i => [$openName]) {
+                if ($openName === $name) {
+                    $open = $i;
+                }
+            }
+            if ($open === null) {
+                continue;
+            }
+            while (count($stack) > $open) {
+                [, $set, $legend] = array_pop($stack);
+                if ($set !== null) {
+                    $sets[$set][1] = $offset;
+                }
+                if ($legend !== null) {
+                    $sets[$legend][3][1] = $offset;
+                }
+            }
+        }
+        $off = [];
+        foreach ($sets as [$start, $end, $disabled, $legend]) {
+            if ($disabled) {
+                array_push($off, ...($legend === null ? [[$start, $end]] : [[$start, $legend[0]], [$legend[1], $end]]));
+            }
+        }
+        return $off;
+    }
+
+    /**
+     * Whether a box at this offset sends some way the conditions can come out: it's
+     * drawn (with $own, the way its own tag's blocks come out for it to be a box), and
+     * no disabled fieldset turns it off.
+     *
+     * @param array<string, bool> $own
+     */
+    private function canSend(int $offset, array $own = []): bool
+    {
+        $places = $this->boxPlaces($offset, [$own]);
+        return $places !== [] && $this->sendTogether([$places]);
+    }
+
+    /**
+     * Whether some way the conditions can come out has all of these so (key => on),
+     * with each one worked out from others following them (formStates()). Past
+     * MAX_NEED_KEYS conditions to try, the Tip, and yes.
+     *
+     * @param array<string, bool> $literals
+     */
+    private function canHappen(array $literals): bool
+    {
+        $states = $this->formStates(array_map('strval', array_keys($literals)));
+        if ($states === null) {
+            $this->tipFormLimit();
+            return true;
+        }
+        foreach ($states as $state) {
+            if (self::holds($literals, $state)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * A box at this offset as places (places()), one for each way its own tag's blocks
+     * come out for it to be that box ($owns) that can be drawn.
+     *
+     * @param list<array<string, bool>> $owns
+     * @return list<array{0: int, 1: string, 2: array<string, bool>, 3: array{0: list<string>, 1: array<string, true>}}>
+     */
+    private function boxPlaces(int $offset, array $owns): array
+    {
+        $at     = $this->conditionsAt($offset);
+        $off    = $this->offAt($offset);
+        $places = [];
+        foreach ($owns as $own) {
+            $literals = self::both($at, $own);
+            if ($literals !== null) {
+                $places[] = [$offset, '', $literals, $off];
+            }
+        }
+        return $places;
+    }
+
+    /**
+     * Whether some way the conditions come out, each of these lists of places has one
+     * that's there and sends. Past MAX_NEED_KEYS conditions to try, the Tip, and yes.
+     *
+     * @param list<list<array{0: int, 1: string, 2: array<string, bool>, 3: array{0: list<string>, 1: array<string, true>}}>> $groups
+     */
+    private function sendTogether(array $groups): bool
+    {
+        $states = $this->formStates(self::keysOf(array_merge(...$groups)));
+        if ($states === null) {
+            $this->tipFormLimit();
+            return true;
+        }
+        foreach ($states as $state) {
+            foreach ($groups as $places) {
+                if (!self::sendsIn($places, $state)) {
                     continue 2;
                 }
             }
-            $this->add($need->level, 'needs:' . $need->id, $need->message);
+            return true;
         }
+        return false;
+    }
+
+    /**
+     * Every HTML tag in this text (TemplateScan::$markup), as its offset, its text, and
+     * each way it can be read (tagWays()): what has to be so for that way (key => on),
+     * and the tag as TagReader reads and writes it that way (null for text that isn't a
+     * tag). Which element it is can differ from way to way (<legend{if_x}-x{/if_x}>).
+     *
+     * @return list<array{0: int, 1: string, 2: list<array{0: array<string, bool>, 1: array{0: string, 1: bool, 2: array<string, string>}|null, 2: string|null}>}>
+     */
+    private function tags(): array
+    {
+        if ($this->tagsRead === null) {
+            $this->tagsRead = [];
+            foreach ($this->scan->markup as [$start, $end]) {
+                $tag   = substr($this->text, $start, $end - $start);
+                $tried = $this->tagWays($start, $end);
+                $ways  = [];
+                foreach ($tried ?? [[[], $tag]] as [$own, $text]) {
+                    $read   = TagReader::read($text);
+                    $ways[] = [$own, $read, $read === null ? null : TagReader::write($read)];
+                }
+                if ($tried === null && $this->profile->form !== null && in_array($ways[0][1][0] ?? '', FormProfile::ELEMENTS, true)) {
+                    // Read as written: what its blocks do to it wasn't tried.
+                    $this->tipFormLimit();
+                }
+                $this->tagsRead[] = [$start, $tag, $ways];
+            }
+        }
+        return $this->tagsRead;
+    }
+
+    /**
+     * A tag's text each way the condition blocks inside it can come out (formStates()),
+     * as the renderer leaves it (a block that's off goes, one that's on loses its tags),
+     * with that way (key => on, for those blocks' keys). Just its text, with [], when
+     * there are none; null past MAX_TAG_WAYS ways, or too many conditions to try.
+     *
+     * @return list<array{0: array<string, bool>, 1: string}>|null
+     */
+    private function tagWays(int $start, int $end): ?array
+    {
+        $text   = substr($this->text, $start, $end - $start);
+        $inside = [];
+        foreach ($this->conditionSpans as [$open, $close]) {
+            if ($open->offset > $start && $close->offset + $close->length() <= $end) {
+                $inside[] = [$open, $close, $this->profile->conditionKey($open->name)];
+            }
+        }
+        if ($inside === []) {
+            return [[[], $text]];
+        }
+        $keys   = array_values(array_unique(array_map(static fn(array $span): string => $span[2][0], $inside)));
+        $states = $this->formStates($keys);
+        if ($states === null) {
+            return null;
+        }
+        // Each way of the blocks' own keys once, however the conditions they're worked out from come out.
+        $ways = [];
+        foreach ($states as $full) {
+            $state = array_intersect_key($full, array_flip($keys));
+            $way   = json_encode($state, JSON_THROW_ON_ERROR);
+            if (isset($ways[$way])) {
+                continue;
+            }
+            if (count($ways) === self::MAX_TAG_WAYS) {
+                return null;
+            }
+            $cuts = [];
+            foreach ($inside as [$open, $close, [$key, $on]]) {
+                $closeEnd = $close->offset + $close->length() - $start;
+                if ($state[$key] === $on) {
+                    $cuts[] = [$open->offset - $start, $open->offset + $open->length() - $start];
+                    $cuts[] = [$close->offset - $start, $closeEnd];
+                } else {
+                    $cuts[] = [$open->offset - $start, $closeEnd];
+                }
+            }
+            $ways[$way] = [$state, OffsetMap::identity(strlen($text))->cut($text, $cuts)[0]];
+        }
+        return array_values($ways);
     }
 
     /**
@@ -2090,36 +2748,62 @@ final class TemplateChecker
     }
 
     /**
-     * A need is met by a token or hand-written tag that's in the page's visible text:
-     * not in a comment, a script or style, an HTML tag's attributes, or a block that
-     * never shows. A loop counts when its opening tag is live there.
+     * Where one of these tokens, or a hand-written tag matching $html, is first in the
+     * page's visible text (meetings()), as [offset, text], or null: what meets a need.
+     *
+     * @param list<string> $tokens tokens as written
+     * @return array{0: int, 1: string}|null
      */
-    private function needIsMet(Need $need): bool
+    private function metAt(array $tokens, ?string $html): ?array
     {
-        foreach ($need->anyOf as $wanted) {
+        $first = $this->meetings($tokens, $html)[0] ?? null;
+        return $first === null ? null : [$first[0], $first[1]];
+    }
+
+    /**
+     * Every place one of these tokens, or a hand-written tag matching $html, is in the
+     * page's visible text (not in a comment, a script or style, an HTML tag's
+     * attributes, or a block that never shows), as [offset, text, and what has to be so
+     * inside the tag for it to match]: each token in turn, then the tags, each in
+     * order. A loop counts where its opening tag is live. A tag is matched as
+     * TagReader::written() puts it, each way the blocks inside it come out (tags()).
+     *
+     * @param list<string> $tokens tokens as written
+     * @return list<array{0: int, 1: string, 2: array<string, bool>}>
+     */
+    private function meetings(array $tokens, ?string $html): array
+    {
+        $places = [];
+        foreach ($tokens as $wanted) {
             if (str_starts_with($wanted, '{each_')) {
                 $name = substr($wanted, 6, -1);
                 foreach ($this->loopSpans[$name] ?? [] as [$open]) {
                     if ($this->isVisible($open) && !$this->isImpossibleAt($open->offset)) {
-                        return true;
+                        $places[] = [$open->offset, $open->raw, []];
                     }
                 }
                 continue;
             }
             foreach ($this->scan->tokens as $i => $token) {
                 if ($token->raw === $wanted && ($this->filledValues[$i] ?? false) && $this->isVisible($token) && !($this->impossible[$i] ?? false)) {
-                    return true;
+                    $places[] = [$token->offset, $token->raw, []];
                 }
             }
         }
-        if ($need->orHtml !== null && preg_match_all($need->orHtml, $this->text, $matches, PREG_OFFSET_CAPTURE) > 0) {
-            foreach ($matches[0] as [, $offset]) {
-                if ($this->scan->isTagStart($offset) && $this->scan->whereAt($offset) === ScannedToken::IN_TEXT && !$this->isImpossibleAt($offset)) {
-                    return true;
+        if ($html === null) {
+            return $places;
+        }
+        foreach ($this->tags() as [$offset, $tag, $ways]) {
+            if ($this->isImpossibleAt($offset)) {
+                continue;
+            }
+            foreach ($ways as [$own, , $written]) {
+                if ($written !== null && preg_match($html, $written) === 1) {
+                    $places[] = [$offset, $tag, $own];
                 }
             }
         }
-        return false;
+        return $places;
     }
 
     /** In the page's text, between tags, and not inside a text box. */
@@ -2131,17 +2815,7 @@ final class TemplateChecker
     /** Whether an offset is inside a block and its own opposite (a loop's row counting as findImpossible() says). */
     private function isImpossibleAt(int $offset): bool
     {
-        $spans = $this->listedSpans();
-        foreach ($this->conditionSpans as [$open, $close]) {
-            $spans[] = [$open, $close, $this->profile->conditionKey($open->name)];
-        }
-        $around = [];
-        foreach ($spans as [$open, $close, $given]) {
-            if ($offset >= $open->offset + $open->length() && $offset < $close->offset) {
-                $around[] = [$given[0], $given[1]];
-            }
-        }
-        return !self::consistent($around);
+        return $this->conditionsAt($offset) === null;
     }
 
     /** Why nobody sees this token, for a need's finding, or null when it's seen (or isn't filled at all). */
@@ -2159,6 +2833,150 @@ final class TemplateChecker
         };
     }
 
+    // ---------------------------------------------------------------------
+    // Forms
+    // ---------------------------------------------------------------------
+
+    /**
+     * What a form template's own HTML does to the form: a <form> tag of its own (Luster
+     * already puts the template inside one), two boxes that send the same name some way
+     * the conditions come out (only the last one's answer is kept), and a hand-written
+     * box the form never reads. Only
+     * what fans' browsers read counts: nothing in a comment, a script or style, a text
+     * box, or a block that never shows, and no box a disabled <fieldset> always turns off.
+     */
+    private function checkForm(FormProfile $form): void
+    {
+        // Every box, as [offset, text, the name it sends, where it's there (boxPlaces())].
+        $boxes = [];
+        foreach ($this->scan->tokens as $i => $token) {
+            $name = $token->block === null ? ($form->boxes[$token->raw] ?? null) : null;
+            if ($name !== null && ($this->filledValues[$i] ?? false) && $this->isVisible($token) && $this->canSend($token->offset)) {
+                $boxes[] = [$token->offset, $token->raw, $name, $this->boxPlaces($token->offset, [[]])];
+            }
+        }
+        // Each radio button group: its first button's place in $boxes, by name.
+        $radios = [];
+        foreach ($this->tags() as [$start, $tag, $ways]) {
+            $at = $this->conditionsAt($start);
+            if ($at === null) {
+                continue;
+            }
+            // A form tag some way its blocks come out that can happen with the blocks around it.
+            // A disabled fieldset doesn't change that: it turns off boxes, not a form.
+            $asForm = [];
+            foreach ($ways as [$own, $read]) {
+                $literals = ($read[0] ?? null) === 'form' ? self::both($at, $own) : null;
+                if ($literals !== null && $this->canHappen($literals)) {
+                    $asForm[] = $read;
+                }
+            }
+            if ($asForm !== []) {
+                $this->add(Finding::PROBLEM, 'form_tag', $asForm[0][1]
+                    ? 'Take out this </form> tag: it ends Luster\'s own form early, so nothing after it is sent.'
+                    : 'Take out this <form> tag: Luster already puts the whole template inside a form of its own, so browsers ignore this one.', null, $start, $tag);
+                continue;
+            }
+            // Each box it is some way the blocks inside it come out, once, with those ways.
+            $found = [];
+            foreach ($ways as [$own, $read]) {
+                $box = $read === null ? null : self::handWrittenBox($read);
+                if ($box !== null && $this->canSend($start, $own)) {
+                    $found[implode("\n", $box)][0]   = $box;
+                    $found[implode("\n", $box)][1][] = $own;
+                }
+            }
+            foreach ($found as [[$name, $kind], $owns]) {
+                // Radio buttons sharing a name are one box, said once: it's there wherever one of them is.
+                if ($kind === 'radio' && isset($radios[$name])) {
+                    array_push($boxes[$radios[$name]][3], ...$this->boxPlaces($start, $owns));
+                    continue;
+                }
+                if ($kind !== 'hidden' && !$form->reads($name)) {
+                    $this->add(Finding::CHECK, 'unread_box', sprintf(
+                        'Luster doesn\'t read a box called "%s" on this form, so whatever fans put in it is lost.',
+                        $name,
+                    ), self::boxSuggestion($form, $name), $start, $tag);
+                }
+                // A list (name="x[]") sends every answer.
+                if ($kind === 'list') {
+                    continue;
+                }
+                $boxes[] = [$start, $tag, $name, $this->boxPlaces($start, $owns)];
+                if ($kind === 'radio') {
+                    $radios[$name] = array_key_last($boxes);
+                }
+            }
+        }
+
+        // Two boxes of one name some way the conditions come out: said on the later one.
+        usort($boxes, static fn(array $a, array $b): int => $a[0] <=> $b[0]);
+        $before = [];
+        foreach ($boxes as [$offset, $text, $name, $places]) {
+            foreach ($before[$name] ?? [] as $earlier) {
+                if ($this->sendTogether([$earlier, $places])) {
+                    $this->add(Finding::CHECK, 'same_box', sprintf(
+                        'Take out one of the two boxes called "%s": when a form has two, only what\'s in the last one is kept.',
+                        $name,
+                    ), null, $offset, $text);
+                    break;
+                }
+            }
+            $before[$name][] = $places;
+        }
+    }
+
+    /**
+     * The name a hand-written <input>, <select> or <textarea> sends (without any "[]")
+     * and what kind of box it is ('list' for name="x[]", 'radio', 'hidden' or 'box'), or
+     * null for any other tag, a button, a disabled box (it sends nothing), or a box with
+     * no name (or one made of tokens).
+     *
+     * @param array{0: string, 1: bool, 2: array<string, string>} $read the tag as TagReader::read() reads it
+     * @return array{0: string, 1: string}|null
+     */
+    private static function handWrittenBox(array $read): ?array
+    {
+        [$element, $closing, $attributes] = $read;
+        if ($closing || !in_array($element, ['input', 'select', 'textarea'], true)) {
+            return null;
+        }
+        $type = strtolower($attributes['type'] ?? '');
+        if (
+            !isset($attributes['name']) || isset($attributes['disabled'])
+            || ($element === 'input' && in_array($type, ['submit', 'button', 'reset', 'image'], true))
+        ) {
+            return null;
+        }
+        $written = trim($attributes['name']);
+        $name    = (string) preg_replace('/\[.*$/s', '', $written);
+        if ($name === '' || str_contains($written, '{')) {
+            return null;
+        }
+        $kind = match (true) {
+            $name !== $written => 'list',
+            $type === 'radio'  => 'radio',
+            $type === 'hidden' => 'hidden',
+            default            => 'box',
+        };
+        return [$name, $kind];
+    }
+
+    /** "Did you mean ...?" for a box the form doesn't read: the closest name it does read, if one is close. */
+    private static function boxSuggestion(FormProfile $form, string $name): ?string
+    {
+        $known   = array_map(static fn(string $read): string => '{' . $read . '}', $form->names());
+        $closest = Suggestions::closest('{' . $name . '}', $known);
+        if ($closest === null) {
+            return null;
+        }
+        $read  = substr($closest, 1, -1);
+        $token = $form->tokenFor($read);
+        return $token === null
+            ? sprintf('Did you mean "%s"?', $read)
+            : sprintf('Did you mean "%s"? %s gives you that box.', $read, $token);
+    }
+
     private function addTips(): void
     {
         if ($this->mode->tip !== '') {
@@ -2167,12 +2985,35 @@ final class TemplateChecker
         $tipped = [];
         foreach ($this->scan->tokens as $i => $token) {
             $tip = $this->profile->tokenTips[$token->raw] ?? null;
-            if ($tip === null || isset($tipped[$token->raw]) || $token->where === ScannedToken::IN_COMMENT) {
+            if ($tip === null || isset($tipped[$token->raw]) || $token->where === ScannedToken::IN_COMMENT || $this->isEarlyTag($token)) {
                 continue;
             }
             $tipped[$token->raw] = true;
             $this->add(Finding::TIP, 'token_tip', $tip, null, $token->offset, $token->raw);
         }
+    }
+
+    /**
+     * The Tips for early conditions' tags, on the template as written: by the time the
+     * rest is checked, the renderer has taken them out (a block that's always off goes
+     * with everything in it).
+     */
+    private function tipEarlyTags(): void
+    {
+        $tipped = [];
+        foreach ($this->scan->tokens as $token) {
+            $tip = $this->profile->tokenTips[$token->raw] ?? null;
+            if ($tip === null || isset($tipped[$token->raw]) || $token->where === ScannedToken::IN_COMMENT || !$this->isEarlyTag($token)) {
+                continue;
+            }
+            $tipped[$token->raw] = true;
+            $this->add(Finding::TIP, 'token_tip', $tip, null, $token->offset, $token->raw);
+        }
+    }
+
+    private function isEarlyTag(ScannedToken $token): bool
+    {
+        return $token->block === ScannedToken::IF && $this->profile->isEarlyCondition($token->name);
     }
 
     // ---------------------------------------------------------------------
