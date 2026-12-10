@@ -29,6 +29,7 @@ use Luster\Tests\RealDatabase\AddonsSwitchedOffCheck;
 use Luster\Tests\RealDatabase\AutoLinkCheckCheck;
 use Luster\Tests\RealDatabase\BackupCheck;
 use Luster\Tests\RealDatabase\CapitalsCheck;
+use Luster\Tests\RealDatabase\CategoryDepthCheck;
 use Luster\Tests\RealDatabase\ChangeTablePrefixCheck;
 use Luster\Tests\RealDatabase\CompatBridgesCheck;
 use Luster\Tests\RealDatabase\DatabaseServer;
@@ -99,6 +100,7 @@ try {
     ChangeTablePrefixCheck::run($report, $server, $newSite('prefix'));
     ExtendedStatsCheck::run($report, $newSite('stats'));
     TemplateReportCheck::run($report, $server, $newSite('templatereport'));
+    CategoryDepthCheck::run($report, $newSite('categories'));
 
     foreach (UpgradeCheck::STARTING_POINTS as $label => $gitRef) {
         UpgradeCheck::run($report, $newSite('from' . $label), $gitRef, $label);

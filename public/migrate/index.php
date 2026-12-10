@@ -4269,6 +4269,62 @@ try {
     $errors[] = 'Migration 125 &mdash; ' . htmlspecialchars($e->getMessage(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
 
+// --- Migration 126: a category nested deeper than one level is moved up. Categories are
+// top-level ones and their subcategories, one level, and the pickers only list those, so
+// a category under a subcategory (an older Luster let a category with subcategories be
+// moved under another one) was in no picker until its parent was moved. Each such
+// category now sits under its top-level category, and one with no top-level category
+// above it (its parents loop, or one of them is gone) becomes top-level. A subcategory
+// whose own parent is gone isn't nested too deep, so it's left as it is. Nothing else
+// changes. Safe to run again: once moved, nothing is nested too deep.
+try {
+    $catDone = $pdo->prepare('SELECT COUNT(*) FROM `lstr_migrations` WHERE migration_number = ?');
+    $catDone->execute([126]);
+    if (!(int) $catDone->fetchColumn()) {
+        $catParent = [];
+        foreach ($pdo->query('SELECT `id`, `parent_id` FROM `lstr_categories`')->fetchAll(PDO::FETCH_ASSOC) as $catRow) {
+            $catParent[(int) $catRow['id']] = $catRow['parent_id'] === null ? null : (int) $catRow['parent_id'];
+        }
+
+        $catMove  = $pdo->prepare('UPDATE `lstr_categories` SET `parent_id` = ? WHERE `id` = ?');
+        $catMoved = 0;
+        $pdo->beginTransaction();
+        try {
+            foreach ($catParent as $catId => $catUnder) {
+                // Top-level, under a top-level category, or under one that's gone: not too deep.
+                if ($catUnder === null || !array_key_exists($catUnder, $catParent) || $catParent[$catUnder] === null) {
+                    continue;
+                }
+                // Up the parents, as they were before any move here, to the top-level one.
+                $catSeen = [$catId => true];
+                $catTop  = $catUnder;
+                while ($catParent[$catTop] !== null) {
+                    $catSeen[$catTop] = true;
+                    $catTop = $catParent[$catTop];
+                    if (!array_key_exists($catTop, $catParent) || isset($catSeen[$catTop])) {
+                        $catTop = null;
+                        break;
+                    }
+                }
+                $catMove->execute([$catTop, $catId]);
+                $catMoved++;
+            }
+            $pdo->prepare('INSERT IGNORE INTO `lstr_migrations` (migration_number) VALUES (?)')->execute([126]);
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+        $done[] = 'Migration 126: ' . ($catMoved === 0
+            ? 'no category was nested more than one level deep.'
+            : ($catMoved === 1 ? '1 category' : $catMoved . ' categories') . ' nested more than one level deep moved up, so the pickers list them again.');
+    }
+} catch (Throwable $e) {
+    $errors[] = 'Migration 126 &mdash; ' . htmlspecialchars($e->getMessage(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+}
+
 // Build results HTML
 
 echo mig_page('Migration Results', 'Migration Results', mig_results_summary(count($done), count($errors)), mig_render_results($done, $errors), false, $migSelectedSkin);
