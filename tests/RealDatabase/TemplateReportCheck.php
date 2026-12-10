@@ -175,7 +175,7 @@ final class TemplateReportCheck
         $report->check('the next Dashboard says a template has a problem', $dashboard->contains('Fix 1 problem in your templates'), $dashboard->excerpt());
         $page = $site->browser->get('/public/admin/templates/check-all');
         $report->check('the report lists the new listing as the broken Global template\'s user',
-            $page->contains('1 problem in the templates and emails in use.') && $page->contains('Used by 1 listing: Sun'), $page->excerpt());
+            self::problems($page) === '1' && $page->contains('Used by 1 listing: Sun'), $page->excerpt());
 
         $count   = (int) $site->value('SELECT COUNT(*) FROM owned');
         $bumps   = 0;
@@ -271,10 +271,9 @@ final class TemplateReportCheck
             (string) json_encode($saved));
         $second = $site->browser->get('/public/admin/templates/check-all');
         $again  = $site->rows('SELECT built_at, LENGTH(report) AS size FROM lstr_template_check_report WHERE id = ?', [1])[0] ?? [];
-        $count  = static fn(Page $page): string => preg_match('~(\d+) problems in the templates and emails in use~', $page->body, $m) === 1 ? $m[1] : '';
         $report->check('the next view reads it back as it was, without building it again',
-            $count($first) !== '' && $count($first) === $count($second) && ($again['built_at'] ?? null) === ($saved['built_at'] ?? null),
-            $count($first) . ' / ' . $count($second) . ' | ' . (string) json_encode($again));
+            self::problems($first) !== '' && self::problems($first) === self::problems($second) && ($again['built_at'] ?? null) === ($saved['built_at'] ?? null),
+            self::problems($first) . ' / ' . self::problems($second) . ' | ' . (string) json_encode($again));
     }
 
     /**
@@ -306,6 +305,12 @@ final class TemplateReportCheck
         }
 
         return $shape;
+    }
+
+    /** The number on the Check All Templates page's Problems tile, or '' when there's none. */
+    private static function problems(Page $page): string
+    {
+        return preg_match('~<span class="tca-num">(\d+)</span>\s*<span class="tca-tile-label">Problems?<~', $page->body, $m) === 1 ? $m[1] : '';
     }
 
     private static function revision(LusterSite $site): string|false
