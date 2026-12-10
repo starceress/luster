@@ -498,7 +498,16 @@ final class AllTemplatesReport
                 )->execute($values);
             }
         } catch (\Throwable $e) {
-            error_log('[Luster] Saving the template check report failed: ' . $e->getMessage());
+            // New code before its migrations have run has no table to save in (Migration
+            // 125): each view builds the report until they have, and that's not a failure.
+            try {
+                $noTable = $e instanceof \PDOException && !$db->tableExists('lstr_template_check_report');
+            } catch (\Throwable) {
+                $noTable = false;
+            }
+            if (!$noTable) {
+                error_log('[Luster] Saving the template check report failed: ' . $e->getMessage());
+            }
         }
     }
 }

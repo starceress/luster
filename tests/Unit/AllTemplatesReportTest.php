@@ -357,6 +357,43 @@ final class AllTemplatesReportTest extends TestCase
         }
     }
 
+    public function testBeforeItsMigrationEachViewBuildsItAndNothingIsLogged(): void
+    {
+        // New code on a site whose migrations haven't run yet: no table to save the report in.
+        $this->pdo->quiet('DROP TABLE lstr_template_check_report');
+        $this->setting('listing_default_stats_template', self::TYPO);
+        $log = (string) tempnam(sys_get_temp_dir(), 'lstr_report_log_');
+        $was = ini_set('error_log', $log);
+        try {
+            self::assertSame(1, AllTemplatesReport::problems($this->report()));
+            self::assertSame(1, AllTemplatesReport::problems($this->report()));
+            self::assertSame('', (string) file_get_contents($log), 'Nothing logged');
+        } finally {
+            ini_set('error_log', $was === false ? '' : $was);
+            unlink($log);
+        }
+    }
+
+    public function testASaveThatFailsIsLogged(): void
+    {
+        $this->setting('listing_default_stats_template', self::TYPO);
+        $this->pdo->beforeStatement = static function (string $sql): void {
+            if (str_starts_with($sql, 'UPDATE lstr_template_check_report')) {
+                throw new \PDOException('the save failed');
+            }
+        };
+        $log = (string) tempnam(sys_get_temp_dir(), 'lstr_report_log_');
+        $was = ini_set('error_log', $log);
+        try {
+            self::assertSame(1, AllTemplatesReport::problems($this->report()), 'The view still has its report');
+            self::assertStringContainsString('Saving the template check report failed: the save failed', (string) file_get_contents($log));
+        } finally {
+            $this->pdo->beforeStatement = null;
+            ini_set('error_log', $was === false ? '' : $was);
+            unlink($log);
+        }
+    }
+
     // -----------------------------------------------------------------------
     // Imports
     // -----------------------------------------------------------------------
@@ -476,6 +513,23 @@ final class AllTemplatesReportTest extends TestCase
         }
         self::assertSame(200, $this->dismiss(['scope' => 'global', 'listing_id' => '0', 'key' => 'listing_default_stats_template'] + $mark)->getStatus());
         self::assertSame(200, $this->dismiss(['scope' => 'collective_email', 'listing_id' => '0', 'key' => 'kim_reset'] + $mark)->getStatus());
+    }
+
+    public function testBeforeItsMigrationMarkingSaysTheUpdateIsNeeded(): void
+    {
+        // New code on a site whose migrations haven't run yet: the panel offers the button, but there's no table.
+        $this->pdo->quiet('DROP TABLE lstr_template_check_dismissals');
+        self::assertFalse($this->check(['scope' => 'listing', 'listing_id' => '1', 'template_type' => 'stats', 'template_html' => self::TYPO])['findings'][0]['dismissed']);
+
+        $mark = ['scope' => 'listing', 'listing_id' => '1', 'key' => 'stats_template', 'signature' => hash('sha256', "unknown_token\n{stat_apprvoed}")];
+        foreach ([$mark, $mark + ['undo' => '1']] as $body) {
+            $response = $this->dismiss($body);
+            self::assertSame(409, $response->getStatus());
+            self::assertSame(
+                'Luster needs a database update before a finding can be marked. Run the migration page first (Luster needs Migration 125), then try again.',
+                json_decode($response->getBody(), true)['error'] ?? null,
+            );
+        }
     }
 
     public function testAListingsBoxShowsTheGlobalTemplatesMarks(): void

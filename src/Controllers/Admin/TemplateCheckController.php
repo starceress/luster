@@ -165,6 +165,10 @@ final class TemplateCheckController
             return self::refuse('Luster can\'t mark this. Reload the page, then try again.', 400);
         }
         $db = $this->app->getDatabase();
+        // New code before its migrations have run: the panel works, but there's nowhere to keep a mark.
+        if (!$db->tableExists('lstr_template_check_dismissals')) {
+            return self::refuse('Luster needs a database update before a finding can be marked. Run the migration page first (Luster needs Migration 125), then try again.', 409);
+        }
         if ((int) $listing > 0 && (new ListingRepo($db, $this->app->getConfig()))->getById((int) $listing) === null) {
             return self::refuse('This listing isn\'t there any more. Reload the page.', 404);
         }
