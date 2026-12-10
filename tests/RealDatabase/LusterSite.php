@@ -105,6 +105,13 @@ final class LusterSite
             if (isset($_GET['kim_subject'])) {
                 $luster_kim_subject_id = $luster_fanlisting_id;
             }
+            // The Owned page's status choice (TemplateCatalogCheck: every section at once).
+            if (isset($_GET['status'])) {
+                $luster_status = (string) $_GET['status'];
+            }
+            if (isset($_GET['exclude_pending'])) {
+                $luster_exclude_pending = $_GET['exclude_pending'] === '1';
+            }
             include __DIR__ . '/public/embed/' . basename((string) ($_GET['embed'] ?? '')) . '.php';
             PHP);
     }

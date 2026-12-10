@@ -49,6 +49,7 @@ use Luster\Tests\RealDatabase\PagesCheck;
 use Luster\Tests\RealDatabase\Report;
 use Luster\Tests\RealDatabase\ScheduledChecksCheck;
 use Luster\Tests\RealDatabase\TemplateContractsCheck;
+use Luster\Tests\RealDatabase\TemplateReportCheck;
 use Luster\Tests\RealDatabase\UpgradeCheck;
 use Luster\Tests\RealDatabase\WishlistWatcherCheck;
 
@@ -97,6 +98,7 @@ try {
     OwnListingsCheck::run($report, $main, $watcherSite);
     ChangeTablePrefixCheck::run($report, $server, $newSite('prefix'));
     ExtendedStatsCheck::run($report, $newSite('stats'));
+    TemplateReportCheck::run($report, $server, $newSite('templatereport'));
 
     foreach (UpgradeCheck::STARTING_POINTS as $label => $gitRef) {
         UpgradeCheck::run($report, $newSite('from' . $label), $gitRef, $label);

@@ -131,6 +131,7 @@ final class TemplateContractsCheck
             self::checkWishlistPage($report, $site);
             self::checkSuccessMessage($report, $site, $listing);
             self::checkPinsRenderTheSame($report, $site, $listing);
+            TemplateCatalogCheck::run($report, $site, $listing);
         } finally {
             $pdo->prepare('DELETE FROM lstr_kim_members WHERE id = ?')->execute([$kimMember]);
             $pdo->prepare('DELETE FROM lstr_listing_lifecycle WHERE fanlisting_id = ?')->execute([$pastListing]);
@@ -986,7 +987,7 @@ final class TemplateContractsCheck
      * Saves a template where its embed reads it, and returns what was there before
      * (null for nothing), so the same call can put that back.
      */
-    private static function save(LusterSite $site, string $key, string $scope, int $listing, ?string $value): ?string
+    public static function save(LusterSite $site, string $key, string $scope, int $listing, ?string $value): ?string
     {
         $pdo = $site->pdo();
 
