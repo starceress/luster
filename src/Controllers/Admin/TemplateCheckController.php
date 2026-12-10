@@ -15,11 +15,13 @@ use Luster\Core\Application;
 use Luster\Core\Request;
 use Luster\Core\Response;
 use Luster\Import\FanaticallyTemplateTranslator;
+use Luster\Repositories\ListingRepo;
 use Luster\Support\TemplateCheck\CheckContext;
 use Luster\Support\TemplateCheck\CheckReport;
 use Luster\Support\TemplateCheck\EmailReport;
 use Luster\Support\TemplateCheck\Finding;
 use Luster\Support\TemplateCheck\SiteChecks;
+use Luster\Support\TemplateCheck\TemplateCheckDismissals;
 use Luster\Support\TemplateCheck\TextPositions;
 
 /**
@@ -121,7 +123,59 @@ final class TemplateCheckController
             return self::refuse('Luster can\'t check this box. Reload the page, then press Check again.', 400);
         }
 
-        return $report instanceof EmailReport ? self::answerEmail($report) : self::answer($report);
+        // The template a finding is marked "on purpose" in (TemplateCheckDismissals).
+        $where    = self::posted($request, 'email_scope');
+        $template = match ($scope) {
+            CheckContext::LISTING    => [TemplateCheckDismissals::LISTING, (int) self::posted($request, 'listing_id'), $own],
+            CheckContext::GLOBAL     => [TemplateCheckDismissals::GLOBAL, 0, $own === SiteChecks::RULES ? $own : 'listing_default_' . $own],
+            CheckContext::COLLECTIVE => [TemplateCheckDismissals::COLLECTIVE, 0, self::COLLECTIVE_TYPES[$type] ?? ''],
+            default                  => match ($where) {
+                'global'     => [TemplateCheckDismissals::GLOBAL_EMAIL, 0, $type],
+                'collective' => [TemplateCheckDismissals::COLLECTIVE_EMAIL, 0, $type],
+                default      => [TemplateCheckDismissals::EMAIL, (int) $where, $type],
+            },
+        };
+
+        // A listing's empty box shows the Global template's findings, marked in that template.
+        $inherited = match (true) {
+            $scope === CheckContext::LISTING                => [TemplateCheckDismissals::GLOBAL, 0, $own === SiteChecks::RULES ? $own : 'listing_default_' . $own],
+            $template[0] === TemplateCheckDismissals::EMAIL => [TemplateCheckDismissals::GLOBAL_EMAIL, 0, $type],
+            default                                         => null,
+        };
+
+        return $report instanceof EmailReport
+            ? $this->answerEmail($report, $template, $inherited)
+            : $this->answer($report, $template, $inherited);
+    }
+
+    /**
+     * POST /admin/templates/check/dismiss: marks one of a box's findings "on purpose", or
+     * takes the mark off (undo = 1). The template is named the way the panel's answer gave
+     * it (`mark`), the finding by its signature.
+     */
+    public function dismiss(Request $request, array $params): Response
+    {
+        $scope     = self::posted($request, 'scope');
+        $listing   = self::posted($request, 'listing_id');
+        $key       = self::posted($request, 'key');
+        $signature = self::posted($request, 'signature');
+        if (preg_match('/^[0-9]{1,10}$/', $listing) !== 1
+            || !TemplateCheckDismissals::names($scope, (int) $listing, $key)
+            || preg_match('/^[0-9a-f]{64}$/', $signature) !== 1) {
+            return self::refuse('Luster can\'t mark this. Reload the page, then try again.', 400);
+        }
+        $db = $this->app->getDatabase();
+        if ((int) $listing > 0 && (new ListingRepo($db, $this->app->getConfig()))->getById((int) $listing) === null) {
+            return self::refuse('This listing isn\'t there any more. Reload the page.', 404);
+        }
+
+        $dismissals = new TemplateCheckDismissals($db);
+        if (self::posted($request, 'undo') === '1') {
+            $dismissals->undo($scope, (int) $listing, $key, $signature);
+        } else {
+            $dismissals->dismiss($scope, (int) $listing, $key, $signature);
+        }
+        return Response::json(['ok' => true]);
     }
 
     /** An email, from the Emails page's scope (email_scope) and the email as it is in the editor. */
@@ -148,7 +202,11 @@ final class TemplateCheckController
             ?? self::refuse('This listing isn\'t there any more. Reload the page.', 404);
     }
 
-    private static function answer(CheckReport $report): Response
+    /**
+     * @param array{0: string, 1: int, 2: string}      $template
+     * @param array{0: string, 1: int, 2: string}|null $inherited
+     */
+    private function answer(CheckReport $report, array $template, ?array $inherited): Response
     {
         $counts = [Finding::PROBLEM => 0, Finding::CHECK => 0, Finding::TIP => 0];
         $new    = 0;
@@ -159,13 +217,36 @@ final class TemplateCheckController
             }
         }
 
-        return Response::json(['ok' => true] + $report->toArray() + ['counts' => $counts, 'new' => $new]);
+        $answer = ['ok' => true] + $report->toArray() + ['counts' => $counts, 'new' => $new];
+        return Response::json(TemplateCheckDismissals::marked($answer, $report->findings, $template, $this->dismissed(), $inherited));
     }
 
-    /** An email's report: its subject's findings, then its body's, each saying which box it's in. */
-    private static function answerEmail(EmailReport $report): Response
+    /**
+     * An email's report: its subject's findings, then its body's, each saying which box it's in.
+     *
+     * @param array{0: string, 1: int, 2: string}      $template
+     * @param array{0: string, 1: int, 2: string}|null $inherited
+     */
+    private function answerEmail(EmailReport $report, array $template, ?array $inherited): Response
     {
-        return Response::json(['ok' => true] + $report->panel());
+        $answer = ['ok' => true] + $report->panel();
+        return Response::json(TemplateCheckDismissals::marked($answer, array_merge($report->subject, $report->body), $template, $this->dismissed(), $inherited));
+    }
+
+    /**
+     * Every finding marked "on purpose"; none when they can't be read, so a check never
+     * fails over them.
+     *
+     * @return array<string, true>
+     */
+    private function dismissed(): array
+    {
+        try {
+            return (new TemplateCheckDismissals($this->app->getDatabase()))->all();
+        } catch (\Throwable $e) {
+            error_log('[Luster] Reading the template check marks failed: ' . $e->getMessage());
+            return [];
+        }
     }
 
     private static function refuse(string $message, int $status): Response

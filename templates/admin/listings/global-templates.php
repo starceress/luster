@@ -73,6 +73,9 @@ $srcBadge = static function (string $key) use ($tplSrc): string {
   <div class="actions-row">
     <a href="<?= $b ?>/admin/listings" class="link">&larr; Back to Listings</a>
   </div>
+  <div class="actions-row actions-row--right">
+    <a href="<?= $b ?>/admin/templates/check-all" class="btn btn-quaternary btn-sm">Check All Templates</a>
+  </div>
 </div>
 
 <?php if (($success ?? '') !== ''): ?>

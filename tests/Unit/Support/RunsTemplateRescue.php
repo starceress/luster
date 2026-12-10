@@ -66,6 +66,7 @@ trait RunsTemplateRescue
             id INTEGER PRIMARY KEY AUTOINCREMENT, fanlisting_id INTEGER NOT NULL, template_key TEXT NOT NULL,
             value TEXT NULL, saved_by_admin_id INTEGER NOT NULL DEFAULT 0, saved_at TEXT NULL)");
         $this->pdo->exec('CREATE TABLE lstr_site_settings (setting_key TEXT PRIMARY KEY, setting_value TEXT NULL)');
+        $this->pdo->exec("INSERT INTO lstr_site_settings (setting_key, setting_value) VALUES ('template_check_revision', '0')");
         $this->pdo->exec('CREATE TABLE lstr_fanlisting_settings (fanlisting_id INTEGER PRIMARY KEY, stats_template TEXT NULL,
             join_form_template TEXT NULL, update_form_template TEXT NULL, reset_form_template TEXT NULL,
             affiliates_section_template TEXT NULL, codes_template TEXT NULL, success_template TEXT NULL, last_updated TEXT NULL)');
@@ -319,7 +320,8 @@ trait RunsTemplateRescue
     {
         self::assertNotContains('COMMIT', $this->pdo->statements);
         self::assertFalse($this->pdo->inTransaction(), 'The transaction is never left open');
-        self::assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM lstr_site_settings')->fetchColumn());
+        self::assertSame(0, (int) $this->pdo->query("SELECT COUNT(*) FROM lstr_site_settings WHERE setting_key <> 'template_check_revision'")->fetchColumn());
+        self::assertSame('0', $this->pdo->query("SELECT setting_value FROM lstr_site_settings WHERE setting_key = 'template_check_revision'")->fetchColumn(), 'The revision stays where it was');
         self::assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM lstr_fanlisting_settings')->fetchColumn());
         self::assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM lstr_email_template_revisions')->fetchColumn());
         self::assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM lstr_template_revisions')->fetchColumn());

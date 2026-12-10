@@ -20,6 +20,7 @@ namespace Luster\Repositories;
 use Luster\Core\Database;
 use Luster\Models\Listing;
 use Luster\Support\ListingTypeWords;
+use Luster\Support\TemplateCheck\TemplateCheckRevision;
 
 /**
  * Data access for the lstr_fanlisting_settings table.
@@ -325,16 +326,18 @@ final class ListingSettingsRepo
      */
     public function saveCodesTemplate(int $listingId, ?string $template): void
     {
-        try {
-            $stmt = $this->db->prepare(
-                'INSERT INTO lstr_fanlisting_settings (fanlisting_id, codes_template)
-                 VALUES (:id, :val)
-                 ON DUPLICATE KEY UPDATE codes_template = VALUES(codes_template)'
-            );
-            $stmt->execute(['id' => $listingId, 'val' => ($template !== null && trim($template) !== '') ? $template : null]);
-        } catch (\Exception) {
-            // Migration 64 not run yet
-        }
+        TemplateCheckRevision::withBump($this->db, function () use ($listingId, $template): void {
+            try {
+                $stmt = $this->db->prepare(
+                    'INSERT INTO lstr_fanlisting_settings (fanlisting_id, codes_template)
+                     VALUES (:id, :val)
+                     ON DUPLICATE KEY UPDATE codes_template = VALUES(codes_template)'
+                );
+                $stmt->execute(['id' => $listingId, 'val' => ($template !== null && trim($template) !== '') ? $template : null]);
+            } catch (\Exception) {
+                // Migration 64 not run yet
+            }
+        });
     }
 
     /**
@@ -527,12 +530,14 @@ final class ListingSettingsRepo
      */
     public function saveSuccessTemplate(int $listingId, ?string $template): void
     {
-        $stmt = $this->db->prepare(
-            'INSERT INTO lstr_fanlisting_settings (fanlisting_id, success_template)
-             VALUES (:id, :val)
-             ON DUPLICATE KEY UPDATE success_template = VALUES(success_template)'
-        );
-        $stmt->execute(['id' => $listingId, 'val' => ($template !== null && trim($template) !== '') ? $template : null]);
+        TemplateCheckRevision::withBump($this->db, function () use ($listingId, $template): void {
+            $stmt = $this->db->prepare(
+                'INSERT INTO lstr_fanlisting_settings (fanlisting_id, success_template)
+                 VALUES (:id, :val)
+                 ON DUPLICATE KEY UPDATE success_template = VALUES(success_template)'
+            );
+            $stmt->execute(['id' => $listingId, 'val' => ($template !== null && trim($template) !== '') ? $template : null]);
+        });
     }
 
     /**
@@ -1204,11 +1209,16 @@ final class ListingSettingsRepo
         }
     }
 
+    /** The boxes getTemplates() reads through translateLegacyTokens(). */
+    public const LEGACY_TOKEN_TEMPLATES = ['stats_template', 'members_template', 'affiliates_section_template'];
+
     /**
      * Translates legacy Enthusiast $$token$$ placeholders to Luster's {token} format.
-     * Applied transparently at read time so imported templates work without manual editing.
+     * Applied transparently at read time so imported templates work without manual editing
+     * (getTemplates(), for LEGACY_TOKEN_TEMPLATES; the template check report reads them
+     * the same way).
      */
-    private static function translateLegacyTokens(string $tpl): string
+    public static function translateLegacyTokens(string $tpl): string
     {
         if (!str_contains($tpl, '$$')) {
             return $tpl;
@@ -1284,121 +1294,123 @@ final class ListingSettingsRepo
         ?string $updateFormTemplate = null,
         ?string $resetFormTemplate = null,
     ): void {
-        $attempts = [
-            [
-                'sql' => 'INSERT INTO lstr_fanlisting_settings
-                     (fanlisting_id, stats_template, members_template, affiliates_section_template,
-                      newsfeed_template, codes_submit_form_template,
-                      join_form_template, affiliate_apply_form_template,
-                      adopt_form_template, contact_form_template, update_form_template, reset_form_template)
-                 VALUES (:id, :stats, :members, :section, :updates, :codes_form,
-                         :join_form, :aff_apply_form, :adopt_form, :contact_form, :update_form, :reset_form)
-                 ON DUPLICATE KEY UPDATE
-                     stats_template                = VALUES(stats_template),
-                     members_template              = VALUES(members_template),
-                     affiliates_section_template   = VALUES(affiliates_section_template),
-                     newsfeed_template              = VALUES(newsfeed_template),
-                     codes_submit_form_template    = VALUES(codes_submit_form_template),
-                     join_form_template            = VALUES(join_form_template),
-                     affiliate_apply_form_template = VALUES(affiliate_apply_form_template),
-                     adopt_form_template           = VALUES(adopt_form_template),
-                     contact_form_template         = VALUES(contact_form_template),
-                     update_form_template          = VALUES(update_form_template),
-                     reset_form_template           = VALUES(reset_form_template)',
-                'bind' => ['id' => $listingId, 'stats' => $statsTemplate, 'members' => $membersTemplate,
-                           'section' => $affiliatesSectionTemplate, 'updates' => $updatesTemplate,
-                           'codes_form' => $codesSubmitFormTemplate,
-                           'join_form' => $joinFormTemplate, 'aff_apply_form' => $affiliateApplyFormTemplate,
-                           'adopt_form' => $adoptFormTemplate, 'contact_form' => $contactFormTemplate,
-                           'update_form' => $updateFormTemplate, 'reset_form' => $resetFormTemplate],
-            ],
-            [
-                'sql' => 'INSERT INTO lstr_fanlisting_settings
-                     (fanlisting_id, stats_template, members_template, affiliates_section_template,
-                      newsfeed_template, codes_submit_form_template,
-                      join_form_template, affiliate_apply_form_template,
-                      adopt_form_template, contact_form_template)
-                 VALUES (:id, :stats, :members, :section, :updates, :codes_form,
-                         :join_form, :aff_apply_form, :adopt_form, :contact_form)
-                 ON DUPLICATE KEY UPDATE
-                     stats_template                = VALUES(stats_template),
-                     members_template              = VALUES(members_template),
-                     affiliates_section_template   = VALUES(affiliates_section_template),
-                     newsfeed_template              = VALUES(newsfeed_template),
-                     codes_submit_form_template    = VALUES(codes_submit_form_template),
-                     join_form_template            = VALUES(join_form_template),
-                     affiliate_apply_form_template = VALUES(affiliate_apply_form_template),
-                     adopt_form_template           = VALUES(adopt_form_template),
-                     contact_form_template         = VALUES(contact_form_template)',
-                'bind' => ['id' => $listingId, 'stats' => $statsTemplate, 'members' => $membersTemplate,
-                           'section' => $affiliatesSectionTemplate, 'updates' => $updatesTemplate,
-                           'codes_form' => $codesSubmitFormTemplate,
-                           'join_form' => $joinFormTemplate, 'aff_apply_form' => $affiliateApplyFormTemplate,
-                           'adopt_form' => $adoptFormTemplate, 'contact_form' => $contactFormTemplate],
-            ],
-            [
-                'sql' => 'INSERT INTO lstr_fanlisting_settings
-                     (fanlisting_id, stats_template, members_template, affiliates_section_template,
-                      newsfeed_template, codes_submit_form_template,
-                      join_form_template, affiliate_apply_form_template, adopt_form_template)
-                 VALUES (:id, :stats, :members, :section, :updates, :codes_form, :join_form, :aff_apply_form, :adopt_form)
-                 ON DUPLICATE KEY UPDATE
-                     stats_template                = VALUES(stats_template),
-                     members_template              = VALUES(members_template),
-                     affiliates_section_template   = VALUES(affiliates_section_template),
-                     newsfeed_template              = VALUES(newsfeed_template),
-                     codes_submit_form_template    = VALUES(codes_submit_form_template),
-                     join_form_template            = VALUES(join_form_template),
-                     affiliate_apply_form_template = VALUES(affiliate_apply_form_template),
-                     adopt_form_template           = VALUES(adopt_form_template)',
-                'bind' => ['id' => $listingId, 'stats' => $statsTemplate, 'members' => $membersTemplate,
-                           'section' => $affiliatesSectionTemplate, 'updates' => $updatesTemplate,
-                           'codes_form' => $codesSubmitFormTemplate,
-                           'join_form' => $joinFormTemplate, 'aff_apply_form' => $affiliateApplyFormTemplate,
-                           'adopt_form' => $adoptFormTemplate],
-            ],
-            [
-                'sql' => 'INSERT INTO lstr_fanlisting_settings
-                     (fanlisting_id, stats_template, members_template, affiliates_section_template, newsfeed_template)
-                 VALUES (:id, :stats, :members, :section, :updates)
-                 ON DUPLICATE KEY UPDATE
-                     stats_template              = VALUES(stats_template),
-                     members_template            = VALUES(members_template),
-                     affiliates_section_template = VALUES(affiliates_section_template),
-                     newsfeed_template            = VALUES(newsfeed_template)',
-                'bind' => ['id' => $listingId, 'stats' => $statsTemplate, 'members' => $membersTemplate,
-                           'section' => $affiliatesSectionTemplate, 'updates' => $updatesTemplate],
-            ],
-            [
-                'sql' => 'INSERT INTO lstr_fanlisting_settings
-                     (fanlisting_id, stats_template, members_template, affiliates_section_template)
-                 VALUES (:id, :stats, :members, :section)
-                 ON DUPLICATE KEY UPDATE
-                     stats_template              = VALUES(stats_template),
-                     members_template            = VALUES(members_template),
-                     affiliates_section_template = VALUES(affiliates_section_template)',
-                'bind' => ['id' => $listingId, 'stats' => $statsTemplate, 'members' => $membersTemplate,
-                           'section' => $affiliatesSectionTemplate],
-            ],
-            [
-                'sql' => 'INSERT INTO lstr_fanlisting_settings (fanlisting_id, stats_template, members_template)
-                 VALUES (:id, :stats, :members)
-                 ON DUPLICATE KEY UPDATE
-                     stats_template   = VALUES(stats_template),
-                     members_template = VALUES(members_template)',
-                'bind' => ['id' => $listingId, 'stats' => $statsTemplate, 'members' => $membersTemplate],
-            ],
-        ];
+        TemplateCheckRevision::withBump($this->db, function () use ($listingId, $statsTemplate, $membersTemplate, $affiliatesSectionTemplate, $updatesTemplate, $codesSubmitFormTemplate, $joinFormTemplate, $affiliateApplyFormTemplate, $adoptFormTemplate, $contactFormTemplate, $updateFormTemplate, $resetFormTemplate): void {
+            $attempts = [
+                [
+                    'sql' => 'INSERT INTO lstr_fanlisting_settings
+                         (fanlisting_id, stats_template, members_template, affiliates_section_template,
+                          newsfeed_template, codes_submit_form_template,
+                          join_form_template, affiliate_apply_form_template,
+                          adopt_form_template, contact_form_template, update_form_template, reset_form_template)
+                     VALUES (:id, :stats, :members, :section, :updates, :codes_form,
+                             :join_form, :aff_apply_form, :adopt_form, :contact_form, :update_form, :reset_form)
+                     ON DUPLICATE KEY UPDATE
+                         stats_template                = VALUES(stats_template),
+                         members_template              = VALUES(members_template),
+                         affiliates_section_template   = VALUES(affiliates_section_template),
+                         newsfeed_template              = VALUES(newsfeed_template),
+                         codes_submit_form_template    = VALUES(codes_submit_form_template),
+                         join_form_template            = VALUES(join_form_template),
+                         affiliate_apply_form_template = VALUES(affiliate_apply_form_template),
+                         adopt_form_template           = VALUES(adopt_form_template),
+                         contact_form_template         = VALUES(contact_form_template),
+                         update_form_template          = VALUES(update_form_template),
+                         reset_form_template           = VALUES(reset_form_template)',
+                    'bind' => ['id' => $listingId, 'stats' => $statsTemplate, 'members' => $membersTemplate,
+                               'section' => $affiliatesSectionTemplate, 'updates' => $updatesTemplate,
+                               'codes_form' => $codesSubmitFormTemplate,
+                               'join_form' => $joinFormTemplate, 'aff_apply_form' => $affiliateApplyFormTemplate,
+                               'adopt_form' => $adoptFormTemplate, 'contact_form' => $contactFormTemplate,
+                               'update_form' => $updateFormTemplate, 'reset_form' => $resetFormTemplate],
+                ],
+                [
+                    'sql' => 'INSERT INTO lstr_fanlisting_settings
+                         (fanlisting_id, stats_template, members_template, affiliates_section_template,
+                          newsfeed_template, codes_submit_form_template,
+                          join_form_template, affiliate_apply_form_template,
+                          adopt_form_template, contact_form_template)
+                     VALUES (:id, :stats, :members, :section, :updates, :codes_form,
+                             :join_form, :aff_apply_form, :adopt_form, :contact_form)
+                     ON DUPLICATE KEY UPDATE
+                         stats_template                = VALUES(stats_template),
+                         members_template              = VALUES(members_template),
+                         affiliates_section_template   = VALUES(affiliates_section_template),
+                         newsfeed_template              = VALUES(newsfeed_template),
+                         codes_submit_form_template    = VALUES(codes_submit_form_template),
+                         join_form_template            = VALUES(join_form_template),
+                         affiliate_apply_form_template = VALUES(affiliate_apply_form_template),
+                         adopt_form_template           = VALUES(adopt_form_template),
+                         contact_form_template         = VALUES(contact_form_template)',
+                    'bind' => ['id' => $listingId, 'stats' => $statsTemplate, 'members' => $membersTemplate,
+                               'section' => $affiliatesSectionTemplate, 'updates' => $updatesTemplate,
+                               'codes_form' => $codesSubmitFormTemplate,
+                               'join_form' => $joinFormTemplate, 'aff_apply_form' => $affiliateApplyFormTemplate,
+                               'adopt_form' => $adoptFormTemplate, 'contact_form' => $contactFormTemplate],
+                ],
+                [
+                    'sql' => 'INSERT INTO lstr_fanlisting_settings
+                         (fanlisting_id, stats_template, members_template, affiliates_section_template,
+                          newsfeed_template, codes_submit_form_template,
+                          join_form_template, affiliate_apply_form_template, adopt_form_template)
+                     VALUES (:id, :stats, :members, :section, :updates, :codes_form, :join_form, :aff_apply_form, :adopt_form)
+                     ON DUPLICATE KEY UPDATE
+                         stats_template                = VALUES(stats_template),
+                         members_template              = VALUES(members_template),
+                         affiliates_section_template   = VALUES(affiliates_section_template),
+                         newsfeed_template              = VALUES(newsfeed_template),
+                         codes_submit_form_template    = VALUES(codes_submit_form_template),
+                         join_form_template            = VALUES(join_form_template),
+                         affiliate_apply_form_template = VALUES(affiliate_apply_form_template),
+                         adopt_form_template           = VALUES(adopt_form_template)',
+                    'bind' => ['id' => $listingId, 'stats' => $statsTemplate, 'members' => $membersTemplate,
+                               'section' => $affiliatesSectionTemplate, 'updates' => $updatesTemplate,
+                               'codes_form' => $codesSubmitFormTemplate,
+                               'join_form' => $joinFormTemplate, 'aff_apply_form' => $affiliateApplyFormTemplate,
+                               'adopt_form' => $adoptFormTemplate],
+                ],
+                [
+                    'sql' => 'INSERT INTO lstr_fanlisting_settings
+                         (fanlisting_id, stats_template, members_template, affiliates_section_template, newsfeed_template)
+                     VALUES (:id, :stats, :members, :section, :updates)
+                     ON DUPLICATE KEY UPDATE
+                         stats_template              = VALUES(stats_template),
+                         members_template            = VALUES(members_template),
+                         affiliates_section_template = VALUES(affiliates_section_template),
+                         newsfeed_template            = VALUES(newsfeed_template)',
+                    'bind' => ['id' => $listingId, 'stats' => $statsTemplate, 'members' => $membersTemplate,
+                               'section' => $affiliatesSectionTemplate, 'updates' => $updatesTemplate],
+                ],
+                [
+                    'sql' => 'INSERT INTO lstr_fanlisting_settings
+                         (fanlisting_id, stats_template, members_template, affiliates_section_template)
+                     VALUES (:id, :stats, :members, :section)
+                     ON DUPLICATE KEY UPDATE
+                         stats_template              = VALUES(stats_template),
+                         members_template            = VALUES(members_template),
+                         affiliates_section_template = VALUES(affiliates_section_template)',
+                    'bind' => ['id' => $listingId, 'stats' => $statsTemplate, 'members' => $membersTemplate,
+                               'section' => $affiliatesSectionTemplate],
+                ],
+                [
+                    'sql' => 'INSERT INTO lstr_fanlisting_settings (fanlisting_id, stats_template, members_template)
+                     VALUES (:id, :stats, :members)
+                     ON DUPLICATE KEY UPDATE
+                         stats_template   = VALUES(stats_template),
+                         members_template = VALUES(members_template)',
+                    'bind' => ['id' => $listingId, 'stats' => $statsTemplate, 'members' => $membersTemplate],
+                ],
+            ];
 
-        foreach ($attempts as $attempt) {
-            try {
-                $stmt = $this->db->prepare($attempt['sql']);
-                $stmt->execute($attempt['bind']);
-                return;
-            } catch (\Exception) {
-                // column absent — try narrower set
+            foreach ($attempts as $attempt) {
+                try {
+                    $stmt = $this->db->prepare($attempt['sql']);
+                    $stmt->execute($attempt['bind']);
+                    return;
+                } catch (\Exception) {
+                    // column absent — try narrower set
+                }
             }
-        }
+        });
     }
 
     /**
@@ -2451,20 +2463,22 @@ final class ListingSettingsRepo
      */
     public function saveTemplateColumnStrict(int $listingId, string $column, ?string $value): void
     {
-        static $allowed = [
-            'stats_template', 'members_template', 'affiliates_section_template',
-            'newsfeed_template', 'codes_template', 'codes_submit_form_template',
-            'join_form_template', 'affiliate_apply_form_template',
-            'contact_form_template', 'update_form_template', 'reset_form_template',
-        ];
-        if (!in_array($column, $allowed, true)) {
-            throw new \InvalidArgumentException("Unknown template column: {$column}");
-        }
-        $stmt = $this->db->prepare(
-            "INSERT INTO lstr_fanlisting_settings (fanlisting_id, {$column})
-             VALUES (:id, :val)
-             ON DUPLICATE KEY UPDATE {$column} = VALUES({$column})"
-        );
-        $stmt->execute(['id' => $listingId, 'val' => $value]);
+        TemplateCheckRevision::withBump($this->db, function () use ($listingId, $column, $value): void {
+            static $allowed = [
+                'stats_template', 'members_template', 'affiliates_section_template',
+                'newsfeed_template', 'codes_template', 'codes_submit_form_template',
+                'join_form_template', 'affiliate_apply_form_template',
+                'contact_form_template', 'update_form_template', 'reset_form_template',
+            ];
+            if (!in_array($column, $allowed, true)) {
+                throw new \InvalidArgumentException("Unknown template column: {$column}");
+            }
+            $stmt = $this->db->prepare(
+                "INSERT INTO lstr_fanlisting_settings (fanlisting_id, {$column})
+                 VALUES (:id, :val)
+                 ON DUPLICATE KEY UPDATE {$column} = VALUES({$column})"
+            );
+            $stmt->execute(['id' => $listingId, 'val' => $value]);
+        });
     }
 }

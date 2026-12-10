@@ -74,6 +74,7 @@ $srcBadge = static function (string $key) use ($ct): string {
     <a href="<?= $b ?>/admin/collective" class="link">&larr; Back to Collective</a>
   </div>
   <div class="actions-row actions-row--right">
+    <a href="<?= $b ?>/admin/templates/check-all" class="btn btn-quaternary btn-sm">Check All Templates</a>
     <a href="<?= $b ?>/admin/collective/snippets" class="btn btn-quaternary btn-sm">Collective Embed Snippets</a>
   </div>
 </div>

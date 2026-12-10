@@ -70,6 +70,7 @@ use Luster\Support\FanaticallyBridgeSources;
 use Luster\Support\TemplateCheck\AfterSave;
 use Luster\Support\TemplateCheck\SiteChecks;
 use Luster\Support\TemplateCheck\TemplateCatalog;
+use Luster\Support\TemplateCheck\TemplateCheckDismissals;
 use Luster\Import\ListingAdminSourceKey;
 use RuntimeException;
 
@@ -2696,10 +2697,10 @@ final class SettingsController extends AdminController
             $site    = new SiteChecks($this->app);
             $checked = [];
             foreach (AfterSave::changed($oldValues, $incomingRev) as $key => $text) {
-                $checked[] = [TemplateCatalog::profile($key)?->label ?? $key, $key, $site->collective($key, $text)];
+                $checked[] = [TemplateCatalog::profile($key)?->label ?? $key, $key, $site->collective($key, $text), [TemplateCheckDismissals::COLLECTIVE, 0, $key]];
             }
             return $checked;
-        });
+        }, $this->app->getDatabase());
         return Response::redirect($redirect);
     }
 

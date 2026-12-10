@@ -18,6 +18,7 @@ use Luster\Core\Application;
 use Luster\Core\Request;
 use Luster\Core\Response;
 use Luster\Repositories\ActivityRepo;
+use Luster\Support\TemplateCheck\TemplateCheckRevision;
 use PDOException;
 use Throwable;
 
@@ -119,9 +120,12 @@ final class AddonsController
         try {
             // DDL (CREATE TABLE) causes an implicit commit in MySQL, so we
             // cannot wrap install() in a transaction — run steps sequentially.
-            $addon->install($pdo);
-            $stmt = $pdo->prepare('INSERT INTO `lstr_addons` (`addon_key`) VALUES (:k)');
-            $stmt->execute(['k' => $key]);
+            // An add-on changes which templates the template check reads.
+            TemplateCheckRevision::aroundUnsafeWrite($this->app->getDatabase(), static function () use ($addon, $pdo, $key): void {
+                $addon->install($pdo);
+                $stmt = $pdo->prepare('INSERT INTO `lstr_addons` (`addon_key`) VALUES (:k)');
+                $stmt->execute(['k' => $key]);
+            });
         } catch (Throwable $e) {
             $session->set('lstr_flash_error', 'Install failed: ' . $e->getMessage());
             return Response::redirect($redirect);
@@ -177,8 +181,10 @@ final class AddonsController
         try {
             // Only deregister from lstr_addons — data tables are preserved so
             // reinstalling the add-on recovers all existing data.
-            $stmt = $pdo->prepare('DELETE FROM `lstr_addons` WHERE `addon_key` = :k');
-            $stmt->execute(['k' => $key]);
+            TemplateCheckRevision::withBump($this->app->getDatabase(), static function () use ($pdo, $key): void {
+                $stmt = $pdo->prepare('DELETE FROM `lstr_addons` WHERE `addon_key` = :k');
+                $stmt->execute(['k' => $key]);
+            });
         } catch (Throwable $e) {
             $session->set('lstr_flash_error', 'Uninstall failed: ' . $e->getMessage());
             return Response::redirect($redirect);

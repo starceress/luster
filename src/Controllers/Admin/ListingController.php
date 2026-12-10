@@ -67,6 +67,7 @@ use Luster\Support\SuccessRenderer;
 use Luster\Support\TemplateCheck\AfterSave;
 use Luster\Support\TemplateCheck\SiteChecks;
 use Luster\Support\TemplateCheck\TemplateCatalog;
+use Luster\Support\TemplateCheck\TemplateCheckDismissals;
 
 /**
  * The primary admin listings controller.
@@ -1704,6 +1705,13 @@ final class ListingController extends AdminController
         // Template revisions — silent if not installed
         (new \Luster\Repositories\TemplateRevisionRepo($db))->deleteForListing($id);
 
+        // Template checker findings marked "on purpose" in its own templates and emails —
+        // silent before Migration 125
+        try {
+            $db->prepare('DELETE FROM lstr_template_check_dismissals WHERE listing_id = :id AND scope IN (:templates, :emails)')
+               ->execute(['id' => $id, 'templates' => TemplateCheckDismissals::LISTING, 'emails' => TemplateCheckDismissals::EMAIL]);
+        } catch (\Throwable) {}
+
         // Delete the image file if one exists
         if ($imageFilename !== null) {
             $imagePath = $this->ensureUploadDirectory() . '/' . $imageFilename;
@@ -2076,10 +2084,10 @@ final class ListingController extends AdminController
             $site    = new SiteChecks($this->app);
             $checked = [];
             foreach (AfterSave::changed($saved, $incoming) as $key => $text) {
-                $checked[] = [TemplateCatalog::profile($key)?->label ?? $key, $key, $site->listing($id, $key, $text)];
+                $checked[] = [TemplateCatalog::profile($key)?->label ?? $key, $key, $site->listing($id, $key, $text), [TemplateCheckDismissals::LISTING, $id, $key]];
             }
             return $checked;
-        });
+        }, $this->app->getDatabase());
         return Response::redirect($back);
     }
 
@@ -3864,10 +3872,10 @@ final class ListingController extends AdminController
             $site    = new SiteChecks($this->app);
             $checked = [];
             foreach (AfterSave::changed($oldValues, $newValues) as $key => $text) {
-                $checked[] = [TemplateCatalog::profile($key)?->label ?? $key, $key, $site->global($key, $text)];
+                $checked[] = [TemplateCatalog::profile($key)?->label ?? $key, $key, $site->global($key, $text), [TemplateCheckDismissals::GLOBAL, 0, $key]];
             }
             return $checked;
-        });
+        }, $this->app->getDatabase());
         return Response::redirect($back);
     }
 

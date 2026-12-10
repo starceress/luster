@@ -22,6 +22,7 @@ use Luster\Repositories\ListingRepo;
 use Luster\Support\TemplateCheck\AfterSave;
 use Luster\Support\TemplateCheck\CheckContext;
 use Luster\Support\TemplateCheck\SiteChecks;
+use Luster\Support\TemplateCheck\TemplateCheckDismissals;
 
 /**
  * POST-only controller for transactional email template management.
@@ -172,10 +173,11 @@ final class EmailTemplatesController extends AdminController
             $site    = new SiteChecks($this->app);
             $checked = [];
             foreach ($changed as $type => $email) {
-                $checked[] = [$type, 'et-body-' . $type, $site->email($checkScope, $listingId, $type, $email)];
+                $template  = [TemplateCheckDismissals::emailScope($checkScope), $checkScope === CheckContext::LISTING ? $listingId : 0, $type];
+                $checked[] = [$type, 'et-body-' . $type, $site->email($checkScope, $listingId, $type, $email), $template];
             }
             return $checked;
-        });
+        }, $this->app->getDatabase());
         return Response::redirect($back);
     }
 
@@ -254,21 +256,25 @@ final class EmailTemplatesController extends AdminController
      */
     private function switchedOnCheck(bool $isCollective, int $listingId, string $type): ?array
     {
+        $checkScope = self::checkScope($isCollective, $listingId);
+        $template   = [TemplateCheckDismissals::emailScope($checkScope), $checkScope === CheckContext::LISTING ? $listingId : 0, $type];
         try {
-            $saved  = (new EmailTemplateRepo($this->app->getDatabase()))->get($listingId, $type);
-            $report = (new SiteChecks($this->app))->email(self::checkScope($isCollective, $listingId), $listingId, $type, [
+            $saved     = (new EmailTemplateRepo($this->app->getDatabase()))->get($listingId, $type);
+            $report    = (new SiteChecks($this->app))->email($checkScope, $listingId, $type, [
                 'subject' => (string) ($saved?->subject ?? ''),
                 'body'    => (string) ($saved?->body ?? ''),
                 'enabled' => true,
             ]);
+            $dismissed = (new TemplateCheckDismissals($this->app->getDatabase()))->all();
         } catch (\Throwable $e) {
             error_log('[Luster] Checking the email switched on failed: ' . $e->getMessage());
             return null;
         }
-        if ($report === null || array_sum(AfterSave::counts($report)) === 0) {
+        if ($report === null || array_sum(AfterSave::counts($report, $template, $dismissed)) === 0) {
             return null;
         }
-        $panel         = $report->panel();
+        $inherited     = $checkScope === CheckContext::LISTING ? [TemplateCheckDismissals::GLOBAL_EMAIL, 0, $type] : null;
+        $panel         = TemplateCheckDismissals::marked($report->panel(), array_merge($report->subject, $report->body), $template, $dismissed, $inherited);
         $panel['note'] = trim('Switched on, this email goes out as it was last saved, so this checks that. Changes you haven\'t saved aren\'t in it. ' . $panel['note']);
         return $panel;
     }

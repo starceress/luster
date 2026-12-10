@@ -35,6 +35,8 @@ final class EmailTemplateChangesTest extends TestCase
             id INTEGER PRIMARY KEY AUTOINCREMENT, fanlisting_id INTEGER NOT NULL, type TEXT NOT NULL,
             had_row INTEGER NOT NULL DEFAULT 1, enabled INTEGER NOT NULL DEFAULT 1, subject TEXT NOT NULL DEFAULT '',
             body TEXT NOT NULL, left_fingerprint TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)");
+        $this->pdo->quiet("CREATE TABLE lstr_site_settings (setting_key TEXT PRIMARY KEY, setting_value TEXT NULL, updated_at TEXT NULL)");
+        $this->pdo->quiet("INSERT INTO lstr_site_settings (setting_key, setting_value) VALUES ('template_check_revision', '0')");
 
         $this->changes = new EmailTemplateChanges($app->getDatabase());
     }

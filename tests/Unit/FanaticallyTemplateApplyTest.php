@@ -3459,7 +3459,7 @@ final class FanaticallyTemplateApplyTest extends TestCase
         self::assertCount(30, $places);
 
         $saved = [];
-        foreach ($this->pdo->query('SELECT setting_key, setting_value FROM lstr_site_settings')->fetchAll() as $row) {
+        foreach ($this->pdo->query("SELECT setting_key, setting_value FROM lstr_site_settings WHERE setting_key <> 'template_check_revision'")->fetchAll() as $row) {
             $saved['site:' . $row['setting_key']] = (string) $row['setting_value'];
         }
         foreach ($this->pdo->query('SELECT fanlisting_id, type, body FROM lstr_email_templates')->fetchAll() as $row) {

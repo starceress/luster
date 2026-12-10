@@ -1274,11 +1274,39 @@ function installTables(PDO $pdo): void
             UNIQUE KEY `uniq_lstr_olnm_context` (`fanlisting_id`, `network`, `context_key`)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
 
+        // The saved all-templates report and each template's result (Migration 125).
+        "CREATE TABLE IF NOT EXISTS `lstr_template_check_report` (
+            `id`        TINYINT UNSIGNED NOT NULL,
+            `revision`  BIGINT UNSIGNED  NOT NULL,
+            `catalog`   INT UNSIGNED     NOT NULL,
+            `version`   VARCHAR(40)      NOT NULL,
+            `built_at`  INT UNSIGNED     NOT NULL,
+            `report`    MEDIUMTEXT       NOT NULL,
+            `results`   MEDIUMTEXT       NOT NULL,
+            PRIMARY KEY (`id`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+
+        // Template checker findings an owner marked "this is on purpose" (Migration 125),
+        // by template and by sha256 of the finding's rule and exact text.
+        "CREATE TABLE IF NOT EXISTS `lstr_template_check_dismissals` (
+            `id`            INT UNSIGNED  NOT NULL AUTO_INCREMENT,
+            `scope`         VARCHAR(20)   NOT NULL,
+            `listing_id`    INT UNSIGNED  NOT NULL DEFAULT 0,
+            `template_type` VARCHAR(100)  NOT NULL,
+            `signature`     CHAR(64)      NOT NULL,
+            `created_at`    INT UNSIGNED  NOT NULL,
+            PRIMARY KEY (`id`),
+            UNIQUE KEY `uniq_lstr_tcd_finding` (`scope`, `listing_id`, `template_type`, `signature`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+
     ];
 
     foreach ($statements as $statement) {
         $pdo->exec($statement);
     }
+
+    // The all-templates report's revision starts at 0 (Migration 125, TemplateCheckRevision).
+    $pdo->prepare('INSERT IGNORE INTO `lstr_site_settings` (setting_key, setting_value) VALUES (?, ?)')->execute(['template_check_revision', '0']);
 
     // Seed the official TFL and TAFL category lists so fresh installs have a
     // populated category table without needing to run migrate.php.
@@ -1340,7 +1368,7 @@ function installTables(PDO $pdo): void
          (58),(59),(60),(61),(62),(63),(64),(65),(66),(67),(68),
          (69),(70),(71),(72),(73),(74),(75),(76),(77),(78),
          (79),(80),(81),(82),(83),(84),(85),(86),(87),(88),(89),(90),(91),(92),(93),
-         (94),(95),(96),(97),(98),(99),(100),(101),(102),(103),(104),(105),(106),(107),(108),(109),(110),(111),(112),(113),(114),(115),(116),(117),(118),(119),(120),(121),(122),(123),(124)'
+         (94),(95),(96),(97),(98),(99),(100),(101),(102),(103),(104),(105),(106),(107),(108),(109),(110),(111),(112),(113),(114),(115),(116),(117),(118),(119),(120),(121),(122),(123),(124),(125)'
     );
 }
 

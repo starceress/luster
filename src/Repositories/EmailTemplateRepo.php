@@ -18,6 +18,7 @@ namespace Luster\Repositories;
 
 use Luster\Core\Database;
 use Luster\Support\ListingTypeWords;
+use Luster\Support\TemplateCheck\TemplateCheckRevision;
 
 /**
  * Data access for the lstr_email_templates table.
@@ -220,6 +221,34 @@ final class EmailTemplateRepo
     ];
 
     /** All valid type values in display order. */
+    /** What the Emails page calls each email, which the template check report uses too. */
+    public const LABELS = [
+        self::TYPE_JOIN               => 'Join Confirmation',
+        self::TYPE_APPROVE            => 'Membership Approved',
+        self::TYPE_UPDATE             => 'Update Confirmation',
+        self::TYPE_REMOVE             => 'Removal Confirmation',
+        self::TYPE_RESET              => 'Password Reset',
+        self::TYPE_NOTIFY_JOIN        => 'Admin - New Member Notification',
+        self::TYPE_NOTIFY_UPDATE      => 'Admin - Member Update Notification',
+        self::TYPE_NOTIFY_CODE        => 'Admin - Code Donation Notification',
+        self::TYPE_NOTIFY_KIM_UPDATE  => 'Admin - KIM Update Notification',
+        self::TYPE_NOTIFY_COLL_UPDATE => 'Admin - Collective Update Notification',
+        self::TYPE_AFFILIATE_APPLIED  => 'Affiliate Application Notification',
+        self::TYPE_AFFILIATE_APPROVED => 'Affiliate Approved',
+        self::TYPE_AFFILIATE_REJECTED => 'Affiliate Rejected',
+        self::TYPE_CODE_APPROVED      => 'Code Donation Approved',
+        self::TYPE_ADOPTION_APPLIED   => 'Admin - Adoption Application',
+        self::TYPE_ADOPTION_APPROVED  => 'Adoption Application Approved',
+        self::TYPE_ADOPTION_REJECTED  => 'Adoption Application Rejected',
+        self::TYPE_KIM_SIGNUP         => 'KIM Sign-Up Confirmation',
+        self::TYPE_KIM_APPLIED        => 'Admin - KIM List Sign-Up',
+        self::TYPE_KIM_APPROVED       => 'KIM Sign-Up Approved',
+        self::TYPE_KIM_UPDATE         => 'KIM Entry Updated',
+        self::TYPE_KIM_RESET          => 'KIM Password Reset',
+        self::TYPE_COLLECTIVE_UPDATE  => 'Collective Membership Update',
+        self::TYPE_COLLECTIVE_UPDATE_CONFIRM => 'Collective Update Confirmation',
+    ];
+
     public const TYPES = [
         self::TYPE_JOIN,
         self::TYPE_APPROVE,
@@ -659,25 +688,27 @@ final class EmailTemplateRepo
         string $body,
         bool   $enabled,
     ): void {
-        try {
-            $stmt = $this->db->prepare(
-                'INSERT INTO lstr_email_templates (fanlisting_id, type, subject, body, enabled)
-                 VALUES (:fid, :type, :subject, :body, :enabled)
-                 ON DUPLICATE KEY UPDATE
-                     subject = VALUES(subject),
-                     body    = VALUES(body),
-                     enabled = VALUES(enabled)'
-            );
-            $stmt->execute([
-                'fid'     => $listingId,
-                'type'    => $type,
-                'subject' => $subject,
-                'body'    => $body,
-                'enabled' => (int) $enabled,
-            ]);
-        } catch (\Exception) {
-            // Migration not yet run — silently ignore
-        }
+        TemplateCheckRevision::withBump($this->db, function () use ($listingId, $type, $subject, $body, $enabled): void {
+            try {
+                $stmt = $this->db->prepare(
+                    'INSERT INTO lstr_email_templates (fanlisting_id, type, subject, body, enabled)
+                     VALUES (:fid, :type, :subject, :body, :enabled)
+                     ON DUPLICATE KEY UPDATE
+                         subject = VALUES(subject),
+                         body    = VALUES(body),
+                         enabled = VALUES(enabled)'
+                );
+                $stmt->execute([
+                    'fid'     => $listingId,
+                    'type'    => $type,
+                    'subject' => $subject,
+                    'body'    => $body,
+                    'enabled' => (int) $enabled,
+                ]);
+            } catch (\Exception) {
+                // Migration not yet run — silently ignore
+            }
+        });
     }
 
     /**
@@ -689,19 +720,21 @@ final class EmailTemplateRepo
      */
     public function saveBodyStrict(int $listingId, string $type, string $body): void
     {
-        // Seed the default subject on insert so resolve() can use this row.
-        // ON DUPLICATE KEY only updates the body, preserving any existing subject.
-        $stmt = $this->db->prepare(
-            'INSERT INTO lstr_email_templates (fanlisting_id, type, subject, body, enabled)
-             VALUES (:fid, :type, :subject, :body, 1)
-             ON DUPLICATE KEY UPDATE body = VALUES(body)'
-        );
-        $stmt->execute([
-            'fid'     => $listingId,
-            'type'    => $type,
-            'subject' => self::defaultSubject($type),
-            'body'    => $body,
-        ]);
+        TemplateCheckRevision::withBump($this->db, function () use ($listingId, $type, $body): void {
+            // Seed the default subject on insert so resolve() can use this row.
+            // ON DUPLICATE KEY only updates the body, preserving any existing subject.
+            $stmt = $this->db->prepare(
+                'INSERT INTO lstr_email_templates (fanlisting_id, type, subject, body, enabled)
+                 VALUES (:fid, :type, :subject, :body, 1)
+                 ON DUPLICATE KEY UPDATE body = VALUES(body)'
+            );
+            $stmt->execute([
+                'fid'     => $listingId,
+                'type'    => $type,
+                'subject' => self::defaultSubject($type),
+                'body'    => $body,
+            ]);
+        });
     }
 
     /**
@@ -710,43 +743,45 @@ final class EmailTemplateRepo
      */
     public function setEnabled(int $listingId, string $type, bool $enabled): void
     {
-        try {
-            $seedDefaults = $enabled && in_array($type, self::DISABLED_BY_DEFAULT, true);
-            $isCollective = $listingId === self::COLLECTIVE_ID;
-            $insertSubject = $seedDefaults
-                ? ($isCollective ? self::collectiveDefaultSubject($type) : self::defaultSubject($type))
-                : '';
-            $insertBody = $seedDefaults
-                ? ($isCollective ? self::collectiveDefaultBody($type) : self::defaultBody($type))
-                : '';
+        TemplateCheckRevision::withBump($this->db, function () use ($listingId, $type, $enabled): void {
+            try {
+                $seedDefaults = $enabled && in_array($type, self::DISABLED_BY_DEFAULT, true);
+                $isCollective = $listingId === self::COLLECTIVE_ID;
+                $insertSubject = $seedDefaults
+                    ? ($isCollective ? self::collectiveDefaultSubject($type) : self::defaultSubject($type))
+                    : '';
+                $insertBody = $seedDefaults
+                    ? ($isCollective ? self::collectiveDefaultBody($type) : self::defaultBody($type))
+                    : '';
 
-            if ($seedDefaults) {
-                $stmt = $this->db->prepare(
-                    'INSERT INTO lstr_email_templates (fanlisting_id, type, subject, body, enabled)
-                     VALUES (:fid, :type, :subject, :body, :enabled)
-                     ON DUPLICATE KEY UPDATE
-                         enabled = VALUES(enabled),
-                         subject = IF(TRIM(subject) = \'\', VALUES(subject), subject),
-                         body    = IF(TRIM(body)    = \'\', VALUES(body),    body)'
-                );
-            } else {
-                $stmt = $this->db->prepare(
-                    'INSERT INTO lstr_email_templates (fanlisting_id, type, subject, body, enabled)
-                     VALUES (:fid, :type, :subject, :body, :enabled)
-                     ON DUPLICATE KEY UPDATE enabled = VALUES(enabled)'
-                );
+                if ($seedDefaults) {
+                    $stmt = $this->db->prepare(
+                        'INSERT INTO lstr_email_templates (fanlisting_id, type, subject, body, enabled)
+                         VALUES (:fid, :type, :subject, :body, :enabled)
+                         ON DUPLICATE KEY UPDATE
+                             enabled = VALUES(enabled),
+                             subject = IF(TRIM(subject) = \'\', VALUES(subject), subject),
+                             body    = IF(TRIM(body)    = \'\', VALUES(body),    body)'
+                    );
+                } else {
+                    $stmt = $this->db->prepare(
+                        'INSERT INTO lstr_email_templates (fanlisting_id, type, subject, body, enabled)
+                         VALUES (:fid, :type, :subject, :body, :enabled)
+                         ON DUPLICATE KEY UPDATE enabled = VALUES(enabled)'
+                    );
+                }
+
+                $stmt->execute([
+                    'fid'     => $listingId,
+                    'type'    => $type,
+                    'subject' => $insertSubject,
+                    'body'    => $insertBody,
+                    'enabled' => (int) $enabled,
+                ]);
+            } catch (\Exception) {
+                // Migration not yet run — silently ignore
             }
-
-            $stmt->execute([
-                'fid'     => $listingId,
-                'type'    => $type,
-                'subject' => $insertSubject,
-                'body'    => $insertBody,
-                'enabled' => (int) $enabled,
-            ]);
-        } catch (\Exception) {
-            // Migration not yet run — silently ignore
-        }
+        });
     }
 
     /**
@@ -758,14 +793,16 @@ final class EmailTemplateRepo
      */
     public function delete(int $listingId, string $type): void
     {
-        try {
-            $stmt = $this->db->prepare(
-                'DELETE FROM lstr_email_templates WHERE fanlisting_id = :fid AND type = :type'
-            );
-            $stmt->execute(['fid' => $listingId, 'type' => $type]);
-        } catch (\Exception) {
-            // Migration not yet run — silently ignore
-        }
+        TemplateCheckRevision::withBump($this->db, function () use ($listingId, $type): void {
+            try {
+                $stmt = $this->db->prepare(
+                    'DELETE FROM lstr_email_templates WHERE fanlisting_id = :fid AND type = :type'
+                );
+                $stmt->execute(['fid' => $listingId, 'type' => $type]);
+            } catch (\Exception) {
+                // Migration not yet run — silently ignore
+            }
+        });
     }
 
     // -----------------------------------------------------------------------

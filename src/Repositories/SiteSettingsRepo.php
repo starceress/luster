@@ -18,6 +18,7 @@ namespace Luster\Repositories;
 use Luster\Addons\Kim\KimFormLinks;
 use Luster\Core\Database;
 use Luster\Support\SuccessRenderer;
+use Luster\Support\TemplateCheck\TemplateCheckRevision;
 
 /**
  * Key/value store for site-wide (non-per-listing) settings.
@@ -121,12 +122,7 @@ class SiteSettingsRepo
     public function set(string $key, ?string $value): void
     {
         try {
-            $stmt = $this->db->prepare(
-                'INSERT INTO lstr_site_settings (setting_key, setting_value)
-                 VALUES (:key, :value)
-                 ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)'
-            );
-            $stmt->execute(['key' => $key, 'value' => $value]);
+            $this->write($key, $value);
         } catch (\PDOException) {
         }
     }
@@ -137,12 +133,28 @@ class SiteSettingsRepo
      */
     public function setStrict(string $key, ?string $value): void
     {
-        $stmt = $this->db->prepare(
-            'INSERT INTO lstr_site_settings (setting_key, setting_value)
-             VALUES (:key, :value)
-             ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)'
-        );
-        $stmt->execute(['key' => $key, 'value' => $value]);
+        $this->write($key, $value);
+    }
+
+    /**
+     * Upserts a value. A setting the all-templates report reads (a Global or Collective
+     * template, or a Join Rules setting) moves its revision on with it
+     * (TemplateCheckRevision::withBump()).
+     */
+    private function write(string $key, ?string $value): void
+    {
+        $upsert = function () use ($key, $value): void {
+            $this->db->prepare(
+                'INSERT INTO lstr_site_settings (setting_key, setting_value)
+                 VALUES (:key, :value)
+                 ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)'
+            )->execute(['key' => $key, 'value' => $value]);
+        };
+        if (TemplateCheckRevision::readsSetting($key)) {
+            TemplateCheckRevision::withBump($this->db, $upsert);
+        } else {
+            $upsert();
+        }
     }
 
     /**

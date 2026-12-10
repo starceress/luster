@@ -30,6 +30,8 @@ use Luster\Repositories\MemberRepo;
 use Luster\Repositories\SiteSettingsRepo;
 use Luster\Support\OwnListings\OwnListingsWatch;
 use Luster\Support\OwnListings\OwnWarning;
+use Luster\Support\TemplateCheck\AllTemplatesReport;
+use Luster\Support\TemplateCheck\TemplateCheckDismissals;
 
 /**
  * Renders the admin dashboard and handles maintenance actions (touch-updated,
@@ -59,6 +61,24 @@ final class DashboardController
      *
      * @return array{warnings: list<OwnWarning>, note: bool}
      */
+    /**
+     * How many Problems the templates and emails in use have (AllTemplatesReport, built
+     * again here when a change made the saved one stale), or 0 when it can't be worked out:
+     * the Dashboard never fails over it.
+     */
+    private function templateCheckProblems(): int
+    {
+        try {
+            return AllTemplatesReport::problems(AllTemplatesReport::withoutDismissed(
+                (new AllTemplatesReport($this->app))->current(),
+                (new TemplateCheckDismissals($this->app->getDatabase()))->all(),
+            ));
+        } catch (\Throwable $e) {
+            error_log('[Luster] The template check report failed: ' . $e->getMessage());
+            return 0;
+        }
+    }
+
     private function ownListings(): array
     {
         try {
@@ -465,6 +485,7 @@ final class DashboardController
             'no_listings'                => $noListings,
             'no_member_table'            => $noMemberTable,
             'password_email_count'       => \Luster\Support\EmailPasswordReminder::for($this->app)->count(),
+            'template_check_problems'    => $this->templateCheckProblems(),
             'own_listings'               => $this->ownListings(),
             'base_url'                   => $baseUrl,
         ]);

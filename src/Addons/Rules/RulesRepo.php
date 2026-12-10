@@ -15,6 +15,7 @@ declare(strict_types=1);
 namespace Luster\Addons\Rules;
 
 use Luster\Core\Database;
+use Luster\Support\TemplateCheck\TemplateCheckRevision;
 
 /**
  * Data access for the Rules add-on.
@@ -164,55 +165,57 @@ final class RulesRepo
         bool $useGlobal,
         bool $askAgreement,
     ): void {
-        $existing = $this->getForListing($listingId);
-        $choice   = $this->hasChoiceColumns();
+        TemplateCheckRevision::withBump($this->db, function () use ($listingId, $body, $enabled, $gateType, $gateLabel, $useGlobal, $askAgreement): void {
+            $existing = $this->getForListing($listingId);
+            $choice   = $this->hasChoiceColumns();
 
-        if ($existing === null) {
+            if ($existing === null) {
+                $stmt = $this->db->prepare(
+                    'INSERT INTO `lstr_rules`
+                        (`fanlisting_id`, `body`, `enabled`, `gate_type`, `gate_label`'
+                        . ($choice ? ', `use_global`, `ask_agreement`' : '') . ', `version`, `updated_at`)
+                     VALUES
+                        (:fid, :body, :enabled, :gate_type, :gate_label'
+                        . ($choice ? ', :use_global, :ask_agreement' : '') . ', 1, NOW())'
+                );
+                $stmt->execute([
+                    'fid'        => $listingId,
+                    'body'       => $body,
+                    'enabled'    => $enabled ? 1 : 0,
+                    'gate_type'  => $gateType,
+                    'gate_label' => $gateLabel,
+                ] + ($choice ? ['use_global' => $useGlobal ? 1 : 0, 'ask_agreement' => $askAgreement ? 1 : 0] : []));
+                return;
+            }
+
+            // Bump version only when body content changes — enabled state and
+            // gate settings do not invalidate existing fan agreements.
+            $bumpVersion = !self::sameText($body, $existing->body);
+
+            // Two static statements (rather than a CASE WHEN keyed off a bound
+            // parameter) avoid PDO's string-vs-integer comparison pitfalls across
+            // MySQL and SQLite — both bind the same set of named parameters.
+            $versionExpr = $bumpVersion ? '`version` + 1' : '`version`';
+
             $stmt = $this->db->prepare(
-                'INSERT INTO `lstr_rules`
-                    (`fanlisting_id`, `body`, `enabled`, `gate_type`, `gate_label`'
-                    . ($choice ? ', `use_global`, `ask_agreement`' : '') . ', `version`, `updated_at`)
-                 VALUES
-                    (:fid, :body, :enabled, :gate_type, :gate_label'
-                    . ($choice ? ', :use_global, :ask_agreement' : '') . ', 1, NOW())'
+                'UPDATE `lstr_rules`
+                 SET `body`       = :body,
+                     `enabled`    = :enabled,
+                     `gate_type`  = :gate_type,
+                     `gate_label` = :gate_label,'
+                     . ($choice ? ' `use_global` = :use_global, `ask_agreement` = :ask_agreement,' : '') . '
+                     `version`    = ' . $versionExpr . ',
+                     `updated_at` = NOW()
+                 WHERE `fanlisting_id` = :fid'
             );
             $stmt->execute([
-                'fid'        => $listingId,
                 'body'       => $body,
                 'enabled'    => $enabled ? 1 : 0,
                 'gate_type'  => $gateType,
                 'gate_label' => $gateLabel,
+                'fid'        => $listingId,
             ] + ($choice ? ['use_global' => $useGlobal ? 1 : 0, 'ask_agreement' => $askAgreement ? 1 : 0] : []));
-            return;
-        }
-
-        // Bump version only when body content changes — enabled state and
-        // gate settings do not invalidate existing fan agreements.
-        $bumpVersion = !self::sameText($body, $existing->body);
-
-        // Two static statements (rather than a CASE WHEN keyed off a bound
-        // parameter) avoid PDO's string-vs-integer comparison pitfalls across
-        // MySQL and SQLite — both bind the same set of named parameters.
-        $versionExpr = $bumpVersion ? '`version` + 1' : '`version`';
-
-        $stmt = $this->db->prepare(
-            'UPDATE `lstr_rules`
-             SET `body`       = :body,
-                 `enabled`    = :enabled,
-                 `gate_type`  = :gate_type,
-                 `gate_label` = :gate_label,'
-                 . ($choice ? ' `use_global` = :use_global, `ask_agreement` = :ask_agreement,' : '') . '
-                 `version`    = ' . $versionExpr . ',
-                 `updated_at` = NOW()
-             WHERE `fanlisting_id` = :fid'
-        );
-        $stmt->execute([
-            'body'       => $body,
-            'enabled'    => $enabled ? 1 : 0,
-            'gate_type'  => $gateType,
-            'gate_label' => $gateLabel,
-            'fid'        => $listingId,
-        ] + ($choice ? ['use_global' => $useGlobal ? 1 : 0, 'ask_agreement' => $askAgreement ? 1 : 0] : []));
+        });
     }
 
     /**
@@ -237,15 +240,17 @@ final class RulesRepo
      */
     public function bulkDelete(array $listingIds): int
     {
-        if ($listingIds === []) {
-            return 0;
-        }
-        $placeholders = implode(',', array_fill(0, count($listingIds), '?'));
-        $stmt = $this->db->prepare(
-            "DELETE FROM `lstr_rules` WHERE `fanlisting_id` IN ({$placeholders})"
-        );
-        $stmt->execute(array_values($listingIds));
-        return (int) $stmt->rowCount();
+        return TemplateCheckRevision::withBump($this->db, function () use ($listingIds): int {
+            if ($listingIds === []) {
+                return 0;
+            }
+            $placeholders = implode(',', array_fill(0, count($listingIds), '?'));
+            $stmt = $this->db->prepare(
+                "DELETE FROM `lstr_rules` WHERE `fanlisting_id` IN ({$placeholders})"
+            );
+            $stmt->execute(array_values($listingIds));
+            return (int) $stmt->rowCount();
+        });
     }
 
     /**
@@ -255,15 +260,17 @@ final class RulesRepo
      */
     public function bulkSetEnabled(array $listingIds, bool $enabled): int
     {
-        if ($listingIds === []) {
-            return 0;
-        }
-        $placeholders = implode(',', array_fill(0, count($listingIds), '?'));
-        $stmt = $this->db->prepare(
-            "UPDATE `lstr_rules` SET `enabled` = ? WHERE `fanlisting_id` IN ({$placeholders})"
-        );
-        $stmt->execute(array_merge([$enabled ? 1 : 0], array_values($listingIds)));
-        return (int) $stmt->rowCount();
+        return TemplateCheckRevision::withBump($this->db, function () use ($listingIds, $enabled): int {
+            if ($listingIds === []) {
+                return 0;
+            }
+            $placeholders = implode(',', array_fill(0, count($listingIds), '?'));
+            $stmt = $this->db->prepare(
+                "UPDATE `lstr_rules` SET `enabled` = ? WHERE `fanlisting_id` IN ({$placeholders})"
+            );
+            $stmt->execute(array_merge([$enabled ? 1 : 0], array_values($listingIds)));
+            return (int) $stmt->rowCount();
+        });
     }
 
     /**
@@ -302,36 +309,38 @@ final class RulesRepo
      */
     public function bulkUseGlobal(array $listingIds): int
     {
-        if ($listingIds === [] || !$this->hasChoiceColumns()) {
-            return 0;
-        }
-
-        $have = $this->getForListings($listingIds);
-        $set  = $this->db->prepare(
-            'UPDATE `lstr_rules` SET `enabled` = 1, `use_global` = 1 WHERE `fanlisting_id` = :fid'
-        );
-        $add  = $this->db->prepare(
-            "INSERT INTO `lstr_rules`
-                (`fanlisting_id`, `body`, `enabled`, `gate_type`, `gate_label`, `use_global`, `ask_agreement`, `version`, `updated_at`)
-             VALUES (:fid, '', 1, 'checkbox', '', 1, 1, 1, NOW())"
-        );
-
-        $count = 0;
-        foreach (array_unique(array_map('intval', $listingIds)) as $listingId) {
-            if (isset($have[$listingId])) {
-                $set->execute(['fid' => $listingId]);
-            } else {
-                try {
-                    $add->execute(['fid' => $listingId]);
-                } catch (\PDOException) {
-                    // A row arrived since the read above (another save): set that one.
-                    $set->execute(['fid' => $listingId]);
-                }
+        return TemplateCheckRevision::withBump($this->db, function () use ($listingIds): int {
+            if ($listingIds === [] || !$this->hasChoiceColumns()) {
+                return 0;
             }
-            $count++;
-        }
 
-        return $count;
+            $have = $this->getForListings($listingIds);
+            $set  = $this->db->prepare(
+                'UPDATE `lstr_rules` SET `enabled` = 1, `use_global` = 1 WHERE `fanlisting_id` = :fid'
+            );
+            $add  = $this->db->prepare(
+                "INSERT INTO `lstr_rules`
+                    (`fanlisting_id`, `body`, `enabled`, `gate_type`, `gate_label`, `use_global`, `ask_agreement`, `version`, `updated_at`)
+                 VALUES (:fid, '', 1, 'checkbox', '', 1, 1, 1, NOW())"
+            );
+
+            $count = 0;
+            foreach (array_unique(array_map('intval', $listingIds)) as $listingId) {
+                if (isset($have[$listingId])) {
+                    $set->execute(['fid' => $listingId]);
+                } else {
+                    try {
+                        $add->execute(['fid' => $listingId]);
+                    } catch (\PDOException) {
+                        // A row arrived since the read above (another save): set that one.
+                        $set->execute(['fid' => $listingId]);
+                    }
+                }
+                $count++;
+            }
+
+            return $count;
+        });
     }
 
     /** Whether the table has Migration 119's columns yet. The Global choice needs them. */
@@ -343,19 +352,23 @@ final class RulesRepo
     /** Enables or disables the rule set for a single listing. */
     public function setEnabled(int $listingId, bool $enabled): void
     {
-        $stmt = $this->db->prepare(
-            'UPDATE `lstr_rules` SET `enabled` = :enabled WHERE `fanlisting_id` = :fid'
-        );
-        $stmt->execute(['enabled' => $enabled ? 1 : 0, 'fid' => $listingId]);
+        TemplateCheckRevision::withBump($this->db, function () use ($listingId, $enabled): void {
+            $stmt = $this->db->prepare(
+                'UPDATE `lstr_rules` SET `enabled` = :enabled WHERE `fanlisting_id` = :fid'
+            );
+            $stmt->execute(['enabled' => $enabled ? 1 : 0, 'fid' => $listingId]);
+        });
     }
 
     /** Deletes the rule set row for a listing. */
     public function delete(int $listingId): void
     {
-        $stmt = $this->db->prepare(
-            'DELETE FROM `lstr_rules` WHERE `fanlisting_id` = :fid'
-        );
-        $stmt->execute(['fid' => $listingId]);
+        TemplateCheckRevision::withBump($this->db, function () use ($listingId): void {
+            $stmt = $this->db->prepare(
+                'DELETE FROM `lstr_rules` WHERE `fanlisting_id` = :fid'
+            );
+            $stmt->execute(['fid' => $listingId]);
+        });
     }
 
     // -------------------------------------------------------------------------

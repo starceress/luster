@@ -64,6 +64,8 @@ final class EditListingSaveLandingTest extends TestCase
                 version INTEGER NOT NULL DEFAULT 1, updated_at TEXT NULL)",
             "CREATE TABLE lstr_activity_log (id INTEGER PRIMARY KEY AUTOINCREMENT, admin_user_id INTEGER NULL, action TEXT NOT NULL,
                 description TEXT NOT NULL, ip_address TEXT NULL, created_at TEXT NULL)",
+            "CREATE TABLE lstr_site_settings (setting_key TEXT PRIMARY KEY, setting_value TEXT NULL, updated_at TEXT NULL)",
+            "INSERT INTO lstr_site_settings (setting_key, setting_value) VALUES ('template_check_revision', '0')",
         ] as $sql) {
             $this->pdo->quiet($sql);
         }

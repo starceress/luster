@@ -217,6 +217,22 @@ $growthDiff          = $growth_this_month - $growth_last_month;
 </div>
 <?php endif; ?>
 
+<!-- ──── TEMPLATES IN USE WITH A PROBLEM ─────────────────────────────── -->
+<?php if (($template_check_problems ?? 0) > 0): ?>
+<div class="reminder-banner">
+  <div class="actions-row reminder-banner-left">
+    <span class="reminder-banner-icon"><?= View::icon('caution') ?></span>
+    <div>
+      <span class="reminder-banner-title"><?= $template_check_problems === 1 ? 'One of your templates has a problem' : 'Your templates have ' . (int) $template_check_problems . ' problems' ?></span>
+      <span class="reminder-banner-msg">
+        Fans see these on your pages or in their emails.
+        <a href="<?= $b ?>/admin/templates/check-all" class="link">See each one and how to fix it &rarr;</a>
+      </span>
+    </div>
+  </div>
+</div>
+<?php endif; ?>
+
 <!-- ──── YOUR LISTINGS ON TFL AND TAFL ───────────────────────────────── -->
 <?php include __DIR__ . '/_own-listings-dashboard.php'; ?>
 

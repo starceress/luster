@@ -90,6 +90,8 @@ final class TemplateCheckAfterSaveTest extends TestCase
             id INTEGER PRIMARY KEY AUTOINCREMENT, fanlisting_id INTEGER NOT NULL, type TEXT NOT NULL,
             enabled INTEGER NOT NULL DEFAULT 1, subject TEXT NOT NULL DEFAULT '', body TEXT NOT NULL,
             UNIQUE (fanlisting_id, type))");
+        $this->pdo->exec('CREATE TABLE lstr_template_check_dismissals (id INTEGER PRIMARY KEY AUTOINCREMENT, scope TEXT NOT NULL,
+            listing_id INTEGER NOT NULL DEFAULT 0, template_type TEXT NOT NULL, signature TEXT NOT NULL, created_at INTEGER NOT NULL)');
         $this->pdo->exec('CREATE TABLE lstr_addons (addon_key TEXT PRIMARY KEY, installed_at TEXT NULL)');
         $this->pdo->exec("INSERT INTO lstr_addons (addon_key) VALUES ('Rules')");
         $this->pdo->exec("CREATE TABLE lstr_rules (
@@ -215,6 +217,22 @@ final class TemplateCheckAfterSaveTest extends TestCase
         self::assertNull($this->pdo->query('SELECT stats_template FROM lstr_fanlisting_settings WHERE fanlisting_id = 1')->fetchColumn());
         self::assertSame('global', $answer['source']);
         self::assertSame(['unknown_token'], array_column($answer['findings'], 'code'));
+    }
+
+    public function testAFindingMarkedOnPurposeIsLeftOut(): void
+    {
+        $listings = new ListingController($this->app);
+        $marks    = new \Luster\Support\TemplateCheck\TemplateCheckDismissals($this->app->getDatabase());
+        $marks->dismiss('listing', 1, 'members_template', hash('sha256', "unknown_token\n{fan_nmae}"));
+        $listings->saveTemplates($this->post(['members_template' => '{each_member}' . self::TYPO . '{/each_member}', 'return_group' => 'members']), ['id' => '1']);
+        self::assertNull($this->line(), 'Its only finding is marked');
+
+        // The Emails switch too.
+        $emails = new EmailTemplatesController($this->app);
+        $emails->save($this->post(['scope' => '1', 'email_subject_join' => 'Hi {fan_nmae}', 'email_body_join' => 'Welcome!', 'email_enabled_join' => '0']), []);
+        $marks->dismiss('email', 1, 'join', hash('sha256', "unknown_token\n{fan_nmae}"));
+        $answer = (array) json_decode($emails->toggleEnabled($this->post(['scope' => '1', 'type' => 'join', 'enabled' => '1']), [])->getBody(), true);
+        self::assertSame(['ok' => true, 'check' => null], $answer);
     }
 
     public function testGlobalTemplates(): void

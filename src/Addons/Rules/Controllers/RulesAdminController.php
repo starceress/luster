@@ -28,6 +28,7 @@ use Luster\Support\SampleTemplateData;
 use Luster\Support\TemplateCheck\AfterSave;
 use Luster\Support\TemplateCheck\SiteChecks;
 use Luster\Support\TemplateCheck\TemplateCatalog;
+use Luster\Support\TemplateCheck\TemplateCheckDismissals;
 
 /**
  * Admin management of per-listing rules.
@@ -423,7 +424,8 @@ final class RulesAdminController extends AdminController
             TemplateCatalog::profile(SiteChecks::RULES)?->label ?? 'Join Rules',
             'rules-body',
             $site->listing($listingId, SiteChecks::RULES, $body),
-        ]] : []);
+            [TemplateCheckDismissals::LISTING, $listingId, SiteChecks::RULES],
+        ]] : [], $this->app->getDatabase());
         return Response::redirect($back);
     }
 
@@ -589,7 +591,8 @@ final class RulesAdminController extends AdminController
             TemplateCatalog::profile(SiteChecks::RULES)?->label ?? 'Join Rules',
             'global-rules-body',
             $site->global(SiteChecks::RULES, $body),
-        ]] : []);
+            [TemplateCheckDismissals::GLOBAL, 0, SiteChecks::RULES],
+        ]] : [], $this->app->getDatabase());
 
         // Emptied while listings still use it: say so, since they now show no rules.
         [$users] = $this->globalRulesUsers(ActiveRules::modeFrom($siteRepo));

@@ -30,6 +30,7 @@ use Luster\Support\MemberTableSetup;
 use Luster\Support\ProtectedTables;
 use Luster\Support\RequiredColumns;
 use RuntimeException;
+use Luster\Support\TemplateCheck\TemplateCheckRevision;
 
 /**
  * Data access for the listing registry table.
@@ -397,18 +398,20 @@ final class ListingRepo
      */
     public function removeListing(int $id, callable $purge): ?array
     {
-        return MemberTableClaims::for($this->db, $this->config)->run(function () use ($id, $purge): ?array {
-            $this->db->forgetTables();
-            $listing = $this->getById($id);
-            if ($listing === null) {
-                return null;
-            }
+        return TemplateCheckRevision::aroundUnsafeWrite($this->db, function () use ($id, $purge): ?array {
+            return MemberTableClaims::for($this->db, $this->config)->run(function () use ($id, $purge): ?array {
+                $this->db->forgetTables();
+                $listing = $this->getById($id);
+                if ($listing === null) {
+                    return null;
+                }
 
-            $removal = MemberTableRemoval::decide($this, $id, $listing->dbprefix);
-            $purge($id, $removal);
-            $this->delete($id);
+                $removal = MemberTableRemoval::decide($this, $id, $listing->dbprefix);
+                $purge($id, $removal);
+                $this->delete($id);
 
-            return ['listing' => $listing, 'removal' => $removal];
+                return ['listing' => $listing, 'removal' => $removal];
+            });
         });
     }
 
@@ -804,39 +807,41 @@ final class ListingRepo
      */
     public function insert(string $title, string $subject, string $url, string $email, int $status, ?string $image, ?int $categoryId, ?string $opened, string $catid = '', ?array $categoryIds = null): int
     {
-        if (!$this->supportsInsert()) {
-            throw new RuntimeException("Adding a listing isn't supported on the enth_ table layout.");
-        }
-
-        $fill = RequiredColumns::forInsert($this->db->pdo(), $this->table, self::INSERT_COLUMNS);
-
-        $stmt = $this->db->prepare(
-            "INSERT INTO {$this->table}
-             (title,subject,url,email,status,imagefile,category_id,opened,catid,additional,dbtable,dbserver,dbuser,dbpassword,dbdatabase{$fill['columns']})
-             VALUES (:title,:subject,:url,:email,:status,:img,:cid,:opened,:catid,'','','','','',''{$fill['values']})"
-        );
-        $stmt->execute([
-            'title'   => $title,
-            'subject' => $subject,
-            'url'     => $url,
-            'email'   => $email,
-            'status'  => $status,
-            'img'     => $image,
-            'cid'     => $categoryId,
-            'opened'  => $opened,
-            'catid'   => $catid,
-        ]);
-        $newId = (int) $this->db->lastInsertId();
-
-        if ($categoryIds !== null && !empty($categoryIds)) {
-            try {
-                $this->saveCategories($newId, $categoryIds);
-            } catch (\PDOException) {
-                // Junction table not yet created (pre-migration 51) — skip
+        return TemplateCheckRevision::aroundUnsafeWrite($this->db, function () use ($title, $subject, $url, $email, $status, $image, $categoryId, $opened, $catid, $categoryIds): int {
+            if (!$this->supportsInsert()) {
+                throw new RuntimeException("Adding a listing isn't supported on the enth_ table layout.");
             }
-        }
 
-        return $newId;
+            $fill = RequiredColumns::forInsert($this->db->pdo(), $this->table, self::INSERT_COLUMNS);
+
+            $stmt = $this->db->prepare(
+                "INSERT INTO {$this->table}
+                 (title,subject,url,email,status,imagefile,category_id,opened,catid,additional,dbtable,dbserver,dbuser,dbpassword,dbdatabase{$fill['columns']})
+                 VALUES (:title,:subject,:url,:email,:status,:img,:cid,:opened,:catid,'','','','','',''{$fill['values']})"
+            );
+            $stmt->execute([
+                'title'   => $title,
+                'subject' => $subject,
+                'url'     => $url,
+                'email'   => $email,
+                'status'  => $status,
+                'img'     => $image,
+                'cid'     => $categoryId,
+                'opened'  => $opened,
+                'catid'   => $catid,
+            ]);
+            $newId = (int) $this->db->lastInsertId();
+
+            if ($categoryIds !== null && !empty($categoryIds)) {
+                try {
+                    $this->saveCategories($newId, $categoryIds);
+                } catch (\PDOException) {
+                    // Junction table not yet created (pre-migration 51) — skip
+                }
+            }
+
+            return $newId;
+        });
     }
 
     /**

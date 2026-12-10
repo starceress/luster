@@ -76,6 +76,7 @@ use Luster\Support\ExpectedFailure;
 use Luster\Support\MemberTableClaims;
 use Luster\Support\MemberTablesBusy;
 use Luster\Support\SuccessRenderer;
+use Luster\Support\TemplateCheck\TemplateCheckRevision;
 use ZipArchive;
 
 /**
@@ -1378,9 +1379,15 @@ final class ImportController extends AdminController
                 $adapter->useLocks(ImportLocks::for($this->app, $claims));
             }
 
-            $runAdapter = static function (\PDO $sourcePdo, \PDO $targetPdo) use ($adapter, $options, &$started): ImportResult {
+            // Inside the run lock: the template check revision moves on before the
+            // importer's first write and again when it ends, however it ends.
+            $db         = $this->app->getDatabase();
+            $runAdapter = static function (\PDO $sourcePdo, \PDO $targetPdo) use ($adapter, $options, &$started, $db): ImportResult {
                 $started = true;
-                return $adapter->run($sourcePdo, $targetPdo, $options);
+                return TemplateCheckRevision::duringImport(
+                    $db,
+                    static fn(): ImportResult => $adapter->run($sourcePdo, $targetPdo, $options),
+                );
             };
 
             if ($source === 'bellabuffs' || $dumpPrefix !== null) {
@@ -3977,6 +3984,8 @@ final class ImportController extends AdminController
                     $this->tplRescueNameList($saved['refused']),
                 ));
             }
+            // What it wrote moves the template check revision on, in the same transaction.
+            TemplateCheckRevision::bump($db);
             $db->commit();
         } catch (\Throwable $e) {
             // Any failure, not only a database one, so a save never stays half done

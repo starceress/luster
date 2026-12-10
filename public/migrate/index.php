@@ -4223,6 +4223,52 @@ try {
     $errors[] = 'Migration 124 &mdash; ' . htmlspecialchars($e->getMessage(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
 
+// --- Migration 125: the template checker checks every template at once, and can be told a
+// finding is on purpose. lstr_template_check_report holds the saved all-templates report
+// (one row) and each template's result, so a rebuild checks only what changed; its own
+// table because a big site's report can outgrow a setting. template_check_revision starts
+// at 0: every change to what the report reads moves it on (TemplateCheckRevision).
+// lstr_template_check_dismissals keeps each finding an owner marked "this is on purpose",
+// by template (scope: listing, global, collective or email; the listing's id, 0 when
+// there's none; the template's key) and by finding (sha256 of its rule and its exact
+// text), so editing elsewhere in the template doesn't bring it back. Safe to run again.
+try {
+    $pdo->exec(
+        "CREATE TABLE IF NOT EXISTS `lstr_template_check_dismissals` (
+            `id`            INT UNSIGNED  NOT NULL AUTO_INCREMENT,
+            `scope`         VARCHAR(20)   NOT NULL,
+            `listing_id`    INT UNSIGNED  NOT NULL DEFAULT 0,
+            `template_type` VARCHAR(100)  NOT NULL,
+            `signature`     CHAR(64)      NOT NULL,
+            `created_at`    INT UNSIGNED  NOT NULL,
+            PRIMARY KEY (`id`),
+            UNIQUE KEY `uniq_lstr_tcd_finding` (`scope`, `listing_id`, `template_type`, `signature`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+    );
+    $pdo->exec(
+        "CREATE TABLE IF NOT EXISTS `lstr_template_check_report` (
+            `id`        TINYINT UNSIGNED NOT NULL,
+            `revision`  BIGINT UNSIGNED  NOT NULL,
+            `catalog`   INT UNSIGNED     NOT NULL,
+            `version`   VARCHAR(40)      NOT NULL,
+            `built_at`  INT UNSIGNED     NOT NULL,
+            `report`    MEDIUMTEXT       NOT NULL,
+            `results`   MEDIUMTEXT       NOT NULL,
+            PRIMARY KEY (`id`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+    );
+    $pdo->prepare('INSERT IGNORE INTO `lstr_site_settings` (setting_key, setting_value) VALUES (?, ?)')->execute(['template_check_revision', '0']);
+
+    $tcDone = $pdo->prepare('SELECT COUNT(*) FROM `lstr_migrations` WHERE migration_number = ?');
+    $tcDone->execute([125]);
+    if (!(int) $tcDone->fetchColumn()) {
+        $pdo->prepare('INSERT IGNORE INTO `lstr_migrations` (migration_number) VALUES (?)')->execute([125]);
+        $done[] = 'Migration 125: the template checker can check every template at once, and be told a finding is on purpose.';
+    }
+} catch (PDOException $e) {
+    $errors[] = 'Migration 125 &mdash; ' . htmlspecialchars($e->getMessage(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+}
+
 // Build results HTML
 
 echo mig_page('Migration Results', 'Migration Results', mig_results_summary(count($done), count($errors)), mig_render_results($done, $errors), false, $migSelectedSkin);

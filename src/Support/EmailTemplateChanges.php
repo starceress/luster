@@ -12,6 +12,7 @@ declare(strict_types=1);
 namespace Luster\Support;
 
 use Luster\Core\Database;
+use Luster\Support\TemplateCheck\TemplateCheckRevision;
 
 /**
  * For the changes Luster offers to make to an owner's emails. Saving from the Emails
@@ -254,22 +255,24 @@ final class EmailTemplateChanges
     /** @param object{enabled: bool, subject: string, body: string}|null $row Null deletes it. */
     private function write(int $listingId, string $type, bool $exists, ?object $row): void
     {
-        if ($row === null) {
-            $this->db->prepare('DELETE FROM lstr_email_templates WHERE fanlisting_id = :fid AND type = :type')
-                ->execute(['fid' => $listingId, 'type' => $type]);
-            return;
-        }
+        TemplateCheckRevision::withBump($this->db, function () use ($listingId, $type, $exists, $row): void {
+            if ($row === null) {
+                $this->db->prepare('DELETE FROM lstr_email_templates WHERE fanlisting_id = :fid AND type = :type')
+                    ->execute(['fid' => $listingId, 'type' => $type]);
+                return;
+            }
 
-        $sql = $exists
-            ? 'UPDATE lstr_email_templates SET enabled = :enabled, subject = :subject, body = :body WHERE fanlisting_id = :fid AND type = :type'
-            : 'INSERT INTO lstr_email_templates (fanlisting_id, type, enabled, subject, body) VALUES (:fid, :type, :enabled, :subject, :body)';
+            $sql = $exists
+                ? 'UPDATE lstr_email_templates SET enabled = :enabled, subject = :subject, body = :body WHERE fanlisting_id = :fid AND type = :type'
+                : 'INSERT INTO lstr_email_templates (fanlisting_id, type, enabled, subject, body) VALUES (:fid, :type, :enabled, :subject, :body)';
 
-        $this->db->prepare($sql)->execute([
-            'fid'     => $listingId,
-            'type'    => $type,
-            'enabled' => $row->enabled ? 1 : 0,
-            'subject' => $row->subject,
-            'body'    => $row->body,
-        ]);
+            $this->db->prepare($sql)->execute([
+                'fid'     => $listingId,
+                'type'    => $type,
+                'enabled' => $row->enabled ? 1 : 0,
+                'subject' => $row->subject,
+                'body'    => $row->body,
+            ]);
+        });
     }
 }

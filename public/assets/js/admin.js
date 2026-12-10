@@ -9141,6 +9141,11 @@ document.addEventListener('click', function (e) {
 // still has the same text there: positions are UTF-16 units of the text that was
 // checked, which is what setSelectionRange() counts.
 //
+// A Problem or Check can be marked "This is on purpose" (each finding's `mark` names the
+// template it's marked in: the box's own, or the Global one an empty box hands on to; its
+// `signature` names the finding): it's left out of the counts, the line after saving and
+// Check All Templates, and shows greyed here with Undo. Marking one checks the box again.
+//
 // The line a save leaves (templates/admin/_template-check-flash.php) links each box it
 // names with data-check-open="<box id>": its panel opens where the box is, after its
 // tab, group or email is brought up. ?check=<box id> does the same once on load.
@@ -9157,6 +9162,7 @@ document.addEventListener('click', function (e) {
   };
   var FAILED  = 'Luster couldn\'t check this template. Reload the page, then press Check again.';
   var CHANGED = 'The template has changed since it was checked. Press Check again.';
+  var UNMARKED = 'Luster couldn\'t save that. Reload the page, then try again.';
 
   function make(tag, className, text) {
     var node = document.createElement(tag);
@@ -9179,12 +9185,14 @@ document.addEventListener('click', function (e) {
   function summary(data) {
     var counts = data.counts || {};
     var parts  = [];
+    var marked = data.dismissed ? counted(data.dismissed, 'finding', 'findings') + ' marked on purpose' : '';
     if (counts.problem) parts.push(counted(counts.problem, 'problem', 'problems'));
     if (counts.check)   parts.push(counted(counts.check, 'check', 'checks'));
     if (counts.tip)     parts.push(counted(counts.tip, 'tip', 'tips'));
-    if (!parts.length) return 'Nothing to fix.';
+    if (!parts.length) return marked ? 'Nothing to fix. ' + marked.charAt(0).toUpperCase() + marked.slice(1) + '.' : 'Nothing to fix.';
     var text = parts.length > 1 ? parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1] : parts[0];
     if (data['new']) text += ' (' + data['new'] + ' new since the last save)';
+    if (marked) text += '; ' + marked;
     return text + '.';
   }
 
@@ -9222,7 +9230,34 @@ document.addEventListener('click', function (e) {
     ta.setSelectionRange(finding.start, end);
   }
 
-  function item(finding, boxes, status) {
+  // Marks a finding "on purpose", or takes the mark off, then checks the box again.
+  function mark(btn, template, finding, button, status) {
+    var fd = new FormData();
+    fd.append('_csrf', btn.dataset.csrf || meta.csrf || '');
+    fd.append('scope', template.scope);
+    fd.append('listing_id', String(template.listing_id));
+    fd.append('key', template.key);
+    fd.append('signature', finding.signature);
+    if (finding.dismissed) fd.append('undo', '1');
+    button.disabled = true;
+    fetch((btn.dataset.checkUrl || meta.checkUrl) + '/dismiss', { method: 'POST', body: fd, credentials: 'same-origin' })
+      .then(function (r) { return r.json(); })
+      .then(function (answer) {
+        if (!answer || answer.ok !== true) {
+          status.textContent = (answer && typeof answer.error === 'string' && answer.error) || UNMARKED;
+          button.disabled = false;
+          return;
+        }
+        btn.removeAttribute('aria-busy');
+        btn.click();
+      })
+      .catch(function () {
+        status.textContent = UNMARKED;
+        button.disabled = false;
+      });
+  }
+
+  function item(finding, boxes, status, btn, template) {
     var level   = LEVELS[finding.level] || LEVELS.tip;
     var subject = finding.box === 'subject';
     var ta      = subject ? boxes.subject : boxes.body;
@@ -9232,6 +9267,10 @@ document.addEventListener('click', function (e) {
     if (finding['new']) head.appendChild(make('span', 'badge badge-info2', 'New'));
     if (subject) head.appendChild(make('span', 'tpl-check-line', 'Subject'));
     else if (finding.line) head.appendChild(make('span', 'tpl-check-line', 'Line ' + finding.line));
+    if (finding.dismissed) {
+      li.classList.add('tpl-check-item--dismissed');
+      head.appendChild(make('span', 'tpl-check-line', 'On purpose'));
+    }
     li.appendChild(head);
     li.appendChild(make('p', 'tpl-check-message', finding.message));
     if (finding.quote) {
@@ -9247,6 +9286,16 @@ document.addEventListener('click', function (e) {
       showBtn.setAttribute('aria-label', 'Show this ' + level.word.toLowerCase() + where);
       showBtn.addEventListener('click', function () { show(ta, finding, status); });
       li.appendChild(showBtn);
+    }
+    if (template && typeof finding.signature === 'string') {
+      var markIn  = finding.mark || template;
+      var markBtn = make('button', 'btn btn-quaternary btn-xs', finding.dismissed ? 'Undo' : 'This is on purpose');
+      markBtn.type = 'button';
+      markBtn.setAttribute('aria-label', finding.dismissed
+        ? 'Undo: count this ' + level.word.toLowerCase() + ' again'
+        : 'Mark this ' + level.word.toLowerCase() + ' as on purpose');
+      markBtn.addEventListener('click', function () { mark(btn, markIn, finding, markBtn, status); });
+      li.appendChild(markBtn);
     }
     return li;
   }
@@ -9276,7 +9325,7 @@ document.addEventListener('click', function (e) {
     }
     if (findings.length) {
       var list = make('ul', 'tpl-check-list');
-      findings.forEach(function (finding) { list.appendChild(item(finding, boxes, status)); });
+      findings.forEach(function (finding) { list.appendChild(item(finding, boxes, status, btn, data.mark || null)); });
       body.appendChild(list);
     }
     status.textContent = summary(data);

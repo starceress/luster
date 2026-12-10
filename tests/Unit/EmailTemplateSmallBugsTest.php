@@ -67,6 +67,8 @@ final class EmailTemplateSmallBugsTest extends TestCase
             id INTEGER PRIMARY KEY AUTOINCREMENT, fanlisting_id INTEGER NOT NULL, type TEXT NOT NULL,
             enabled INTEGER NOT NULL DEFAULT 1, subject TEXT NOT NULL DEFAULT '', body TEXT NOT NULL,
             UNIQUE (fanlisting_id, type))");
+        $pdo->exec("CREATE TABLE lstr_site_settings (setting_key TEXT PRIMARY KEY, setting_value TEXT NULL, updated_at TEXT NULL)");
+        $pdo->exec("INSERT INTO lstr_site_settings (setting_key, setting_value) VALUES ('template_check_revision', '0')");
         return $pdo;
     }
 
@@ -153,6 +155,8 @@ final class EmailTemplateSmallBugsTest extends TestCase
             UNIQUE (fanlisting_id, type))");
         $pdo->quiet("CREATE TABLE lstr_activity_log (id INTEGER PRIMARY KEY AUTOINCREMENT, admin_user_id INTEGER NULL,
             action TEXT NOT NULL, description TEXT NOT NULL, ip_address TEXT NOT NULL DEFAULT '', created_at TEXT NULL)");
+        $pdo->quiet("CREATE TABLE lstr_site_settings (setting_key TEXT PRIMARY KEY, setting_value TEXT NULL, updated_at TEXT NULL)");
+        $pdo->quiet("INSERT INTO lstr_site_settings (setting_key, setting_value) VALUES ('template_check_revision', '0')");
         $pdo->statements = [];
 
         return [$app, $pdo];

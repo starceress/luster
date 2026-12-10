@@ -19,32 +19,7 @@ use Luster\Support\EmailPasswordReminder;
 $b = rtrim(View::e($base_url), '/');
 
 //  Email Templates tab helpers 
-$typeLabels = [
-    EmailTemplateRepo::TYPE_JOIN               => 'Join Confirmation',
-    EmailTemplateRepo::TYPE_APPROVE            => 'Membership Approved',
-    EmailTemplateRepo::TYPE_UPDATE             => 'Update Confirmation',
-    EmailTemplateRepo::TYPE_REMOVE             => 'Removal Confirmation',
-    EmailTemplateRepo::TYPE_RESET              => 'Password Reset',
-    EmailTemplateRepo::TYPE_NOTIFY_JOIN        => 'Admin - New Member Notification',
-    EmailTemplateRepo::TYPE_NOTIFY_UPDATE      => 'Admin - Member Update Notification',
-    EmailTemplateRepo::TYPE_NOTIFY_CODE        => 'Admin - Code Donation Notification',
-    EmailTemplateRepo::TYPE_NOTIFY_KIM_UPDATE  => 'Admin - KIM Update Notification',
-    EmailTemplateRepo::TYPE_NOTIFY_COLL_UPDATE => 'Admin - Collective Update Notification',
-    EmailTemplateRepo::TYPE_AFFILIATE_APPLIED  => 'Affiliate Application Notification',
-    EmailTemplateRepo::TYPE_AFFILIATE_APPROVED => 'Affiliate Approved',
-    EmailTemplateRepo::TYPE_AFFILIATE_REJECTED => 'Affiliate Rejected',
-    EmailTemplateRepo::TYPE_CODE_APPROVED      => 'Code Donation Approved',
-    EmailTemplateRepo::TYPE_ADOPTION_APPLIED   => 'Admin - Adoption Application',
-    EmailTemplateRepo::TYPE_ADOPTION_APPROVED  => 'Adoption Application Approved',
-    EmailTemplateRepo::TYPE_ADOPTION_REJECTED  => 'Adoption Application Rejected',
-    EmailTemplateRepo::TYPE_KIM_SIGNUP         => 'KIM Sign-Up Confirmation',
-    EmailTemplateRepo::TYPE_KIM_APPLIED        => 'Admin - KIM List Sign-Up',
-    EmailTemplateRepo::TYPE_KIM_APPROVED       => 'KIM Sign-Up Approved',
-    EmailTemplateRepo::TYPE_KIM_UPDATE         => 'KIM Entry Updated',
-    EmailTemplateRepo::TYPE_KIM_RESET          => 'KIM Password Reset',
-    EmailTemplateRepo::TYPE_COLLECTIVE_UPDATE  => 'Collective Membership Update',
-    EmailTemplateRepo::TYPE_COLLECTIVE_UPDATE_CONFIRM => 'Collective Update Confirmation',
-];
+$typeLabels = EmailTemplateRepo::LABELS;
 
 $navLabels = [
     EmailTemplateRepo::TYPE_JOIN               => 'Join',

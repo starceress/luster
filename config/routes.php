@@ -15,6 +15,7 @@ use Luster\Controllers\Admin\AddonsController;
 use Luster\Controllers\Admin\LinkCheckerController;
 use Luster\Controllers\Admin\TflLookupController;
 use Luster\Controllers\Admin\TemplateCheckController;
+use Luster\Controllers\Admin\TemplateReportController;
 use Luster\Controllers\Admin\TemplatePackController;
 use Luster\Controllers\Admin\FeedbackController;
 use Luster\Controllers\Admin\ImportController;
@@ -146,6 +147,8 @@ return [
         $router->post('/admin/listings/global-templates/reset-all', ListingController::class, 'resetAllGlobalTemplates');
         $router->post('/admin/listings/global-templates/preview', ListingController::class, 'globalTemplatesPreview');
         $router->post('/admin/templates/check', TemplateCheckController::class, 'check');
+        $router->post('/admin/templates/check/dismiss', TemplateCheckController::class, 'dismiss');
+        $router->get('/admin/templates/check-all', TemplateReportController::class, 'index');
         $router->post('/admin/listings/global-templates/template-pack/export',
             TemplatePackController::class, 'globalExport');
         $router->post('/admin/listings/global-templates/template-pack/export-zip',

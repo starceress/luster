@@ -21,6 +21,7 @@ use Luster\Models\AdditionalField;
 use Luster\Support\ExpectedFailure;
 use Luster\Support\FieldColumnMap;
 use RuntimeException;
+use Luster\Support\TemplateCheck\TemplateCheckRevision;
 
 /**
  * Parses additional field definitions from the listing registry table.
@@ -152,12 +153,14 @@ final class FieldRepo
      */
     public function saveFields(int $listingId, array $fields): void
     {
-        $stmt = $this->db->prepare(
-            "UPDATE {$this->table}
-             SET {$this->infoCol} = :info
-             WHERE {$this->pkCol} = :id"
-        );
-        $stmt->execute(['info' => serialize($fields), 'id' => $listingId]);
+        TemplateCheckRevision::aroundUnsafeWrite($this->db, function () use ($listingId, $fields): void {
+            $stmt = $this->db->prepare(
+                "UPDATE {$this->table}
+                 SET {$this->infoCol} = :info
+                 WHERE {$this->pkCol} = :id"
+            );
+            $stmt->execute(['info' => serialize($fields), 'id' => $listingId]);
+        });
     }
 
     /**

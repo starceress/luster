@@ -31,7 +31,10 @@ CREATE TABLE owned (
     listingid INTEGER PRIMARY KEY AUTOINCREMENT,
     title     TEXT NOT NULL DEFAULT '',
     subject   TEXT NOT NULL DEFAULT ''
-)
+);
+
+CREATE TABLE lstr_site_settings (setting_key TEXT PRIMARY KEY, setting_value TEXT NULL, updated_at TEXT NULL);
+INSERT INTO lstr_site_settings (setting_key, setting_value) VALUES ('template_check_revision', '0')
 SQL;
 
     /** The table as it is before Migration 119 runs. */
@@ -46,7 +49,10 @@ CREATE TABLE lstr_rules (
     gate_label    TEXT    NOT NULL DEFAULT '',
     version       INTEGER NOT NULL DEFAULT 1,
     updated_at    TEXT    NOT NULL DEFAULT '2025-01-01 00:00:00'
-)
+);
+
+CREATE TABLE lstr_site_settings (setting_key TEXT PRIMARY KEY, setting_value TEXT NULL, updated_at TEXT NULL);
+INSERT INTO lstr_site_settings (setting_key, setting_value) VALUES ('template_check_revision', '0')
 SQL;
 
     private RulesRepo $repo;
