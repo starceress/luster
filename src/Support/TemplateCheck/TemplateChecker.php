@@ -355,23 +355,22 @@ final class TemplateChecker
         $merged   = self::withoutNeedsSaid($profile, $unmet, self::merged($found, $maps, $checked, $named, $partial, $every, $empty));
         $findings = [...$written->findings, ...$written->withoutExplainedLeftovers($merged)];
         if ($short) {
-            $findings[] = new Finding(Finding::TIP, 'early_limit', 'This template uses more than ' . self::MAX_EARLY
-                . ' conditions that are settled before anything else, so it was only checked with them all on, all off, '
-                . 'and each one on or off by itself.');
+            $findings[] = new Finding(Finding::TIP, 'early_limit', 'Check stopped short: this template has more than ' . self::MAX_EARLY
+                . ' conditions that are settled before anything else, so they were only tried all on, all off, and each one '
+                . 'on or off by itself.');
         }
         if ($sized) {
-            $findings[] = new Finding(Finding::TIP, 'size_limit', 'This template is long, so to keep the check quick, the '
+            $findings[] = new Finding(Finding::TIP, 'size_limit', 'Check stopped short: this template is long, so the '
                 . 'conditions that are settled before anything else were only tried some of the ways they can come out, '
                 . 'starting with all on and all off.');
         }
         if ($cut) {
-            $findings[] = new Finding(Finding::TIP, 'look_limit', 'Blocks in this template open up more HTML comments '
-                . 'than Luster follows, so some of what they would show wasn\'t checked.');
+            $findings[] = new Finding(Finding::TIP, 'look_limit', 'Check stopped short: blocks in this template open up '
+                . 'more HTML comments than Luster follows, so some of what they would show wasn\'t checked.');
         }
         if ($pieces->ranOut()) {
-            $findings[] = new Finding(Finding::TIP, 'piece_limit', 'This template has so many blocks in one place that, '
-                . 'to keep the check quick, Luster didn\'t try every way they can be filled, so it may have missed a tag '
-                . 'or token they put together.');
+            $findings[] = new Finding(Finding::TIP, 'piece_limit', 'Check stopped short: this template has too many '
+                . 'blocks in one place. A tag or token they put together may be missed.');
         }
 
         return $written->result($findings, $budget);
@@ -564,7 +563,7 @@ final class TemplateChecker
     {
         $this->mode = $mode;
         foreach ($this->scan->php as [$offset, $found]) {
-            $this->add(Finding::PROBLEM, 'php', "PHP doesn't run in templates, so this code never runs.", null, $offset, $found);
+            $this->add(Finding::PROBLEM, 'php', "Take out this PHP code. PHP doesn't run in templates, so it never runs.", null, $offset, $found);
         }
         $this->pairLoops();
         $this->findEnclosingLoops();
@@ -799,8 +798,8 @@ final class TemplateChecker
     {
         $valid = mb_check_encoding($this->text, 'UTF-8');
         if (!$valid) {
-            $findings[] = new Finding(Finding::PROBLEM, 'invalid_text', "This template has characters that aren't valid text. Retype "
-                . 'them, or paste the template again from a plain text editor.');
+            $findings[] = new Finding(Finding::PROBLEM, 'invalid_text', "Retype the characters that aren't valid text, or "
+                . 'paste the template again from a plain text editor.');
         }
 
         $listed = $this->withSuggestions(self::ordered($findings), $budget);
@@ -871,7 +870,7 @@ final class TemplateChecker
                 continue;
             }
             $this->add(Finding::PROBLEM, 'early_left', sprintf(
-                '%s loses its %s to a block it crosses, so this tag shows on your page.',
+                'Put %s and %s both inside, or both outside, the block it crosses. As it is, that block takes one of them with it, so this tag shows on your page.',
                 $token->raw,
                 $token->kind === ScannedToken::OPEN ? $token->closeTag() : $token->openTag(),
             ), null, $token->offset, $token->raw);
@@ -896,8 +895,8 @@ final class TemplateChecker
         $tag  = $finding->seenText();
         $name = (string) preg_replace('/^\{\/?if_(.*)\}$/', '$1', $tag);
         return $finding->withMessage(str_starts_with($tag, '{/')
-            ? sprintf('%s has no {if_%s} before it, so this tag shows on your page.', $tag, $name)
-            : sprintf('%s has no {/if_%s} after it, so this tag shows on your page.', $tag, $name));
+            ? sprintf('Add {if_%2$s} before %1$s, or take %1$s out. As it is, this tag shows on your page.', $tag, $name)
+            : sprintf('Add {/if_%2$s} after %1$s. Without it, this tag shows on your page.', $tag, $name));
     }
 
     /**
@@ -921,7 +920,7 @@ final class TemplateChecker
         foreach ($drawn as [, , $notes]) {
             foreach ($notes['crossings'] as [$start, $end, $inner, $outer]) {
                 $message = sprintf(
-                    '{if_%s} starts inside {if_%s} but ends after it. Close {/if_%s} before {/if_%s}, or tags may show on your page.',
+                    'Close {/if_%1$s} before {/if_%2$s}. {if_%1$s} starts inside {if_%2$s} but ends after it, so tags may show on your page.',
                     $inner,
                     $outer,
                     $inner,
@@ -1278,13 +1277,12 @@ final class TemplateChecker
                 }
                 $outer = end($around[$i]);
                 $this->add(Finding::CHECK, 'mode_depends', sprintf(
-                    '%s is inside %s. %s, so Luster draws it a different way. Keep %s...%s outside %s.',
-                    $token->raw,
-                    $outer->raw,
-                    self::prefixed(self::when($without, array_keys($states), $states, $keys, $every), 'the template has no ' . $token->raw . ' left'),
+                    'Move %s...%s outside %s. %s, the template has no %s left, so Luster draws it a different way.',
                     $token->raw,
                     $token->closeTag(),
                     $outer->raw,
+                    ucfirst(self::when($without, array_keys($states), $states, $keys, $every)),
+                    $token->raw,
                 ), null, $token->offset, $token->raw);
                 return;
             }
@@ -1350,7 +1348,7 @@ final class TemplateChecker
     }
 
     /**
-     * "When {if_show_search} is off, ": the ways ($in) a finding is found, out of the
+     * "when {if_show_search} is off": the ways ($in) a finding is found, out of the
      * ways that leave its spot in ($where), in the template's own words: one condition,
      * or two together, or else just that it depends. Only when $every way was checked:
      * out of some of them, a condition that matches may not be the one that counts.
@@ -1371,7 +1369,7 @@ final class TemplateChecker
         foreach ($every ? $names : [] as $key) {
             foreach ([true, false] as $value) {
                 if ($matches(static fn(array $state): bool => $state[$key] === $value)) {
-                    return 'When ' . $say($key, $value) . ', ';
+                    return 'when ' . $say($key, $value);
                 }
             }
         }
@@ -1379,26 +1377,23 @@ final class TemplateChecker
             foreach (array_slice($names, $i + 1) as $b) {
                 foreach ([[true, true], [true, false], [false, true], [false, false]] as [$va, $vb]) {
                     if ($matches(static fn(array $state): bool => $state[$a] === $va && $state[$b] === $vb)) {
-                        return 'When ' . $say($a, $va) . ' and ' . $say($b, $vb) . ', ';
+                        return 'when ' . $say($a, $va) . ' and ' . $say($b, $vb);
                     }
                 }
             }
         }
         if (count($names) > self::MAX_EARLY) {
-            return 'Sometimes, ';
+            return 'sometimes';
         }
         $tags = array_map(static fn(string $key): string => '{if_' . $keys[$key][0] . '}', $names);
         $last = array_pop($tags);
-        return 'Sometimes (it depends on ' . ($tags === [] ? $last : implode(', ', $tags) . ' and ' . $last) . '), ';
+        return 'sometimes, depending on ' . ($tags === [] ? $last : implode(', ', $tags) . ' and ' . $last);
     }
 
-    /** A message with "When ... , " in front, its first word in lower case unless it's a name. */
+    /** A message with when it happens after it: "... (This only happens when {if_x} is on.)" */
     private static function prefixed(string $when, string $message): string
     {
-        if (preg_match('/^(?:Luster|PHP)\b/', $message) !== 1) {
-            $message = lcfirst($message);
-        }
-        return $when . $message;
+        return $message . ' (This only happens ' . $when . '.)';
     }
 
     // ---------------------------------------------------------------------
@@ -1540,7 +1535,7 @@ final class TemplateChecker
                 continue;
             }
             $this->add(Finding::PROBLEM, 'second_loop', sprintf(
-                'Only the first %s...%s is filled. This second one shows on your page exactly as typed.',
+                'Take out this second %s...%s. Only the first one is filled, so this one shows on your page exactly as typed.',
                 $open->raw,
                 $close->raw,
             ), null, $open->offset, $open->raw);
@@ -1735,7 +1730,7 @@ final class TemplateChecker
         }
         if ($isPage) {
             $this->add(Finding::PROBLEM, 'page_token_mode', sprintf(
-                '%s is only filled %s, so here it shows on your page exactly as typed.',
+                'Take out %s. It\'s only filled %s, so here it shows on your page exactly as typed.',
                 $token->raw,
                 $this->pageTokensOnlyWhen(),
             ), null, $token->offset, $token->raw);
@@ -1743,7 +1738,7 @@ final class TemplateChecker
         }
         if ($loops !== []) {
             $this->add(Finding::PROBLEM, 'outside_loop', sprintf(
-                '%s is only filled inside %s, so here it shows on your page exactly as typed.',
+                'Move %s inside %s. It isn\'t filled anywhere else, so here it shows on your page exactly as typed.',
                 $token->raw,
                 $this->loopList($loops),
             ), null, $token->offset, $token->raw);
@@ -1756,7 +1751,7 @@ final class TemplateChecker
         $this->add(
             Finding::PROBLEM,
             'unknown_token',
-            sprintf("Luster doesn't fill %s in this template, so it shows on your page exactly as typed.", $token->raw),
+            sprintf("Fix or take out %s. Luster doesn't fill it in this template, so it shows on your page exactly as typed.", $token->raw),
             null,
             $token->offset,
             $token->raw,
@@ -1790,38 +1785,38 @@ final class TemplateChecker
     {
         $isIf   = $token->block === ScannedToken::IF;
         $tag    = $token->raw;
-        // What happens to the text inside, for the end of each message.
+        // What happens to the text inside, the last sentence of each message.
         $result = $token->kind === ScannedToken::CLOSE
-            ? 'so it shows on your page exactly as typed.'
+            ? 'It shows on your page exactly as typed.'
             : ($isIf
-                ? 'so here it never hides anything, and its tags show on your page exactly as typed.'
-                : "so here it doesn't repeat anything, and its tags show on your page exactly as typed.");
+                ? 'Here it never hides anything, and its tags show on your page exactly as typed.'
+                : "Here it doesn't repeat anything, and its tags show on your page exactly as typed.");
 
         if ($isIf) {
             $loops = $this->profile->loopsDecidingCondition($token->name);
             if ($this->profile->isPageCondition($token->name)) {
-                $this->add(Finding::PROBLEM, 'page_token_mode', sprintf('%s only works %s, %s', $tag, $this->pageTokensOnlyWhen(), $result), null, $token->offset, $tag);
+                $this->add(Finding::PROBLEM, 'page_token_mode', sprintf('Take out %s: it only works %s. %s', $tag, $this->pageTokensOnlyWhen(), $result), null, $token->offset, $tag);
                 return;
             }
             if ($loops !== []) {
-                $this->add(Finding::PROBLEM, 'outside_loop', sprintf('%s only works inside %s, %s', $tag, $this->loopList($loops), $result), null, $token->offset, $tag);
+                $this->add(Finding::PROBLEM, 'outside_loop', sprintf('Move %s inside %s. %s', $tag, $this->loopList($loops), $result), null, $token->offset, $tag);
                 return;
             }
-            $this->add(Finding::PROBLEM, 'unknown_block', sprintf("Luster doesn't know %s in this template, %s", $tag, $result), null, $token->offset, $tag);
+            $this->add(Finding::PROBLEM, 'unknown_block', sprintf("Fix or take out %s: Luster doesn't know it in this template. %s", $tag, $result), null, $token->offset, $tag);
             return;
         }
 
         $loop = $this->profile->loops[$token->name] ?? null;
         if ($loop === null) {
-            $this->add(Finding::PROBLEM, 'unknown_block', sprintf("Luster doesn't know %s in this template, %s", $tag, $result), null, $token->offset, $tag);
+            $this->add(Finding::PROBLEM, 'unknown_block', sprintf("Fix or take out %s: Luster doesn't know it in this template. %s", $tag, $result), null, $token->offset, $tag);
             return;
         }
         if (!in_array($token->name, $this->mode->loops, true)) {
-            $this->add(Finding::PROBLEM, 'loop_mode', sprintf('%s %s, %s', $tag, $this->loopModeReason($token->name), $result), null, $token->offset, $tag);
+            $this->add(Finding::PROBLEM, 'loop_mode', sprintf('Take out %s: it %s. %s', $tag, $this->loopModeReason($token->name), $result), null, $token->offset, $tag);
             return;
         }
         // In this mode, but its parent loop isn't around it.
-        $this->add(Finding::PROBLEM, 'outside_loop', sprintf('%s only works inside %s, %s', $tag, $this->loopList([(string) $loop->parent]), $result), null, $token->offset, $tag);
+        $this->add(Finding::PROBLEM, 'outside_loop', sprintf('Move %s inside %s. %s', $tag, $this->loopList([(string) $loop->parent]), $result), null, $token->offset, $tag);
     }
 
     /** "when the template has an {each_member} loop", from the mode, for page tokens it doesn't fill. */
@@ -1892,8 +1887,8 @@ final class TemplateChecker
             $findings[$i] = $finding->withSuggestion($this->suggest($raw, $budget));
         }
         if ($short) {
-            $findings[] = new Finding(Finding::TIP, 'suggest_limit', "This template has a lot of tokens Luster doesn't know, "
-                . 'so to keep the check quick, only the first ones get a "Did you mean" suggestion.');
+            $findings[] = new Finding(Finding::TIP, 'suggest_limit', "Only the first tokens Luster doesn't know get a "
+                . '"Did you mean" suggestion: this template has a lot of them.');
         }
         return $findings;
     }
@@ -1973,7 +1968,7 @@ final class TemplateChecker
                 foreach (array_reverse($list) as [$outerKey, $outerOn, $outer]) {
                     if ($outerKey === $key && $outerOn !== $on) {
                         $this->add(Finding::CHECK, 'never_shown', sprintf(
-                            '%s is inside %s, so what is inside it never shows.',
+                            'Take %s out of %s. In there, what it holds never shows.',
                             $token->raw,
                             $outer->raw,
                         ), null, $token->offset, $token->raw);
@@ -2039,7 +2034,7 @@ final class TemplateChecker
     {
         $this->structureBroken = true;
         $this->add(Finding::PROBLEM, 'nested_same', sprintf(
-            'This %s is inside another %s. The first %s ends the outer one, so a tag is left over and shows on your page.',
+            'Take this %s out of the other %s. The first %s ends the outer one, so a tag is left over and shows on your page.',
             $tag->raw,
             $tag->raw,
             $tag->closeTag(),
@@ -2057,7 +2052,7 @@ final class TemplateChecker
         $this->structureBroken = true;
         $shows = $isCondition && $this->isLoose($tag) ? 'may show' : 'shows';
         $this->add(Finding::PROBLEM, 'stray_close', sprintf(
-            '%s has no %s before it, so this tag %s on your page.',
+            'Add %2$s before %1$s, or take %1$s out. As it is, this tag %3$s on your page.',
             $tag->raw,
             $tag->openTag(),
             $shows,
@@ -2075,14 +2070,14 @@ final class TemplateChecker
         $this->structureBroken = true;
         if (!$isCondition) {
             $message = sprintf(
-                '%s has no %s after it, so nothing is repeated: this tag shows on your page, with the tokens after it as typed.',
+                'Add %2$s after %1$s. Without it, nothing is repeated: this tag shows on your page, with the tokens after it as typed.',
                 $tag->raw,
                 $tag->closeTag(),
             );
         } elseif ($this->isLoose($tag)) {
-            $message = sprintf('%s has no %s after it, so this tag may show on your page, and so may the text it should hide.', $tag->raw, $tag->closeTag());
+            $message = sprintf('Add %2$s after %1$s. Without it, this tag may show on your page, and so may the text it should hide.', $tag->raw, $tag->closeTag());
         } else {
-            $message = sprintf('%s has no %s after it, so this tag shows on your page, and so does the text it should hide.', $tag->raw, $tag->closeTag());
+            $message = sprintf('Add %2$s after %1$s. Without it, this tag shows on your page, and so does the text it should hide.', $tag->raw, $tag->closeTag());
         }
         $this->add(Finding::PROBLEM, 'unclosed', $message, null, $tag->offset, $tag->raw);
     }
@@ -2109,7 +2104,7 @@ final class TemplateChecker
                 if ($outer[1]->offset < $span[1]->offset) {
                     $this->structureBroken = true;
                     $this->add(Finding::CHECK, 'crossed', sprintf(
-                        '%s starts inside %s but ends after it. Close %s before %s, or tags may show on your page.',
+                        'Close %3$s before %4$s. %1$s starts inside %2$s but ends after it, so tags may show on your page.',
                         $span[0]->raw,
                         $outer[0]->raw,
                         $span[1]->raw,
@@ -2166,7 +2161,7 @@ final class TemplateChecker
             if ($start === null) {
                 $this->reveals[$open->blockKey()] = true;
                 $message = sprintf(
-                    '%s starts outside %s and ends inside it. %s, the %s is removed with it, so what comes after %s shows on your page.',
+                    'Move %1$s or %5$s, so the block is all inside or all outside %2$s. %3$s, the %4$s is removed with it, so what comes after %5$s shows on your page.',
                     $open->raw,
                     self::placeName($end[3]),
                     $when,
@@ -2174,13 +2169,11 @@ final class TemplateChecker
                     $close->raw,
                 );
             } else {
-                $ends    = $end === null ? 'outside it' : 'inside ' . self::placeName($end[3]);
                 $result  = $start[3] === 'textarea' ? 'goes into the text box as text' : 'is hidden too';
                 $message = sprintf(
-                    '%s starts inside %s and ends %s. %s, the %s is removed with it, so what comes after %s %s.',
+                    'Move %1$s or %5$s, so the block is all inside or all outside %2$s. %3$s, the %4$s is removed with it, so what comes after %5$s %6$s.',
                     $open->raw,
                     self::placeName($start[3]),
-                    $ends,
                     $when,
                     self::placeCloses($start[3]),
                     $close->raw,
@@ -2323,7 +2316,7 @@ final class TemplateChecker
         if ($there !== null) {
             [$offset, $text] = $there;
             $this->add($need->level, 'needs:' . $need->id, $need->message . ' ' . sprintf(
-                '(%s is inside a disabled <fieldset>, which turns off the boxes and buttons in it.)',
+                '(%s is inside a disabled <fieldset>, so it\'s turned off.)',
                 $text,
             ), null, $offset, $text);
             return;
@@ -2447,8 +2440,8 @@ final class TemplateChecker
                 return;
             }
         }
-        $this->add(Finding::TIP, 'form_limit', 'This form\'s boxes are inside so many conditions that, to keep the check '
-            . 'quick, Luster didn\'t try every way they can come out, so it may have missed a box that\'s sometimes gone or turned off.');
+        $this->add(Finding::TIP, 'form_limit', 'Check stopped short: this form\'s boxes are inside too many conditions to try '
+            . 'every way they can come out. A box that\'s sometimes gone or turned off may be missed.');
     }
 
     /**
@@ -3073,7 +3066,7 @@ final class TemplateChecker
                 }
                 if (!$again && $kind !== 'hidden' && !$form->reads($name)) {
                     $this->add(Finding::CHECK, 'unread_box', sprintf(
-                        'Luster doesn\'t read a box called "%s" on this form, so whatever fans put in it is lost.',
+                        'Rename or take out the box called "%s". Luster doesn\'t read it on this form, so whatever fans put in it is lost.',
                         $name,
                     ), self::boxSuggestion($form, $name), $start, $tag);
                 }
@@ -3304,7 +3297,7 @@ final class TemplateChecker
 
     private static function tooMany(): Finding
     {
-        return new Finding(Finding::TIP, 'too_many', 'Only the first ' . self::MAX_FINDINGS
-            . ' things found are listed. Fix these, then press Check again.');
+        return new Finding(Finding::TIP, 'too_many', 'Fix these first, then press Check again: only the first '
+            . self::MAX_FINDINGS . ' things found are listed.');
     }
 }

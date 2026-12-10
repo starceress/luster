@@ -223,7 +223,7 @@ $growthDiff          = $growth_this_month - $growth_last_month;
   <div class="actions-row reminder-banner-left">
     <span class="reminder-banner-icon"><?= View::icon('caution') ?></span>
     <div>
-      <span class="reminder-banner-title"><?= $template_check_problems === 1 ? 'One of your templates has a problem' : 'Your templates have ' . (int) $template_check_problems . ' problems' ?></span>
+      <span class="reminder-banner-title"><?= $template_check_problems === 1 ? 'Fix 1 problem in your templates' : 'Fix ' . (int) $template_check_problems . ' problems in your templates' ?></span>
       <span class="reminder-banner-msg">
         Fans see these on your pages or in their emails.
         <a href="<?= $b ?>/admin/templates/check-all" class="link">See each one and how to fix it &rarr;</a>

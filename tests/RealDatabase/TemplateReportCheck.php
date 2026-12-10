@@ -172,7 +172,7 @@ final class TemplateReportCheck
             is_file($log) && str_contains((string) file_get_contents($log), 'the bump after a write failed'));
 
         $dashboard = $site->browser->get('/public/admin');
-        $report->check('the next Dashboard says a template has a problem', $dashboard->contains('One of your templates has a problem'), $dashboard->excerpt());
+        $report->check('the next Dashboard says a template has a problem', $dashboard->contains('Fix 1 problem in your templates'), $dashboard->excerpt());
         $page = $site->browser->get('/public/admin/templates/check-all');
         $report->check('the report lists the new listing as the broken Global template\'s user',
             $page->contains('1 problem in the templates and emails in use.') && $page->contains('Used by 1 listing: Sun'), $page->excerpt());
@@ -221,12 +221,12 @@ final class TemplateReportCheck
         $report->check('marking a finding twice keeps one mark', $first->contains('"ok":true') && $second->contains('"ok":true')
             && (int) $site->value('SELECT COUNT(*) FROM lstr_template_check_dismissals') === 1, $first->excerpt() . ' | ' . $second->excerpt());
         $dashboard = $site->browser->get('/public/admin');
-        $report->check('a marked finding leaves the Dashboard', !$dashboard->contains('One of your templates has a problem'), $dashboard->excerpt());
+        $report->check('a marked finding leaves the Dashboard', !$dashboard->contains('Fix 1 problem in your templates'), $dashboard->excerpt());
 
         $site->browser->get('/public/admin/templates/check-all');
         $undo = $site->browser->post('/public/admin/templates/check/dismiss', $mark + ['undo' => '1']);
         $dashboard = $site->browser->get('/public/admin');
-        $report->check('Undo brings it back', $undo->contains('"ok":true') && $dashboard->contains('One of your templates has a problem')
+        $report->check('Undo brings it back', $undo->contains('"ok":true') && $dashboard->contains('Fix 1 problem in your templates')
             && (int) $site->value('SELECT COUNT(*) FROM lstr_template_check_dismissals') === 0, $dashboard->excerpt());
 
         // Deleting Sun the way the owner does: its own marks go, Moon's and the Global one stay.

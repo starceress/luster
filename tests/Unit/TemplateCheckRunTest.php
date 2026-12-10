@@ -49,7 +49,7 @@ final class TemplateCheckRunTest extends TestCase
         $report = TemplateCheck::run('stats_template', " \n\t", self::listing(['stats_template' => $global]), null);
 
         self::assertSame(Finding::IN_GLOBAL, $report->source);
-        self::assertSame('This box is empty, so this listing uses the Global template. This checks that one.', $report->note);
+        self::assertSame('Empty box: this listing uses the Global template, so that one is checked.', $report->note);
         self::assertSame(['unknown_token'], self::codes($report));
 
         $finding = $report->findings[0]->toArray();
@@ -67,7 +67,7 @@ final class TemplateCheckRunTest extends TestCase
         self::assertNull($report->source);
         self::assertSame([], $report->findings);
         self::assertSame(
-            'This box and the Global one are empty, so this listing\'s page uses Luster\'s own layout. There\'s no template to check.',
+            'Empty box, and the Global one is empty too: this listing\'s page uses Luster\'s own layout, so there\'s nothing to check.',
             $report->note,
         );
     }
@@ -82,23 +82,23 @@ final class TemplateCheckRunTest extends TestCase
         $collective = CheckContext::forCollective();
 
         yield 'listing, built-in' => ['stats_template', $listing, Finding::IN_BUILT_IN,
-            'This box and the Global one are empty, so this listing uses Luster\'s built-in template. This checks that one.'];
+            'Empty box, and the Global one is empty too: this listing uses Luster\'s built-in template, so that one is checked.'];
         yield 'listing, layout' => ['join_form_template', $listing, null,
-            'This box and the Global one are empty, so this listing\'s page uses Luster\'s own layout. There\'s no template to check.'];
+            'Empty box, and the Global one is empty too: this listing\'s page uses Luster\'s own layout, so there\'s nothing to check.'];
         yield 'listing, messages' => ['success_template', $listing, null,
-            'This box and the Global one are empty, so this listing\'s forms show Luster\'s own messages. There\'s no template to check.'];
+            'Empty box, and the Global one is empty too: this listing\'s forms show Luster\'s own messages, so there\'s nothing to check.'];
         yield 'Global, built-in' => ['listing_default_stats_template', $global, Finding::IN_BUILT_IN,
-            'This box is empty, so listings without their own template use Luster\'s built-in one. This checks that one.'];
+            'Empty box: listings without their own template use Luster\'s built-in one, so that one is checked.'];
         yield 'Global, layout' => ['listing_default_members_template', $global, null,
-            'This box is empty, so listings without their own template use Luster\'s own layout. There\'s no template to check.'];
+            'Empty box: listings without their own template use Luster\'s own layout, so there\'s nothing to check.'];
         yield 'Global, messages' => ['listing_default_success_template', $global, null,
-            'This box is empty, so listings without their own messages show Luster\'s own. There\'s no template to check.'];
+            'Empty box: listings without their own messages show Luster\'s own, so there\'s nothing to check.'];
         yield 'collective, built-in' => ['joined_template', $collective, Finding::IN_BUILT_IN,
-            'This box is empty, so the page uses Luster\'s built-in template. This checks that one.'];
+            'Empty box: the page uses Luster\'s built-in template, so that one is checked.'];
         yield 'collective, layout' => ['collective_codes_template', $collective, null,
-            'This box is empty, so the page uses Luster\'s own layout. There\'s no template to check.'];
+            'Empty box: the page uses Luster\'s own layout, so there\'s nothing to check.'];
         yield 'collective, messages' => ['collective_success_template', $collective, null,
-            'This box is empty, so each form shows Luster\'s own message. There\'s no template to check.'];
+            'Empty box: each form shows Luster\'s own message, so there\'s nothing to check.'];
     }
 
     #[DataProvider('lastResorts')]
@@ -137,17 +137,17 @@ final class TemplateCheckRunTest extends TestCase
     {
         $withGlobal = TemplateCheck::run('rules_body', ' ', self::listing(['rules_body' => '<p>Be {nice}</p>']), null);
         self::assertSame(Finding::IN_GLOBAL, $withGlobal->source);
-        self::assertSame('This box is empty, so this listing shows the Global Join Rules. This checks those.', $withGlobal->note);
+        self::assertSame('Empty box: this listing shows the Global Join Rules, so those are checked.', $withGlobal->note);
         self::assertSame(['unknown_token'], self::codes($withGlobal));
 
         // The listing doesn't show the Global rules (ActiveRules), so the caller passes none.
         $without = TemplateCheck::run('rules_body', '', self::listing(['rules_body' => null]), null);
         self::assertNull($without->source);
-        self::assertSame('This box is empty, so this listing shows no Join Rules. There\'s nothing to check.', $without->note);
+        self::assertSame('Empty box: this listing shows no Join Rules, so there\'s nothing to check.', $without->note);
 
         $global = TemplateCheck::run('rules_body', '', CheckContext::forGlobal(), null);
         self::assertNull($global->source);
-        self::assertSame('This box is empty, so no listing gets the Global Join Rules. There\'s nothing to check.', $global->note);
+        self::assertSame('Empty box: no listing gets the Global Join Rules, so there\'s nothing to check.', $global->note);
     }
 
     /**
@@ -433,7 +433,7 @@ final class TemplateCheckRunTest extends TestCase
         $without = TemplateCheck::run('join_form_template', self::JOIN, $context, null);
         self::assertSame(['needs:field:fave', 'needs:field:picks'], self::codes($without));
         self::assertSame(
-            'This form has no {additional_fields}, so Luster turns down every form fans send with it: it needs their answer to Favourite, a required field.',
+            'Add {additional_fields}. Without it, Luster turns down every form fans send: it needs their answer to Favourite, a required field.',
             $without->findings[0]->message,
         );
 
@@ -563,7 +563,7 @@ final class TemplateCheckRunTest extends TestCase
         self::assertSame(['needs:country', 'needs:field:fave'], self::codes($required));
         self::assertSame([Finding::TIP, Finding::TIP], array_map(static fn(Finding $f): string => $f->level, $required->findings));
         self::assertSame(
-            'This form has no {additional_fields}, so listings with a required field called fave turn down every form fans send with it.',
+            'Add {additional_fields}. Without it, listings with a required field called fave turn down every form fans send.',
             $required->findings[1]->message,
         );
 

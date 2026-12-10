@@ -270,6 +270,40 @@ final class AllTemplatesReportTest extends TestCase
         }
     }
 
+    public function testWhatAnotherCheckerOrLusterSavedIsCheckedAgainInItsWords(): void
+    {
+        $this->setting('listing_default_stats_template', self::TYPO);
+        // A listing's email with no subject: its text isn't sent (email_body_unused).
+        $this->email(1, 'approve', '', 'Unused');
+        $fresh = $this->report();
+        $words = static fn(array $report): array => array_merge(...array_map(
+            static fn(array $g): array => array_column($g['findings'], 'message'),
+            $report['groups'],
+        ));
+        self::assertCount(2, $words($fresh));
+
+        foreach (['catalog' => TemplateCatalog::VERSION - 1, 'version' => 'older'] as $column => $other) {
+            // As an update finds it: the report and every result saved in the old words.
+            $report  = json_decode((string) $this->pdo->query('SELECT report FROM lstr_template_check_report')->fetchColumn(), true);
+            $results = json_decode((string) $this->pdo->query('SELECT results FROM lstr_template_check_report')->fetchColumn(), true);
+            foreach ($report['groups'] as $g => $group) {
+                foreach ($group['findings'] as $i => $finding) {
+                    $report['groups'][$g]['findings'][$i]['message'] = 'Old words';
+                }
+            }
+            foreach ($results as $key => $findings) {
+                foreach ($findings as $i => $finding) {
+                    $results[$key][$i]['message'] = 'Old words';
+                }
+            }
+            $this->pdo->quietWith('UPDATE lstr_template_check_report SET report = ?, results = ?, ' . $column . ' = ?', [
+                json_encode($report), json_encode($results), $other,
+            ]);
+
+            self::assertSame($words($fresh), $words($this->report()), $column);
+        }
+    }
+
     public function testARebuildReusesWhatDidntChange(): void
     {
         $this->setting('listing_default_stats_template', self::TYPO);
@@ -289,7 +323,7 @@ final class AllTemplatesReportTest extends TestCase
 
         // What changed is checked again.
         $this->settingAgain('listing_default_stats_template', '<p>{stat_membres}</p>');
-        self::assertStringStartsWith('Luster doesn', $this->report()['groups'][0]['findings'][0]['message']);
+        self::assertStringStartsWith('Fix or take out {stat_membres}.', $this->report()['groups'][0]['findings'][0]['message']);
     }
 
     public function testAnEditDuringARebuildLeavesItStale(): void
@@ -526,7 +560,7 @@ final class AllTemplatesReportTest extends TestCase
             $response = $this->dismiss($body);
             self::assertSame(409, $response->getStatus());
             self::assertSame(
-                'Luster needs a database update before a finding can be marked. Run the migration page first (Luster needs Migration 125), then try again.',
+                'Run the migration page (Luster needs Migration 125), then try again: a finding can\'t be marked before that database update.',
                 json_decode($response->getBody(), true)['error'] ?? null,
             );
         }

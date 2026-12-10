@@ -119,10 +119,10 @@ final class SiteChecks
     /** An empty box's note (TemplateCheck::run()) for a box that saving leaves empty, since it's the same as $sameAs. */
     private static function emptiedNote(string $note, string $sameAs): string
     {
-        $because = 'Saving leaves this box empty, because it\'s the same as ' . $sameAs;
+        $because = 'Saving empties this box (it\'s the same as ' . $sameAs . ')';
         foreach ([
-            'This box and the Global one are empty, so ' => $because . ', and the Global one is empty, so ',
-            'This box is empty, so '                     => $because . ', so ',
+            'Empty box, and the Global one is empty too: ' => $because . ', and the Global one is empty too: ',
+            'Empty box: '                                  => $because . ': ',
         ] as $empty => $emptied) {
             if (str_starts_with($note, $empty)) {
                 return $emptied . substr($note, strlen($empty));

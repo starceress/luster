@@ -255,7 +255,7 @@ final class TemplateCatalogTest extends TestCase
         foreach (['reset_form_template', 'listing_default_reset_form_template'] as $key) {
             self::assertSame([], self::said(TemplateCatalog::profile($key), '{field_email_input}{submit_button}'), $key);
             self::assertSame(
-                ['needs:email This form has no {field_email}, so Luster turns down every form fans send with it: it needs the email address they joined with.'],
+                ['needs:email Add {field_email}. Without it, Luster turns down every form fans send: it needs the email address they joined with.'],
                 self::said(TemplateCatalog::profile($key), '{submit_button}'),
                 $key,
             );
@@ -269,7 +269,7 @@ final class TemplateCatalogTest extends TestCase
     public function testAFormsBoxInsideABlockIsNeededWhenTheBlockIsOff(): void
     {
         self::assertSame(
-            ['needs:email When {if_update_url} is off, this form has no {field_email}, so Luster turns down every form fans send with it: it needs the email address they joined with.'],
+            ['needs:email Add {field_email}. Without it, Luster turns down every form fans send: it needs the email address they joined with. (This only happens when {if_update_url} is off.)'],
             self::said(TemplateCatalog::profile('reset_form_template'), '{if_update_url}{field_email}{/if_update_url}{submit_button}'),
         );
     }
@@ -296,7 +296,7 @@ final class TemplateCatalogTest extends TestCase
             $kim . '{if_kim_update_url}{field_password}{/if_kim_update_url}{if_kim_link_before_list}{field_password_confirm}{/if_kim_link_before_list}',
         ));
         self::assertSame(
-            ['needs:password_confirm When {if_kim_link_before_list} is off and {if_kim_any_link} is on, this form has {field_password} but no {field_password_confirm}, so Luster turns down every fan who types a password: it needs the password typed twice.'],
+            ['needs:password_confirm Add {field_password_confirm} next to {field_password}. Without it, Luster turns down every fan who types a password: it needs the password typed twice. (This only happens when {if_kim_link_before_list} is off and {if_kim_any_link} is on.)'],
             self::said(
                 TemplateCatalog::profile('kim_signup_form_template'),
                 $kim . '{if_kim_any_link}{field_password}{/if_kim_any_link}{if_kim_link_before_list}{field_password_confirm}{/if_kim_link_before_list}',
@@ -309,7 +309,7 @@ final class TemplateCatalogTest extends TestCase
         $email = implode('', array_map(static fn(string $name): string => '{if_' . $name . '}', $profile->conditions)) . '{field_email}'
             . implode('', array_map(static fn(string $name): string => '{/if_' . $name . '}', array_reverse($profile->conditions)));
         self::assertSame(
-            ['needs:email Sometimes, this form has no {field_email}, so Luster turns down every form fans send with it: it needs their email address.'],
+            ['needs:email Add {field_email}. Without it, Luster turns down every form fans send: it needs their email address. (This only happens sometimes.)'],
             self::said($profile, '{field_name}{field_fanlisting_id}{captcha_block}{submit_button}' . $email),
         );
         // In a tag: two names for the reset page's address are never one on and one off, and
@@ -320,7 +320,7 @@ final class TemplateCatalogTest extends TestCase
             '{field_email}{field_password}{submit_button}{if_lost_password_url}<input name="pet" {if_kim_reset_url}disabled{/if_kim_reset_url}>{/if_lost_password_url}',
         ));
         self::assertSame(
-            ['needs:email When {if_kim_reset_url} is on, this form has no {field_email}, so Luster turns down every form fans send with it: it needs the email address they signed up with.'],
+            ['needs:email Add {field_email}. Without it, Luster turns down every form fans send: it needs the email address they signed up with. (This only happens when {if_kim_reset_url} is on.)'],
             self::said($update, '{field_password}{submit_button}<input name="email" {if_kim_list_url}data-a{/if_kim_list_url} {if_kim_join_url}data-b{/if_kim_join_url}'
                 . ' {if_kim_update_url}data-c{/if_kim_update_url} {if_kim_overview_url}data-d{/if_kim_overview_url} {if_kim_reset_url}disabled{/if_kim_reset_url}>'),
         );
@@ -330,7 +330,7 @@ final class TemplateCatalogTest extends TestCase
             '{field_email}{field_password}{submit_button}{if_lost_password_url}<form{if_kim_reset_url}-x{/if_kim_reset_url}>Text</form{if_kim_reset_url}-x{/if_kim_reset_url}>{/if_lost_password_url}',
         ));
         self::assertSame(
-            ['needs:email This form has no {field_email}, so Luster turns down every form fans send with it: it needs the email address they signed up with.'],
+            ['needs:email Add {field_email}. Without it, Luster turns down every form fans send: it needs the email address they signed up with.'],
             self::said($update, '{field_password}{submit_button}{if_lost_password_url}<input name="email" {if_kim_reset_url}disabled{/if_kim_reset_url}>{/if_lost_password_url}'),
         );
         // Nothing works out a condition from one that's settled early, one at a time.

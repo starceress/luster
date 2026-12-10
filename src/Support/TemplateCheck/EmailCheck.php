@@ -39,12 +39,12 @@ final class EmailCheck
      * @var array<string, array{0: string, 1: string, 2: string}>
      */
     private const LINKS = [
-        'reset'             => ['{reset_url}', Finding::PROBLEM, 'This email has no {reset_url}, so fans get no link to reset their password.'],
-        'kim_reset'         => ['{reset_url}', Finding::PROBLEM, 'This email has no {reset_url}, so fans get no link to reset their password.'],
-        'collective_update' => ['{verify_url}', Finding::PROBLEM, 'This email has no {verify_url}, so fans get no link to update their details.'],
+        'reset'             => ['{reset_url}', Finding::PROBLEM, 'Add {reset_url}. Without it, fans get no link to reset their password.'],
+        'kim_reset'         => ['{reset_url}', Finding::PROBLEM, 'Add {reset_url}. Without it, fans get no link to reset their password.'],
+        'collective_update' => ['{verify_url}', Finding::PROBLEM, 'Add {verify_url}. Without it, fans get no link to update their details.'],
         // ApprovalEmails only makes the link when the email has the token.
-        'approve'           => ['{reset_url}', Finding::CHECK, 'This email has no {reset_url}, so the fans you approve get no link to set their password.'],
-        'kim_approved'      => ['{reset_url}', Finding::CHECK, 'This email has no {reset_url}, so the people you approve get no link to set their password.'],
+        'approve'           => ['{reset_url}', Finding::CHECK, 'Add {reset_url}. Without it, the fans you approve get no link to set their password.'],
+        'kim_approved'      => ['{reset_url}', Finding::CHECK, 'Add {reset_url}. Without it, the people you approve get no link to set their password.'],
     ];
 
     /** An HTML tag or comment, as a fan would see it typed out. */
@@ -114,35 +114,38 @@ final class EmailCheck
     private static function check(string $type, string $scope, array $email, ?array $global): array
     {
         if (!$email['enabled']) {
-            return [[], [], null, 'This email is switched off, so nothing is sent.', [], []];
+            return [[], [], null, 'Switched off: this email isn\'t sent.', [], []];
         }
         if (trim($email['subject']) !== '') {
             [$subject, $body, $subjectCounts, $bodyCounts] = self::checkEmail($type, $scope, $email['subject'], $email['body'], Finding::IN_BOX);
             return [$subject, $body, Finding::IN_BOX, '', $subjectCounts, $bodyCounts];
         }
 
-        // No subject: this email isn't used, so its body isn't sent either.
-        $unused = trim($email['body']) === '' ? [] : [new Finding(
+        // No subject: this email isn't used, so its body isn't sent either. The Check says
+        // what goes out instead: Check All Templates shows it without the note.
+        $unused = static fn(string $instead): array => trim($email['body']) === '' ? [] : [new Finding(
             Finding::CHECK,
             'email_body_unused',
-            'This text isn\'t sent: an email without a subject isn\'t used at all. Add a subject to send it.',
+            'Add a subject to send this text, or empty the box. Without a subject, ' . $instead,
         )];
-
-        $unusedCounts = TemplateChecker::counts($unused);
 
         if ($scope === CheckContext::LISTING && $global !== null) {
             if (!$global['enabled']) {
-                return [[], $unused, null, 'This email\'s subject is empty, so this listing uses the Global email, which is switched off: nothing is sent.', [], $unusedCounts];
+                $found = $unused('nothing is sent: the Global email is switched off.');
+                return [[], $found, null, 'Empty subject: this listing uses the Global email, which is switched off, so nothing is sent.', [], TemplateChecker::counts($found)];
             }
             if (trim($global['subject']) !== '') {
+                $found = $unused('fans get the Global email instead.');
                 [$subject, $body, $subjectCounts, $bodyCounts] = self::checkEmail($type, $scope, $global['subject'], $global['body'], Finding::IN_GLOBAL);
-                return [$subject, [...$unused, ...$body], Finding::IN_GLOBAL, 'This email\'s subject is empty, so this listing uses the Global email. This checks that one.', $subjectCounts, $unusedCounts + $bodyCounts];
+                return [$subject, [...$found, ...$body], Finding::IN_GLOBAL, 'Empty subject: this listing sends the Global email, so that one is checked.', $subjectCounts, TemplateChecker::counts($found) + $bodyCounts];
             }
         }
 
         if (in_array($type, EmailTemplateRepo::DISABLED_BY_DEFAULT, true)) {
-            return [[], $unused, null, 'This email\'s subject is empty, and Luster has no email of its own for this, so nothing is sent.', [], $unusedCounts];
+            $found = $unused('nothing is sent: Luster has no email of its own for this.');
+            return [[], $found, null, 'Empty subject, and Luster has no email of its own for this, so nothing is sent.', [], TemplateChecker::counts($found)];
         }
+        $found      = $unused('fans get Luster\'s own email instead.');
         $collective = $scope === CheckContext::COLLECTIVE;
         [$subject, $body, $subjectCounts, $bodyCounts] = self::checkEmail(
             $type,
@@ -152,11 +155,11 @@ final class EmailCheck
             Finding::IN_BUILT_IN,
         );
         $note = match ($scope) {
-            CheckContext::LISTING => 'This email\'s subject is empty, so this listing gets Luster\'s own email. This checks that one.',
-            CheckContext::GLOBAL  => 'This email\'s subject is empty, so listings without their own get Luster\'s own email. This checks that one.',
-            default               => 'This email\'s subject is empty, so Luster sends its own email. This checks that one.',
+            CheckContext::LISTING => 'Empty subject: this listing sends Luster\'s own email, so that one is checked.',
+            CheckContext::GLOBAL  => 'Empty subject: listings without their own send Luster\'s own email, so that one is checked.',
+            default               => 'Empty subject: Luster sends its own email, so that one is checked.',
         };
-        return [$subject, [...$unused, ...$body], Finding::IN_BUILT_IN, $note, $subjectCounts, $unusedCounts + $bodyCounts];
+        return [$subject, [...$found, ...$body], Finding::IN_BUILT_IN, $note, $subjectCounts, TemplateChecker::counts($found) + $bodyCounts];
     }
 
     /**
@@ -216,12 +219,12 @@ final class EmailCheck
                 $said[$raw] = true;
                 if (in_array($raw, $empty, true)) {
                     $findings[] = new Finding(Finding::CHECK, 'email_empty_token', sprintf(
-                        '%s is always empty in this email, so nothing shows where it is.',
+                        'Take out %s: it\'s always empty in this email.',
                         $raw,
                     ), null, $offset, strlen($raw), $raw);
                 } elseif (in_array($raw, self::PASSWORDS, true)) {
                     $findings[] = new Finding(Finding::TIP, 'token_tip', sprintf(
-                        '%s still works, but it isn\'t recommended: an emailed password stays in someone\'s inbox. {reset_url} lets them choose their own instead.',
+                        'Use {reset_url} instead of %s, so fans choose their own password. An emailed password stays in their inbox.',
                         $raw,
                     ), null, $offset, strlen($raw), $raw);
                 }
@@ -230,7 +233,7 @@ final class EmailCheck
 
             if (preg_match('/\A\{\/?(?:if|each)_/', $raw) === 1) {
                 $findings[] = new Finding(Finding::PROBLEM, 'email_block', sprintf(
-                    'Emails can\'t show or hide parts, so %s goes out exactly as typed.',
+                    'Take out %s. Emails can\'t show or hide parts, so it goes out exactly as typed.',
                     $raw,
                 ), null, $offset, strlen($raw), $raw);
                 continue;
@@ -239,7 +242,7 @@ final class EmailCheck
                 $guesses[$raw] = $budget->suggest > 0 ? self::suggest($type, $raw, $known, $budget) : null;
             }
             $findings[] = new Finding(Finding::PROBLEM, 'unknown_token', sprintf(
-                'Luster doesn\'t fill %s in this email, so it goes out exactly as typed.',
+                'Fix or take out %s. Luster doesn\'t fill it in this email, so it goes out exactly as typed.',
                 $raw,
             ), $guesses[$raw], $offset, strlen($raw), $raw);
         }
@@ -248,7 +251,7 @@ final class EmailCheck
         preg_match_all('/\$\$[A-Za-z_]{1,64}\$\$/', $text, $enthusiast, PREG_OFFSET_CAPTURE);
         foreach ($enthusiast[0] as [$written, $offset]) {
             $findings[] = new Finding(Finding::PROBLEM, 'unknown_token', sprintf(
-                'Luster doesn\'t fill %s in this email, so it goes out exactly as typed.',
+                'Fix or take out %s. Luster doesn\'t fill it in this email, so it goes out exactly as typed.',
                 $written,
             ), TokenHints::oldName($written, 'email:' . $type, $known), $offset, strlen($written), $written);
         }
@@ -256,7 +259,7 @@ final class EmailCheck
         if (preg_match(self::HTML, $text, $tag, PREG_OFFSET_CAPTURE) === 1) {
             [$written, $offset] = $tag[0];
             $findings[] = new Finding(Finding::TIP, 'email_html', sprintf(
-                'Emails go out as plain text, so HTML such as %s shows exactly as typed.',
+                'Take out HTML such as %s. Emails go out as plain text, so it shows exactly as typed.',
                 strlen($written) > 40 ? mb_strcut($written, 0, 37, 'UTF-8') . '...' : $written,
             ), null, $offset, strlen($written), $written);
         }

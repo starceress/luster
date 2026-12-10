@@ -98,8 +98,8 @@ final class AfterSave
             return null;
         }
         $lead = count($items) === 1
-            ? sprintf('1 %s has something to look at:', $noun)
-            : sprintf('%d %ss have something to look at:', count($items), $noun);
+            ? sprintf('Look at 1 %s:', $noun)
+            : sprintf('Look at %d %ss:', count($items), $noun);
         return ['lead' => $lead, 'items' => $items];
     }
 

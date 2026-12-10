@@ -128,11 +128,11 @@ final class TemplateCheckControllerTest extends TestCase
         $builtIn = $this->check($stats + ['template_html' => str_replace("\n", "\r\n", ListingSettingsRepo::defaultStatsTemplate()) . "\r\n"]);
         self::assertSame('global', $builtIn['source']);
         self::assertSame(['unknown_token'], array_column($builtIn['findings'], 'code'));
-        self::assertSame('Saving leaves this box empty, because it\'s the same as Luster\'s built-in template, so this listing uses the Global template. This checks that one.', $builtIn['note']);
+        self::assertSame('Saving empties this box (it\'s the same as Luster\'s built-in template): this listing uses the Global template, so that one is checked.', $builtIn['note']);
 
         // So is the Global text itself.
         self::assertSame(
-            'Saving leaves this box empty, because it\'s the same as the Global template, so this listing uses the Global template. This checks that one.',
+            'Saving empties this box (it\'s the same as the Global template): this listing uses the Global template, so that one is checked.',
             $this->check($stats + ['template_html' => ' <p>{stat_apprvoed}</p>'])['note'],
         );
 
@@ -140,7 +140,7 @@ final class TemplateCheckControllerTest extends TestCase
         $this->pdo->exec("DELETE FROM lstr_site_settings WHERE setting_key = 'listing_default_stats_template'");
         $alone = $this->check($stats + ['template_html' => ListingSettingsRepo::defaultStatsTemplate()]);
         self::assertSame('built_in', $alone['source']);
-        self::assertSame('Saving leaves this box empty, because it\'s the same as Luster\'s built-in template, and the Global one is empty, so this listing uses Luster\'s built-in template. This checks that one.', $alone['note']);
+        self::assertSame('Saving empties this box (it\'s the same as Luster\'s built-in template), and the Global one is empty too: this listing uses Luster\'s built-in template, so that one is checked.', $alone['note']);
 
         // A listing that holds the built-in text on purpose keeps it when saved, so it's checked as it is.
         $this->pdo->prepare('UPDATE lstr_fanlisting_settings SET stats_template = ? WHERE fanlisting_id = ?')->execute([ListingSettingsRepo::defaultStatsTemplate(), 1]);
@@ -156,7 +156,7 @@ final class TemplateCheckControllerTest extends TestCase
         $answer = $this->check(['scope' => 'listing', 'listing_id' => '1', 'template_type' => 'members', 'template_html' => '']);
 
         self::assertSame('global', $answer['source']);
-        self::assertSame('This box is empty, so this listing uses the Global template. This checks that one.', $answer['note']);
+        self::assertSame('Empty box: this listing uses the Global template, so that one is checked.', $answer['note']);
         self::assertSame('global', $answer['findings'][0]['source']);
         self::assertNull($answer['findings'][0]['start']);
     }
@@ -230,7 +230,7 @@ final class TemplateCheckControllerTest extends TestCase
         $this->setting('rules_mode', 'every_listing');
         $global = $this->check($empty);
         self::assertSame('global', $global['source']);
-        self::assertSame('This box is empty, so this listing shows the Global Join Rules. This checks those.', $global['note']);
+        self::assertSame('Empty box: this listing shows the Global Join Rules, so those are checked.', $global['note']);
         self::assertSame(['unknown_token'], array_column($global['findings'], 'code'));
     }
 
@@ -262,7 +262,7 @@ final class TemplateCheckControllerTest extends TestCase
         // Switched off: nothing is sent, so nothing is checked.
         $off = $this->check(['scope' => 'email', 'email_scope' => '1', 'template_type' => 'join', 'subject' => 'Hi {fan_nmae}', 'template_html' => 'x', 'enabled' => '0']);
         self::assertNull($off['source']);
-        self::assertSame('This email is switched off, so nothing is sent.', $off['note']);
+        self::assertSame('Switched off: this email isn\'t sent.', $off['note']);
 
         // New against what's saved for this scope only.
         $this->email(1, 'join', 'Hi {fan_nmae}', 'Body', true);

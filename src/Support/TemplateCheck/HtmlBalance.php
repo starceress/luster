@@ -103,8 +103,9 @@ final class HtmlBalance
             $balance->findings[] = new Finding(
                 Finding::TIP,
                 'html_branch_limit',
-                'This template has more than ' . self::MAX_BRANCHED . ' conditions around HTML tags, or a great many '
-                    . 'of them, so tags left open were only checked with them all on, all off, and each one on or off by itself.',
+                'Check stopped short: this template has more than ' . self::MAX_BRANCHED . ' conditions around HTML tags, '
+                    . 'or a great many of them, so tags left open were only checked with them all on, all off, and each one on '
+                    . 'or off by itself.',
             );
         }
 
@@ -569,16 +570,14 @@ final class HtmlBalance
         $inLoop  = $scope['block'] === ScannedToken::EACH;
         $loop    = $inLoop ? '{each_' . $scope['name'] . '}...{/each_' . $scope['name'] . '}' : '';
 
-        $sentence = match (true) {
-            !$closing && !$inLoop => "this {$element} is never closed. Your template goes into the middle of your "
-                . 'own page, so the rest of that page ends up inside it.',
-            !$closing             => "this {$element} isn't closed inside {$loop}. The loop repeats for every row, "
-                . 'so tags are left open on your page.',
-            !$inLoop              => "this {$element} has no <{$tag->name}> before it, so it closes part of your own page early.",
-            default               => "this {$element} has no <{$tag->name}> before it inside {$loop}. The loop repeats "
-                . 'for every row, so it closes parts of your own page early.',
+        // What to do, then what happens: "With {if_x} on, " goes in front of the second.
+        [$fix, $why] = match (true) {
+            !$closing && !$inLoop => ["Close this {$element} with </{$tag->name}>.", "it's left open, so the rest of your own page ends up inside it."],
+            !$closing             => ["Close this {$element} inside {$loop}.", "it's left open once for every row, so tags are left open on your page."],
+            !$inLoop              => ["Take out this {$element}, or add <{$tag->name}> before it.", 'it has nothing to close, so it closes part of your own page early.'],
+            default               => ["Take out this {$element}, or add <{$tag->name}> before it inside {$loop}.", 'it closes part of your own page early, once for every row.'],
         };
-        $message = $prefix === '' ? ucfirst($sentence) : $prefix . $sentence;
+        $message = $fix . ' ' . ucfirst($prefix . $why);
 
         return new Finding(
             Finding::CHECK,

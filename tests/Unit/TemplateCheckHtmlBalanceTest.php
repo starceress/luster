@@ -80,13 +80,13 @@ final class TemplateCheckHtmlBalanceTest extends TestCase
         self::assertSame('html_left_open', $found[0]->code);
         self::assertSame('<div>', $found[0]->text);
         self::assertSame(0, $found[0]->offset);
-        self::assertSame('This <div> is never closed. Your template goes into the middle of your own page, so the rest of that page ends up inside it.', $found[0]->message);
+        self::assertSame('Close this <div> with </div>. It\'s left open, so the rest of your own page ends up inside it.', $found[0]->message);
     }
 
     public function testATagLeftOpenInOneBranchSaysWhich(): void
     {
         self::assertSame(
-            ['html_left_open <div>: With {if_a} on, this <div> is never closed. Your template goes into the middle of your own page, so the rest of that page ends up inside it.'],
+            ['html_left_open <div>: Close this <div> with </div>. With {if_a} on, it\'s left open, so the rest of your own page ends up inside it.'],
             self::described('{if_a}<div>{/if_a}text'),
         );
     }
@@ -94,7 +94,7 @@ final class TemplateCheckHtmlBalanceTest extends TestCase
     public function testAnExtraCloseInTheOtherBranch(): void
     {
         self::assertSame(
-            ['html_extra_close </div>: With {if_a} off, this </div> has no <div> before it, so it closes part of your own page early.'],
+            ['html_extra_close </div>: Take out this </div>, or add <div> before it. With {if_a} off, it has nothing to close, so it closes part of your own page early.'],
             self::described('{if_a}<div>{/if_a}text</div>'),
         );
     }
@@ -102,7 +102,7 @@ final class TemplateCheckHtmlBalanceTest extends TestCase
     public function testAnExtraCloseEveryTime(): void
     {
         self::assertSame(
-            ['html_extra_close </span>: This </span> has no <span> before it, so it closes part of your own page early.'],
+            ['html_extra_close </span>: Take out this </span>, or add <span> before it. It has nothing to close, so it closes part of your own page early.'],
             self::described('x</span><span>y</span>'),
         );
     }
@@ -123,11 +123,11 @@ final class TemplateCheckHtmlBalanceTest extends TestCase
     public function testAnOppositeIsDescribedByTheNameInTheTemplate(): void
     {
         self::assertSame(
-            ['html_left_open <div>: With {if_no_x} on, this <div> is never closed. Your template goes into the middle of your own page, so the rest of that page ends up inside it.'],
+            ['html_left_open <div>: Close this <div> with </div>. With {if_no_x} on, it\'s left open, so the rest of your own page ends up inside it.'],
             self::described('{if_no_x}<div>{/if_no_x}'),
         );
         self::assertSame(
-            ['html_left_open <div>: With {if_x} on, this <div> is never closed. Your template goes into the middle of your own page, so the rest of that page ends up inside it.'],
+            ['html_left_open <div>: Close this <div> with </div>. With {if_x} on, it\'s left open, so the rest of your own page ends up inside it.'],
             self::described('{if_x}<div>{/if_x}'),
         );
     }
@@ -135,27 +135,27 @@ final class TemplateCheckHtmlBalanceTest extends TestCase
     public function testTwoConditionsTogether(): void
     {
         self::assertSame(
-            ['html_left_open <div>: With {if_a} and {if_b} on, this <div> is never closed. Your template goes into the middle of your own page, so the rest of that page ends up inside it.'],
+            ['html_left_open <div>: Close this <div> with </div>. With {if_a} and {if_b} on, it\'s left open, so the rest of your own page ends up inside it.'],
             self::described('{if_a}{if_b}<div>{/if_b}{/if_a}'),
         );
         self::assertSame([
-            'html_left_open <div>: With {if_a} on and {if_b} off, this <div> is never closed. Your template goes into the middle of your own page, so the rest of that page ends up inside it.',
-            'html_extra_close </div>: With {if_b} on and {if_a} off, this </div> has no <div> before it, so it closes part of your own page early.',
+            'html_left_open <div>: Close this <div> with </div>. With {if_a} on and {if_b} off, it\'s left open, so the rest of your own page ends up inside it.',
+            'html_extra_close </div>: Take out this </div>, or add <div> before it. With {if_b} on and {if_a} off, it has nothing to close, so it closes part of your own page early.',
         ], self::described('{if_a}<div>{/if_a}{if_b}</div>{/if_b}'));
     }
 
     public function testALoopBodyIsCountedByItself(): void
     {
         self::assertSame([
-            "html_left_open <div>: This <div> isn't closed inside {each_row}...{/each_row}. The loop repeats for every row, so tags are left open on your page.",
-            'html_extra_close </div>: This </div> has no <div> before it, so it closes part of your own page early.',
+            "html_left_open <div>: Close this <div> inside {each_row}...{/each_row}. It's left open once for every row, so tags are left open on your page.",
+            'html_extra_close </div>: Take out this </div>, or add <div> before it. It has nothing to close, so it closes part of your own page early.',
         ], self::described('{each_row}<div>{name}{/each_row}</div>'));
     }
 
     public function testAnExtraCloseInsideALoop(): void
     {
         self::assertSame(
-            ['html_extra_close </span>: This </span> has no <span> before it inside {each_row}...{/each_row}. The loop repeats for every row, so it closes parts of your own page early.'],
+            ['html_extra_close </span>: Take out this </span>, or add <span> before it inside {each_row}...{/each_row}. It closes part of your own page early, once for every row.'],
             self::described('{each_row}{name}</span>{/each_row}'),
         );
     }
@@ -163,7 +163,7 @@ final class TemplateCheckHtmlBalanceTest extends TestCase
     public function testConditionsInsideALoopAreTriedThere(): void
     {
         self::assertSame(
-            ["html_left_open <a href=\"#\">: With {if_url} on, this <a> isn't closed inside {each_row}...{/each_row}. The loop repeats for every row, so tags are left open on your page."],
+            ["html_left_open <a href=\"#\">: Close this <a> inside {each_row}...{/each_row}. With {if_url} on, it's left open once for every row, so tags are left open on your page."],
             self::described('{each_row}{if_url}<a href="#">{/if_url}{name}{/each_row}'),
         );
     }
@@ -172,7 +172,7 @@ final class TemplateCheckHtmlBalanceTest extends TestCase
     {
         // {if_unknown} is never processed, so its <div> is always there.
         self::assertSame('html_left_open', self::html('{if_unknown}<div>{/if_unknown}')[0]->code);
-        self::assertStringStartsWith('This <div>', self::html('{if_unknown}<div>{/if_unknown}')[0]->message);
+        self::assertStringStartsWith('Close this <div> with </div>. It\'s left open,', self::html('{if_unknown}<div>{/if_unknown}')[0]->message);
     }
 
     public function testBrokenBlocksAreFixedFirst(): void
@@ -193,7 +193,7 @@ final class TemplateCheckHtmlBalanceTest extends TestCase
         $found = self::html($template);
 
         self::assertSame(['html_left_open'], array_map(static fn(Finding $f): string => $f->code, $found));
-        self::assertSame('With {if_a}, {if_b} and {if_c} on and the others off, this <div> is never closed. Your template goes into the middle of your own page, so the rest of that page ends up inside it.', $found[0]->message);
+        self::assertSame('Close this <div> with </div>. With {if_a}, {if_b} and {if_c} on and the others off, it\'s left open, so the rest of your own page ends up inside it.', $found[0]->message);
     }
 
     public function testMoreThanEightConditionsAreTriedTheShortWayWithATip(): void
@@ -210,9 +210,9 @@ final class TemplateCheckHtmlBalanceTest extends TestCase
         ));
 
         self::assertSame(['html_left_open', 'html_branch_limit'], array_map(static fn(Finding $f): string => $f->code, $found));
-        self::assertSame('With {if_j} on and the others off, this <div> is never closed. Your template goes into the middle of your own page, so the rest of that page ends up inside it.', $found[0]->message);
+        self::assertSame('Close this <div> with </div>. With {if_j} on and the others off, it\'s left open, so the rest of your own page ends up inside it.', $found[0]->message);
         self::assertSame(Finding::TIP, $found[1]->level);
-        self::assertSame('This template has more than 8 conditions around HTML tags, or a great many of them, so tags left open were only checked with them all on, all off, and each one on or off by itself.', $found[1]->message);
+        self::assertSame('Check stopped short: this template has more than 8 conditions around HTML tags, or a great many of them, so tags left open were only checked with them all on, all off, and each one on or off by itself.', $found[1]->message);
     }
 
     public function testConditionsWithoutTagsDontCountTowardsTheEight(): void
@@ -251,7 +251,7 @@ final class TemplateCheckHtmlBalanceTest extends TestCase
         $found = self::html('{if_a}<div>{/if_a}{if_no_x}<span></span>{/if_no_x}<div>');
 
         self::assertCount(1, $found);
-        self::assertStringStartsWith('This <div> is never closed.', $found[0]->message);
+        self::assertSame('Close this <div> with </div>. It\'s left open, so the rest of your own page ends up inside it.', $found[0]->message);
     }
 
     /** The conditions around a loop are the same for all its rows: inside {if_x}, {if_no_x} is off. */
@@ -260,7 +260,7 @@ final class TemplateCheckHtmlBalanceTest extends TestCase
         self::assertSame([], self::described('{if_x}{each_row}{if_no_x}<div>{/if_no_x}{name}{/each_row}{/if_x}'));
         // Only the loop's own condition is named; {if_x} is on for every row there is.
         self::assertSame(
-            ["html_left_open <div>: With {if_a} on, this <div> isn't closed inside {each_row}...{/each_row}. The loop repeats for every row, so tags are left open on your page."],
+            ["html_left_open <div>: Close this <div> inside {each_row}...{/each_row}. With {if_a} on, it's left open once for every row, so tags are left open on your page."],
             self::described('{if_x}{each_row}{if_a}<div>{/if_a}{if_no_x}</div>{/if_no_x}{name}{/each_row}{/if_x}'),
         );
     }
@@ -300,8 +300,8 @@ final class TemplateCheckHtmlBalanceTest extends TestCase
         $template = '{if_a}{if_b}<div>{/if_b}{/if_a}' . str_repeat('{if_c}<span></span>{/if_c}', 8) . '{if_c}</a>{/if_c}';
 
         self::assertSame([
-            'html_left_open <div>: With {if_a} and {if_b} on and {if_c} off, this <div> is never closed. Your template goes into the middle of your own page, so the rest of that page ends up inside it.',
-            'html_extra_close </a>: With {if_c} on and {if_a} and {if_b} off, this </a> has no <a> before it, so it closes part of your own page early.',
+            'html_left_open <div>: Close this <div> with </div>. With {if_a} and {if_b} on and {if_c} off, it\'s left open, so the rest of your own page ends up inside it.',
+            'html_extra_close </a>: Take out this </a>, or add <a> before it. With {if_c} on and {if_a} and {if_b} off, it has nothing to close, so it closes part of your own page early.',
         ], self::described($template));
     }
 
@@ -309,7 +309,7 @@ final class TemplateCheckHtmlBalanceTest extends TestCase
     public function testBalancedBlocksDontHideOthers(): void
     {
         self::assertSame(
-            ['html_left_open <div>: This <div> is never closed. Your template goes into the middle of your own page, so the rest of that page ends up inside it.'],
+            ['html_left_open <div>: Close this <div> with </div>. It\'s left open, so the rest of your own page ends up inside it.'],
             self::described('{if_a}<a></a>{/if_a}<div>{if_b}<span></span>{/if_b}'),
         );
     }
@@ -361,7 +361,7 @@ final class TemplateCheckHtmlBalanceTest extends TestCase
         self::assertSame([], self::html($template, new TemplateProfile('t', 'T', conditions: $names)));
         $found = self::html('{if_p}<b>p</b>{/if_p}{if_q}<i>q</i>{/if_q}' . $template, $early);
         self::assertSame(['html_branch_limit'], array_map(static fn(Finding $f): string => $f->code, $found));
-        self::assertStringStartsWith('This template has more than', $found[0]->message);
+        self::assertStringStartsWith('Check stopped short: this template has more than', $found[0]->message);
     }
 
     /**

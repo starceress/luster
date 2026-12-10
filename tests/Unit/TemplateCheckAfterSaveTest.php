@@ -140,7 +140,7 @@ final class TemplateCheckAfterSaveTest extends TestCase
             ['Codes', 'codes_template', null],
         ]);
         self::assertSame([
-            'lead'  => '1 template has something to look at:',
+            'lead'  => 'Look at 1 template:',
             'items' => [[
                 'label'    => 'Members List',
                 'box'      => 'members_template',
@@ -155,7 +155,7 @@ final class TemplateCheckAfterSaveTest extends TestCase
             ['join', 'et-body-join', new EmailReport(Finding::IN_BOX, '', [$mine(Finding::PROBLEM)], [$mine(Finding::CHECK)])],
             ['approve', 'et-body-approve', new EmailReport(Finding::IN_BOX, '', [], [$mine(Finding::PROBLEM)])],
         ]);
-        self::assertSame('2 emails have something to look at:', $email['lead'] ?? null);
+        self::assertSame('Look at 2 emails:', $email['lead'] ?? null);
         self::assertSame([[1, 1], [1, 0]], array_map(static fn(array $item): array => [$item['problems'], $item['checks']], $email['items']));
 
         self::assertNull(AfterSave::line('template', '/x', [['Join Form', 'join_form_template', new CheckReport(Finding::IN_BOX, '', [$mine(Finding::TIP)])]]));
@@ -196,7 +196,7 @@ final class TemplateCheckAfterSaveTest extends TestCase
         $listings->saveTemplates($this->post(['members_template' => self::TYPO, 'return_group' => 'members']), ['id' => '1']);
         $line = $this->line();
         self::assertSame('templates', $line['form']);
-        self::assertSame('1 template has something to look at:', $line['lead']);
+        self::assertSame('Look at 1 template:', $line['lead']);
         self::assertSame(['Members List', 'members_template', 'https://luster.test/admin/listings/1/edit?group=members&check=members_template#tab-templates'], $this->first($line));
 
         // Saved again as it is: nothing changed, so nothing is said.
@@ -262,7 +262,7 @@ final class TemplateCheckAfterSaveTest extends TestCase
         $emails->save($this->post($send), []);
         $line = $this->line();
         self::assertSame('emails', $line['form']);
-        self::assertSame('1 email has something to look at:', $line['lead']);
+        self::assertSame('Look at 1 email:', $line['lead']);
         self::assertSame(['join', 'et-body-join', 'https://luster.test/admin/emails?tab=templates&listing=1&check=et-body-join'], $this->first($line));
 
         // Switched off, it sends nothing, so there's nothing to look at.
@@ -335,7 +335,7 @@ final class TemplateCheckAfterSaveTest extends TestCase
         $rules->globalSave($this->post(['body' => '<p>Be {nice}, {kind}</p>']), []);
 
         $page = $rules->globalForm(new Request([], [], ['REQUEST_METHOD' => 'GET', 'REMOTE_ADDR' => '127.0.0.1']), [])->getBody();
-        self::assertStringContainsString('1 template has something to look at:', $page);
+        self::assertStringContainsString('Look at 1 template:', $page);
         self::assertMatchesRegularExpression(
             '#<a href="https://luster\.test/admin/rules/global\?check=global-rules-body" class="link" data-check-open="global-rules-body">Join Rules \(2 problems\)</a>\.#',
             $page,

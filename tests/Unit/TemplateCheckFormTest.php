@@ -202,30 +202,30 @@ final class TemplateCheckFormTest extends TestCase
     public function testANeedMetOnlySomeWaysIsSaidWithWhen(): void
     {
         $needs = self::needs(...);
-        self::assertSame(['needs:name {field_name}: When {if_link} is off, no name box.'], $needs('{submit_button}{if_link}{field_name}{/if_link}'));
-        self::assertSame(['needs:name {field_name}: When {if_no_link} is off, no name box.'], $needs('{submit_button}{if_no_link}{field_name}{/if_no_link}'));
+        self::assertSame(['needs:name {field_name}: No name box. (This only happens when {if_link} is off.)'], $needs('{submit_button}{if_link}{field_name}{/if_link}'));
+        self::assertSame(['needs:name {field_name}: No name box. (This only happens when {if_no_link} is off.)'], $needs('{submit_button}{if_no_link}{field_name}{/if_no_link}'));
         // A password box one way and its confirm box only the other way.
         self::assertSame(
-            ['needs:confirm {field_password_confirm}: When {if_link} is on, no confirm box.'],
+            ['needs:confirm {field_password_confirm}: No confirm box. (This only happens when {if_link} is on.)'],
             $needs(self::OK . '{if_link}{field_password}{/if_link}{if_no_link}{field_password_confirm}{/if_no_link}'),
         );
         self::assertSame([], $needs(self::OK . '{if_link}{field_password}{field_password_confirm}{/if_link}'));
         self::assertSame(
-            ['needs:confirm {field_password}: When {if_link} is on, no confirm box.'],
+            ['needs:confirm {field_password}: No confirm box. (This only happens when {if_link} is on.)'],
             $needs(self::OK . '{if_link}{field_password}{/if_link}'),
         );
         // Turned off by its own tag one way.
         self::assertSame(
-            ['needs:name <input name="name" {if_link}disabled{/if_link}>: When {if_link} is on, no name box.'],
+            ['needs:name <input name="name" {if_link}disabled{/if_link}>: No name box. (This only happens when {if_link} is on.)'],
             $needs('{submit_button}<input name="name" {if_link}disabled{/if_link}>'),
         );
         self::assertSame(
-            ['needs:name {field_name}: When {if_no_link} is on, no name box.'],
+            ['needs:name {field_name}: No name box. (This only happens when {if_no_link} is on.)'],
             $needs('{submit_button}<fieldset {if_no_link}disabled{/if_no_link}>{field_name}</fieldset>'),
         );
         // A disabled fieldset that's there only one way.
         self::assertSame(
-            ['needs:name {field_name}: When {if_link} is on, no name box.'],
+            ['needs:name {field_name}: No name box. (This only happens when {if_link} is on.)'],
             $needs('{submit_button}{if_link}<fieldset disabled>{/if_link}{field_name}{if_link}</fieldset>{/if_link}'),
         );
     }
@@ -243,25 +243,25 @@ final class TemplateCheckFormTest extends TestCase
         $opposite = self::form(['none' => ['link']], ['some'], [['some', 'none']]);
         self::assertSame([], self::needs(self::OK . '{if_link}{field_password}{/if_link}{if_none}{field_password_confirm}{/if_none}', $opposite));
         self::assertSame(
-            ['needs:confirm {field_password_confirm}: When {if_link} is on, no confirm box.'],
+            ['needs:confirm {field_password_confirm}: No confirm box. (This only happens when {if_link} is on.)'],
             self::needs(self::OK . '{if_link}{field_password}{/if_link}{if_some}{field_password_confirm}{/if_some}', $opposite),
         );
         // And one written down by the name of the pair that sorts second: {if_zero} is on when {if_link} is.
         $second = self::form(['zero' => ['link']], ['alpha'], [['alpha', 'zero']]);
         self::assertSame([], self::needs(self::OK . '{if_link}{field_password}{/if_link}{if_zero}{field_password_confirm}{/if_zero}', $second));
         self::assertSame(
-            ['needs:confirm {field_password_confirm}: When {if_link} is on, no confirm box.'],
+            ['needs:confirm {field_password_confirm}: No confirm box. (This only happens when {if_link} is on.)'],
             self::needs(self::OK . '{if_link}{field_password}{/if_link}{if_alpha}{field_password_confirm}{/if_alpha}', $second),
         );
         self::assertSame([], self::needs(self::OK . '{if_link}{field_password}{/if_link}{if_any_link}{field_password_confirm}{/if_any_link}', $profile));
         self::assertSame([], self::needs(self::OK . '{if_link}{field_password}{/if_link}{if_alias}{field_password_confirm}{/if_alias}', $profile));
         self::assertSame([], self::needs(self::OK . '{if_alias}{field_password}{/if_alias}{if_link}{field_password_confirm}{/if_link}', $profile));
         self::assertSame(
-            ['needs:confirm {field_password_confirm}: When {if_link} is off and {if_any_link} is on, no confirm box.'],
+            ['needs:confirm {field_password_confirm}: No confirm box. (This only happens when {if_link} is off and {if_any_link} is on.)'],
             self::needs(self::OK . '{if_any_link}{field_password}{/if_any_link}{if_link}{field_password_confirm}{/if_link}', $profile),
         );
         self::assertSame(
-            ['needs:confirm {field_password_confirm}: When {if_link} is on, no confirm box.'],
+            ['needs:confirm {field_password_confirm}: No confirm box. (This only happens when {if_link} is on.)'],
             self::needs(self::OK . '{if_link}{field_password}{/if_link}{if_no_link}{if_any_link}{field_password_confirm}{/if_any_link}{/if_no_link}', $profile),
         );
         // A box that's there only when it's disabled sends nothing.
@@ -277,7 +277,7 @@ final class TemplateCheckFormTest extends TestCase
             self::needs('{submit_button}{if_alias}<input name="name" {if_link}disabled{/if_link}>{/if_alias}', $profile),
         );
         self::assertSame(
-            ['needs:name <input name="name">: No name box. (<input name="name"> is inside a disabled <fieldset>, which turns off the boxes and buttons in it.)'],
+            ['needs:name <input name="name">: No name box. (<input name="name"> is inside a disabled <fieldset>, so it\'s turned off.)'],
             self::needs('{submit_button}{if_link}<input name="name" {if_alias}disabled{/if_alias}>{/if_link}<fieldset disabled>{if_alias}<input name="name">{/if_alias}</fieldset>', $profile),
         );
         self::assertSame(
@@ -286,7 +286,7 @@ final class TemplateCheckFormTest extends TestCase
         );
         // A confirm box needed only one way is said on the one that's there.
         self::assertSame(
-            ['needs:confirm <input name="password_confirm">: When {if_alias} is off, no confirm box.'],
+            ['needs:confirm <input name="password_confirm">: No confirm box. (This only happens when {if_alias} is off.)'],
             self::needs(self::OK . '{if_alias}<input name="password_confirm" {if_link}disabled{/if_link}>{/if_alias}{field_password}{if_link}<input name="password_confirm">{/if_link}', $profile),
         );
         // A form tag only a way the blocks around it never let it be drawn isn't one.
@@ -314,7 +314,7 @@ final class TemplateCheckFormTest extends TestCase
 
         $ten = self::found('{submit_button}' . $around(array_slice($names, 0, 10), '{field_name}'), $profile);
         self::assertNotContains($limit, $ten);
-        self::assertSame(['needs:name {field_name}: Sometimes, no name box.'], self::needs('{submit_button}' . $around(array_slice($names, 0, 10), '{field_name}'), $profile));
+        self::assertSame(['needs:name {field_name}: No name box. (This only happens sometimes.)'], self::needs('{submit_button}' . $around(array_slice($names, 0, 10), '{field_name}'), $profile));
 
         $eleven = self::found('{submit_button}' . $around($names, '{field_name}'), $profile);
         self::assertSame([$limit], $eleven);
@@ -334,7 +334,7 @@ final class TemplateCheckFormTest extends TestCase
         $inside = static fn(array $names, string $last): string => '<input name="name"'
             . implode('', array_map(static fn(string $n): string => ' {if_' . $n . '}data-' . $n . '{/if_' . $n . '}', $names)) . ' ' . $last . '>';
         self::assertSame(
-            ['needs:name ' . $inside(array_slice($names, 0, 3), '{if_c3}disabled{/if_c3}') . ': When {if_c3} is on, no name box.'],
+            ['needs:name ' . $inside(array_slice($names, 0, 3), '{if_c3}disabled{/if_c3}') . ': No name box. (This only happens when {if_c3} is on.)'],
             self::needs('{submit_button}' . $inside(array_slice($names, 0, 3), '{if_c3}disabled{/if_c3}'), $profile),
         );
         self::assertSame([$limit], self::found('{submit_button}' . $inside(array_slice($names, 0, 4), '{if_c4}disabled{/if_c4}'), $profile));
@@ -355,21 +355,21 @@ final class TemplateCheckFormTest extends TestCase
     public function testATagIsTheElementItIsEachWay(): void
     {
         self::assertSame(
-            ['needs:name {field_name}: When {if_link} is on, no name box.'],
+            ['needs:name {field_name}: No name box. (This only happens when {if_link} is on.)'],
             self::needs('<fieldset disabled><legend{if_link}-x{/if_link}>{field_name}</legend{if_link}-x{/if_link}></fieldset>{submit_button}'),
         );
         self::assertSame(
-            ['needs:name <input{if_link}-x{/if_link} name="name">: When {if_link} is on, no name box.'],
+            ['needs:name <input{if_link}-x{/if_link} name="name">: No name box. (This only happens when {if_link} is on.)'],
             self::needs('{submit_button}<input{if_link}-x{/if_link} name="name">'),
         );
         self::assertSame(
-            ['needs:submit <butto{if_link}n{/if_link}>: When {if_link} is off, nobody can send it.'],
+            ['needs:submit <butto{if_link}n{/if_link}>: Nobody can send it. (This only happens when {if_link} is off.)'],
             self::needs('{field_name}<butto{if_link}n{/if_link}>Send</button>'),
         );
         self::assertSame(['problem form_tag <form{if_link}x{/if_link}>'], self::found(self::OK . '<form{if_link}x{/if_link}>'));
         // A block after the name is part of the tag.
         self::assertSame(
-            ['needs:name <input{if_link} disabled{/if_link} name="name">: When {if_link} is on, no name box.'],
+            ['needs:name <input{if_link} disabled{/if_link} name="name">: No name box. (This only happens when {if_link} is on.)'],
             self::needs('{submit_button}<input{if_link} disabled{/if_link} name="name">'),
         );
         foreach (['<!-- <input{if_link}-x{/if_link}> -->', '<p title="<form{if_link}x{/if_link}>">a</p>', '<textarea name="extra_a"><form{if_link}x{/if_link}></textarea>'] as $never) {
@@ -388,12 +388,12 @@ final class TemplateCheckFormTest extends TestCase
             '<fieldset disabled>{if_link}<div>{/if_link}<legend><input name="name"></legend>{if_link}</div><legend>{field_name}</legend>{/if_link}</fieldset>{submit_button}',
         ));
         self::assertSame(
-            ['needs:name {field_name}: When {if_link} is on, no name box.'],
+            ['needs:name {field_name}: No name box. (This only happens when {if_link} is on.)'],
             self::needs('<fieldset disabled>{if_link}<div>{/if_link}<legend>{field_name}</legend>{if_link}</div>{/if_link}</fieldset>{submit_button}'),
         );
         // A closing tag a block takes out leaves the fieldset open that way.
         self::assertSame(
-            ['needs:name {field_name}: When {if_link} is off, no name box.'],
+            ['needs:name {field_name}: No name box. (This only happens when {if_link} is off.)'],
             self::needs('<div><fieldset disabled>{if_link}</div>{/if_link}{field_name}</fieldset>{submit_button}'),
         );
     }
@@ -406,7 +406,7 @@ final class TemplateCheckFormTest extends TestCase
         ));
         self::assertCount(1, $found);
         self::assertSame('{field_name}', $found[0]->text);
-        self::assertSame('No name box. ({field_name} is inside a disabled <fieldset>, which turns off the boxes and buttons in it.)', $found[0]->message);
+        self::assertSame('No name box. ({field_name} is inside a disabled <fieldset>, so it\'s turned off.)', $found[0]->message);
     }
 
     public function testATagOfAnyLengthIsReadWholeAndQuickly(): void
@@ -559,7 +559,7 @@ final class TemplateCheckFormTest extends TestCase
             static fn(Finding $f): bool => $f->code === 'unread_box',
         ));
         self::assertSame([Finding::CHECK, Finding::CHECK], array_map(static fn(Finding $f): string => $f->level, $findings));
-        self::assertSame('Luster doesn\'t read a box called "nmae" on this form, so whatever fans put in it is lost.', $findings[0]->message);
+        self::assertSame('Rename or take out the box called "nmae". Luster doesn\'t read it on this form, so whatever fans put in it is lost.', $findings[0]->message);
         self::assertSame('Did you mean "name"? {field_name} gives you that box.', $findings[0]->suggestion);
         self::assertSame('<select name="pet">', $findings[1]->text);
         self::assertNull($findings[1]->suggestion);
@@ -605,7 +605,7 @@ final class TemplateCheckFormTest extends TestCase
         self::assertSame(['check unread_box <input name="Password">'], self::found(self::OK . '<input name="Password">'));
         // Its character references read.
         $found = TemplateChecker::checkProfile(self::form(), self::OK . '<input name="pe&#x74;">');
-        self::assertSame('Luster doesn\'t read a box called "pet" on this form, so whatever fans put in it is lost.', $found[0]->message);
+        self::assertSame('Rename or take out the box called "pet". Luster doesn\'t read it on this form, so whatever fans put in it is lost.', $found[0]->message);
     }
 
     public function testRadioButtonsTheFormDoesntReadAreSaidOnce(): void

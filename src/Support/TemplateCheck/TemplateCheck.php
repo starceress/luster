@@ -34,19 +34,19 @@ final class TemplateCheck
      */
     private const EMPTY_NOTES = [
         CheckContext::LISTING => [
-            TemplateSources::BUILT_IN     => 'This box and the Global one are empty, so this listing uses Luster\'s built-in template. This checks that one.',
-            TemplateSources::LAYOUT       => 'This box and the Global one are empty, so this listing\'s page uses Luster\'s own layout. There\'s no template to check.',
-            TemplateSources::OWN_MESSAGES => 'This box and the Global one are empty, so this listing\'s forms show Luster\'s own messages. There\'s no template to check.',
+            TemplateSources::BUILT_IN     => 'Empty box, and the Global one is empty too: this listing uses Luster\'s built-in template, so that one is checked.',
+            TemplateSources::LAYOUT       => 'Empty box, and the Global one is empty too: this listing\'s page uses Luster\'s own layout, so there\'s nothing to check.',
+            TemplateSources::OWN_MESSAGES => 'Empty box, and the Global one is empty too: this listing\'s forms show Luster\'s own messages, so there\'s nothing to check.',
         ],
         CheckContext::GLOBAL => [
-            TemplateSources::BUILT_IN     => 'This box is empty, so listings without their own template use Luster\'s built-in one. This checks that one.',
-            TemplateSources::LAYOUT       => 'This box is empty, so listings without their own template use Luster\'s own layout. There\'s no template to check.',
-            TemplateSources::OWN_MESSAGES => 'This box is empty, so listings without their own messages show Luster\'s own. There\'s no template to check.',
+            TemplateSources::BUILT_IN     => 'Empty box: listings without their own template use Luster\'s built-in one, so that one is checked.',
+            TemplateSources::LAYOUT       => 'Empty box: listings without their own template use Luster\'s own layout, so there\'s nothing to check.',
+            TemplateSources::OWN_MESSAGES => 'Empty box: listings without their own messages show Luster\'s own, so there\'s nothing to check.',
         ],
         CheckContext::COLLECTIVE => [
-            TemplateSources::BUILT_IN     => 'This box is empty, so the page uses Luster\'s built-in template. This checks that one.',
-            TemplateSources::LAYOUT       => 'This box is empty, so the page uses Luster\'s own layout. There\'s no template to check.',
-            TemplateSources::OWN_MESSAGES => 'This box is empty, so each form shows Luster\'s own message. There\'s no template to check.',
+            TemplateSources::BUILT_IN     => 'Empty box: the page uses Luster\'s built-in template, so that one is checked.',
+            TemplateSources::LAYOUT       => 'Empty box: the page uses Luster\'s own layout, so there\'s nothing to check.',
+            TemplateSources::OWN_MESSAGES => 'Empty box: each form shows Luster\'s own message, so there\'s nothing to check.',
         ],
     ];
 
@@ -115,16 +115,16 @@ final class TemplateCheck
         if ($key === 'rules_body') {
             $global = $context->scope === CheckContext::LISTING ? $context->globalFor('rules_body') : null;
             return match (true) {
-                $global !== null                         => [$global, Finding::IN_GLOBAL, 'This box is empty, so this listing shows the Global Join Rules. This checks those.'],
-                $context->scope === CheckContext::GLOBAL => [null, null, 'This box is empty, so no listing gets the Global Join Rules. There\'s nothing to check.'],
-                default                                  => [null, null, 'This box is empty, so this listing shows no Join Rules. There\'s nothing to check.'],
+                $global !== null                         => [$global, Finding::IN_GLOBAL, 'Empty box: this listing shows the Global Join Rules, so those are checked.'],
+                $context->scope === CheckContext::GLOBAL => [null, null, 'Empty box: no listing gets the Global Join Rules, so there\'s nothing to check.'],
+                default                                  => [null, null, 'Empty box: this listing shows no Join Rules, so there\'s nothing to check.'],
             };
         }
 
         if ($context->scope === CheckContext::LISTING) {
             $global = $context->globalFor($key);
             if ($global !== null) {
-                return [$global, Finding::IN_GLOBAL, 'This box is empty, so this listing uses the Global template. This checks that one.'];
+                return [$global, Finding::IN_GLOBAL, 'Empty box: this listing uses the Global template, so that one is checked.'];
             }
         }
 

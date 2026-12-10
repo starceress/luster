@@ -9160,9 +9160,9 @@ document.addEventListener('click', function (e) {
     check:   { word: 'Check',   badge: 'badge-redirect' },
     tip:     { word: 'Tip',     badge: 'badge-info' }
   };
-  var FAILED  = 'Luster couldn\'t check this template. Reload the page, then press Check again.';
-  var CHANGED = 'The template has changed since it was checked. Press Check again.';
-  var UNMARKED = 'Luster couldn\'t save that. Reload the page, then try again.';
+  var FAILED  = 'Reload the page, then press Check again: Luster couldn\'t check this template.';
+  var CHANGED = 'Press Check again: the template has changed since it was checked.';
+  var UNMARKED = 'Reload the page, then try again: Luster couldn\'t save that.';
 
   function make(tag, className, text) {
     var node = document.createElement(tag);

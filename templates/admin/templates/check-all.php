@@ -110,7 +110,7 @@ $_sections = [
     AllTemplatesReport::LISTING    => ['tca-listing', 'Listings\' own templates and emails', 'Text a listing wrote for itself, one row per listing.'],
     AllTemplatesReport::GLOBAL     => ['tca-global', 'Global templates and emails', 'Shared by every listing that doesn\'t have its own.'],
     AllTemplatesReport::COLLECTIVE => ['tca-collective', 'Collective templates and emails', 'The collective\'s own pages and emails.'],
-    AllTemplatesReport::UNUSED     => ['tca-unused', 'Not used right now', 'Every listing has its own instead of these, or their add-on is off, so they don\'t count. They\'re used again when a listing\'s box is emptied, or the add-on is switched on.'],
+    AllTemplatesReport::UNUSED     => ['tca-unused', 'Not used right now', 'These don\'t count right now: every listing has its own, or their add-on is off. They count again when a listing\'s box is emptied or the add-on is switched on.'],
 ];
 $_shown = array_filter($_sections, static fn(string $k): bool => $_rows[$k] !== [], ARRAY_FILTER_USE_KEY);
 $_total = array_sum(array_map('count', $_rows));
@@ -172,7 +172,7 @@ $_findings = static function (array $findings) use ($_names): void { ?>
   </div>
   <div class="card-body">
     <?php if (!is_array($report ?? null)): ?>
-      <p class="tpl-check-status">Luster couldn&rsquo;t read your templates just now, so nothing was checked. Reload the page to try again.</p>
+      <p class="tpl-check-status">Reload the page to try again: Luster couldn&rsquo;t read your templates just now, so nothing was checked.</p>
     <?php elseif ($_counts['problem'] + $_counts['check'] === 0): ?>
       <p class="tpl-check-status">Nothing to fix in the templates and emails in use.</p>
     <?php else: ?>
@@ -190,7 +190,7 @@ $_findings = static function (array $findings) use ($_names): void { ?>
           <span class="tca-tile-label"><?= $_looked === 1 ? 'Template' : 'Templates' ?><small>with something to look at</small></span>
         </div>
       </div>
-      <p class="form-hint mb-0">Open a row to see what was found. The worst come first; <strong>Open</strong> takes you to the box with its Check panel open.</p>
+      <p class="form-hint mb-0">Open a row to see what was found, worst first. <strong>Open</strong> takes you to the box, with its Check panel open.</p>
       <?php if (count($_shown) > 1): ?>
         <nav class="section-jump tca-jump" aria-label="Sections on this page">
           <span class="ref-jump-label">Jump to:</span>

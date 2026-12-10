@@ -79,9 +79,12 @@ final class AllTemplatesReport
             return $saved['report'];
         }
 
+        // What another checker or Luster saved is checked again: its findings may differ,
+        // or be in other words.
+        $same      = $saved !== null && $saved['catalog'] === TemplateCatalog::VERSION && $saved['version'] === Version::CURRENT;
         $importing = $this->importRunning();
         $results   = [];
-        $report    = $this->build($saved['results'] ?? [], $results);
+        $report    = $this->build($same ? $saved['results'] : [], $results);
         if (!$importing) {
             $this->save($revision, $report, $results);
         }

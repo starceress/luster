@@ -41,7 +41,7 @@ final class EmailCheckTest extends TestCase
         $report = EmailCheck::run('join', CheckContext::LISTING, self::email('', '{nope}', false), self::email('Global', '{nope}'), null);
 
         self::assertNull($report->source);
-        self::assertSame('This email is switched off, so nothing is sent.', $report->note);
+        self::assertSame('Switched off: this email isn\'t sent.', $report->note);
         self::assertSame([], $report->subject);
         self::assertSame([], $report->body);
     }
@@ -51,7 +51,7 @@ final class EmailCheckTest extends TestCase
         $report = EmailCheck::run('join', CheckContext::LISTING, self::email(" \n", ''), self::email('Hi {fan_name}', "Line one\n{fan_nme}"), null);
 
         self::assertSame(Finding::IN_GLOBAL, $report->source);
-        self::assertSame('This email\'s subject is empty, so this listing uses the Global email. This checks that one.', $report->note);
+        self::assertSame('Empty subject: this listing sends the Global email, so that one is checked.', $report->note);
         self::assertSame([], $report->subject);
         self::assertSame(['unknown_token'], self::codes($report->body));
 
@@ -66,7 +66,7 @@ final class EmailCheckTest extends TestCase
         $report = EmailCheck::run('join', CheckContext::LISTING, self::email('', ''), self::email('Hi', '{nope}', false), null);
 
         self::assertNull($report->source);
-        self::assertSame('This email\'s subject is empty, so this listing uses the Global email, which is switched off: nothing is sent.', $report->note);
+        self::assertSame('Empty subject: this listing uses the Global email, which is switched off, so nothing is sent.', $report->note);
         self::assertSame([], $report->body);
     }
 
@@ -76,13 +76,13 @@ final class EmailCheckTest extends TestCase
     public static function builtInEmails(): iterable
     {
         yield 'a listing\'s, no Global email' => ['join', CheckContext::LISTING, null,
-            'This email\'s subject is empty, so this listing gets Luster\'s own email. This checks that one.'];
+            'Empty subject: this listing sends Luster\'s own email, so that one is checked.'];
         yield 'a listing\'s, a Global email without a subject' => ['join', CheckContext::LISTING, self::email(' ', '{nope}'),
-            'This email\'s subject is empty, so this listing gets Luster\'s own email. This checks that one.'];
+            'Empty subject: this listing sends Luster\'s own email, so that one is checked.'];
         yield 'Global' => ['join', CheckContext::GLOBAL, self::email('Not read here', '{nope}'),
-            'This email\'s subject is empty, so listings without their own get Luster\'s own email. This checks that one.'];
+            'Empty subject: listings without their own send Luster\'s own email, so that one is checked.'];
         yield 'collective' => ['kim_signup', CheckContext::COLLECTIVE, null,
-            'This email\'s subject is empty, so Luster sends its own email. This checks that one.'];
+            'Empty subject: Luster sends its own email, so that one is checked.'];
     }
 
     /**
@@ -102,13 +102,13 @@ final class EmailCheckTest extends TestCase
         foreach ([['affiliate_rejected', CheckContext::LISTING], ['affiliate_rejected', CheckContext::GLOBAL], ['adoption_rejected', CheckContext::COLLECTIVE]] as [$type, $scope]) {
             $report = EmailCheck::run($type, $scope, self::email('', ''), null, null);
             self::assertNull($report->source, $type);
-            self::assertSame('This email\'s subject is empty, and Luster has no email of its own for this, so nothing is sent.', $report->note, $type);
+            self::assertSame('Empty subject, and Luster has no email of its own for this, so nothing is sent.', $report->note, $type);
         }
     }
 
     public function testABodyWithoutASubjectIsNotSent(): void
     {
-        $unused = 'This text isn\'t sent: an email without a subject isn\'t used at all. Add a subject to send it.';
+        $unused = 'Add a subject to send this text, or empty the box. Without a subject, fans get Luster\'s own email instead.';
 
         $builtIn = EmailCheck::run('join', CheckContext::LISTING, self::email('', 'My own words'), null, null);
         self::assertSame(['email_body_unused'], self::codes($builtIn->body));
@@ -241,7 +241,7 @@ final class EmailCheckTest extends TestCase
 
         self::assertSame(['email_empty_token'], self::codes($report->body));
         self::assertSame(Finding::CHECK, $report->body[0]->level);
-        self::assertSame('{fan_password} is always empty in this email, so nothing shows where it is.', $report->body[0]->message);
+        self::assertSame('Take out {fan_password}: it\'s always empty in this email.', $report->body[0]->message);
     }
 
     public function testSomeTokensAreOnlyEmptyAtTheCollectiveScope(): void
@@ -257,7 +257,7 @@ final class EmailCheckTest extends TestCase
         $join = EmailCheck::run('join', CheckContext::LISTING, self::email('Hi', 'Your password: {fan_password}'), null, null);
         self::assertSame(['token_tip'], self::codes($join->body));
         self::assertSame(Finding::TIP, $join->body[0]->level);
-        self::assertStringStartsWith('{fan_password} still works, but it isn\'t recommended', $join->body[0]->message);
+        self::assertStringStartsWith('Use {reset_url} instead of {fan_password}, so fans choose their own password.', $join->body[0]->message);
 
         $kim = EmailCheck::run('kim_signup', CheckContext::COLLECTIVE, self::email('Hi', '{kim_password}'), null, null);
         self::assertSame(['token_tip'], self::codes($kim->body));
@@ -268,11 +268,11 @@ final class EmailCheckTest extends TestCase
         $report = EmailCheck::run('join', CheckContext::LISTING, self::email('Hi', "<p>Hello</p>\n<br>\nIf a < b"), null, null);
         self::assertSame(['email_html'], self::codes($report->body));
         self::assertSame(Finding::TIP, $report->body[0]->level);
-        self::assertSame('Emails go out as plain text, so HTML such as <p> shows exactly as typed.', $report->body[0]->message);
+        self::assertSame('Take out HTML such as <p>. Emails go out as plain text, so it shows exactly as typed.', $report->body[0]->message);
 
         $long = EmailCheck::run('join', CheckContext::LISTING, self::email('Hi', '<strong class="' . str_repeat('a', 60) . '">x'), null, null);
         self::assertSame(
-            'Emails go out as plain text, so HTML such as <strong class="' . str_repeat('a', 22) . '... shows exactly as typed.',
+            'Take out HTML such as <strong class="' . str_repeat('a', 22) . '.... Emails go out as plain text, so it shows exactly as typed.',
             $long->body[0]->message,
         );
 
@@ -287,7 +287,7 @@ final class EmailCheckTest extends TestCase
         $report = EmailCheck::run('join', CheckContext::LISTING, self::email('Hi', '{if_fan_url}{fan_url}{/if_fan_url} {each_member}'), null, null);
 
         self::assertSame(['email_block', 'email_block', 'email_block'], self::codes($report->body));
-        self::assertSame('Emails can\'t show or hide parts, so {if_fan_url} goes out exactly as typed.', $report->body[0]->message);
+        self::assertSame('Take out {if_fan_url}. Emails can\'t show or hide parts, so it goes out exactly as typed.', $report->body[0]->message);
     }
 
     public function testAMistypedTokenIsToldWhatItMeant(): void

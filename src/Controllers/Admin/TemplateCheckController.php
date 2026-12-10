@@ -99,7 +99,7 @@ final class TemplateCheckController
         $text  = TextPositions::normalise(self::posted($request, 'template_html'));
 
         if (strlen($text) > FanaticallyTemplateTranslator::MAX_TEMPLATE_BYTES) {
-            return self::refuse('This template is longer than Luster can save (65,535 bytes). Shorten it, then press Check again.', 422);
+            return self::refuse('Shorten this template, then press Check again: it\'s longer than Luster can save (65,535 bytes).', 422);
         }
 
         $checks = new SiteChecks($this->app);
@@ -107,7 +107,7 @@ final class TemplateCheckController
         try {
             $report = match ($scope) {
                 CheckContext::LISTING    => $checks->listing((int) self::posted($request, 'listing_id'), $own, $text)
-                    ?? self::refuse('This listing isn\'t there any more. Reload the page.', 404),
+                    ?? self::refuse('Reload the page: this listing isn\'t there any more.', 404),
                 CheckContext::GLOBAL     => $checks->global($own === SiteChecks::RULES ? $own : 'listing_default_' . $own, $text),
                 CheckContext::COLLECTIVE => $checks->collective(self::COLLECTIVE_TYPES[$type] ?? '', $text),
                 self::EMAIL              => $this->email($checks, $request, $type, $text),
@@ -120,7 +120,7 @@ final class TemplateCheckController
             return $report;
         }
         if ($report === null) {
-            return self::refuse('Luster can\'t check this box. Reload the page, then press Check again.', 400);
+            return self::refuse('Reload the page, then press Check again: Luster can\'t check this box.', 400);
         }
 
         // The template a finding is marked "on purpose" in (TemplateCheckDismissals).
@@ -162,15 +162,15 @@ final class TemplateCheckController
         if (preg_match('/^[0-9]{1,10}$/', $listing) !== 1
             || !TemplateCheckDismissals::names($scope, (int) $listing, $key)
             || preg_match('/^[0-9a-f]{64}$/', $signature) !== 1) {
-            return self::refuse('Luster can\'t mark this. Reload the page, then try again.', 400);
+            return self::refuse('Reload the page, then try again: Luster can\'t mark this.', 400);
         }
         $db = $this->app->getDatabase();
         // New code before its migrations have run: the panel works, but there's nowhere to keep a mark.
         if (!$db->tableExists('lstr_template_check_dismissals')) {
-            return self::refuse('Luster needs a database update before a finding can be marked. Run the migration page first (Luster needs Migration 125), then try again.', 409);
+            return self::refuse('Run the migration page (Luster needs Migration 125), then try again: a finding can\'t be marked before that database update.', 409);
         }
         if ((int) $listing > 0 && (new ListingRepo($db, $this->app->getConfig()))->getById((int) $listing) === null) {
-            return self::refuse('This listing isn\'t there any more. Reload the page.', 404);
+            return self::refuse('Reload the page: this listing isn\'t there any more.', 404);
         }
 
         $dismissals = new TemplateCheckDismissals($db);
@@ -198,12 +198,12 @@ final class TemplateCheckController
 
         $subject = TextPositions::normalise(self::posted($request, 'subject'));
         if (strlen($subject) > FanaticallyTemplateTranslator::MAX_TEMPLATE_BYTES) {
-            return self::refuse('This subject is longer than Luster can save. Shorten it, then press Check again.', 422);
+            return self::refuse('Shorten this subject, then press Check again: it\'s longer than Luster can save.', 422);
         }
 
         $email = ['subject' => $subject, 'body' => $body, 'enabled' => self::posted($request, 'enabled') === '1'];
         return $checks->email($scope, $listingId, $type, $email)
-            ?? self::refuse('This listing isn\'t there any more. Reload the page.', 404);
+            ?? self::refuse('Reload the page: this listing isn\'t there any more.', 404);
     }
 
     /**

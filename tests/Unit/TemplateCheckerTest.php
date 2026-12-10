@@ -196,7 +196,7 @@ final class TemplateCheckerTest extends TestCase
         self::assertSame('{titel}', $finding->text);
         self::assertSame(3, $finding->offset);
         self::assertSame('Did you mean {title}?', $finding->suggestion);
-        self::assertSame("Luster doesn't fill {titel} in this template, so it shows on your page exactly as typed.", $finding->message);
+        self::assertSame("Fix or take out {titel}. Luster doesn't fill it in this template, so it shows on your page exactly as typed.", $finding->message);
     }
 
     public function testAnUnknownTokenWithNothingCloseHasNoSuggestion(): void
@@ -216,7 +216,7 @@ final class TemplateCheckerTest extends TestCase
         $finding = self::only(self::page(), '{name}{each_item}{name}{/each_item}', 'outside_loop');
 
         self::assertSame(0, $finding->offset);
-        self::assertSame('{name} is only filled inside {each_item}...{/each_item}, so here it shows on your page exactly as typed.', $finding->message);
+        self::assertSame('Move {name} inside {each_item}...{/each_item}. It isn\'t filled anywhere else, so here it shows on your page exactly as typed.', $finding->message);
     }
 
     public function testARowConditionOutsideItsLoopIsReportedOnce(): void
@@ -243,8 +243,8 @@ final class TemplateCheckerTest extends TestCase
         $found = self::found(self::grouped(), '{each_kim_member}{member_name}{/each_kim_member}');
 
         self::assertSame(['problem outside_loop {each_kim_member}', 'problem outside_loop {member_name}'], $found);
-        self::assertStringContainsString(
-            'only works inside {each_kim_listing}...{/each_kim_listing}',
+        self::assertStringStartsWith(
+            'Move {each_kim_member} inside {each_kim_listing}...{/each_kim_listing}.',
             TemplateChecker::checkProfile(self::grouped(), '{each_kim_member}x{/each_kim_member}')[0]->message,
         );
     }
@@ -266,7 +266,7 @@ final class TemplateCheckerTest extends TestCase
         $found = TemplateChecker::checkProfile(self::owned(), '{total_count} {if_current_listings}x{/if_current_listings}{each_listing}{listing_title}{/each_listing}');
 
         self::assertSame(['page_token_mode', 'page_token_mode'], array_map(static fn(Finding $f): string => $f->code, $found));
-        self::assertSame('{total_count} is only filled when the template uses {each_current} or another section loop, so here it shows on your page exactly as typed.', $found[0]->message);
+        self::assertSame('Take out {total_count}. It\'s only filled when the template uses {each_current} or another section loop, so here it shows on your page exactly as typed.', $found[0]->message);
         self::assertSame('{if_current_listings}', $found[1]->text);
     }
 
@@ -280,7 +280,7 @@ final class TemplateCheckerTest extends TestCase
         $finding = self::only(self::owned(), '{each_current}{listing_title}{/each_current}{each_listing}{listing_title}{/each_listing}', 'loop_mode');
 
         self::assertSame('{each_listing}', $finding->text);
-        self::assertSame("{each_listing} isn't filled in a template that uses {each_current}, so here it doesn't repeat anything, and its tags show on your page exactly as typed.", $finding->message);
+        self::assertSame("Take out {each_listing}: it isn't filled in a template that uses {each_current}. Here it doesn't repeat anything, and its tags show on your page exactly as typed.", $finding->message);
     }
 
     public function testARowTokenNamesTheLoopsOfItsOwnMode(): void
@@ -344,7 +344,7 @@ final class TemplateCheckerTest extends TestCase
         $finding = self::only(self::page(), 'a {if_open}b', 'unclosed');
 
         self::assertSame(2, $finding->offset);
-        self::assertSame('{if_open} has no {/if_open} after it, so this tag shows on your page, and so does the text it should hide.', $finding->message);
+        self::assertSame('Add {/if_open} after {if_open}. Without it, this tag shows on your page, and so does the text it should hide.', $finding->message);
     }
 
     public function testAnUnclosedLoopIsAProblem(): void
@@ -358,7 +358,7 @@ final class TemplateCheckerTest extends TestCase
     public function testAStrayClosingTagIsAProblem(): void
     {
         self::assertSame(
-            '{/if_open} has no {if_open} before it, so this tag shows on your page.',
+            'Add {if_open} before {/if_open}, or take {/if_open} out. As it is, this tag shows on your page.',
             self::only(self::page(), 'x{/if_open}', 'stray_close')->message,
         );
         self::assertSame(['problem stray_close {/each_item}'], self::found(self::page(), 'x{/each_item}'));
@@ -387,7 +387,7 @@ final class TemplateCheckerTest extends TestCase
             self::found(self::page(), '{if_open}a{if_open}b{/if_open}c{/if_open}'),
         );
         self::assertSame(
-            'This {if_open} is inside another {if_open}. The first {/if_open} ends the outer one, so a tag is left over and shows on your page.',
+            'Take this {if_open} out of the other {if_open}. The first {/if_open} ends the outer one, so a tag is left over and shows on your page.',
             self::only(self::page(), '{if_open}a{if_open}b{/if_open}c{/if_open}', 'nested_same')->message,
         );
     }
@@ -406,7 +406,7 @@ final class TemplateCheckerTest extends TestCase
 
         self::assertSame(Finding::CHECK, $finding->level);
         self::assertSame('{each_item}', $finding->text);
-        self::assertSame('{each_item} starts inside {if_open} but ends after it. Close {/each_item} before {/if_open}, or tags may show on your page.', $finding->message);
+        self::assertSame('Close {/each_item} before {/if_open}. {each_item} starts inside {if_open} but ends after it, so tags may show on your page.', $finding->message);
     }
 
     // ---------------------------------------------------------------------
@@ -502,7 +502,7 @@ final class TemplateCheckerTest extends TestCase
         $finding = self::only(self::page(), "<p>\n<?php echo 'x'; ?></p>", 'php');
 
         self::assertSame(2, $finding->line);
-        self::assertSame("PHP doesn't run in templates, so this code never runs.", $finding->message);
+        self::assertSame("Take out this PHP code. PHP doesn't run in templates, so it never runs.", $finding->message);
     }
 
     /** PHP a block takes out of a comment shows on the page, and is reported. */
@@ -511,7 +511,7 @@ final class TemplateCheckerTest extends TestCase
         $early = new TemplateProfile('t', 'T', earlyConditions: ['e']);
 
         self::assertSame(
-            "When {if_e} is off, PHP doesn't run in templates, so this code never runs.",
+            "Take out this PHP code. PHP doesn't run in templates, so it never runs. (This only happens when {if_e} is off.)",
             self::only($early, '{if_e}<!--{/if_e}<?php echo 1; ?>-->', 'php')->message,
         );
         self::assertSame(23, self::only(self::page(), '{if_open}<!--{/if_open}<?php echo 1; ?>-->', 'php')->offset);
@@ -548,7 +548,7 @@ final class TemplateCheckerTest extends TestCase
 
         self::assertCount(TemplateChecker::MAX_FINDINGS + 1, $found);
         self::assertSame('too_many', $found[TemplateChecker::MAX_FINDINGS]->code);
-        self::assertSame('Only the first 200 things found are listed. Fix these, then press Check again.', $found[TemplateChecker::MAX_FINDINGS]->message);
+        self::assertSame('Fix these first, then press Check again: only the first 200 things found are listed.', $found[TemplateChecker::MAX_FINDINGS]->message);
     }
 
     public function testTheLargestTemplateIsCheckedQuickly(): void
@@ -836,7 +836,7 @@ final class TemplateCheckerTest extends TestCase
         self::assertLessThan(SpeedLimit::seconds(3.0), $took, 'took ' . round($took, 2) . 's');
         self::assertCount(201, $found);
         self::assertSame('suggest_limit', $found[200]->code);
-        self::assertSame("This template has a lot of tokens Luster doesn't know, so to keep the check quick, only the first ones get a \"Did you mean\" suggestion.", $found[200]->message);
+        self::assertSame("Only the first tokens Luster doesn't know get a \"Did you mean\" suggestion: this template has a lot of them.", $found[200]->message);
         self::assertSame('Did you mean {' . $prefix . '050}?', $found[0]->suggestion);
         self::assertNull($found[199]->suggestion);
         // A few typos are nowhere near the limit.
@@ -923,7 +923,7 @@ final class TemplateCheckerTest extends TestCase
         $found = TemplateChecker::checkProfile(self::page(), '{if_open}a{if_no_open}{typo} {name} <div>{/if_no_open}{/if_open}');
 
         self::assertSame(['check never_shown {if_no_open}'], array_map(static fn(Finding $f): string => trim($f->level . ' ' . $f->code . ' ' . $f->text), $found));
-        self::assertSame('{if_no_open} is inside {if_open}, so what is inside it never shows.', $found[0]->message);
+        self::assertSame('Take {if_no_open} out of {if_open}. In there, what it holds never shows.', $found[0]->message);
         self::assertSame(['check never_shown {if_no_url}'], self::found(self::page(), '{each_item}{if_url}{if_no_url}{nope}{/if_no_url}{/if_url}{/each_item}'));
     }
 
@@ -941,14 +941,14 @@ final class TemplateCheckerTest extends TestCase
 
         self::assertSame(['problem unknown_token {typo}', 'check comment_split {if_open}'], array_map(static fn(Finding $f): string => trim($f->level . ' ' . $f->code . ' ' . $f->text), $found));
         self::assertSame(0, $found[1]->offset);
-        self::assertSame('{if_open} starts outside an HTML comment and ends inside it. When {if_open} is off, the <!-- is removed with it, so what comes after {/if_open} shows on your page.', $found[1]->message);
+        self::assertSame('Move {if_open} or {/if_open}, so the block is all inside or all outside an HTML comment. When {if_open} is off, the <!-- is removed with it, so what comes after {/if_open} shows on your page.', $found[1]->message);
     }
 
     public function testABlockStartingInsideACommentCanHideWhatFollows(): void
     {
         $finding = self::only(self::page(), '<!-- {if_open} -->x{/if_open}<p>after</p>', 'comment_split');
 
-        self::assertSame('{if_open} starts inside an HTML comment and ends outside it. When {if_open} is off, the --> is removed with it, so what comes after {/if_open} is hidden too.', $finding->message);
+        self::assertSame('Move {if_open} or {/if_open}, so the block is all inside or all outside an HTML comment. When {if_open} is off, the --> is removed with it, so what comes after {/if_open} is hidden too.', $finding->message);
     }
 
     public function testALoopOrScriptCanBeSplitToo(): void
@@ -971,7 +971,7 @@ final class TemplateCheckerTest extends TestCase
     {
         $finding = self::only(self::page(), '<!--{if_open}--><script>{/if_open}</script><p>after</p>', 'comment_split');
 
-        self::assertSame('{if_open} starts inside an HTML comment and ends inside a <script>. When {if_open} is off, the --> is removed with it, so what comes after {/if_open} is hidden too.', $finding->message);
+        self::assertSame('Move {if_open} or {/if_open}, so the block is all inside or all outside an HTML comment. When {if_open} is off, the --> is removed with it, so what comes after {/if_open} is hidden too.', $finding->message);
         self::assertSame([], self::found(self::page(), '<script>a{if_open}</script>x<script>{/if_open}b</script>'));
     }
 
@@ -980,7 +980,7 @@ final class TemplateCheckerTest extends TestCase
     {
         $finding = self::only(self::page(), '<textarea>{if_open}</textarea>{/if_open}<p>after</p>', 'comment_split');
 
-        self::assertSame('{if_open} starts inside a <textarea> and ends outside it. When {if_open} is off, the </textarea> is removed with it, so what comes after {/if_open} goes into the text box as text.', $finding->message);
+        self::assertSame('Move {if_open} or {/if_open}, so the block is all inside or all outside a <textarea>. When {if_open} is off, the </textarea> is removed with it, so what comes after {/if_open} goes into the text box as text.', $finding->message);
     }
 
     /**
@@ -1196,8 +1196,8 @@ final class TemplateCheckerTest extends TestCase
             $byCode[$finding->code] = $finding->message;
         }
 
-        self::assertSame('When {if_show_search} is off, {member_count} is only filled when the template has an {each_member} loop, so here it shows on your page exactly as typed.', $byCode['page_token_mode'] ?? null);
-        self::assertSame('When {if_show_search} is off, the whole template repeats for each member.', $byCode['mode:legacy'] ?? null);
+        self::assertSame('Take out {member_count}. It\'s only filled when the template has an {each_member} loop, so here it shows on your page exactly as typed. (This only happens when {if_show_search} is off.)', $byCode['page_token_mode'] ?? null);
+        self::assertSame('The whole template repeats for each member. (This only happens when {if_show_search} is off.)', $byCode['mode:legacy'] ?? null);
         self::assertArrayHasKey('mode_depends', $byCode);
     }
 
@@ -1212,7 +1212,7 @@ final class TemplateCheckerTest extends TestCase
     {
         $finding = self::only(self::members(), '{if_no_show_search}{each_member}{fan_name}{/each_member}{/if_no_show_search}{each_member}{fan_name}{/each_member}', 'second_loop');
 
-        self::assertSame('When {if_no_show_search} is on, only the first {each_member}...{/each_member} is filled. This second one shows on your page exactly as typed.', $finding->message);
+        self::assertSame('Take out this second {each_member}...{/each_member}. Only the first one is filled, so this one shows on your page exactly as typed. (This only happens when {if_no_show_search} is on.)', $finding->message);
     }
 
     /** Inside an early block, a finding is there every way that keeps the block: no "When". */
@@ -1220,7 +1220,7 @@ final class TemplateCheckerTest extends TestCase
     {
         $finding = self::only(self::members(), '{if_show_search}{typo}{/if_show_search}', 'unknown_token');
 
-        self::assertSame("Luster doesn't fill {typo} in this template, so it shows on your page exactly as typed.", $finding->message);
+        self::assertSame("Fix or take out {typo}. Luster doesn't fill it in this template, so it shows on your page exactly as typed.", $finding->message);
     }
 
     /** A token's Tip is given once, on its first use, whichever ways keep that use. */
@@ -1257,7 +1257,7 @@ final class TemplateCheckerTest extends TestCase
         $finding = self::only(self::members(), '{if_show_search}{each_member}{fan_name}{/each_member}{/if_show_search}', 'mode_depends');
 
         self::assertSame(Finding::CHECK, $finding->level);
-        self::assertSame('{each_member} is inside {if_show_search}. When {if_show_search} is off, the template has no {each_member} left, so Luster draws it a different way. Keep {each_member}...{/each_member} outside {if_show_search}.', $finding->message);
+        self::assertSame('Move {each_member}...{/each_member} outside {if_show_search}. When {if_show_search} is off, the template has no {each_member} left, so Luster draws it a different way.', $finding->message);
         self::assertSame([], self::found(self::members(), '{if_show_search}{each_member}{fan_name}{/each_member}{/if_show_search}{if_no_show_search}{each_member}{fan_name}{/each_member}{/if_no_show_search}'));
     }
 
@@ -1270,7 +1270,7 @@ final class TemplateCheckerTest extends TestCase
             'mode_depends',
         );
 
-        self::assertSame('{each_member} is inside {if_show_search}. When {if_show_search} is off and {if_sort_date} is off, the template has no {each_member} left, so Luster draws it a different way. Keep {each_member}...{/each_member} outside {if_show_search}.', $finding->message);
+        self::assertSame('Move {each_member}...{/each_member} outside {if_show_search}. When {if_show_search} is off and {if_sort_date} is off, the template has no {each_member} left, so Luster draws it a different way.', $finding->message);
     }
 
     /**
@@ -1283,7 +1283,7 @@ final class TemplateCheckerTest extends TestCase
 
         self::assertSame(['problem early_left {/if_b}', 'check crossed {if_b}'], self::found($profile, '{if_a}{if_b}X{/if_a}Y{/if_b}'));
         self::assertSame(
-            '{/if_b} loses its {if_b} to a block it crosses, so this tag shows on your page.',
+            'Put {/if_b} and {if_b} both inside, or both outside, the block it crosses. As it is, that block takes one of them with it, so this tag shows on your page.',
             self::only($profile, '{if_a}{if_b}X{/if_a}Y{/if_b}', 'early_left')->message,
         );
         // Tags that don't pair as written are reported once, as written.
@@ -1625,11 +1625,11 @@ final class TemplateCheckerTest extends TestCase
         self::assertSame(['problem stray_close {/if_c}', 'check crossed {if_c}', 'check crossed {if_a}'], self::found($profile, $made));
         $crossed = array_values(array_filter(TemplateChecker::checkProfile($profile, $made), static fn(Finding $f): bool => $f->text === '{if_c}'));
         self::assertSame(
-            '{if_c} starts inside {if_b} but ends after it. Close {/if_c} before {/if_b}, or tags may show on your page.',
+            'Close {/if_c} before {/if_b}. {if_c} starts inside {if_b} but ends after it, so tags may show on your page.',
             $crossed[0]->message,
         );
         self::assertSame(
-            '{/if_c} loses its {if_c} to a block it crosses, so this tag shows on your page.',
+            'Put {/if_c} and {if_c} both inside, or both outside, the block it crosses. As it is, that block takes one of them with it, so this tag shows on your page.',
             self::only($profile, $loses, 'early_left')->message,
         );
     }
@@ -1658,11 +1658,11 @@ final class TemplateCheckerTest extends TestCase
 
         self::assertSame(['problem early_left {if_a}', 'check comment_split {if_open}'], self::found($profile, '{if_open}<!--{/if_open}{if_a}-->'));
         self::assertSame(
-            '{if_a} has no {/if_a} after it, so this tag shows on your page.',
+            'Add {/if_a} after {if_a}. Without it, this tag shows on your page.',
             self::only($profile, '{if_open}<!--{/if_open}{if_a}-->', 'early_left')->message,
         );
         self::assertSame(
-            '{/if_a} has no {if_a} before it, so this tag shows on your page.',
+            'Add {if_a} before {/if_a}, or take {/if_a} out. As it is, this tag shows on your page.',
             self::only($profile, '{if_open}<!--{/if_open}{/if_a}-->', 'early_left')->message,
         );
     }
@@ -1698,11 +1698,11 @@ final class TemplateCheckerTest extends TestCase
         $template = '{if_no_p}<!--{/if_no_p}{typo}-->{if_q}b{/if_q}{if_r}c{/if_r}';
 
         self::assertSame(
-            "When {if_no_p} is off, Luster doesn't fill {typo} in this template, so it shows on your page exactly as typed.",
+            "Fix or take out {typo}. Luster doesn't fill it in this template, so it shows on your page exactly as typed. (This only happens when {if_no_p} is off.)",
             self::only($profile, $template . str_repeat('x', 8000), 'unknown_token')->message,
         );
         self::assertSame(
-            "Sometimes (it depends on {if_no_p}, {if_q} and {if_r}), Luster doesn't fill {typo} in this template, so it shows on your page exactly as typed.",
+            "Fix or take out {typo}. Luster doesn't fill it in this template, so it shows on your page exactly as typed. (This only happens sometimes, depending on {if_no_p}, {if_q} and {if_r}.)",
             self::only($profile, $template . str_repeat('x', 65000), 'unknown_token')->message,
         );
     }
@@ -1730,7 +1730,10 @@ final class TemplateCheckerTest extends TestCase
             TemplateChecker::checkProfile($profile, $template),
             static fn(Finding $f): bool => $f->text === '{if_e}',
         ));
-        self::assertStringStartsWith('{if_e} starts outside', $last[0]->message);
+        self::assertSame(
+            'Move {if_e} or {/if_e}, so the block is all inside or all outside an HTML comment. When {if_e} is off, the <!-- is removed with it, so what comes after {/if_e} shows on your page.',
+            $last[0]->message,
+        );
     }
 
     /**
@@ -1765,7 +1768,7 @@ final class TemplateCheckerTest extends TestCase
         $found = array_values(array_filter(TemplateChecker::checkProfile($profile, $template), static fn(Finding $f): bool => $f->code === 'second_loop'));
 
         self::assertCount(9, $found);
-        self::assertSame('Sometimes, only the first {each_item}...{/each_item} is filled. This second one shows on your page exactly as typed.', $found[8]->message);
+        self::assertSame('Take out this second {each_item}...{/each_item}. Only the first one is filled, so this one shows on your page exactly as typed. (This only happens sometimes.)', $found[8]->message);
         self::assertNotContains('problem outside_loop {name}', self::found($profile, $template));
     }
 

@@ -479,8 +479,9 @@ final class TemplatePlacementTest extends TestCase
         self::assertSame($problems, array_values(array_map(static fn(Finding $finding): string => $finding->code, $found)));
         foreach ($found as $finding) {
             if (str_starts_with($finding->code, 'needs:')) {
-                // With no codes nothing is listed either way, so it's said without a "When".
-                self::assertStringStartsWith('This template has no', $finding->message);
+                // With no codes nothing is listed either way, so it's said without a "when".
+                self::assertStringStartsWith('Add {each_code} or {each_size_group}. Without one, ', $finding->message);
+                self::assertStringNotContainsString('This only happens', $finding->message);
             }
         }
 

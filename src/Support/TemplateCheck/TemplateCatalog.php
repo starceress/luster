@@ -27,11 +27,13 @@ use Luster\Support\FormFieldBuilder;
  * not from the docs or the editors' token lists, and the placement test in
  * TemplatePlacementTest draws every token in and out of every loop, in every mode,
  * through that renderer and compares. When a renderer changes what it fills, change
- * its entry here and raise VERSION.
+ * its entry here and raise VERSION. Raise it too when the checker's messages change:
+ * Check All Templates keeps what it found (AllTemplatesReport), and only checks again,
+ * in the new words, what an older VERSION saved.
  */
 final class TemplateCatalog
 {
-    public const VERSION = 1;
+    public const VERSION = 2;
 
     /** Fans' email addresses are only for the owner (Star's rule), so the token is always blank. */
     private const FAN_EMAIL_TIP = '{fan_email} is always blank on public pages: fans\' email addresses are only for you.';
@@ -213,7 +215,7 @@ final class TemplateCatalog
                     'field:' . $field->name,
                     ['{additional_fields}', '{additional_fields_input}'],
                     sprintf(
-                        'This form has no {additional_fields}, so Luster turns down every form fans send with it: it needs their answer to %s, a required field.',
+                        'Add {additional_fields}. Without it, Luster turns down every form fans send: it needs their answer to %s, a required field.',
                         $field->displayName(),
                     ),
                     orHtml: $field->controlKind() === 'checkboxes'
@@ -260,7 +262,7 @@ final class TemplateCatalog
         $needs[] = new Need(
             'country',
             ['{field_country}', '{field_country_input}'],
-            'This form has no {field_country}, so listings whose Join form asks for a country turn down every form fans send with it.',
+            'Add {field_country}. Without it, listings whose Join form asks for a country turn down every form fans send.',
             Finding::TIP,
             orHtml: FormProfile::boxHtml('country'),
         );
@@ -281,7 +283,7 @@ final class TemplateCatalog
                 'field:' . $name,
                 ['{additional_fields}', '{additional_fields_input}'],
                 sprintf(
-                    'This form has no {additional_fields}, so listings with a required field called %s turn down every form fans send with it.',
+                    'Add {additional_fields}. Without it, listings with a required field called %s turn down every form fans send.',
                     $name,
                 ),
                 Finding::TIP,
@@ -397,7 +399,7 @@ final class TemplateCatalog
                     false,
                     'when the template has an {each_member}...{/each_member} loop',
                     'member',
-                    'This template has no {each_member}...{/each_member}, so the whole template is repeated once for each member (the old Enthusiast style). That works, but nothing around the list (a heading, the member count, sort links) can be shown.',
+                    'Without {each_member}...{/each_member}, the whole template repeats once for each member (the old Enthusiast style). That works, but nothing around the list can show, such as a heading, the member count or sort links.',
                 ),
             ],
             opposites: [
@@ -452,7 +454,7 @@ final class TemplateCatalog
             conditions: ['affiliates', 'no_affiliates'],
             loops: [new LoopProfile('affiliate', ['aff_name', 'aff_url', 'aff_image_url', 'aff_image'], ['aff_image', 'no_aff_image'], once: true, listed: ['affiliates'])],
             opposites: [['affiliates', 'no_affiliates'], ['aff_image', 'no_aff_image']],
-            needs: [new Need('list', ['{each_affiliate}'], 'This template has no {each_affiliate}...{/each_affiliate}, so no affiliates are listed.')],
+            needs: [new Need('list', ['{each_affiliate}'], 'Add {each_affiliate}...{/each_affiliate}. Without it, no affiliates are listed.')],
             looseConditions: ['affiliates', 'no_affiliates'],
         );
     }
@@ -490,11 +492,11 @@ final class TemplateCatalog
                 new Need(
                     'used',
                     ['{each_size_group}', '{each_code}'],
-                    'This template has no {each_code} or {each_size_group}, so Luster doesn\'t use it: your page shows the built-in codes list instead.',
+                    'Add {each_code} or {each_size_group}. Without one, Luster doesn\'t use this template: your page shows the built-in codes list instead.',
                     asWritten: true,
                 ),
                 // Used, but with no loop where it shows (in a comment, say): nothing is listed.
-                new Need('list', ['{each_size_group}', '{each_code}'], 'This template has no {each_code} or {each_size_group}, so no codes are listed.'),
+                new Need('list', ['{each_size_group}', '{each_code}'], 'Add {each_code} or {each_size_group}. Without one, no codes are listed.'),
             ],
             tokenTips: ['{if_size_changed}' => '{if_size_changed} only shows in a template without {each_size_group}: codes in size groups are already split by size.'],
             earlyValues: ['codes_submit_toggle', 'codes_submit_form'],
@@ -523,7 +525,7 @@ final class TemplateCatalog
                 listed: ['newsfeed'],
             )],
             opposites: [['newsfeed', 'no_newsfeed']],
-            needs: [new Need('list', ['{each_newsfeed_entry}'], 'This template has no {each_newsfeed_entry}...{/each_newsfeed_entry}, so no posts are shown.')],
+            needs: [new Need('list', ['{each_newsfeed_entry}'], 'Add {each_newsfeed_entry}...{/each_newsfeed_entry}. Without it, no posts are shown.')],
         );
     }
 
@@ -554,7 +556,7 @@ final class TemplateCatalog
             needs: [new Need(
                 'list',
                 ['{each_wishlist_item}', '{each_wishlist_item_top}', '{each_wishlist_item_wanted}', '{each_wishlist_item_granted}'],
-                'This template has no {each_wishlist_item} loop (or one of its _top, _wanted, _granted kinds), so no wishes are listed.',
+                'Add an {each_wishlist_item} loop (or one of its _top, _wanted, _granted kinds). Without one, no wishes are listed.',
             )],
         );
     }
@@ -596,7 +598,7 @@ final class TemplateCatalog
                 new TemplateMode('flat', [], ['listing'], false, 'when the template uses {each_current} or another section loop'),
             ],
             opposites: [['listing_image', 'no_listing_image'], ['listing_url', 'no_listing_url']],
-            needs: [new Need('list', $anyLoop, 'This template has no {each_listing} or section loop (such as {each_current}), so no listings are listed.')],
+            needs: [new Need('list', $anyLoop, 'Add {each_listing} or a section loop (such as {each_current}). Without one, no listings are listed.')],
             tokenTips: ['{pending_count}' => '{pending_count} is one listing\'s members waiting for approval. For how many listings are on hiatus, use {pending_owned_count}.'],
             earlyValues: ['site_name'],
         );
@@ -623,7 +625,7 @@ final class TemplateCatalog
                 new TemplateMode('flat', [], ['joined'], false, 'when the template uses {each_current_joined}'),
             ],
             opposites: [['current_listings', 'no_current_listings'], ['listing_image', 'no_listing_image']],
-            needs: [new Need('list', ['{each_current_joined}', '{each_joined}'], 'This template has no {each_joined} or {each_current_joined}, so no listings are listed.')],
+            needs: [new Need('list', ['{each_current_joined}', '{each_joined}'], 'Add {each_joined} or {each_current_joined}. Without one, no listings are listed.')],
             earlyValues: ['site_name'],
         );
     }
@@ -641,7 +643,7 @@ final class TemplateCatalog
             conditions: ['has_listings', 'no_listings'],
             loops: [new LoopProfile('kim_listing', ['listing_title', 'listing_subject', 'listing_url', 'listing_kim_url', 'listing_kim_count'], listed: ['has_listings'])],
             opposites: [['has_listings', 'no_listings']],
-            needs: [new Need('list', ['{each_kim_listing}'], 'This template has no {each_kim_listing} loop, so no listings are listed.')],
+            needs: [new Need('list', ['{each_kim_listing}'], 'Add an {each_kim_listing} loop. Without it, no listings are listed.')],
             earlyValues: ['kim_nav', ...self::KIM_PAGE_TOKENS, 'site_name'],
             earlyConditions: self::KIM_PAGE_TOKENS,
         );
@@ -661,7 +663,7 @@ final class TemplateCatalog
             conditions: ['has_kim_members', 'no_kim_members', 'listing_subject', 'listing_title'],
             loops: [new LoopProfile('kim_member', ['member_name', 'member_url'], ['member_url', 'no_member_url'], listed: ['has_kim_members'])],
             opposites: [['has_kim_members', 'no_kim_members'], ['member_url', 'no_member_url']],
-            needs: [new Need('list', ['{each_kim_member}'], 'This template has no {each_kim_member} loop, so no sign-ups are listed.')],
+            needs: [new Need('list', ['{each_kim_member}'], 'Add an {each_kim_member} loop. Without it, no sign-ups are listed.')],
             earlyValues: ['kim_nav', ...self::KIM_PAGE_TOKENS, 'site_name'],
             earlyConditions: self::KIM_PAGE_TOKENS,
         );
@@ -690,7 +692,7 @@ final class TemplateCatalog
                 new LoopProfile('kim_member', ['member_name', 'member_url'], ['member_url', 'no_member_url'], parent: 'kim_listing'),
             ],
             opposites: [['has_kim_members', 'no_kim_members'], ['member_url', 'no_member_url']],
-            needs: [new Need('list', ['{each_kim_listing}'], 'This template has no {each_kim_listing} loop, so no listings are listed.')],
+            needs: [new Need('list', ['{each_kim_listing}'], 'Add an {each_kim_listing} loop. Without it, no listings are listed.')],
             earlyValues: ['kim_nav', ...self::KIM_PAGE_TOKENS, 'site_name'],
             earlyConditions: self::KIM_PAGE_TOKENS,
         );
@@ -1156,7 +1158,7 @@ final class TemplateCatalog
         return new Need(
             'submit',
             ['{submit_button}'],
-            'This form has no {submit_button}, or a submit button of your own, so nobody can send it.',
+            'Add {submit_button}, or a submit button of your own. Without one, nobody can send this form.',
             orHtml: FormProfile::SUBMIT_HTML,
         );
     }
@@ -1170,7 +1172,7 @@ final class TemplateCatalog
         return new Need(
             $id,
             $twin ? [$token, substr($token, 0, -1) . '_input}'] : [$token],
-            sprintf('This form has no %s, so Luster turns down every form fans send with it: it needs %s.', $token, $what),
+            sprintf('Add %s. Without it, Luster turns down every form fans send: it needs %s.', $token, $what),
             orHtml: FormProfile::boxHtml($name),
         );
     }
@@ -1188,13 +1190,13 @@ final class TemplateCatalog
             new Need(
                 'question',
                 ['{captcha_block}', '{captcha_block_input}'],
-                'This form has no {captcha_block}, so Luster turns down every form fans send with it: it needs the answer to the form\'s question.',
+                'Add {captcha_block}. Without it, Luster turns down every form fans send: it needs the answer to the form\'s question.',
                 orHtml: FormProfile::boxHtml($name),
             ),
             new Need(
                 'question_shown',
                 ['{captcha_question}', '{captcha_block}'],
-                'Add {captcha_question} next to the question\'s box: without it, fans can\'t see what to answer.',
+                'Add {captcha_question} next to the question\'s box. Without it, fans can\'t see what to answer.',
                 when: ['{captcha_block_input}'],
                 whenHtml: FormProfile::boxHtml($name),
             ),
@@ -1207,7 +1209,7 @@ final class TemplateCatalog
         return new Need(
             'password_confirm',
             ['{field_password_confirm}', '{field_password_confirm_input}'],
-            'This form has {field_password} but no {field_password_confirm}, so Luster turns down every fan who types a password: it needs the password typed twice.',
+            'Add {field_password_confirm} next to {field_password}. Without it, Luster turns down every fan who types a password: it needs the password typed twice.',
             orHtml: FormProfile::boxHtml('password_confirm'),
             when: ['{field_password}', '{field_password_input}'],
             whenHtml: FormProfile::boxHtml('password'),
