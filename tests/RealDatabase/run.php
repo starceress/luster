@@ -26,6 +26,7 @@ declare(strict_types=1);
 */
 
 use Luster\Tests\RealDatabase\AddonsSwitchedOffCheck;
+use Luster\Tests\RealDatabase\AdminSessionUpgradeCheck;
 use Luster\Tests\RealDatabase\AutoLinkCheckCheck;
 use Luster\Tests\RealDatabase\BackupCheck;
 use Luster\Tests\RealDatabase\CapitalsCheck;
@@ -101,6 +102,7 @@ try {
     ExtendedStatsCheck::run($report, $newSite('stats'));
     TemplateReportCheck::run($report, $server, $newSite('templatereport'));
     CategoryDepthCheck::run($report, $newSite('categories'));
+    AdminSessionUpgradeCheck::run($report, $newSite('adminsessions'));
 
     foreach (UpgradeCheck::STARTING_POINTS as $label => $gitRef) {
         UpgradeCheck::run($report, $newSite('from' . $label), $gitRef, $label);

@@ -10,6 +10,7 @@ use Luster\Core\CsrfException;
 use Luster\Core\Database;
 use Luster\Core\Request;
 use Luster\Core\Response;
+use Luster\Support\AdminSessionKey;
 use Luster\Tests\Unit\Support\TracingPdo;
 use PHPUnit\Framework\TestCase;
 
@@ -49,7 +50,7 @@ final class LinkCheckerReturnToTest extends TestCase
     protected function setUp(): void
     {
         $this->sessionBefore = $_SESSION ?? null;
-        $_SESSION = ['lstr_admin_id' => 1];
+        $_SESSION = ['lstr_admin_id' => 1, AdminSessionKey::KEY => AdminSessionKey::of('hash-at-sign-in')];
 
         $path = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'lstr_lc_return_' . uniqid('', true) . '.php';
         file_put_contents($path, '<?php return ' . var_export(['enth_table_prefix' => '', 'app_url' => self::BASE], true) . ';');
@@ -62,9 +63,9 @@ final class LinkCheckerReturnToTest extends TestCase
             link_status TEXT NULL, link_redirect_url TEXT NULL, link_checked_at TEXT NULL)");
         $this->pdo->quiet("CREATE TABLE lstr_activity_log (id INTEGER PRIMARY KEY AUTOINCREMENT, admin_user_id INTEGER NULL, action TEXT NOT NULL,
             description TEXT NOT NULL, ip_address TEXT NULL, created_at TEXT NULL)");
-        // AuthMiddleware checks the signed-in account still exists.
-        $this->pdo->quiet('CREATE TABLE lstr_admin_users (id INTEGER PRIMARY KEY)');
-        $this->pdo->quiet('INSERT INTO lstr_admin_users (id) VALUES (1)');
+        // AuthMiddleware checks the signed-in account still exists, with the password it signed in with.
+        $this->pdo->quiet("CREATE TABLE lstr_admin_users (id INTEGER PRIMARY KEY, password TEXT NOT NULL DEFAULT '')");
+        $this->pdo->quietWith('INSERT INTO lstr_admin_users (id, password) VALUES (?, ?)', [1, 'hash-at-sign-in']);
     }
 
     protected function tearDown(): void

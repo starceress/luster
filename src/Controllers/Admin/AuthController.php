@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Luster\Controllers\Admin;
 
 use Luster\Core\Application;
+use Luster\Core\Database;
 use Luster\Core\Mailer;
 use Luster\Core\RateLimit;
 use Luster\Core\Request;
@@ -23,6 +24,7 @@ use Luster\Repositories\AdminPasswordResetRepo;
 use Luster\Repositories\AdminUserRepo;
 use Luster\Repositories\ErrorLogRepo;
 use Luster\Repositories\SiteSettingsRepo;
+use Luster\Support\AdminSessionKey;
 
 /**
  * Handles admin authentication: login, logout, remember-me,
@@ -152,6 +154,8 @@ final class AuthController
                     'UPDATE lstr_admin_users SET password = :password WHERE id = :id'
                 );
                 $upgradeStmt->execute(['password' => $newHash, 'id' => (int) $user['id']]);
+                // What this session keeps is the new hash's (AdminSessionKey).
+                $storedHash = $newHash;
             }
         } else {
             $verified = password_verify($password, $storedHash);
@@ -173,6 +177,7 @@ final class AuthController
         $session->set('lstr_admin_username',     (string) $user['username']);
         $session->set('lstr_admin_email',        (string) $user['email']);
         $session->set('lstr_admin_display_name', (string) ($user['display_name'] ?? ''));
+        AdminSessionKey::remember($session, $storedHash);
 
         try {
             (new AdminUserRepo($db))->updateLastLogin($userId);
@@ -180,34 +185,8 @@ final class AuthController
         }
 
         // Remember-me cookie
-        if ($rememberMe) {
-            $rawToken       = bin2hex(random_bytes(32));
-            $tokenHash      = hash('sha256', $rawToken);
-            $expiresAt      = $db->expiresIn(86400 * 30);
-            $ua             = substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 100);
-            $deviceLabel    = self::labelFromUserAgent($ua);
-
-            // Multi-device: insert without deleting other tokens; cap at 10 per user.
-            try {
-                $db->prepare(
-                    'INSERT INTO lstr_admin_remember_tokens
-                     (admin_user_id, token_hash, expires_at, device_label, last_used_at, user_agent_hint)
-                     VALUES (:uid, :hash, :expires, :label, NOW(), :ua)'
-                )->execute([
-                    'uid'    => $userId,
-                    'hash'   => $tokenHash,
-                    'expires' => $expiresAt,
-                    'label'  => $deviceLabel,
-                    'ua'     => $ua,
-                ]);
-            } catch (\PDOException) {
-                // Pre-migration columns absent — fall back to basic insert
-                $db->prepare(
-                    'INSERT INTO lstr_admin_remember_tokens (admin_user_id, token_hash, expires_at)
-                     VALUES (:uid, :hash, :expires)'
-                )->execute(['uid' => $userId, 'hash' => $tokenHash, 'expires' => $expiresAt]);
-            }
-
+        $rawToken = $rememberMe ? $this->rememberDevice($db, $userId, $storedHash) : null;
+        if ($rawToken !== null) {
             // Prune oldest tokens if the user now has more than 10.
             $countRow = $db->prepare(
                 'SELECT id FROM lstr_admin_remember_tokens
@@ -540,6 +519,69 @@ final class AuthController
 
         $session->set('lstr_flash_success', 'Your password has been reset. Please sign in with your new password.');
         return Response::redirect($baseUrl . '/admin/login');
+    }
+
+    /**
+     * Adds a remembered device for this sign-in and returns its raw token, or null,
+     * adding none, when the account's password is no longer the one just checked.
+     *
+     * A new password saved at the same moment deletes the account's remembered devices
+     * (AdminUserRepo::saveAccount(), the reset page). A device added after that delete
+     * would sign in again with the new password's fingerprint (AuthMiddleware), so the
+     * account's row is held while the device is added (a locking read on MySQL; SQLite,
+     * in the tests, has none). That save then either waits for this and deletes the new
+     * device too, or went first and leaves another hash here. The account's row is taken
+     * before the devices', as that save and the reset page take them.
+     *
+     * @throws \PDOException when the device can't be added; nothing is added then.
+     */
+    private function rememberDevice(Database $db, int $userId, string $checkedHash): ?string
+    {
+        $rawToken  = bin2hex(random_bytes(32));
+        $tokenHash = hash('sha256', $rawToken);
+        $expiresAt = $db->expiresIn(86400 * 30);
+        $ua        = substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 100);
+
+        $db->beginTransaction();
+        try {
+            $read = $db->prepare('SELECT password FROM lstr_admin_users WHERE id = :id' . $db->forUpdate());
+            $read->execute(['id' => $userId]);
+            $current = $read->fetchColumn();
+            if ($current === false || !hash_equals((string) $current, $checkedHash)) {
+                $db->rollBack();
+                return null;
+            }
+
+            // Multi-device: insert without deleting other tokens; cap at 10 per user.
+            try {
+                $db->prepare(
+                    'INSERT INTO lstr_admin_remember_tokens
+                     (admin_user_id, token_hash, expires_at, device_label, last_used_at, user_agent_hint)
+                     VALUES (:uid, :hash, :expires, :label, NOW(), :ua)'
+                )->execute([
+                    'uid'     => $userId,
+                    'hash'    => $tokenHash,
+                    'expires' => $expiresAt,
+                    'label'   => self::labelFromUserAgent($ua),
+                    'ua'      => $ua,
+                ]);
+            } catch (\PDOException) {
+                // Pre-migration columns absent — fall back to basic insert
+                $db->prepare(
+                    'INSERT INTO lstr_admin_remember_tokens (admin_user_id, token_hash, expires_at)
+                     VALUES (:uid, :hash, :expires)'
+                )->execute(['uid' => $userId, 'hash' => $tokenHash, 'expires' => $expiresAt]);
+            }
+
+            $db->commit();
+        } catch (\Throwable $e) {
+            if ($db->pdo()->inTransaction()) {
+                $db->rollBack();
+            }
+            throw $e;
+        }
+
+        return $rawToken;
     }
 
     /**

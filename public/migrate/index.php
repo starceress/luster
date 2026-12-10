@@ -210,8 +210,98 @@ function mig_render_results(array $done, array $errors): string
     return (string) ob_get_clean();
 }
 
+// --- Admin session check
+
+/**
+ * Whether this admin session still holds, as the admin pages check it on every request
+ * (Luster\Middleware\AuthMiddleware): 'holds', 'gone' (its admin was deleted, or their
+ * password changed after it signed in; the session is emptied) or 'unreadable' (the
+ * database couldn't be read; the session is left as it is).
+ *
+ * A session from before Luster kept the password's fingerprint (Luster\Support\AdminSessionKey)
+ * is given the account's current one, while no password has changed since: an update opens
+ * this page straight after copying the files, in the session the old version signed in.
+ * The change is read after the account's hash, so a password saved between the two reads
+ * is seen. Without config/app.php there's nothing to check it against, and nothing here
+ * runs: the page says Luster isn't installed.
+ */
+function mig_admin_session(): string
+{
+    $cfgPath = dirname(dirname(__DIR__)) . '/config/app.php';
+    if (!is_file($cfgPath)) {
+        return 'holds';
+    }
+    $cfg = require $cfgPath;
+
+    try {
+        $pdo = new PDO(
+            sprintf('mysql:host=%s;port=%d;dbname=%s;charset=utf8mb4',
+                $cfg['db_host'] ?? 'localhost',
+                (int) ($cfg['db_port'] ?? 3306),
+                $cfg['db_name'] ?? ''),
+            (string) ($cfg['db_user'] ?? ''),
+            (string) ($cfg['db_pass'] ?? ''),
+            [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_TIMEOUT => 5]
+        );
+        $read = $pdo->prepare('SELECT password FROM lstr_admin_users WHERE id = ?');
+        $read->execute([(int) $_SESSION['lstr_admin_id']]);
+        $hash = $read->fetchColumn();
+
+        $kept = $_SESSION[\Luster\Support\AdminSessionKey::KEY] ?? null;
+        if ($hash === false) {
+            $holds = false;
+        } elseif ($kept !== null) {
+            $holds = is_string($kept) && hash_equals($kept, \Luster\Support\AdminSessionKey::of((string) $hash));
+        } else {
+            $changed = $pdo->prepare('SELECT COUNT(*) FROM lstr_site_settings WHERE setting_key = ? AND setting_value IS NOT NULL');
+            $changed->execute([\Luster\Support\AdminSessionKey::PASSWORD_CHANGED]);
+            $holds = (int) $changed->fetchColumn() === 0;
+            if ($holds) {
+                $_SESSION[\Luster\Support\AdminSessionKey::KEY] = \Luster\Support\AdminSessionKey::of((string) $hash);
+            }
+        }
+    } catch (Throwable) {
+        return 'unreadable';
+    }
+
+    if (!$holds) {
+        $_SESSION = [];
+    }
+    return $holds ? 'holds' : 'gone';
+}
+
+/** The page for a database that can't be reached or read; $message is plain text. */
+function mig_db_error_page(string $message, string $selectedSkin = ''): string
+{
+    $errMsg = htmlspecialchars($message, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    return mig_page('Database Error', 'Database Error', 'Could not connect to the database.', <<<HTML
+<div class="panel-header">
+  <div class="panel-header-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></svg></div>
+  <div class="panel-header-meta">
+    <div class="panel-header-title">Database Connection Failed</div>
+    <div class="panel-header-sub">Check your <code>config/app.php</code> credentials.</div>
+  </div>
+</div>
+<div class="mig-card-body">
+  <div class="callout callout-err"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M4.929 4.929 19.07 19.071"/></svg>
+    <div><strong>Connection error.</strong> {$errMsg}</div>
+  </div>
+</div>
+<div class="mig-card-footer mig-card-footer--center">
+  <a href="./" class="btn btn-primary">Try Again</a>
+</div>
+HTML, false, $selectedSkin);
+}
+
 // --- Access denied
-if (empty($_SESSION['lstr_admin_id'])) {
+require_once __DIR__ . '/../../src/Support/AdminSessionKey.php';
+$migSession = empty($_SESSION['lstr_admin_id']) ? 'gone' : mig_admin_session();
+if ($migSession === 'unreadable') {
+    http_response_code(500);
+    echo mig_db_error_page('The database couldn\'t be read to check your admin session.');
+    exit;
+}
+if ($migSession === 'gone') {
     http_response_code(403);
     echo mig_page('Access Denied', 'Access Denied', 'Authentication required.', <<<HTML
 <div class="panel-header">
@@ -349,25 +439,8 @@ try {
         PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
     ]);
 } catch (PDOException $e) {
-    $errMsg = htmlspecialchars($e->getMessage(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     http_response_code(500);
-    echo mig_page('Database Error', 'Database Error', 'Could not connect to the database.', <<<HTML
-<div class="panel-header">
-  <div class="panel-header-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></svg></div>
-  <div class="panel-header-meta">
-    <div class="panel-header-title">Database Connection Failed</div>
-    <div class="panel-header-sub">Check your <code>config/app.php</code> credentials.</div>
-  </div>
-</div>
-<div class="mig-card-body">
-  <div class="callout callout-err"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M4.929 4.929 19.07 19.071"/></svg>
-    <div><strong>Connection error.</strong> {$errMsg}</div>
-  </div>
-</div>
-<div class="mig-card-footer mig-card-footer--center">
-  <a href="./" class="btn btn-primary">Try Again</a>
-</div>
-HTML, false, $migSelectedSkin);
+    echo mig_db_error_page($e->getMessage(), $migSelectedSkin);
     exit;
 }
 

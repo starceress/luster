@@ -8,7 +8,8 @@
  set of exempt paths (login, forgot-password, reset) bypass the
  check. When no session exists but a remember-me cookie is present,
  the middleware validates it against the database, rotates the token,
- and restores the session transparently.
+ and restores the session transparently. A session whose admin was
+ deleted, or whose password changed after it signed in, is signed out.
 */
 
 declare(strict_types=1);
@@ -19,6 +20,8 @@ use Luster\Core\Database;
 use Luster\Core\Request;
 use Luster\Core\Response;
 use Luster\Core\Session;
+use Luster\Support\AdminSessionKey;
+
 /**
  * Admin authentication gate — runs before every admin controller action.
  *
@@ -64,23 +67,52 @@ final class AuthMiddleware
         }
 
         // The session trusts lstr_admin_id blindly, so a session opened before the
-        // account was deleted (e.g. by another admin) would otherwise stay valid
-        // until it expires. Re-verify the account still exists on every request.
-        if ($this->db !== null && !$this->adminStillExists((int) $this->session->get('lstr_admin_id'))) {
-            $this->session->destroy();
-            return Response::redirect($this->loginUrl);
+        // account was deleted (e.g. by another admin), or before its password was
+        // changed, would otherwise stay valid until it expires. Both are checked on
+        // every request (AdminSessionKey).
+        if ($this->db !== null) {
+            $hash = $this->passwordHash((int) $this->session->get('lstr_admin_id'));
+            if ($hash === null || !$this->fingerprintFits($hash)) {
+                $this->session->destroy();
+                return Response::redirect($this->loginUrl);
+            }
         }
 
         return null;
     }
 
-    /** Returns true when the given admin user ID still has a row in lstr_admin_users. */
-    private function adminStillExists(int $id): bool
+    /**
+     * Whether the session's fingerprint is this hash's. A session with none signed in
+     * before sessions kept one: it keeps this hash's from now on, unless a password has
+     * changed since (AdminSessionKey::takesUnkeyedSessions(), read after the hash), as it
+     * could have signed in with the old one.
+     */
+    private function fingerprintFits(string $hash): bool
     {
-        $stmt = $this->db->prepare('SELECT 1 FROM lstr_admin_users WHERE id = :id LIMIT 1');
-        $stmt->execute(['id' => $id]);
+        if ($this->session->has(AdminSessionKey::KEY)) {
+            return AdminSessionKey::matches($this->session, $hash);
+        }
 
-        return $stmt->fetch() !== false;
+        try {
+            if (!AdminSessionKey::takesUnkeyedSessions($this->db)) {
+                return false;
+            }
+        } catch (\PDOException) {
+            return false;
+        }
+
+        AdminSessionKey::remember($this->session, $hash);
+        return true;
+    }
+
+    /** The admin's stored password hash, or null when the account is gone. */
+    private function passwordHash(int $id): ?string
+    {
+        $stmt = $this->db->prepare('SELECT password FROM lstr_admin_users WHERE id = :id LIMIT 1');
+        $stmt->execute(['id' => $id]);
+        $hash = $stmt->fetchColumn();
+
+        return $hash === false ? null : (string) $hash;
     }
 
     /**
@@ -109,7 +141,7 @@ final class AuthMiddleware
 
         try {
             $stmt = $this->db->prepare(
-                'SELECT rt.id, u.username, u.email, u.display_name
+                'SELECT rt.id, u.username, u.email, u.display_name, u.password
                  FROM lstr_admin_remember_tokens rt
                  JOIN lstr_admin_users u ON u.id = rt.admin_user_id
                  WHERE rt.admin_user_id = :uid
@@ -185,6 +217,7 @@ final class AuthMiddleware
         $this->session->set('lstr_admin_username',     (string) $row['username']);
         $this->session->set('lstr_admin_email',        (string) $row['email']);
         $this->session->set('lstr_admin_display_name', (string) ($row['display_name'] ?? ''));
+        AdminSessionKey::remember($this->session, (string) $row['password']);
         return true;
     }
 }

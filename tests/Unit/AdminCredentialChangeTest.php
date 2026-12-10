@@ -12,6 +12,7 @@ use Luster\Core\Database;
 use Luster\Core\Request;
 use Luster\Core\Response;
 use Luster\Middleware\AuthMiddleware;
+use Luster\Support\AdminSessionKey;
 use Luster\Tests\Unit\Support\TracingPdo;
 use PHPUnit\Framework\TestCase;
 use ReflectionProperty;
@@ -23,6 +24,10 @@ use ReflectionProperty;
  * have to sign in again after a new password. Before, an old reset link could set
  * a password over the one just chosen, and a copied remember-me cookie kept
  * working.
+ *
+ * A new password is recorded too, so a session from before Luster kept the password's
+ * fingerprint has to sign in again, and a remember-me sign-in adds its device only
+ * while the password it checked is still the account's.
  *
  * Also covers the Admin Accounts editor refusing every new password: its checks
  * read a password box they were never given, so even a good password was "too
@@ -83,8 +88,16 @@ final class AdminCredentialChangeTest extends TestCase
                 token_hash TEXT NOT NULL,
                 expires_at TEXT NOT NULL,
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                last_used_at TEXT NULL
+                last_used_at TEXT NULL,
+                device_label TEXT NULL,
+                user_agent_hint TEXT NULL
             )'
+        );
+        $this->pdo->exec('CREATE TABLE lstr_site_settings (setting_key TEXT PRIMARY KEY, setting_value TEXT NULL)');
+        $this->pdo->upsertKey = 'setting_key';
+        $this->pdo->exec(
+            'CREATE TABLE lstr_rate_limits (id INTEGER PRIMARY KEY AUTOINCREMENT, identifier TEXT NOT NULL, action TEXT NOT NULL,
+                attempts INTEGER NOT NULL DEFAULT 0, last_attempt TEXT NOT NULL, blocked_until TEXT NULL, UNIQUE (identifier, action))'
         );
         $this->pdo->exec(
             'CREATE TABLE lstr_activity_log (
@@ -113,6 +126,9 @@ final class AdminCredentialChangeTest extends TestCase
 
     protected function tearDown(): void
     {
+        if ($this->app->getSession()->isStarted()) {
+            $this->app->getSession()->destroy();
+        }
         $_SESSION = [];
         $_COOKIE  = [];
         unlink($this->configPath());
@@ -354,8 +370,8 @@ final class AdminCredentialChangeTest extends TestCase
         ]);
         $save = self::fromBegin($this->pdo->statements);
 
-        self::assertSame(['BEGIN', 'use the link', 'save the password', 'sign out devices', 'COMMIT'], $reset);
-        self::assertSame(['BEGIN', 'hold links', 'read the account', 'cancel links', 'save the account', 'save the password', 'sign out devices', 'COMMIT'], $save);
+        self::assertSame(['BEGIN', 'use the link', 'save the password', 'record the change', 'sign out devices', 'COMMIT'], $reset);
+        self::assertSame(['BEGIN', 'hold links', 'read the account', 'cancel links', 'save the account', 'save the password', 'sign out devices', 'record the change', 'COMMIT'], $save);
     }
 
     /**
@@ -375,6 +391,9 @@ final class AdminCredentialChangeTest extends TestCase
             '/^UPDATE lstr_admin_users SET username/'           => 'save the account',
             '/^SELECT id FROM lstr_password_resets WHERE admin_user_id/' => 'hold links',
             '/^SELECT email FROM lstr_admin_users WHERE id/'    => 'read the account',
+            '/^INSERT INTO lstr_site_settings/'                 => 'record the change',
+            '/^SELECT password FROM lstr_admin_users WHERE id/' => 'hold the account',
+            '/^INSERT INTO lstr_admin_remember_tokens/'         => 'add the device',
         ];
         $named = [];
         $begun = false;
@@ -474,12 +493,366 @@ final class AdminCredentialChangeTest extends TestCase
         self::assertFalse($this->pdo->inTransaction());
     }
 
+    // --- Other browsers: a new password signs out every session but the one that set it
+
+    public function testProfileNewPasswordSignsOutOtherBrowsersButNotThisOne(): void
+    {
+        $this->startSession();
+        $before = $this->storedHash(1);
+        $_SESSION = $this->browser(1, $before);
+
+        $this->saveProfile([
+            'admin_current_password' => self::CURRENT_PASSWORD,
+            'admin_new_password'     => self::NEW_PASSWORD,
+            'admin_confirm_password' => self::NEW_PASSWORD,
+        ]);
+
+        self::assertStringContainsString('Your other browsers and remembered devices will need to sign in again.', (string) ($_SESSION['lstr_flash_success'] ?? ''));
+        self::assertNull($this->guard(), 'The browser that set it stays signed in');
+
+        $_SESSION = $this->browser(1, $before);
+        self::assertSame('/admin/login', $this->guard()?->getRedirectUrl(), 'A browser signed in with the old password is sent to sign in');
+        self::assertArrayNotHasKey('lstr_admin_id', $_SESSION);
+    }
+
+    public function testAdminAccountsNewPasswordSignsOutThatAccountsBrowsersOnly(): void
+    {
+        $this->startSession();
+        $mine  = $this->browser(1, $this->storedHash(1));
+        $moons = $this->browser(2, $this->storedHash(2));
+        $_SESSION = $mine;
+
+        $this->saveAdminAccount(2, ['new_password' => self::NEW_PASSWORD, 'new_password_confirm' => self::NEW_PASSWORD]);
+
+        self::assertStringContainsString('It will need to sign in again on every browser and remembered device.', (string) ($_SESSION['lstr_flash_success'] ?? ''));
+        self::assertNull($this->guard(), 'The admin who changed it stays signed in');
+
+        $_SESSION = $moons;
+        self::assertSame('/admin/login', $this->guard()?->getRedirectUrl(), 'That account\'s own browser is sent to sign in');
+    }
+
+    public function testAdminAccountsOwnNewPasswordKeepsThisBrowserSignedIn(): void
+    {
+        $this->startSession();
+        $before = $this->storedHash(1);
+        $_SESSION = $this->browser(1, $before);
+
+        $this->saveAdminAccount(1, ['new_password' => self::NEW_PASSWORD, 'new_password_confirm' => self::NEW_PASSWORD]);
+
+        self::assertStringContainsString('Your other browsers and remembered devices will need to sign in again.', (string) ($_SESSION['lstr_flash_success'] ?? ''));
+        self::assertNull($this->guard());
+
+        $_SESSION = $this->browser(1, $before);
+        self::assertSame('/admin/login', $this->guard()?->getRedirectUrl());
+    }
+
+    public function testSigningInKeepsTheSavedPasswordsFingerprintAndAnOldPasswordsUpgrade(): void
+    {
+        $this->startSession();
+        // Moon still has an old MD5 password: it's upgraded at sign-in, and the session keeps the new hash's.
+        $this->pdo->prepare('UPDATE lstr_admin_users SET password = :hash WHERE id = :id')->execute(['hash' => md5(self::CURRENT_PASSWORD), 'id' => 2]);
+
+        foreach (['star' => 1, 'moon' => 2] as $username => $id) {
+            $_SESSION = [];
+            (new AuthController($this->app))->login($this->post(['username' => $username, 'password' => self::CURRENT_PASSWORD]), []);
+
+            self::assertSame($id, $_SESSION['lstr_admin_id'] ?? null, $username);
+            self::assertSame(AdminSessionKey::of($this->storedHash($id)), $_SESSION[AdminSessionKey::KEY] ?? null, $username);
+            self::assertNull($this->guard(), $username);
+        }
+        self::assertStringStartsWith('$argon2id$', $this->storedHash(2));
+    }
+
+    public function testARememberedDeviceSigningInKeepsTheFingerprintToo(): void
+    {
+        $this->startSession();
+        $this->addRememberedDevice(1, 'device-token');
+        $_SESSION = [];
+        $_COOKIE  = ['lstr_remember' => '1:device-token'];
+
+        self::assertNull($this->guard());
+        self::assertSame(1, $_SESSION['lstr_admin_id'] ?? null);
+        self::assertSame(AdminSessionKey::of($this->storedHash(1)), $_SESSION[AdminSessionKey::KEY] ?? null);
+    }
+
+    // --- Sessions from before Luster kept a fingerprint (an update opens the migration page in one)
+
+    public function testASessionFromBeforeTheFingerprintKeepsGoingUntilAPasswordChanges(): void
+    {
+        $this->startSession();
+        $_SESSION = ['lstr_admin_id' => 2];
+        self::assertNull($this->guard(), 'No password has changed since the update');
+        self::assertSame(AdminSessionKey::of($this->storedHash(2)), $_SESSION[AdminSessionKey::KEY] ?? null);
+
+        $_SESSION = $this->browser(1, $this->storedHash(1));
+        $this->saveProfile([
+            'admin_current_password' => self::CURRENT_PASSWORD,
+            'admin_new_password'     => self::NEW_PASSWORD,
+            'admin_confirm_password' => self::NEW_PASSWORD,
+        ]);
+
+        $_SESSION = ['lstr_admin_id' => 2];
+        self::assertSame('/admin/login', $this->guard()?->getRedirectUrl(), 'After any admin\'s new password, a session with none signs in again');
+        self::assertArrayNotHasKey('lstr_admin_id', $_SESSION);
+
+        $_SESSION = $this->browser(2, $this->storedHash(2));
+        self::assertNull($this->guard(), 'A session with one is checked against its own account\'s password only');
+    }
+
+    public function testEveryWayToSetANewPasswordRecordsItAndNothingElseDoes(): void
+    {
+        $this->startSession();
+        $this->saveProfile(['admin_email' => 'new@example.com']);
+        $this->pdo->prepare('UPDATE lstr_admin_users SET password = :hash WHERE id = :id')->execute(['hash' => md5(self::CURRENT_PASSWORD), 'id' => 2]);
+        $_SESSION = [];
+        (new AuthController($this->app))->login($this->post(['username' => 'moon', 'password' => self::CURRENT_PASSWORD]), []);
+        self::assertSame(2, $_SESSION['lstr_admin_id'] ?? null);
+        self::assertFalse($this->passwordChangeRecorded(), 'A new email, or an old password\'s upgrade at sign-in, is no new password');
+
+        $_SESSION = ['lstr_admin_id' => 1];
+        $this->saveAdminAccount(2, ['new_password' => self::NEW_PASSWORD, 'new_password_confirm' => self::NEW_PASSWORD]);
+        self::assertTrue($this->passwordChangeRecorded(), 'Admin Accounts');
+
+        $this->forgetRecordedChange();
+        $this->addResetLink(1, 'good-link');
+        (new AuthController($this->app))->reset($this->post([
+            'new_password'         => 'Reset password 789!',
+            'new_password_confirm' => 'Reset password 789!',
+        ]), ['token' => 'good-link']);
+        self::assertTrue($this->passwordChangeRecorded(), 'a reset link');
+
+        $this->forgetRecordedChange();
+        $_SESSION = ['lstr_admin_id' => 1];
+        $this->saveProfile([
+            'admin_email'            => 'new@example.com',
+            'admin_current_password' => 'Reset password 789!',
+            'admin_new_password'     => self::NEW_PASSWORD,
+            'admin_confirm_password' => self::NEW_PASSWORD,
+        ]);
+        self::assertTrue($this->passwordChangeRecorded(), 'the Profile');
+    }
+
+    public function testANewPasswordSavedJustAsASessionWithNoFingerprintIsCheckedIsSeen(): void
+    {
+        $this->startSession();
+        $_SESSION = ['lstr_admin_id' => 2];
+        // Another browser saves Moon's new password just before this request reads the
+        // account. What the request reads after that has to show the change, or the session
+        // would take on the new password's fingerprint.
+        $this->pdo->beforeStatement = function (string $sql): void {
+            if (preg_match('/^\s*SELECT password FROM lstr_admin_users WHERE id/', $sql) !== 1) {
+                return;
+            }
+            $this->pdo->beforeStatement = null;
+            $this->pdo->quietWith('UPDATE lstr_admin_users SET password = :hash WHERE id = :id', ['hash' => 'saved-in-another-browser', 'id' => 2]);
+            $this->pdo->quietWith('INSERT INTO lstr_site_settings (setting_key, setting_value) VALUES (:key, :value)', [
+                'key' => AdminSessionKey::PASSWORD_CHANGED, 'value' => '1',
+            ]);
+        };
+
+        self::assertSame('/admin/login', $this->guard()?->getRedirectUrl());
+        self::assertNull($this->pdo->beforeStatement, 'the save ran in between');
+        self::assertArrayNotHasKey('lstr_admin_id', $_SESSION);
+    }
+
+    // --- Remember me: a device is added only while the password just checked is the account's
+
+    public function testSigningInWithRememberMeAddsADeviceWhileHoldingTheAccount(): void
+    {
+        $this->startSession();
+        $_SESSION = [];
+        $this->pdo->statements = [];
+
+        (new AuthController($this->app))->login($this->post([
+            'username' => 'star', 'password' => self::CURRENT_PASSWORD, 'remember_me' => '1',
+        ]), []);
+
+        self::assertSame(1, $this->rememberedDeviceCount(1));
+        self::assertSame(['BEGIN', 'hold the account', 'add the device', 'COMMIT'], self::fromBegin($this->pdo->statements));
+    }
+
+    public function testNoDeviceIsAddedWhenANewPasswordIsSavedWhileSigningIn(): void
+    {
+        $this->startSession();
+        $_SESSION = [];
+        // The password has been checked when another browser saves a new one, which signs
+        // out the account's devices. A device this sign-in added after that would sign in
+        // with the new password. On MySQL the account's row, held while the device is added,
+        // puts the two one after the other; here the save lands just before that starts.
+        $this->pdo->beforeBegin = function (): void {
+            $this->pdo->quietWith('UPDATE lstr_admin_users SET password = :hash WHERE id = :id', ['hash' => 'saved-in-another-browser', 'id' => 1]);
+            $this->pdo->quietWith('DELETE FROM lstr_admin_remember_tokens WHERE admin_user_id = :uid', ['uid' => 1]);
+        };
+
+        (new AuthController($this->app))->login($this->post([
+            'username' => 'star', 'password' => self::CURRENT_PASSWORD, 'remember_me' => '1',
+        ]), []);
+
+        self::assertNull($this->pdo->beforeBegin, 'the save ran in between');
+        self::assertSame(0, $this->rememberedDeviceCount(1));
+        self::assertSame('/admin/login', $this->guard()?->getRedirectUrl(), 'and the session that signed in with the old password is signed out');
+    }
+
+    // --- When saving fails part way, nothing is left half done
+
+    public function testAProfilePasswordThatCantBeRecordedChangesNothing(): void
+    {
+        $before = $this->storedHash(1);
+        $this->addRememberedDevice(1, 'device-token');
+        $this->pdo->failOn = '/^\s*INSERT INTO lstr_site_settings/';
+
+        $response = $this->saveProfile([
+            'admin_current_password' => self::CURRENT_PASSWORD,
+            'admin_new_password'     => self::NEW_PASSWORD,
+            'admin_confirm_password' => self::NEW_PASSWORD,
+        ]);
+
+        self::assertStringEndsWith('/admin/settings#panel-admin', (string) $response->getRedirectUrl());
+        self::assertStringContainsString('nothing was changed', (string) ($_SESSION['lstr_flash_error'] ?? ''));
+        self::assertSame($before, $this->storedHash(1));
+        self::assertSame(1, $this->rememberedDeviceCount(1));
+        self::assertFalse($this->passwordChangeRecorded());
+        self::assertFalse($this->pdo->inTransaction());
+    }
+
+    public function testAResetThatCantRecordTheChangeChangesNothingAndItsLinkStillWorks(): void
+    {
+        $before = $this->storedHash(1);
+        $this->addResetLink(1, 'good-link');
+        $this->addRememberedDevice(1, 'device-token');
+        $this->pdo->failOn    = '/^\s*INSERT INTO lstr_site_settings/';
+        $this->pdo->failTimes = 1;
+        $send = fn(): Response => (new AuthController($this->app))->reset($this->post([
+            'new_password'         => 'Reset password 789!',
+            'new_password_confirm' => 'Reset password 789!',
+        ]), ['token' => 'good-link']);
+
+        try {
+            $send();
+            self::fail('The failure reaches the caller');
+        } catch (\PDOException) {
+        }
+        self::assertSame($before, $this->storedHash(1));
+        self::assertSame(1, $this->rememberedDeviceCount(1));
+        self::assertFalse($this->passwordChangeRecorded());
+        self::assertFalse($this->pdo->inTransaction());
+
+        self::assertStringEndsWith('/admin/login', (string) $send()->getRedirectUrl(), 'the link was never used');
+        self::assertTrue(password_verify('Reset password 789!', $this->storedHash(1)));
+        self::assertTrue($this->passwordChangeRecorded());
+    }
+
+    public function testARememberedDeviceThatCantBeAddedLeavesNoneAndNoTransactionOpen(): void
+    {
+        $this->startSession();
+        $_SESSION = [];
+        $this->pdo->failOn     = '/^\s*INSERT INTO lstr_admin_remember_tokens/';
+        $this->pdo->statements = [];
+
+        try {
+            (new AuthController($this->app))->login($this->post([
+                'username' => 'star', 'password' => self::CURRENT_PASSWORD, 'remember_me' => '1',
+            ]), []);
+            self::fail('The failure reaches the caller');
+        } catch (\PDOException) {
+        }
+
+        self::assertSame(0, $this->rememberedDeviceCount(1));
+        self::assertFalse($this->pdo->inTransaction());
+        // Both INSERTs were tried (the plain one is for a table from before its device columns).
+        self::assertSame(['BEGIN', 'hold the account', 'add the device', 'add the device', 'ROLLBACK'], self::fromBegin($this->pdo->statements));
+    }
+
+    public function testARememberedDeviceWhoseCommitFailsIsNotKept(): void
+    {
+        $this->startSession();
+        $_SESSION = [];
+        $this->pdo->failCommit = true;
+        $this->pdo->statements = [];
+
+        try {
+            (new AuthController($this->app))->login($this->post([
+                'username' => 'star', 'password' => self::CURRENT_PASSWORD, 'remember_me' => '1',
+            ]), []);
+            self::fail('The failure reaches the caller');
+        } catch (\PDOException) {
+        }
+
+        self::assertSame(0, $this->rememberedDeviceCount(1));
+        self::assertFalse($this->pdo->inTransaction());
+        self::assertSame(['BEGIN', 'hold the account', 'add the device', 'ROLLBACK'], self::fromBegin($this->pdo->statements));
+    }
+
+    public function testOnATokenTableWithoutItsDeviceColumnsTheDeviceIsStillAddedHoldingTheAccount(): void
+    {
+        $this->startSession();
+        $_SESSION = [];
+        // As before Migration 96: no device_label, last_used_at or user_agent_hint.
+        $this->pdo->exec('DROP TABLE lstr_admin_remember_tokens');
+        $this->pdo->exec(
+            'CREATE TABLE lstr_admin_remember_tokens (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                admin_user_id INTEGER NOT NULL,
+                token_hash TEXT NOT NULL,
+                expires_at TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )'
+        );
+        $this->pdo->statements = [];
+
+        (new AuthController($this->app))->login($this->post([
+            'username' => 'star', 'password' => self::CURRENT_PASSWORD, 'remember_me' => '1',
+        ]), []);
+
+        self::assertSame(1, $this->rememberedDeviceCount(1));
+        self::assertSame(['BEGIN', 'hold the account', 'add the device', 'add the device', 'COMMIT'], self::fromBegin($this->pdo->statements));
+    }
+
     // --- Helpers
+
+    /** Whether a new password has been recorded (AdminSessionKey::recordPasswordChange()). */
+    private function passwordChangeRecorded(): bool
+    {
+        $read = $this->pdo->prepare('SELECT setting_value FROM lstr_site_settings WHERE setting_key = :key');
+        $read->execute(['key' => AdminSessionKey::PASSWORD_CHANGED]);
+
+        return $read->fetchColumn() === '1';
+    }
+
+    private function forgetRecordedChange(): void
+    {
+        $this->pdo->prepare('DELETE FROM lstr_site_settings WHERE setting_key = :key')->execute(['key' => AdminSessionKey::PASSWORD_CHANGED]);
+    }
+
+    /** A real session, for the tests where one is signed out (Session::destroy()). */
+    private function startSession(): void
+    {
+        $this->app->getSession()->start();
+    }
+
+    /**
+     * A browser signed in to this admin with this password hash.
+     *
+     * @return array<string, mixed>
+     */
+    private function browser(int $adminId, string $passwordHash): array
+    {
+        return ['lstr_admin_id' => $adminId, AdminSessionKey::KEY => AdminSessionKey::of($passwordHash)];
+    }
+
+    /** The admin session check on the Dashboard: null lets the request through. */
+    private function guard(): ?Response
+    {
+        return (new AuthMiddleware($this->app->getSession(), '/admin/login', [], $this->app->getDatabase()))
+            ->process(new Request([], [], ['REQUEST_URI' => '/admin/dashboard', 'REQUEST_METHOD' => 'GET'], [], []));
+    }
 
     /** @param array<string, string> $changes */
     private function saveAdminAccount(int $id, array $changes): Response
     {
-        $current = $this->pdo->query('SELECT username, email, display_name FROM lstr_admin_users WHERE id = ' . $id)->fetch();
+        $read = $this->pdo->prepare('SELECT username, email, display_name FROM lstr_admin_users WHERE id = :id');
+        $read->execute(['id' => $id]);
+        $current = $read->fetch();
         $fields  = array_merge([
             'username'             => (string) $current['username'],
             'email'                => (string) $current['email'],

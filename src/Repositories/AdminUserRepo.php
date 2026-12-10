@@ -16,6 +16,7 @@ namespace Luster\Repositories;
 
 use Luster\Core\Database;
 use Luster\Models\AdminUser;
+use Luster\Support\AdminSessionKey;
 
 /**
  * Data access for the lstr_admin_users table.
@@ -176,8 +177,10 @@ final class AdminUserRepo
      *    still open. A reset link is tied to the account, not to the address it
      *    went to, so an old one could otherwise set a password over the new one.
      *  - A new password signs out every remembered device, this one included, so
-     *    a remember-me cookie from before the change can't sign in again. A browser
-     *    that's signed in right now stays signed in until its session ends.
+     *    a remember-me cookie from before the change can't sign in again. Every
+     *    other browser signed in to the account is signed out on its next request
+     *    (AdminSessionKey; the change is recorded for the sessions from before
+     *    Luster kept a fingerprint).
      *
      * Everything is saved, or nothing is. Leaving the email and password as they
      * were cancels nothing.
@@ -230,6 +233,7 @@ final class AdminUserRepo
                 $this->updatePassword($id, $newPasswordHash);
                 $this->db->prepare('DELETE FROM lstr_admin_remember_tokens WHERE admin_user_id = :uid')
                     ->execute(['uid' => $id]);
+                AdminSessionKey::recordPasswordChange($this->db);
             }
 
             $this->db->commit();
@@ -253,6 +257,9 @@ final class AdminUserRepo
      *
      * $passwordHash must already be hashed with password_hash(..., PASSWORD_ARGON2ID);
      * $tokenHash is the SHA-256 of the link's token, as lstr_password_resets stores it.
+     *
+     * Records the change too (AdminSessionKey::recordPasswordChange()): run it inside a
+     * transaction, as the reset page does, so the two are saved together.
      */
     public function resetPassword(int $id, string $passwordHash, string $tokenHash): bool
     {
@@ -263,8 +270,12 @@ final class AdminUserRepo
                            WHERE token_hash = :token_hash AND admin_user_id = :uid)'
         );
         $stmt->execute(['password' => $passwordHash, 'id' => $id, 'token_hash' => $tokenHash, 'uid' => $id]);
+        if ($stmt->rowCount() !== 1) {
+            return false;
+        }
 
-        return $stmt->rowCount() === 1;
+        AdminSessionKey::recordPasswordChange($this->db);
+        return true;
     }
 
     /**

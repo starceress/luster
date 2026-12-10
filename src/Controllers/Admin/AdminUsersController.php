@@ -18,6 +18,7 @@ use Luster\Core\Response;
 use Luster\Core\Validator;
 use Luster\Repositories\ActivityRepo;
 use Luster\Repositories\AdminUserRepo;
+use Luster\Support\AdminSessionKey;
 
 /**
  * CRUD controller for admin user accounts.
@@ -213,14 +214,16 @@ final class AdminUsersController extends AdminController
         }
 
         // A new password or email cancels the account's open reset links, and a new
-        // password signs out its remembered devices (see AdminUserRepo::saveAccount()).
+        // password signs out its remembered devices (see AdminUserRepo::saveAccount())
+        // and every browser signed in to it (AdminSessionKey), except this one.
+        $newHash = $password !== '' ? password_hash($password, PASSWORD_ARGON2ID) : null;
         try {
             $repo->saveAccount(
                 $id,
                 $username,
                 $email,
                 $displayName ?: null,
-                $password !== '' ? password_hash($password, PASSWORD_ARGON2ID) : null,
+                $newHash,
             );
         } catch (\PDOException) {
             $session->set('lstr_flash_error', "The account couldn't be saved, so nothing was changed. Please try again.");
@@ -237,6 +240,9 @@ final class AdminUsersController extends AdminController
         if ($id === $currentId) {
             $session->set('lstr_admin_username', $username);
             $session->set('lstr_admin_email',    $email);
+            if ($newHash !== null) {
+                AdminSessionKey::remember($session, $newHash);
+            }
         }
 
         $adminId = (int) $session->get('lstr_admin_id');
@@ -247,7 +253,9 @@ final class AdminUsersController extends AdminController
         );
 
         $session->set('lstr_flash_success', "Account \"{$username}\" updated."
-            . ($password !== '' ? ' Its remembered devices will need to sign in again.' : ''));
+            . ($password === '' ? '' : ($id === $currentId
+                ? ' Your other browsers and remembered devices will need to sign in again.'
+                : ' It will need to sign in again on every browser and remembered device.')));
         return Response::redirect($baseUrl . '/admin/settings#panel-accounts');
     }
 

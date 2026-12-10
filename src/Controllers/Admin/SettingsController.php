@@ -23,6 +23,7 @@ use Luster\Addons\Wishlist\WishlistRepo;
 use Luster\Controllers\Public\CollectiveUpdateController;
 use Luster\Core\Config;
 use Luster\Core\Countries;
+use Luster\Support\AdminSessionKey;
 use Luster\Support\DateFormatter;
 use Luster\Core\Mailer;
 use Luster\Core\Database;
@@ -2413,14 +2414,16 @@ final class SettingsController extends AdminController
         }
 
         // A new password or email cancels open reset links, and a new password signs
-        // out remembered devices (see AdminUserRepo::saveAccount()).
+        // out remembered devices (see AdminUserRepo::saveAccount()) and every other
+        // browser (AdminSessionKey); this one stays signed in.
+        $newHash = $newPassword !== '' ? password_hash($newPassword, PASSWORD_ARGON2ID) : null;
         try {
             $adminRepo->saveAccount(
                 $adminId,
                 $username,
                 $email,
                 $displayName ?: null,
-                $newPassword !== '' ? password_hash($newPassword, PASSWORD_ARGON2ID) : null,
+                $newHash,
             );
         } catch (\PDOException) {
             $session->set('lstr_flash_error', "Your profile couldn't be saved, so nothing was changed. Please try again.");
@@ -2431,6 +2434,9 @@ final class SettingsController extends AdminController
         $session->set('lstr_admin_username',     $username);
         $session->set('lstr_admin_email',        $email);
         $session->set('lstr_admin_display_name', $displayName);
+        if ($newHash !== null) {
+            AdminSessionKey::remember($session, $newHash);
+        }
 
         $activityRepo->log(
             $adminId,
@@ -2440,7 +2446,7 @@ final class SettingsController extends AdminController
         );
 
         $session->set('lstr_flash_success', 'Profile updated successfully.'
-            . ($newPassword !== '' ? ' Your remembered devices will need to sign in again.' : ''));
+            . ($newPassword !== '' ? ' Your other browsers and remembered devices will need to sign in again.' : ''));
         return Response::redirect($baseUrl . '/admin/settings');
     }
 
