@@ -53,8 +53,8 @@ final class EmbedSnippetCopyTest extends TestCase
         $want = ['rules.php' => 'Rules', 'rules-gate.php' => 'Rules Gate ONLY'];
         foreach (['Embed Wizard', 'Edit Listing'] as $name) {
             $page = self::page(self::PAGES[$name]);
-            self::assertStringContainsString('The Join Form already includes it.', $page, "{$name}: the gate's description");
-            self::assertStringContainsString('it shows the rules first, and the form once the fan has agreed.', $page, "{$name}: the Join Form's description");
+            self::assertStringContainsString('the Join Form already includes this step.', $page, "{$name}: the gate's description");
+            self::assertStringContainsString('the rules show first.)', $page, "{$name}: the Join Form's description");
         }
 
         preg_match_all("/'label'\s*=>\s*'([^']+)',\s*'badge'\s*=>\s*'[^']*',\s*'file'\s*=>\s*'([^']+)'/", self::page(self::PAGES['Embed Wizard']), $items, PREG_SET_ORDER);

@@ -56,10 +56,10 @@ $iconMap = [
     'rules-gate'   => 'rules',
 ];
 $badgeMeta = [
-    'form' => ['cls' => 'badge-info2', 'label' => 'Form'],
-    'data' => ['cls' => 'badge-info',      'label' => 'Data'],
-    'stat' => ['cls' => 'badge-info3', 'label' => 'Stats'],
-    'ext'  => ['cls' => 'badge-upcoming',  'label' => 'Add-on'],
+    'Form'  => ['cls' => 'badge-info2',    'label' => 'Form'],
+    'Data'  => ['cls' => 'badge-info',     'label' => 'Data'],
+    'Stats' => ['cls' => 'badge-info3',    'label' => 'Stats'],
+    'Addon' => ['cls' => 'badge-upcoming', 'label' => 'Add-on'],
 ];
 
 // --- item metadata
@@ -68,205 +68,205 @@ $items = [
         'label' => 'Join Form',
         'badge' => 'Form',
         'file'  => 'join.php',
-        'desc'  => 'Embeds the join form where fans can submit their information. Extra fields also appear here. When the listing\'s rules ask fans to agree, it shows the rules first, and the form once the fan has agreed.',
+        'desc'  => 'The join form, additional fields included. (When the listing\'s rules ask fans to agree, the rules show first.)',
     ],
     'members' => [
         'label' => 'Members List',
         'badge' => 'Data',
         'file'  => 'members.php',
-        'desc'  => 'Paginated list of approved members, sorted by name, country, or newest joined. Edit the template in Edit Listing → Templates.',
+        'desc'  => 'The approved members, a page at a time, sorted by name, country or join date. (Change its look in Edit Listing → Templates.)',
     ],
     'stats' => [
         'label' => 'Statistics',
         'badge' => 'Stats',
         'file'  => 'stats.php',
-        'desc'  => 'Listing statistics with live data — member count, dates, newest member, and more. Edit the template in Edit Listing → Templates.',
+        'desc'  => 'The listing\'s live statistics: member count, dates, newest member and more. (Change its look in Edit Listing → Templates.)',
     ],
     'page-data' => [
         'label' => 'Page Data (for your header)',
         'badge' => 'Data',
         'file'  => 'page-data.php',
-        'desc'  => 'Loads your listing\'s title, subject, description, picture and status, and your site\'s name, into PHP variables your own header and footer print, like <?= $luster_listing_title ?>. It prints nothing itself. Put it at the top of your shared header, before <!DOCTYPE html>. Choose Collective for your collective\'s own pages. Template Help has the full list of variables.',
+        'desc'  => 'Put it at the top of your shared header, above <!DOCTYPE html>. While this prints nothing itself, it hands your header the listing\'s details (title, subject, description, etc.) to print, like <?= $luster_listing_title ?>. (Template Help has the full list of variables.)',
     ],
     'affiliates' => [
         'label' => 'Affiliates',
         'badge' => 'Data',
         'file'  => 'affiliates.php',
-        'desc'  => 'Displays the listing\'s affiliates, and the affiliate application form with them when the listing takes applications (Edit Listing → Affiliates). Edit the template in Edit Listing → Templates.',
+        'desc'  => 'The listing\'s affiliates, plus the application form if Edit Listing → Affiliates takes applications. (Change its look in Edit Listing → Templates.)',
     ],
     'aff-apply' => [
         'label' => 'Affiliate Application ONLY',
         'badge' => 'Form',
         'file'  => 'affiliate-apply.php',
-        'desc'  => 'Only the application form, for a page of its own: the Affiliates embed already includes it, so use this one only to put the form somewhere else. Must be enabled for the listing under Edit Listing → Affiliates. A form where fans can submit affiliate applications. Applications are queued as pending and appear on the site after admin approval.',
+        'desc'  => 'Use this only to put the application form on a page of its own: the Affiliates snippet already includes it. Applications show on your site once you approve them. (Turn applications on in Edit Listing → Affiliates.)',
     ],
     'update' => [
         'label' => 'Update Form',
         'badge' => 'Form',
         'file'  => 'update.php',
-        'desc'  => 'Lets existing members update their name, URL, and other details. Fields are the same as the join form, so extra fields appear here too. Members can also check a box to permanently delete their membership instead — this takes effect immediately and emails the member a farewell message.',
+        'desc'  => 'Lets existing members change their name, URL and other details, additional fields included. Members can also check a box to permanently delete their membership — this takes effect immediately and emails the member a farewell message.',
     ],
     'reset' => [
         'label' => 'Password Reset Form',
         'badge' => 'Form',
         'file'  => 'reset.php',
-        'desc'  => 'Two-step password reset — members enter their email, then receive a link to set a new password.',
+        'desc'  => 'Two-step password reset — members enter their email, receive a reset link, and pick a new password.',
     ],
     'codes' => [
         'label' => 'Codes',
         'badge' => 'Data',
         'file'  => 'codes.php',
-        'desc'  => 'Displays graphic codes for the listing, grouped by size, and the code donation form with them when donations are on. Donated codes appear in a separate section with donor credit. Edit the template\'s format in Edit Listing → Templates.',
+        'desc'  => 'The listing\'s graphic codes (i.e. buttons), grouped by size, plus the code donation form when donations are on. Donated codes are sorted in with the rest, with credit to their donor. (Change its look in Edit Listing → Templates.)',
     ],
     'codes-submit' => [
         'label' => 'Code Donation Form ONLY',
         'badge' => 'Form',
         'file'  => 'codes-submit.php',
-        'desc'  => 'Only the code donation form, for a page of its own: the Codes embed already includes it, so use this one only to put the form somewhere else. A form for fans to submit graphic codes. Submitted codes are queued as pending and appear on the site after admin approval. Edit the template\'s format in Edit Listing → Templates.',
+        'desc'  => 'Use this only to put the code donation form on a page of its own: the Codes snippet already includes it. Donated codes show once you approve them. (Change its look in Edit Listing → Templates.)',
     ],
     'contact' => [
         'label' => 'Contact Form',
         'badge' => 'Form',
         'file'  => 'contact.php',
-        'desc'  => 'A contact form for this listing. Messages are sent to the listing owner\'s email address. ',
+        'desc'  => 'A contact form for this listing. Messages come to you by email.',
     ],
     'newsfeed' => [
         'label' => 'News Feed',
         'badge' => 'Addon',
         'file'  => 'newsfeed.php',
-        'desc'  => 'Displays the news feed for this listing. Requires the News Feed add-on to be installed.',
+        'desc'  => 'This listing\'s news posts. (Needs the News Feed add-on.)',
     ],
     'adopt' => [
         'label' => 'Adoption Form',
         'badge' => 'Addon',
         'file'  => 'adopt.php',
-        'desc'  => 'An adoption application form. Visitors pick which listing to apply for from a dropdown. Requires the Adoption add-on.',
+        'desc'  => 'A form to apply to adopt one of your listings that have been put up for adoption, picked from a dropdown. (Needs the Adoption add-on.)',
     ],
     'rules' => [
         'label' => 'Rules',
         'badge' => 'Addon',
         'file'  => 'rules.php',
-        'desc'  => 'Shows this listing\'s rules to read, with no agreement form, for a rules page of its own. It shows the listing\'s custom rules or the global rules, whichever it uses, and prints nothing while it has none. Requires the Join Rules add-on to be installed.',
+        'desc'  => 'The listing\'s rules, to read on a page of their own, with no agreement form. It shows the listing\'s custom rules or the global rules, or nothing if rules are turned off. (Needs the Join Rules add-on.)',
     ],
     'rules-gate' => [
         'label' => 'Rules Gate ONLY',
         'badge' => 'Addon',
         'file'  => 'rules-gate.php',
-        'desc'  => 'Only the agreement step, for a rules page of its own that sends fans on to the join page (join.php in the code: change it if your join page is named differently). The Join Form already includes it. Requires the Join Rules add-on to be installed and rules that ask fans to agree.',
+        'desc'  => 'Use this only for a rules page (the agreement step) of its own that sends fans on to your join page: the Join Form already includes this step. Change join.php in the code if your join page has another name. (Needs the Join Rules add-on, and rules that ask fans to agree.)',
     ],
     'owned' => [
         'label' => 'Owned Listings',
         'badge' => 'Data',
         'file'  => 'owned.php',
-        'desc'  => 'Displays owned listings. Enable browse-by-category mode to show a category index first; clicking a category then lists its listings. Edit the templates\' formats in Admin → Collective.',
+        'desc'  => 'Your owned listings. To show categories first, pick List view under Customize. (Change its look in Collective Templates.)',
     ],
     'joined' => [
         'label' => 'Joined Listings',
         'badge' => 'Data',
         'file'  => 'joined.php',
-        'desc'  => 'Lists the listings you have joined. Enable browse-by-category mode to show a category index first. Edit the templates\' formats in Admin → Collective.',
+        'desc'  => 'The listings you\'ve joined. To show categories first, pick List View under Customize. (Change its look in Collective Templates.)',
     ],
     'cstats' => [
         'label' => 'Site Statistics',
         'badge' => 'Stats',
         'file'  => 'collective-stats.php',
-        'desc'  => 'Collective site-wide statistics with live data — owned count, total members, and more. See the Template Help tab for the stats you can show.',
+        'desc'  => 'Your whole site\'s live statistics: listings owned, total members and more. (Every available statistic is on the Template Help tab.)',
     ],
     'aff-col' => [
         'label' => 'Affiliates',
         'badge' => 'Data',
         'file'  => 'affiliates.php',
-        'desc'  => 'Displays your site-wide collective affiliates, not tied to any single listing, and the affiliate application form with them when applications are on. Edit the template in Admin → Collective.',
+        'desc'  => 'Your collective\'s own affiliates, plus the application form when applications are on. (Change its look in Collective Templates.)',
     ],
     'col-aff-apply' => [
         'label' => 'Affiliate Application ONLY',
         'badge' => 'Form',
         'file'  => 'affiliate-apply.php',
-        'desc'  => 'Only the application form, for a page of its own: the Affiliates embed already includes it, so use this one only to put the form somewhere else. A site-wide affiliate application form. Submitted applications are queued as collective affiliate applications and reviewed in Admin → Affiliates → Pending.',
+        'desc'  => 'Use this only to put the application form on a page of its own: the Affiliates snippet already includes it. Applications wait for you in Affiliates → Pending.',
     ],
     'random' => [
         'label' => 'Random Listing',
         'badge' => 'Data',
         'file'  => 'random-listing.php',
-        'desc'  => 'Shows one current listing at random using the Random Listing template from Admin → Collective → Templates.',
+        'desc'  => 'Shows one current listing, picked at random. (Change its look in Collective Templates.)',
     ],
     'latest' => [
         'label' => 'Latest Listing',
         'badge' => 'Data',
         'file'  => 'latest-listing.php',
-        'desc'  => 'Renders the most recently opened active listing using the Latest Listing template from Admin → Collective → Templates.',
+        'desc'  => 'Shows the current listing you opened most recently. (Change its look in Collective Templates.)',
     ],
     'random-joined' => [
         'label' => 'Random Joined Listing',
         'badge' => 'Data',
         'file'  => 'random-joined-listing.php',
-        'desc'  => 'Shows one active, approved joined listing at random using the Random Joined Listing template from Admin → Collective → Templates.',
+        'desc'  => 'Shows one of your joined listings, picked at random from the active, approved ones. (Change its look in Collective Templates.)',
     ],
     'latest-joined' => [
         'label' => 'Latest Joined Listing',
         'badge' => 'Data',
         'file'  => 'latest-joined-listing.php',
-        'desc'  => 'Renders the most recently joined active, approved listing using the Latest Joined Listing template from Admin → Collective → Templates.',
+        'desc'  => 'Shows the listing you joined most recently, out of the active, approved ones. (Change its look in Collective Templates.)',
     ],
     'kim' => [
         'label' => 'KIM Join Form',
         'badge' => 'Addon',
         'file'  => 'kim-join.php',
-        'desc'  => 'Embeds the KIM List join form. The KIM List add-on must be installed and active.',
+        'desc'  => 'The KIM sign-up form, where people can sign up to be considered to adopt one of your existing listings. (Needs the Keep In Mind add-on.)',
     ],
     'kim-list' => [
         'label' => 'KIM List',
         'badge' => 'Addon',
         'file'  => 'kim.php',
-        'desc'  => 'Displays the public KIM List — people waiting to hear about available listings.',
+        'desc'  => 'The public KIM List showing people who\'d like to adopt your listings.',
     ],
     'kim-update' => [
         'label' => 'KIM Update Details',
         'badge' => 'Addon',
         'file'  => 'kim-update.php',
-        'desc'  => 'Form for KIM members to update their name, URL, or email address.',
+        'desc'  => 'Allows KIM members to change their name, URL or email.',
     ],
     'kim-reset' => [
         'label' => 'KIM Password Reset',
         'badge' => 'Addon',
         'file'  => 'kim-reset.php',
-        'desc'  => 'Password reset form for KIM List members.',
+        'desc'  => 'Two-step password reset — KIM members enter their email, receive a reset link, and pick a new password.',
     ],
     'col-codes' => [
         'label' => 'Codes',
         'badge' => 'Data',
         'file'  => 'codes.php',
-        'desc'  => 'Displays collective-wide fan codes (not tied to a specific listing), and the code donation form with them when donations are on.',
+        'desc'  => 'Your collective\'s own codes (i.e. buttons), plus the collective code donation form when donations are on.',
     ],
     'col-codes-submit' => [
         'label' => 'Code Donation Form ONLY',
         'badge' => 'Form',
         'file'  => 'collective-codes-submit.php',
-        'desc'  => 'Only the code donation form, for a page of its own: the Codes embed already includes it, so use this one only to put the form somewhere else. A form for fans to submit collective codes. Submissions are reviewed in Admin → Codes.',
+        'desc'  => 'Use this only to put the collective code donation form on a page of its own: the Codes snippet already includes it. Donations wait for you in Codes.',
     ],
     'col-newsfeed' => [
         'label' => 'News Feed',
         'badge' => 'Addon',
         'file'  => 'collective-newsfeed.php',
-        'desc'  => 'Displays the site-wide collective news feed. Requires the News Feed add-on to be installed.',
+        'desc'  => 'Your collective\'s news posts. (Needs the News Feed add-on.)',
     ],
     'col-contact' => [
         'label' => 'Contact Form',
         'badge' => 'Form',
         'file'  => 'collective-contact.php',
-        'desc'  => 'A contact form for the collective. Messages are sent to the site owner\'s email address.',
+        'desc'  => 'A contact form for your collective. Messages come to you by email.',
     ],
     'col-update' => [
         'label' => 'Collective Update Form',
         'badge' => 'Form',
         'file'  => 'collective-update.php',
-        'desc'  => 'Lets a visitor enter their email to receive a verification link, then update their name, URL, and country across every listing they belong to in one go. Does not require a listing ID — operates at the collective/site-wide level. Edit the email-request step\'s template in Admin → Collective → Templates.',
+        'desc'  => 'Allows fans to update their name, URL and country on all your listings they\'ve joined, in one form. They enter their email first and receive a verification link that gives them access to the form. (Change the first step\'s look in Collective Templates.)',
     ],
     'wishlist' => [
         'label' => 'Wishlist',
         'badge' => 'Addon',
         'file'  => 'wishlist.php',
-        'desc'  => 'Displays the wishlist. Filter by type to show only wanted, top, or granted entries. Requires the Wishlist add-on.',
+        'desc'  => 'Your wishlist. To show only Top Wanted, Wanted or Granted wishes, pick one of those categories under Customize. (Needs the Wishlist add-on.)',
     ],
 ];
 
@@ -274,7 +274,7 @@ $items = [
 foreach ($items as $k => &$item) {
     $iconName              = $iconMap[$k] ?? 'embed';
     $item['icon_html']     = View::icon($iconName, ['width' => 13, 'height' => 13]);
-    $bm                    = $badgeMeta[$item['badge']] ?? $badgeMeta['data'];
+    $bm                    = $badgeMeta[$item['badge']] ?? $badgeMeta['Data'];
     $item['badge_cls']     = $bm['cls'];
     $item['badge_label']   = $bm['label'];
 }
@@ -322,7 +322,7 @@ $epSafe = View::e($ep);
             <div class="wizard-step-node wizard-step-node--active" id="ec-step2-node">
               <div class="wizard-step-bubble">2</div>
               <span class="wizard-step-label" id="ec-step2-label"
-                    data-step-sub="Collective or for your listings">Where It Goes</span>
+                    data-step-sub="Pick Collective or Listings.">Where It Goes</span>
             </div>
             <div class="select-wrap mt-sm">
               <select id="ec-sec-sel" aria-labelledby="ec-step2-label">
@@ -339,7 +339,7 @@ $epSafe = View::e($ep);
             <div class="wizard-step-node wizard-step-node--active" id="ec-step3-node">
               <div class="wizard-step-bubble">3</div>
               <span class="wizard-step-label" id="ec-step3-label"
-                    data-step-sub="Choose the code snippet you want to copy.">What to Embed</span>
+                    data-step-sub="Pick the snippet to copy.">What to Embed</span>
             </div>
             <div class="select-wrap mt-sm">
               <select id="ec-emb-sel" aria-labelledby="ec-step3-label" disabled>
@@ -361,7 +361,7 @@ $epSafe = View::e($ep);
       <div id="ec-empty" class="empty">
         <div class="empty-icon"><?= View::icon('embed', ['width' => 32, 'height' => 32]) ?></div>
         <div><strong>Use the dropdowns above to get started.</strong></div>
-        <div>Choose a Location (Collective or Listings) (Step 2), and then the code snippet you want to embed (Step 3).</div>
+        <div>Pick where it goes (Step 2), then what to embed (Step 3). The resulting code will show here.</div>
       </div>
 
       <!-- Header: icon + title + badge + actions -->

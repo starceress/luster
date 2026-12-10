@@ -24,7 +24,7 @@ $setupShowHelp     ??= true;
       <div class="wizard-step-node wizard-step-node--active ec-setup-step" id="ec-step1-node">
         <div class="wizard-step-bubble">1</div>
         <span class="wizard-step-label"
-              data-step-sub="Paste these snippets into your header files"><span class="ec-step-title">Include This <span class="badge badge-error badge-inline-sm">Required!</span></span></span>
+              data-step-sub="Paste both into your header, once."><span class="ec-step-title">Include This <span class="badge badge-error badge-inline-sm">Required!</span></span></span>
       </div>
     <?php else: ?>
       <strong class="ec-step-title">Include This <span class="badge badge-error badge-inline-sm">Required!</span></strong>
@@ -32,7 +32,7 @@ $setupShowHelp     ??= true;
   </div>
 
   <div class="ec-setup-head">
-    <p style="margin:0; color: var(--text-muted);">Paste this in the very beginning of your header.php, <em>before</em> any HTML begins (above <code>&lt;!doctype&gt;</code> or <code>&lt;html&gt;</code>):<?php if ($setupShowHelp): ?> <span class="ec-setup-help" data-desc="This one line sets up your page to work with Luster: it tells your page where Luster is installed, loads the tools Luster needs to run, and lets your page serve Luster's stylesheet and uploaded images without showing visitors where Luster lives on your server.">?</span><?php endif; ?></p>
+    <p style="margin:0; color: var(--text-muted);">Paste this as the very first line of your header.php, above <code>&lt;!doctype&gt;</code> or <code>&lt;html&gt;</code>:<?php if ($setupShowHelp): ?> <span class="ec-setup-help" data-desc="Connects your page to Luster, so every snippet works. It also serves Luster's stylesheet and images without showing visitors where Luster lives on your server.">?</span><?php endif; ?></p>
     <button type="button" class="btn btn-primary btn-xs es-copy ml-auto" data-snippet="<?= View::e($setupLine1) ?>">Copy</button>
   </div>
   <div class="ec-setup-snip">
@@ -40,7 +40,7 @@ $setupShowHelp     ??= true;
   </div>
 
   <div class="ec-setup-head">
-    <p style="margin:0; color: var(--text-muted);">Paste this inside <code>&lt;head&gt;</code>, <em>before</em> your own stylesheets are linked:<?php if ($setupShowHelp): ?> <span class="ec-setup-help" data-desc="This loads Luster's default styles for embeds so they're styled automatically. It uses ?luster_css instead of a direct file path so visitors can't see where Luster is installed on your server. Placing it before your own stylesheets lets your CSS override Luster's default.">?</span><?php endif; ?></p>
+    <p style="margin:0; color: var(--text-muted);">Paste this inside <code>&lt;head&gt;</code>, above your own stylesheet links:<?php if ($setupShowHelp): ?> <span class="ec-setup-help" data-desc="Gives every snippet Luster's default look. Placing this above your own stylesheets lets your site's CSS override Luster's defaults. (?luster_css keeps Luster's folder hidden from visitors.)">?</span><?php endif; ?></p>
     <button type="button" class="btn btn-primary btn-xs es-copy ml-auto" data-snippet="<?= View::e($setupLine5) ?>">Copy</button>
   </div>
   <div class="ec-setup-snip">

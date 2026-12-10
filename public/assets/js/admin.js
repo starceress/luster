@@ -2431,7 +2431,7 @@ function lstrTodayIso() {
     wishlist: {
       fields: [
         { id: 'wishlist_type', label: 'Wishlist entries to show', type: 'select',
-          opts: [['all','All'],['wanted','Wanted'],['top','Top'],['granted','Granted']],
+          opts: [['all','All'],['wanted','Wanted'],['top','Top Wanted'],['granted','Granted']],
           hint: 'Choose a type, or leave this on All.' },
         { id: 'per_page', label: 'Entries per page', type: 'number', ph: '25',
           hint: 'Counted across all categories combined, even when showing All.' },

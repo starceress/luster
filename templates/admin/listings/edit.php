@@ -2098,7 +2098,7 @@ require LUSTER_BASE . '/templates/admin/codes/_listing_panel.php';
   };
 ?>
 
-<p>Paste the setup snippet below once — ideally in your site's shared header file — then drop any of the ready-to-copy snippets underneath it into your pages. The <a href="<?= $b ?>/admin/embed-codes?listing=<?= $_snipId ?>" class="link">Full Embed Wizard</a> has more embeds and all customisation options.</p>
+<p>Paste the two setup lines below into your header, once. Then copy any snippet under them into your pages. (The <a href="<?= $b ?>/admin/embed-codes?listing=<?= $_snipId ?>" class="link">Full Embed Wizard</a> has more snippets and every option.)</p>
 
 <!-- ── One-Time Setup ─────────────────────────────────────────── -->
 <div class="card ec-wizard-card">
@@ -2116,14 +2116,14 @@ require LUSTER_BASE . '/templates/admin/codes/_listing_panel.php';
   <div class="card-body">
 
     <ul class="es-list" role="list">
-      <?php $snipRow('members', 'Members List', 'Shows approved members for this listing.', 'badge-info', [
+      <?php $snipRow('members', 'Members List', 'The approved members, a page at a time, sorted by name, country or join date. (Change its look in Edit Listing → Templates.)', 'badge-info', [
           '<?php',
           "\$luster_fanlisting_id = {$_snipId};",
           "require LUSTER_EMBED . '/members.php';",
       ]); ?>
 
       <?php if ($rules_addon_installed ?? false): ?>
-        <?php $snipRow('rules', 'Rules', 'Shows this listing\'s rules to read, with no agreement form, for a rules page of its own. It prints nothing while this listing has no rules.', 'badge-info', [
+        <?php $snipRow('rules', 'Rules', 'The listing\'s rules, to read on a page of their own, with no agreement form. It shows the listing\'s custom rules or the global rules, or nothing if rules are turned off. (Needs the Join Rules add-on.)', 'badge-info', [
             '<?php',
             "\$luster_fanlisting_id = {$_snipId};",
             "require LUSTER_EMBED . '/rules.php';",
@@ -2134,7 +2134,7 @@ require LUSTER_BASE . '/templates/admin/codes/_listing_panel.php';
           // name it (or the collective's default, or the built-in join.php).
           $_snipJoinPage = (string) (($embed_settings['form_url_join'] ?? '') ?: (($global_form_urls['global_form_url_join'] ?? '') ?: 'join.php'));
         ?>
-        <?php $snipRow('rules', 'Rules Gate ONLY', 'Only the agreement step, for a rules page of its own that sends fans on to the join page. The Join Form already includes it. It prints nothing while this listing has no rules, or its rules don\'t ask fans to agree.', 'badge-info', [
+        <?php $snipRow('rules', 'Rules Gate ONLY', 'Use this only for a rules page (the agreement step) of its own that sends fans on to your join page: the Join Form already includes this step. The code already sends fans to your join page, as set in Embed Form URLs below. (Needs the Join Rules add-on, and rules that ask fans to agree.)', 'badge-info', [
             '<?php',
             "\$luster_fanlisting_id = {$_snipId};",
             '$luster_redirect_url = ' . var_export($_snipJoinPage, true) . ';',
@@ -2142,56 +2142,56 @@ require LUSTER_BASE . '/templates/admin/codes/_listing_panel.php';
         ]); ?>
       <?php endif; ?>
 
-      <?php $snipRow('form', 'Join Form', 'Lets fans join this listing. When its rules ask fans to agree, it shows the rules first, and the form once the fan has agreed.', 'badge-info2', [
+      <?php $snipRow('form', 'Join Form', 'The join form, additional fields included. (When the listing\'s rules ask fans to agree, the rules show first.)', 'badge-info2', [
           '<?php',
           "\$luster_fanlisting_id = {$_snipId};",
           "require LUSTER_EMBED . '/join.php';",
       ]); ?>
 
-      <?php $snipRow('form', 'Update Form', 'Lets existing members update their details or delete their membership.', 'badge-info2', [
+      <?php $snipRow('form', 'Update Form', 'Lets existing members change their name, URL and other details, additional fields included. Members can also check a box to permanently delete their membership — this takes effect immediately and emails the member a farewell message.', 'badge-info2', [
           '<?php',
           "\$luster_fanlisting_id = {$_snipId};",
           "require LUSTER_EMBED . '/update.php';",
       ]); ?>
 
-      <?php $snipRow('form', 'Password Reset Form', 'Two-step password reset for members.', 'badge-info2', [
+      <?php $snipRow('form', 'Password Reset Form', 'Two-step password reset — members enter their email, receive a reset link, and pick a new password.', 'badge-info2', [
           '<?php',
           "\$luster_fanlisting_id = {$_snipId};",
           "require LUSTER_EMBED . '/reset.php';",
       ]); ?>
 
-      <?php $snipRow('sparkles', 'Listing Statistics', 'Shows this listing\'s stats.', 'badge-info3', [
+      <?php $snipRow('sparkles', 'Listing Statistics', 'The listing\'s live statistics: member count, dates, newest member and more. (Change its look in Edit Listing → Templates.)', 'badge-info3', [
           '<?php',
           "\$luster_fanlisting_id = {$_snipId};",
           "require LUSTER_EMBED . '/stats.php';",
       ]); ?>
 
-      <?php $snipRow('notes', 'Page Data (for your header)', 'Loads this listing\'s title, description, picture and status, and your site\'s name, for your own header and footer to print (like <?= $luster_listing_title ?>). It prints nothing itself. Put it at the top of your shared header, before <!DOCTYPE html>. The Full Embed Wizard\'s Template Help lists every value.', 'badge-info', [
+      <?php $snipRow('notes', 'Page Data (for your header)', 'Put it at the top of your shared header, above <!DOCTYPE html>. While this prints nothing itself, it hands your header the listing\'s details (title, subject, description, etc.) to print, like <?= $luster_listing_title ?>. (The Full Embed Wizard\'s Template Help has the full list of variables.)', 'badge-info', [
           '<?php',
           "\$luster_fanlisting_id = {$_snipId};",
           "require LUSTER_EMBED . '/page-data.php';",
       ]); ?>
 
-      <?php $snipRow('image', 'Codes', 'Shows approved fan codes for this listing, and the code donation form with them when donations are on.', 'badge-info', [
+      <?php $snipRow('image', 'Codes', 'The listing\'s graphic codes (i.e. buttons), grouped by size, plus the code donation form when donations are on. Donated codes are sorted in with the rest, with credit to their donor. (Change its look in Edit Listing → Templates.)', 'badge-info', [
           '<?php',
           "\$luster_fanlisting_id = {$_snipId};",
           "require LUSTER_EMBED . '/codes.php';",
       ]); ?>
 
-      <?php $snipRow('image', 'Code Donation Form ONLY', 'Only the code donation form, for a page of its own. The Codes snippet already includes this form, so use this one only to put the form somewhere else.', 'badge-info2', [
+      <?php $snipRow('image', 'Code Donation Form ONLY', 'Use this only to put the code donation form on a page of its own: the Codes snippet already includes it. Donated codes show once you approve them. (Change its look in Edit Listing → Templates.)', 'badge-info2', [
           '<?php',
           "\$luster_fanlisting_id = {$_snipId};",
           "require LUSTER_EMBED . '/codes-submit.php';",
       ]); ?>
 
-      <?php $snipRow('link', 'Affiliates', 'Shows this listing\'s affiliates, and the affiliate application form with them when applications are on.', 'badge-info', [
+      <?php $snipRow('link', 'Affiliates', 'The listing\'s affiliates, plus the application form if Edit Listing → Affiliates takes applications. (Change its look in Edit Listing → Templates.)', 'badge-info', [
           '<?php',
           "\$luster_fanlisting_id = {$_snipId};",
           "require LUSTER_EMBED . '/affiliates.php';",
       ]); ?>
 
       <?php if ($affiliate_apply_enabled ?? false): ?>
-        <?php $snipRow('link', 'Affiliate Application ONLY', 'Only the application form, for a page of its own. The Affiliates snippet already includes this form, so use this one only to put the form somewhere else.', 'badge-info2', [
+        <?php $snipRow('link', 'Affiliate Application ONLY', 'Use this only to put the application form on a page of its own: the Affiliates snippet already includes it. Applications show on your site once you approve them. (Turn applications on in Edit Listing → Affiliates.)', 'badge-info2', [
             '<?php',
             "\$luster_fanlisting_id = {$_snipId};",
             "require LUSTER_EMBED . '/affiliate-apply.php';",
@@ -2199,7 +2199,7 @@ require LUSTER_BASE . '/templates/admin/codes/_listing_panel.php';
       <?php endif; ?>
 
       <?php if ($contact_enabled ?? false): ?>
-        <?php $snipRow('email', 'Contact Form', 'A contact form for this listing.', 'badge-info2', [
+        <?php $snipRow('email', 'Contact Form', 'A contact form for this listing. Messages come to you by email.', 'badge-info2', [
             '<?php',
             "\$luster_fanlisting_id = {$_snipId};",
             "require LUSTER_EMBED . '/contact.php';",
@@ -2207,7 +2207,7 @@ require LUSTER_BASE . '/templates/admin/codes/_listing_panel.php';
       <?php endif; ?>
 
       <?php if (in_array('Newsfeed', $nav_installed_addons ?? [], true)): ?>
-        <?php $snipRow('updates', 'News Feed', 'Displays this listing\'s news feed. Requires the News Feed add-on.', 'badge-info', [
+        <?php $snipRow('updates', 'News Feed', 'This listing\'s news posts. (Needs the News Feed add-on.)', 'badge-info', [
             '<?php',
             "\$luster_fanlisting_id = {$_snipId};",
             "require LUSTER_EMBED . '/newsfeed.php';",
