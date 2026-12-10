@@ -9,6 +9,7 @@ use Luster\Support\TemplateCheck\HtmlBalance;
 use Luster\Support\TemplateCheck\LoopProfile;
 use Luster\Support\TemplateCheck\TemplateChecker;
 use Luster\Support\TemplateCheck\TemplateProfile;
+use Luster\Tests\Unit\Support\SpeedLimit;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -327,7 +328,7 @@ final class TemplateCheckHtmlBalanceTest extends TestCase
         TemplateChecker::checkProfile(self::profile(), $template);
         $took = microtime(true) - $started;
 
-        self::assertLessThan(2.0, $took, round($took, 2) . 's');
+        self::assertLessThan(SpeedLimit::seconds(2.0), $took, round($took, 2) . 's');
     }
 
     /** Past a set amount of work, the rest is tried the short way, with the Tip. */

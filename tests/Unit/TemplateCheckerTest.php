@@ -15,6 +15,7 @@ use Luster\Support\TemplateCheck\TemplateChecker;
 use Luster\Support\TemplateCheck\TemplateMode;
 use Luster\Support\TemplateCheck\TemplateProfile;
 use Luster\Support\TemplateCheck\TemplateView;
+use Luster\Tests\Unit\Support\SpeedLimit;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -560,7 +561,7 @@ final class TemplateCheckerTest extends TestCase
         $took    = microtime(true) - $started;
 
         self::assertNotSame([], $found);
-        self::assertLessThan(3.0, $took, 'a 64 KB template took ' . round($took, 2) . 's');
+        self::assertLessThan(SpeedLimit::seconds(3.0), $took, 'a 64 KB template took ' . round($took, 2) . 's');
     }
 
     /**
@@ -581,7 +582,7 @@ final class TemplateCheckerTest extends TestCase
         $found   = self::found($profile, $template);
         $took    = microtime(true) - $started;
 
-        self::assertLessThan(3.0, $took, 'took ' . round($took, 2) . 's');
+        self::assertLessThan(SpeedLimit::seconds(3.0), $took, 'took ' . round($took, 2) . 's');
         self::assertSame(['problem pieced {ti{if_x0}{/if_x0}tle}'], $found);
     }
 
@@ -600,7 +601,7 @@ final class TemplateCheckerTest extends TestCase
         $took    = microtime(true) - $started;
 
         self::assertSame([], $found);
-        self::assertLessThan(3.0, $took, 'took ' . round($took, 2) . 's');
+        self::assertLessThan(SpeedLimit::seconds(3.0), $took, 'took ' . round($took, 2) . 's');
     }
 
     /**
@@ -767,7 +768,7 @@ final class TemplateCheckerTest extends TestCase
 
         self::assertSame(['tip size_limit'], $found);
         self::assertSame([], self::found($profile, str_repeat($piece, 20)));
-        self::assertLessThan(3.0, $took, 'took ' . round($took, 2) . 's');
+        self::assertLessThan(SpeedLimit::seconds(3.0), $took, 'took ' . round($took, 2) . 's');
     }
 
     /**
@@ -791,7 +792,7 @@ final class TemplateCheckerTest extends TestCase
         $found   = self::found($profile, $quoted($many));
         $took    = microtime(true) - $started;
         self::assertSame(['tip piece_limit'], $found);
-        self::assertLessThan(3.0, $took, 'took ' . round($took, 2) . 's');
+        self::assertLessThan(SpeedLimit::seconds(3.0), $took, 'took ' . round($took, 2) . 's');
 
         self::assertSame(['problem unknown_token {typo}', 'tip piece_limit'], self::found($profile, '{typo}' . $quoted($many)));
         self::assertSame([], self::found($profile, $quoted($blocks)));
@@ -800,7 +801,7 @@ final class TemplateCheckerTest extends TestCase
         $found   = self::found($profile, $twice . '<b' . $many . ' a="v">x</b>');
         $took    = microtime(true) - $started;
         self::assertSame([], $found);
-        self::assertLessThan(3.0, $took, 'took ' . round($took, 2) . 's');
+        self::assertLessThan(SpeedLimit::seconds(3.0), $took, 'took ' . round($took, 2) . 's');
     }
 
     /**
@@ -832,7 +833,7 @@ final class TemplateCheckerTest extends TestCase
         $found   = TemplateChecker::checkProfile(new TemplateProfile('t', 'T', values: $values), $template);
         $took    = microtime(true) - $started;
 
-        self::assertLessThan(3.0, $took, 'took ' . round($took, 2) . 's');
+        self::assertLessThan(SpeedLimit::seconds(3.0), $took, 'took ' . round($took, 2) . 's');
         self::assertCount(201, $found);
         self::assertSame('suggest_limit', $found[200]->code);
         self::assertSame("This template has a lot of tokens Luster doesn't know, so to keep the check quick, only the first ones get a \"Did you mean\" suggestion.", $found[200]->message);

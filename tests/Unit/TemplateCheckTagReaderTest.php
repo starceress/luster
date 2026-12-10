@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Luster\Tests\Unit;
 
 use Luster\Support\TemplateCheck\TagReader;
+use Luster\Tests\Unit\Support\SpeedLimit;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -72,6 +73,6 @@ final class TemplateCheckTagReaderTest extends TestCase
         $start = microtime(true);
         $read  = TagReader::read('<input ' . str_repeat('data-a="b" ', 6000) . 'name="c" title="' . str_repeat('<input name=x ', 3000) . '">');
         self::assertSame('c', $read[2]['name'] ?? null);
-        self::assertLessThan(3.0, microtime(true) - $start);
+        self::assertLessThan(SpeedLimit::seconds(3.0), microtime(true) - $start);
     }
 }

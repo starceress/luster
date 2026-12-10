@@ -9,6 +9,7 @@ use Luster\Support\TemplateCheck\FormProfile;
 use Luster\Support\TemplateCheck\Need;
 use Luster\Support\TemplateCheck\TemplateChecker;
 use Luster\Support\TemplateCheck\TemplateProfile;
+use Luster\Tests\Unit\Support\SpeedLimit;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -415,7 +416,7 @@ final class TemplateCheckFormTest extends TestCase
         self::assertSame([], self::found('{submit_button}<input ' . str_repeat('data-a="b" ', 6000) . 'name="name">'));
         // Boxes written inside a quoted value aren't tags.
         self::assertSame(['problem needs:name'], self::found('{submit_button}<input title="' . str_repeat("<input name='name' ", 3000) . '">'));
-        self::assertLessThan(3.0, microtime(true) - $start);
+        self::assertLessThan(SpeedLimit::seconds(3.0), microtime(true) - $start);
     }
 
     // ---------------------------------------------------------------------

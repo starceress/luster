@@ -10,6 +10,7 @@ use Luster\Support\TemplateCheck\Suggestions;
 use Luster\Support\TemplateCheck\TemplateScanner;
 use Luster\Support\TemplateCheck\TextPositions;
 use Luster\Support\TemplateCheck\WorkBudget;
+use Luster\Tests\Unit\Support\SpeedLimit;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -528,7 +529,7 @@ final class TemplateCheckScannerTest extends TestCase
         $took = microtime(true) - $started;
 
         // The checker asks for at most TemplateChecker::MAX_FINDINGS of these at once.
-        self::assertLessThan(2.0, $took, '1,000 typos took ' . round($took, 2) . 's');
+        self::assertLessThan(SpeedLimit::seconds(2.0), $took, '1,000 typos took ' . round($took, 2) . 's');
     }
 
     /** Two substitutions and one swap both count 2 to levenshtein(); the swap is closer. */
