@@ -430,10 +430,9 @@ $refOpen = 'ec-ref-general';
 
     <div class="ref-toolbar">
       <p class="text-muted ref-intro">
-        These settings let you change what the copied code shows on your site.
-        Add them above the <code>require</code> line only when you need them.
-        Words in <code>{braces}</code> go inside your templates; Luster swaps them for real listing,
-        member, or stats information.
+        Settings (<code>$luster_...</code>) go above a snippet&rsquo;s <code>require</code> line, only when you need one.
+        Tokens (<code>{braces}</code>) go inside your templates, and Luster fills them in with real listing, member
+        or statistics information.
       </p>
       <div class="ref-search">
         <div class="search-field-wrap">
@@ -492,7 +491,7 @@ $refOpen = 'ec-ref-general';
           <span class="panel-header-icon"><?= View::icon('gear', ['width' => 18, 'height' => 18]) ?></span>
           <div class="panel-header-meta">
             <h2 class="panel-header-title" id="ec-ref-general-title">Basics</h2>
-            <div class="panel-header-sub">These are the basic settings used by most copied snippets.</div>
+            <div class="panel-header-sub">The settings most snippets use.</div>
           </div>
         </div>
         <div class="card-body ref-topic-body">
@@ -528,7 +527,7 @@ $refOpen = 'ec-ref-general';
           <span class="panel-header-icon"><?= View::icon('members', ['width' => 18, 'height' => 18]) ?></span>
           <div class="panel-header-meta">
             <h2 class="panel-header-title" id="ec-ref-members-title">Members and passwords</h2>
-            <div class="panel-header-sub">Settings for the members list, password reset, update, stats, and related forms.</div>
+            <div class="panel-header-sub">Settings for one listing&rsquo;s snippets: member list, join, password reset and update forms, stats, affiliates, news feed and contact form.</div>
           </div>
         </div>
         <div class="card-body ref-topic-body">
@@ -581,7 +580,7 @@ $refOpen = 'ec-ref-general';
                           </tbody>
                         </table>
                         </div>
-                        <p class="ref-lead">Variables you can print on your page after the stats embed runs. Every stats token has one: <code>$luster_</code> and the token&rsquo;s name, so <code>{stat_approved}</code> is <code>&lt;?= $luster_stat_approved ?&gt;</code>. They&rsquo;re already made safe for the page, so print them as they are, without <code>htmlspecialchars()</code>. For a header that comes before the stats box, use the Page Data snippet: <a href="#ref/ec-ref-page-data" class="link" data-ref-jump="ec-ref-page-data">Page data for your header</a>.</p>
+                        <p class="ref-lead">Print any stats token on your page after the stats snippet, as <code>$luster_</code> plus its name: <code>{stat_approved}</code> is <code>&lt;?= $luster_stat_approved ?&gt;</code>. They&rsquo;re already made safe, so print them as they are, without <code>htmlspecialchars()</code>. (For a header above the stats box, use the Page Data snippet: <a href="#ref/ec-ref-page-data" class="link" data-ref-jump="ec-ref-page-data">Page data for your header</a>.)</p>
                         <div class="table-wrap">
                         <table class="data-table">
                           <thead><tr><th class="actions-col">Variable</th><th>What it contains</th></tr></thead>
@@ -649,7 +648,7 @@ $refOpen = 'ec-ref-general';
           <span class="panel-header-icon"><?= View::icon('star', ['width' => 18, 'height' => 18]) ?></span>
           <div class="panel-header-meta">
             <h2 class="panel-header-title" id="ec-ref-listings-title">Listing pages</h2>
-            <div class="panel-header-sub">Settings for owned listings, joined listings, random listing, wishlist, KIM List, and collective stats pages.</div>
+            <div class="panel-header-sub">Settings for your collective&rsquo;s pages: owned, joined, random listing, wishlist, KIM List and site stats.</div>
           </div>
         </div>
         <div class="card-body ref-topic-body">
@@ -697,7 +696,7 @@ $refOpen = 'ec-ref-general';
                         </table>
                         </div>
                       <div class="section-label mt-2xl">KIM List</div>
-                      <p class="ref-lead">Every KIM page starts with a menu: View List | Join KIM | Update Details | Forgot Password, with the page you&rsquo;re on in bold. Its links go to the KIM pages saved in Collective Settings, or <code>kim.php</code>, <code>kim-join.php</code>, <code>kim-update.php</code> and <code>kim-reset.php</code> when nothing&rsquo;s saved. The four settings below change one of them on a page; set one to <code>''</code> to leave that page out of the menu.</p>
+                      <p class="ref-lead">Use the four settings below to change one link in the KIM menu on a page, or set one to <code>''</code> to leave another page out (the page you&rsquo;re on always stays). The menu (View List | Join KIM | Update Details | Forgot Password) starts every KIM page, and its links go to the KIM pages saved in Collective Settings (or <code>kim.php</code>, <code>kim-join.php</code>, <code>kim-update.php</code> and <code>kim-reset.php</code> when none are saved).</p>
                       <div class="table-wrap">
                         <table class="data-table">
                           <thead><tr><th class="actions-col">Setting</th><th>What it does</th></tr></thead>
@@ -727,7 +726,7 @@ $refOpen = 'ec-ref-general';
                           </tbody>
                         </table>
                         </div>
-                      <p class="callout callout-info ref-note">For your site&rsquo;s name, address and display name in a collective page&rsquo;s own header, use the Page Data snippet with Collective chosen: <a href="#ref/ec-ref-page-data" class="link" data-ref-jump="ec-ref-page-data">Page data for your header</a>.</p>
+                      <p class="callout callout-info ref-note">Use the Page Data snippet, with Collective picked, to show your site&rsquo;s name, address and display name in a collective page&rsquo;s header: <a href="#ref/ec-ref-page-data" class="link" data-ref-jump="ec-ref-page-data">Page data for your header</a>.</p>
                       <details class="form-details">
                         <summary>Advanced stats setting</summary>
                         <div class="form-details-body table-wrap">
@@ -746,7 +745,7 @@ $refOpen = 'ec-ref-general';
           <span class="panel-header-icon"><?= View::icon('sparkles', ['width' => 18, 'height' => 18]) ?></span>
           <div class="panel-header-meta">
             <h2 class="panel-header-title" id="ec-ref-stat-tokens-title">Listing stats</h2>
-            <div class="panel-header-sub">Put these words in your stats template. Luster replaces each one with real listing information.</div>
+            <div class="panel-header-sub">Put these in your stats template, and Luster fills each one in with the listing&rsquo;s real information.</div>
           </div>
         </div>
         <div class="card-body ref-topic-body">
@@ -797,7 +796,7 @@ $refOpen = 'ec-ref-general';
           <span class="panel-header-icon"><?= View::icon('members', ['width' => 18, 'height' => 18]) ?></span>
           <div class="panel-header-meta">
             <h2 class="panel-header-title" id="ec-ref-row-tokens-title">Member list</h2>
-            <div class="panel-header-sub">Put these words in your member list template. Use <code>{each_member}</code> for one member row, then add your own wrapper, empty state, sort links, or summary text around it.</div>
+            <div class="panel-header-sub">Put these in your member list template. Design one member&rsquo;s row inside <code>{each_member}</code>, then add your own wrapper, empty message, sort links or summary around it.</div>
           </div>
         </div>
         <div class="card-body ref-topic-body">
@@ -825,7 +824,7 @@ $refOpen = 'ec-ref-general';
           <span class="panel-header-icon"><?= View::icon('star', ['width' => 18, 'height' => 18]) ?></span>
           <div class="panel-header-meta">
             <h2 class="panel-header-title" id="ec-ref-owned-tokens-title">Owned listings</h2>
-            <div class="panel-header-sub">Put these words in your owned listings template. Think of a loop as a repeat box: you design one row, and Luster repeats that row for every owned listing it finds. Add your own <code>&lt;ul&gt;</code>, <code>&lt;li&gt;</code>, cards, or headings in the template if you want them.</div>
+            <div class="panel-header-sub">Put these in your owned listings template. Design one row, and Luster repeats it for every owned listing it finds (a loop works like a repeat box). Add your own <code>&lt;ul&gt;</code>, <code>&lt;li&gt;</code>, cards or headings around it.</div>
           </div>
         </div>
         <div class="card-body ref-topic-body">
@@ -876,7 +875,7 @@ $refOpen = 'ec-ref-general';
                         </table>
                         </div>
                       <div class="section-label mt-2xl">Section Totals</div>
-                      <p class="ref-lead">Section words for sectioned owned templates. Put these near your section headings, outside the repeated row itself. Example: <code>Current ({current_owned_count})</code>. These count listings, not members.</p>
+                      <p class="ref-lead">Put these near your section headings, outside the repeated row: <code>Current ({current_owned_count})</code>, say. They count listings, not members. (For owned templates split into sections.)</p>
                       <div class="table-wrap">
                         <table class="data-table">
                           <thead><tr><th class="actions-col">Embed Token</th><th>What it shows</th></tr></thead>
@@ -904,7 +903,7 @@ $refOpen = 'ec-ref-general';
           <span class="panel-header-icon"><?= View::icon('heart', ['width' => 18, 'height' => 18]) ?></span>
           <div class="panel-header-meta">
             <h2 class="panel-header-title" id="ec-ref-joined-tokens-title">Joined listings</h2>
-            <div class="panel-header-sub">Put these words in your joined listings template. Use a repeat box for the row, then add your own list, card, or paragraph markup around it.</div>
+            <div class="panel-header-sub">Put these in your joined listings template. Design one row inside the repeat box, then add your own list, cards or paragraphs around it.</div>
           </div>
         </div>
         <div class="card-body ref-topic-body">
@@ -926,7 +925,7 @@ $refOpen = 'ec-ref-general';
                         </table>
                         </div>
                       <div class="section-label mt-2xl">Section Totals</div>
-                      <p class="ref-lead">Section words for joined templates. Put these near headings or summary text, outside the repeated row itself.</p>
+                      <p class="ref-lead">Put these near your headings or summary text, outside the repeated row. (For joined templates split into sections.)</p>
                       <div class="table-wrap">
                         <table class="data-table">
                           <thead><tr><th class="actions-col">Embed Token</th><th>What it shows</th></tr></thead>
@@ -945,7 +944,7 @@ $refOpen = 'ec-ref-general';
           <span class="panel-header-icon"><?= View::icon('link', ['width' => 18, 'height' => 18]) ?></span>
           <div class="panel-header-meta">
             <h2 class="panel-header-title" id="ec-ref-aff-tokens-title">Affiliates</h2>
-            <div class="panel-header-sub">Put these words in your affiliates template. Use <code>{each_affiliate}</code> to design each affiliate row yourself.</div>
+            <div class="panel-header-sub">Put these in your affiliates template. Design one affiliate&rsquo;s row inside <code>{each_affiliate}</code>.</div>
           </div>
         </div>
         <div class="card-body ref-topic-body">
@@ -984,7 +983,7 @@ $refOpen = 'ec-ref-general';
           <span class="panel-header-icon"><?= View::icon('sparkles', ['width' => 18, 'height' => 18]) ?></span>
           <div class="panel-header-meta">
             <h2 class="panel-header-title" id="ec-ref-cstat-tokens-title">Collective stats template</h2>
-            <div class="panel-header-sub">Put these words in your collective stats template. Luster replaces them with your site-wide numbers.</div>
+            <div class="panel-header-sub">Put these in your collective stats template, and Luster fills in your site-wide numbers.</div>
           </div>
         </div>
         <div class="card-body ref-topic-body">
@@ -1040,7 +1039,7 @@ $refOpen = 'ec-ref-general';
           <span class="panel-header-icon"><?= View::icon('notes', ['width' => 18, 'height' => 18]) ?></span>
           <div class="panel-header-meta">
             <h2 class="panel-header-title" id="ec-ref-pagination-tokens-title">Pagination</h2>
-            <div class="panel-header-sub">Pagination is the little page picker under long lists. Put the page-row words inside <code>{each_page}</code>, and Luster repeats them for every page number it needs to show.</div>
+            <div class="panel-header-sub">Put the page-number tokens inside <code>{each_page}</code>, and Luster repeats them for every page it needs. (Pagination is the little page picker under long lists.)</div>
           </div>
         </div>
         <div class="card-body ref-topic-body">
@@ -1070,7 +1069,7 @@ $refOpen = 'ec-ref-general';
           <span class="panel-header-icon"><?= View::icon('general', ['width' => 18, 'height' => 18]) ?></span>
           <div class="panel-header-meta">
             <h2 class="panel-header-title" id="ec-ref-form-tokens-title">Form fields</h2>
-            <div class="panel-header-sub">These control the wrapper around one form field: label, input, hint, and error. Luster repeats this wrapper for every field in a public form.</div>
+            <div class="panel-header-sub">Use these to design the wrapper around one form field: label, input, hint and error. Luster repeats it for every field on a public form.</div>
           </div>
         </div>
         <div class="card-body ref-topic-body">
@@ -1092,7 +1091,7 @@ $refOpen = 'ec-ref-general';
                         </table>
                         </div>
                       <div class="section-label mt-2xl">Named Form Fields</div>
-                      <p class="ref-lead">These go in whole form layout templates, such as join, code donation, affiliate application, adoption, and KIM sign-up templates. The normal <code>{field_*}</code> tokens include the saved field wrapper. Add <code>_input</code> before the closing brace, such as <code>{field_name_input}</code>, when you want the raw form control only.</p>
+                      <p class="ref-lead">Put these in whole-form templates: join, code donation, affiliate application, adoption and KIM sign-up. A <code>{field_*}</code> token brings its field wrapper with it; add <code>_input</code> before the closing brace (<code>{field_name_input}</code>) for just the input.</p>
                       <div class="table-wrap">
                         <table class="data-table">
                           <thead><tr><th class="actions-col">Embed Token</th><th>What it shows</th></tr></thead>
@@ -1117,11 +1116,11 @@ $refOpen = 'ec-ref-general';
           <span class="panel-header-icon"><?= View::icon('check', ['width' => 18, 'height' => 18]) ?></span>
           <div class="panel-header-meta">
             <h2 class="panel-header-title" id="ec-ref-success-tokens-title">Success Message</h2>
-            <div class="panel-header-sub">The message a fan sees after one of a listing's forms worked. Edit it on the listing's Templates tab, or for every listing on Global Templates. It has a part for each moment, and a moment it shows nothing for gets Luster's own sentence.</div>
+            <div class="panel-header-sub">Edit it on the listing's Templates tab, or for every listing on Global Templates. It's what fans see after one of a listing's forms works: one part per moment, and Luster's own sentence where a part is empty.</div>
           </div>
         </div>
         <div class="card-body ref-topic-body">
-            <p class="ref-lead">The collective's own forms (contact, affiliate application, code donation, adoption) and the KIM List's forms use the Collective Success Message instead: edit it on <a href="<?= $b ?>/admin/collective/templates?group=success" class="link">Collective Templates</a>. It works the same way, with these parts for the KIM List too: <code>{if_kim_signed_up}</code>, <code>{if_kim_updated}</code>, <code>{if_kim_email_changed}</code>, <code>{if_kim_removed}</code>, <code>{if_kim_reset_sent}</code> and <code>{if_kim_reset_done}</code>, and <code>{fan_name}</code> after a KIM sign-up. The Collective Update Membership Form's are <code>{if_collective_update_sent}</code>, <code>{if_collective_updated}</code> and <code>{if_collective_update_removed}</code>; <code>{changes_html}</code> is Luster's list of what happened (always shown: left out, it goes after your words), and <code>{if_no_changes}</code> shows when nothing needed changing.</p>
+            <p class="ref-lead">Edit the Collective Success Message on <a href="<?= $b ?>/admin/collective/templates?group=success" class="link">Collective Templates</a>: the collective's own forms (contact, affiliate application, code donation, adoption) and the KIM List's forms use it instead. It works the same way, with these parts for the KIM List too: <code>{if_kim_signed_up}</code>, <code>{if_kim_updated}</code>, <code>{if_kim_email_changed}</code>, <code>{if_kim_removed}</code>, <code>{if_kim_reset_sent}</code> and <code>{if_kim_reset_done}</code>, and <code>{fan_name}</code> after a KIM sign-up. The Collective Update Membership Form's are <code>{if_collective_update_sent}</code>, <code>{if_collective_updated}</code> and <code>{if_collective_update_removed}</code>; <code>{changes_html}</code> is Luster's list of what happened (always shown: left out, it goes after your words), and <code>{if_no_changes}</code> shows when nothing needed changing.</p>
             <div class="table-wrap">
                         <table class="data-table">
                           <thead><tr><th class="actions-col">Embed Token</th><th>What it shows</th></tr></thead>
@@ -1150,7 +1149,7 @@ $refOpen = 'ec-ref-general';
           <span class="panel-header-icon"><?= View::icon('embed', ['width' => 18, 'height' => 18]) ?></span>
           <div class="panel-header-meta">
             <h2 class="panel-header-title" id="ec-ref-codes-tokens-title">Codes</h2>
-            <div class="panel-header-sub">These words are for code gallery templates. Use <code>{each_code}</code> for one flat list, or <code>{each_size_group}</code> when you want Luster to make a section for each button size.</div>
+            <div class="panel-header-sub">Put these in your codes template. Use <code>{each_code}</code> for one list, or <code>{each_size_group}</code> for a section per code size.</div>
           </div>
         </div>
         <div class="card-body ref-topic-body">
@@ -1185,7 +1184,7 @@ $refOpen = 'ec-ref-general';
           <span class="panel-header-icon"><?= View::icon('updates', ['width' => 18, 'height' => 18]) ?></span>
           <div class="panel-header-meta">
             <h2 class="panel-header-title" id="ec-ref-updates-tokens-title">Updates</h2>
-            <div class="panel-header-sub">These words are for news feed row templates. Design one update inside <code>{each_newsfeed_entry}</code>, and Luster repeats it for each update post.</div>
+            <div class="panel-header-sub">Put these in your news feed template. Design one post inside <code>{each_newsfeed_entry}</code>, and Luster repeats it for every post.</div>
           </div>
         </div>
         <div class="card-body ref-topic-body">
@@ -1211,7 +1210,7 @@ $refOpen = 'ec-ref-general';
           <span class="panel-header-icon"><?= View::icon('wishlist', ['width' => 18, 'height' => 18]) ?></span>
           <div class="panel-header-meta">
             <h2 class="panel-header-title" id="ec-ref-wishlist-tokens-title">Wishlist</h2>
-            <div class="panel-header-sub">These words are for wishlist row templates. Luster repeats the row once for each active wishlist item being shown.</div>
+            <div class="panel-header-sub">Put these in your wishlist row template. Luster repeats the row for every wish it shows.</div>
           </div>
         </div>
         <div class="card-body ref-topic-body">
@@ -1233,7 +1232,7 @@ $refOpen = 'ec-ref-general';
                         </table>
                         </div>
                       <div class="section-label mt-2xl">Section Totals</div>
-                      <p class="ref-lead">Section words for grouping your wishlist by type. Use these to add a heading like "Top Wanted" that only shows up when there's something to put under it.</p>
+                      <p class="ref-lead">Use these to group your wishlist by type, with a heading like "Top Wanted" that only shows when there's something under it.</p>
                       <div class="table-wrap">
                         <table class="data-table">
                           <thead><tr><th class="actions-col">Embed Token</th><th>What it shows</th></tr></thead>
@@ -1256,7 +1255,7 @@ $refOpen = 'ec-ref-general';
           <span class="panel-header-icon"><?= View::icon('kim', ['width' => 18, 'height' => 18]) ?></span>
           <div class="panel-header-meta">
             <h2 class="panel-header-title" id="ec-ref-kim-tokens-title">KIM members</h2>
-            <div class="panel-header-sub">These words are for the KIM member row template. Luster repeats the row once for each approved KIM member being shown.</div>
+            <div class="panel-header-sub">Put these in your KIM member row template. Luster repeats the row for every approved KIM member it shows.</div>
           </div>
         </div>
         <div class="card-body ref-topic-body">
@@ -1280,7 +1279,7 @@ $refOpen = 'ec-ref-general';
           <span class="panel-header-icon"><?= View::icon('notes', ['width' => 18, 'height' => 18]) ?></span>
           <div class="panel-header-meta">
             <h2 class="panel-header-title" id="ec-ref-page-data-title">Page data for your header</h2>
-            <div class="panel-header-sub">Your listing&rsquo;s and your site&rsquo;s details as PHP variables, for your own header, footer and pages. The Page Data snippet loads them and prints nothing itself.</div>
+            <div class="panel-header-sub">Print these in your own header, footer and pages, after the Page Data snippet: your listing&rsquo;s and your site&rsquo;s details as PHP variables. (The snippet itself prints nothing.)</div>
           </div>
         </div>
         <div class="card-body ref-topic-body">
@@ -1318,8 +1317,13 @@ require LUSTER_EMBED . '/page-data.php';
             </table>
             </div>
             <div class="callout callout-info ref-note">
-              <p>They&rsquo;re already made safe for the page, so print them as they are, without <code>htmlspecialchars()</code>. Upcoming and closed listings work too. On a collective&rsquo;s own pages, choose Collective in the snippet: then only the site&rsquo;s details load. If the listing can&rsquo;t be read, its values are blank and the page carries on, and your site&rsquo;s details still load. A PHP warning goes to PHP&rsquo;s error log instead of the page, and the values still load.</p>
-              <p>A stats box for a different listing changes the listing variables for the rest of the page. Including the Page Data snippet again with the first listing&rsquo;s number switches them back, and blanks the other listing&rsquo;s numbers.</p>
+              <ul class="callout-list">
+                <li>Print them as they are: they&rsquo;re already made safe, so no <code>htmlspecialchars()</code>.</li>
+                <li>Upcoming and closed listings work too.</li>
+                <li>On a collective&rsquo;s own pages, pick Collective in the snippet: then only the site&rsquo;s details load.</li>
+                <li>If the listing can&rsquo;t be read, its values are blank, and your site&rsquo;s details still load. (A PHP warning goes to PHP&rsquo;s error log, not the page.)</li>
+                <li>A stats box for a different listing changes these for the rest of the page. Include the Page Data snippet again with the first listing&rsquo;s number to switch back (that blanks the other listing&rsquo;s numbers).</li>
+              </ul>
             </div>
         </div>
       </section>
@@ -1328,7 +1332,7 @@ require LUSTER_EMBED . '/page-data.php';
           <span class="panel-header-icon"><?= View::icon('sparkles', ['width' => 18, 'height' => 18]) ?></span>
           <div class="panel-header-meta">
             <h2 class="panel-header-title" id="ec-ref-cstat-vars-title">Stats for custom PHP</h2>
-            <div class="panel-header-sub">Advanced. These are plain PHP variables created after you require <code>collective-stats.php</code>. Number and text variables can be echoed directly; object or array variables need PHP code that picks a key or property first.</div>
+            <div class="panel-header-sub">Advanced: plain PHP variables you get after requiring <code>collective-stats.php</code>. Echo numbers and text as they are; objects and arrays need PHP that picks a key or property first.</div>
           </div>
         </div>
         <div class="card-body ref-topic-body">

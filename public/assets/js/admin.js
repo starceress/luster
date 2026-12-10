@@ -2262,9 +2262,9 @@ function lstrTodayIso() {
     members: {
       fields: [
         { id: 'lid',          label: 'Listing',                 type: 'listing', hint: '' },
-        { id: 'per_page',     label: 'Members per page',        type: 'number', ph: '25', hint: 'How many members to show per page. Leave blank to use your per-listing/global default, or 25 if neither is set.' },
+        { id: 'per_page',     label: 'Members per page',        type: 'number', ph: '25', hint: 'How many members are shown per page. Leave blank to use the listing\'s own setting, then the global one, or 25 per page (default).' },
         { id: 'sort_by',      label: 'Start sorted by',         type: 'select', opts: [['country','Country'],['name','Name'],['added','Date Joined']], hint: '' },
-        { id: 'show_search',  label: 'Sort and filter tools',   type: 'select', opts: [['','Show'],['false','Hide']], hint: 'Shows or hides the sort links (Date Joined / Name / Country) above the member list.' },
+        { id: 'show_search',  label: 'Sort and filter tools',   type: 'select', opts: [['','Show'],['false','Hide']], hint: 'Show or hide the sort links above the member list (Date Joined, Name, Country).' },
         { id: 'date_format', label: 'Date format', type: 'select',
           opts: [['','Automatic'],['F j, Y','November 15, 2026'],['M j, Y','Nov 15, 2026'],['Y-m-d','2026-11-15']],
           hint: 'How each member\'s join date ({fan_added}) appears.' },
@@ -2274,7 +2274,7 @@ function lstrTodayIso() {
       fields: [
         { id: 'lid', label: 'Listing', type: 'listing', hint: '' },
         { id: 'tpl', label: 'Stats to show', type: 'tokens',
-          hint: 'Choose stats for this snippet, or leave everything unchecked to use the stats template saved in Luster.',
+          hint: 'Choose which statistics to show, or leave unchecked to use your saved stats template (Edit Listing → Templates).',
           tokens: [
             { token: '{stat_approved}',     label: 'Approved members',              line: '<b>Members:</b> {stat_approved} total' },
             { token: '{if_stat_pending}',   label: 'Pending only when present',     line: ' {if_stat_pending}(+{stat_pending} pending){/if_stat_pending}', join: true },
@@ -2297,7 +2297,7 @@ function lstrTodayIso() {
     },
     'page-data': {
       fields: [
-        { id: 'lid', label: 'Listing', type: 'listing_or_zero', hint: 'Choose Collective for your collective\'s own pages: then only your site\'s name, address and your display name load.' },
+        { id: 'lid', label: 'Listing', type: 'listing_or_zero', hint: 'Pick Collective for your collective\'s own pages. (Then only your site\'s name, address and display name load.)' },
         { id: 'date_format', label: 'Date format', type: 'select',
           opts: [['','Automatic'],['F j, Y','November 15, 2026'],['M j, Y','Nov 15, 2026'],['Y-m-d','2026-11-15']],
           hint: 'How the opening date appears in $luster_stat_opened.' },
@@ -2305,8 +2305,8 @@ function lstrTodayIso() {
     },
     affiliates: {
       fields: [
-        { id: 'lid',             label: 'Listing',             type: 'listing_or_zero', hint: 'Choose Collective for site-wide affiliates.' },
-        { id: 'per_page',        label: 'Affiliates per page', type: 'number', ph: '', hint: 'Leave blank to show all affiliates at once. Enter a number to paginate — e.g. 20 shows 20 affiliates per page.' },
+        { id: 'lid',             label: 'Listing',             type: 'listing_or_zero', hint: 'Pick Collective for your collective\'s own affiliates.' },
+        { id: 'per_page',        label: 'Affiliates per page', type: 'number', ph: '50', hint: 'How many affiliates are shown per page. Leave blank for 50 per page (default).' },
       ],
     },
     'aff-apply': {
@@ -2322,12 +2322,12 @@ function lstrTodayIso() {
     },
     owned: {
       fields: [
-        { id: 'display_mode', label: 'How should visitors browse?', type: 'select', opts: [['browse','List view'],['','Dropdown view'],['none','No categories']], hint: 'List view: visitors click a category name to see its listings. Dropdown view: a dropdown menu lets visitors filter by category. No categories: just show all listings.' },
+        { id: 'display_mode', label: 'How should visitors browse?', type: 'select', opts: [['browse','List view'],['','Dropdown view'],['none','No categories']], hintHtml: true, hint: '<strong>List view:</strong> visitors click a category from a list to see its listings. <strong>Dropdown view:</strong> a dropdown menu lets visitors filter by category. <strong>No categories:</strong> show all listings at once.' },
         { id: 'status',             label: 'Listings shown',        type: 'select', opts: [['','Current only'],['upcoming','Upcoming only'],['pending','Pending only'],['past','Past listings'],['all','All statuses']], hint: '' },
         { id: 'exclude_pending',    label: 'Pending listings',        type: 'select', opts: [['','Hide when showing all'],['false','Show when showing all']], hint: 'Only matters when "Listings shown" is All statuses.' },
         { id: 'archived_categories', label: 'Closed / Adopted Out categories', type: 'select',
           opts: [['','Hide (default — Past Listings only)'],['closed','Show Closed'],['adopted_out','Show Adopted Out'],['both','Show both']],
-          hint: 'Adds separate "Closed"/"Adopted Out" entries to the category nav, alongside the combined Past Listings entry.' },
+          hint: 'Adds Closed and Adopted Out entries to the category list, next to the Past Listings entry that holds both.' },
         { id: 'sort_by', label: 'Sort listings by', type: 'select', opts: [['title','Title'],['subject','Subject'],['opened','Date opened']], hint: '' },
         { id: 'order',   label: 'Order', type: 'select', opts: [['asc','A to Z, or oldest first'],['desc','Z to A, or newest first']], hint: 'Blank subjects and dates always go last.' },
         { id: 'date_format', label: 'Date format', type: 'select',
@@ -2337,7 +2337,7 @@ function lstrTodayIso() {
     },
     joined: {
       fields: [
-        { id: 'display_mode', label: 'Display', type: 'select', opts: [['browse','List View'],['','Dropdown View']], hint: 'List View shows a list of categories to choose from first. Dropdown View shows every listing, with a category dropdown to narrow them down.' },
+        { id: 'display_mode', label: 'Display', type: 'select', opts: [['browse','List View'],['','Dropdown View']], hintHtml: true, hint: '<strong>List View:</strong> visitors click a category from a list to see its listings. <strong>Dropdown View:</strong> a dropdown menu lets visitors filter by category.' },
         { id: 'date_format', label: 'Date Format', type: 'select',
           opts: [['','Automatic'],['F j, Y','November 15, 2026'],['M j, Y','Nov 15, 2026'],['Y-m-d','2026-11-15']],
           hint: 'How listing dates appear.' },
@@ -2346,7 +2346,7 @@ function lstrTodayIso() {
     cstats: {
       fields: [
         { id: 'vars', label: 'Stats to show', type: 'cstatvars',
-          hint: 'Choose the stats you want printed by the snippet. People comfortable with PHP can still use the rest manually.',
+          hint: 'Choose which statistics to show. If you\'re comfortable with PHP, you can still use the rest manually (Template Help → Stats for custom PHP).',
           vars: [
             { name: 'luster_owned_active',        label: 'Current owned listings',   desc: '', checked: true },
             { name: 'luster_owned_upcoming',      label: 'Upcoming owned listings',  desc: '', checked: true },
@@ -2375,7 +2375,7 @@ function lstrTodayIso() {
     codes: {
       fields: [
         { id: 'lid',      label: 'Listing',        type: 'listing', hint: '' },
-        { id: 'per_page', label: 'Codes per page', type: 'number',  ph: '', hint: 'Leave blank to show all codes at once. Enter a number to paginate — e.g. 20 shows 20 codes per page.' },
+        { id: 'per_page', label: 'Codes per page', type: 'number',  ph: '', hint: 'Leave blank to show all codes at once, or type how many per page.' },
       ],
     },
     'codes-submit': {
@@ -2389,35 +2389,33 @@ function lstrTodayIso() {
     newsfeed: {
       fields: [
         { id: 'lid',       label: 'Listing',            type: 'listing', hint: '' },
-        { id: 'per_page',  label: 'Entries per page',   type: 'number', ph: '20', hint: 'Leave blank to use the default (20).' },
+        { id: 'per_page',  label: 'Entries per page',   type: 'number', ph: '20', hint: 'Leave blank for 20 entries per page (default).' },
         { id: 'show_cats', label: 'Category labels',    type: 'select', opts: [['','Show'],['false','Hide']], hint: '' },
       ],
     },
     adopt: {
       fields: [],
-      note: 'Visitors choose which listing to apply for from a dropdown in the form.',
+      note: 'No choices needed; visitors pick the listing from a dropdown in the form.',
     },
     'aff-col': {
       fields: [
-        { id: 'per_page', label: 'Affiliates per page', type: 'number', ph: '20', hint: 'Leave blank to use the normal amount.' },
+        { id: 'per_page', label: 'Affiliates per page', type: 'number', ph: '50', hint: 'How many collective affiliates are shown per page. Leave blank for 50 per page (default).' },
       ],
     },
     'col-aff-apply': {
       fields: [],
-      note: 'This is already set up for collective affiliate forms.',
     },
     'col-codes': {
       fields: [
-        { id: 'per_page', label: 'Codes per page', type: 'number', ph: '', hint: 'Leave blank to show all codes at once. Enter a number to paginate — e.g. 20 shows 20 codes per page.' },
+        { id: 'per_page', label: 'Codes per page', type: 'number', ph: '', hint: 'Leave blank to show all codes at once, or type how many per page.' },
       ],
     },
     'col-codes-submit': {
       fields: [],
-      note: 'This is already set up for collective code donations.',
     },
     'col-newsfeed': {
       fields: [
-        { id: 'per_page',  label: 'Entries per page',   type: 'number', ph: '20', hint: 'Leave blank to use the default (20).' },
+        { id: 'per_page',  label: 'Entries per page',   type: 'number', ph: '20', hint: 'Leave blank for 20 entries per page (default).' },
         { id: 'show_cats', label: 'Category labels',    type: 'select', opts: [['','Show'],['false','Hide']], hint: '' },
       ],
     },
@@ -2426,7 +2424,7 @@ function lstrTodayIso() {
     },
     'col-update': {
       fields: [],
-      note: 'Does not require a listing selection -- it looks up every listing the entered email belongs to.',
+      note: 'No choices needed; it finds every listing the fan\'s email is registered to.',
     },
     wishlist: {
       fields: [
@@ -2434,7 +2432,7 @@ function lstrTodayIso() {
           opts: [['all','All'],['wanted','Wanted'],['top','Top Wanted'],['granted','Granted']],
           hint: 'Choose a type, or leave this on All.' },
         { id: 'per_page', label: 'Entries per page', type: 'number', ph: '25',
-          hint: 'Counted across all categories combined, even when showing All.' },
+          hint: 'Leave blank for 25 entries per page (default). It counts all categories together, even when showing "All".' },
       ],
     },
     random: {
@@ -2469,23 +2467,23 @@ function lstrTodayIso() {
     },
     kim: {
       fields: [],
-      note: 'Set your KIM page links in Settings first. After that, this snippet is ready to copy.',
+      note: 'No choices needed; if your KIM pages aren\'t kim.php, kim-join.php, kim-update.php and kim-reset.php, set their addresses in Collective Settings.',
     },
     'kim-list': {
       fields: [
         { id: 'only_with_signups', label: 'Listings to show', type: 'select', opts: [['','Only with sign-ups'],['false','All listings']], hint: 'By default, only listings that have at least one approved KIM member are shown.' },
         { id: 'per_page', label: 'Entries per page', type: 'number', ph: '25',
-          hint: 'Members shown per page when viewing a single listing\'s KIM list.' },
+          hint: 'How many sign-ups one listing\'s KIM list shows per page. Leave blank for 25 entries per page (default).' },
       ],
-      note: 'Set your KIM page links in Settings first. After that, this snippet is ready to copy.',
+      note: 'If your KIM pages aren\'t kim.php, kim-join.php, kim-update.php and kim-reset.php, set their addresses in Collective Settings.',
     },
     'kim-update': {
       fields: [],
-      note: 'Set your KIM page links in Settings first. After that, this snippet is ready to copy.',
+      note: 'No choices needed; if your KIM pages aren\'t kim.php, kim-join.php, kim-update.php and kim-reset.php, set their addresses in Collective Settings.',
     },
     'kim-reset': {
       fields: [],
-      note: 'Set your KIM page links in Settings first. After that, this snippet is ready to copy.',
+      note: 'No choices needed; if your KIM pages aren\'t kim.php, kim-join.php, kim-update.php and kim-reset.php, set their addresses in Collective Settings.',
     },
     rules: {
       fields: [{ id: 'lid', label: 'Listing', type: 'listing', hint: '' }],
@@ -2501,7 +2499,7 @@ function lstrTodayIso() {
     if (!def || !optsBody) return;
     custVals = {};
     if (!def.fields.length) {
-      optsBody.innerHTML = '<p class="form-hint">' + (def.note || 'No choices needed. This snippet is ready to copy.') + '</p>';
+      optsBody.innerHTML = '<p class="form-hint">' + (def.note || 'No choices needed; copy the code above.') + '</p>';
       return;
     }
     var html = '';
@@ -2577,9 +2575,10 @@ function lstrTodayIso() {
               + ' id="ec-f-' + esc(f.id) + '" data-fid="' + esc(f.id) + '"'
               + (f.ph !== undefined ? ' placeholder="' + esc(f.ph) + '"' : '') + '>';
       }
-      if (f.hint) html += '<p class="form-hint">' + esc(f.hint) + '</p>';
+      if (f.hint) html += '<p class="form-hint">' + (f.hintHtml ? f.hint : esc(f.hint)) + '</p>';
       html += '</div></div>';
     });
+    if (def.note) html += '<p class="form-hint">' + def.note + '</p>';
     optsBody.innerHTML = html;
     // Show/hide fields whose `showIf` / `hideIf` conditions depend on other
     // fields, resetting any hidden field back to its default so the generated
