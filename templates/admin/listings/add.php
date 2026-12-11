@@ -82,7 +82,7 @@ $dataExisting = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON_H
               <option value="other"      <?= $lt === 'other'      ? 'selected' : '' ?>>Other</option>
             </select>
           </div>
-          <p class="form-hint">Helps categorize your listing by type (e.g. fanlisting, clique, shrine).</p>
+          <p class="form-hint">Pick what kind of listing this is (e.g. fanlisting, clique, etc.). Emails and rules show it as <code>{listing_type}</code>.</p>
         </div>
       </div>
 
@@ -107,7 +107,7 @@ $dataExisting = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON_H
         <div>
           <input id="fl-subject" type="text" name="subject" class="form" maxlength="255" required
                  value="<?= View::e($val('subject')) ?>">
-          <p class="form-hint">The subject of your listing (e.g. character name, show title).</p>
+          <p class="form-hint">What the listing is about, like a character or a show.</p>
           <?php if (!empty($fe['subject'])): ?><p class="field-error"><?= View::e($fe['subject'][0]) ?></p><?php endif; ?>
         </div>
       </div>
@@ -117,7 +117,7 @@ $dataExisting = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON_H
         <div>
           <input id="fl-title" type="text" name="title" class="form" maxlength="255"
                  value="<?= View::e($val('title')) ?>">
-          <p class="form-hint">Optional display name for your listing. If you leave it blank, Luster uses the subject.</p>
+          <p class="form-hint">The name of the listing or site. Leave blank to use the subject.</p>
         </div>
       </div>
 
@@ -136,7 +136,7 @@ $dataExisting = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON_H
           <input id="fl-email" type="email" name="email" class="form" maxlength="255" required
                  placeholder="admin@example.com"
                  value="<?= View::e($val('email')) ?>">
-          <p class="form-hint">Notices about this listing, like new members, updates and contact messages, go to this address. If a listing has none, like after some imports, they go to your Contact Email instead.</p>
+          <p class="form-hint">Where this listing's notices go: new members, updates and contact messages. (If left blank after some imports, they go to your Contact Email instead.)</p>
           <?php if (!empty($fe['email'])): ?><p class="field-error"><?= View::e($fe['email'][0]) ?></p><?php endif; ?>
         </div>
       </div>
@@ -146,7 +146,7 @@ $dataExisting = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON_H
         <div>
           <textarea id="fl-description" name="description" class="form" rows="4" maxlength="65535"
                     placeholder="A short description of this listing&hellip;"><?= View::e($val('description')) ?></textarea>
-          <p class="form-hint">Optional. Available in embed templates as <code>{listing_description}</code> and on your site pages as <code>&lt;?= $luster_description ?&gt;</code> (via the stats embed).</p>
+          <p class="form-hint">A short line about the listing. Templates show it with <code>{listing_description}</code> and on your own pages with <code>&lt;?= $luster_description ?&gt;</code> (after the Statistics or Page Data embed).</p>
         </div>
       </div>
 
@@ -156,7 +156,7 @@ $dataExisting = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON_H
           <input id="thumbnail" type="file" name="image" accept="image/jpeg,image/png,image/gif,image/webp">
           <span class="file-drop-icon"><?= View::icon('image') ?></span>
               <strong>Drag &amp; drop or click to browse</strong>
-              <span class="form-hint">JPEG, PNG, GIF, WebP &mdash; max 2 MB</span>
+              <span class="form-hint">JPEG, PNG, GIF or WebP, up to 2 MB.</span>
         </label>
       </div>
 
@@ -185,7 +185,7 @@ $dataExisting = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON_H
               Adopted Out
             </label>
           </div>
-          <p class="form-hint">Closed and Adopted Out archive the listing: it stops accepting joins/updates/contact/codes on its public forms, and its URL is no longer required.</p>
+          <p class="form-hint">Closed and Adopted Out archive the listing, stop its public forms (join, update, contact, codes) and make the Website URL optional.</p>
         </div>
       </div>
 
@@ -223,7 +223,7 @@ $dataExisting = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON_H
           <input id="fl-opened" type="date" name="opened" class="form form--compact"
                  value="<?= View::e($val('opened', $default_date)) ?>">
           <input type="hidden" id="fl-opened-tba" name="opened" value="TBA" disabled>
-          <span id="fl-opened-tba-text" class="text-dim">TBA &mdash; date will be set when the listing opens.</span>
+          <span id="fl-opened-tba-text" class="text-dim">TBA. Set the date when you switch it to Current.</span>
         </div>
       </div>
 

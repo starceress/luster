@@ -1142,7 +1142,7 @@ document.addEventListener('drop', function (e) {
     var url      = deleteBtn.dataset.deleteUrl || '';
     var csrf     = deleteBtn.dataset.csrf || '';
     var entity   = deleteBtn.dataset.imageEntity || 'listing_image';
-    var sizeHint = deleteBtn.dataset.maxSizeHint || 'JPEG, PNG, GIF, WebP — max 2 MB';
+    var sizeHint = deleteBtn.dataset.maxSizeHint || 'JPEG, PNG, GIF or WebP, up to 2 MB.';
     if (!url) return;
 
     window.lstrDelModal.trigger(function () {
@@ -2274,7 +2274,7 @@ function lstrTodayIso() {
       fields: [
         { id: 'lid', label: 'Listing', type: 'listing', hint: '' },
         { id: 'tpl', label: 'Stats to show', type: 'tokens',
-          hint: 'Choose which statistics to show, or leave unchecked to use your saved stats template (Edit Listing → Templates).',
+          hint: 'Choose which statistics to show, or select none to use your saved Statistics template (Edit Listing → Templates).',
           tokens: [
             { token: '{stat_approved}',     label: 'Approved members',              line: '<b>Members:</b> {stat_approved} total' },
             { token: '{if_stat_pending}',   label: 'Pending only when present',     line: ' {if_stat_pending}(+{stat_pending} pending){/if_stat_pending}', join: true },
@@ -2292,7 +2292,7 @@ function lstrTodayIso() {
         },
         { id: 'date_format', label: 'Date format', type: 'select',
           opts: [['','Automatic'],['F j, Y','November 15, 2026'],['M j, Y','Nov 15, 2026'],['Y-m-d','2026-11-15']],
-          hint: 'How dates appear in the stats snippet.' },
+          hint: 'How dates appear in the Statistics snippet.' },
       ],
     },
     'page-data': {
@@ -2346,7 +2346,7 @@ function lstrTodayIso() {
     cstats: {
       fields: [
         { id: 'vars', label: 'Stats to show', type: 'cstatvars',
-          hint: 'Choose which statistics to show. If you\'re comfortable with PHP, you can still use the rest manually (Template Help → Stats for custom PHP).',
+          hint: 'Choose which statistics to show. If you\'re comfortable with PHP, you can still use the rest manually (Template Help → Statistics for custom PHP).',
           vars: [
             { name: 'luster_owned_active',        label: 'Current owned listings',   desc: '', checked: true },
             { name: 'luster_owned_upcoming',      label: 'Upcoming owned listings',  desc: '', checked: true },
@@ -2745,7 +2745,7 @@ function lstrTodayIso() {
           + '<div class="site-stat"><span class="k">Growth</span><span class="v">0.31/day</span></div>'
           + '<div class="site-stat"><span class="k">Newest</span><span class="v">Usagi</span></div>'
           + '</div>'
-          + '<div class="site-note">Shown using the stats template saved in Luster.</div>'
+          + '<div class="site-note">Shown using the Statistics template saved in Luster.</div>'
           + statsDfNote;
       }
 
@@ -2923,7 +2923,7 @@ function lstrTodayIso() {
       case 'cstats': {
         var selVars = Array.isArray(vals.vars) ? vals.vars : [];
         if (selVars.length === 0) {
-          return '<div class="site-note" style="font-style:italic;color:#777">Select stats above to preview the generated code, or leave all unchecked to use the collective stats template.</div>';
+          return '<div class="site-note" style="font-style:italic;color:#777">Select statistics above to preview the code, or select none to use the Collective Statistics template.</div>';
         }
         var sampleValues = {
           luster_owned_active: '12', luster_owned_upcoming: '2', luster_owned_pending: '1', luster_owned: '15',
@@ -8435,7 +8435,7 @@ document.addEventListener('click', function (e) {
       .then(function (r) { return r.json(); })
       .then(function (data) {
         lookupBtn.disabled = false;
-        lookupBtn.textContent = 'Look up';
+        lookupBtn.textContent = 'Look Up';
 
         if (data.error) {
           lookupResult.innerHTML = '<p class="form-hint" style="color:var(--danger)">' + esc(data.error) + '</p>';
@@ -8477,7 +8477,7 @@ document.addEventListener('click', function (e) {
       })
       .catch(function () {
         lookupBtn.disabled = false;
-        lookupBtn.textContent = 'Look up';
+        lookupBtn.textContent = 'Look Up';
         lookupResult.innerHTML = '<p class="form-hint" style="color:var(--danger)">Request failed. Please try again.</p>';
       });
   }
@@ -8522,7 +8522,7 @@ document.addEventListener('click', function (e) {
         .then(function (r) { return r.json(); })
         .then(function (data) {
           clearCacheBtn.disabled = false;
-          clearCacheBtn.textContent = 'Clear cache';
+          clearCacheBtn.textContent = 'Clear Cache';
 
           if (!data.ok) {
             lookupResult.style.display = '';
@@ -8534,7 +8534,7 @@ document.addEventListener('click', function (e) {
         })
         .catch(function () {
           clearCacheBtn.disabled = false;
-          clearCacheBtn.textContent = 'Clear cache';
+          clearCacheBtn.textContent = 'Clear Cache';
           lookupResult.style.display = '';
           lookupResult.innerHTML = '<p class="form-hint" style="color:var(--danger)">Request failed. Please try again.</p>';
         });

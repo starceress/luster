@@ -59,8 +59,8 @@ $snip = static function(array $lines): string {
             <span class="es-item-desc">A form to apply to adopt one of your listings that have been put up for adoption, picked from a dropdown. (Needs the Adoption add-on.)</span>
           </div>
           <span class="badge badge-upcoming">Add-on</span> <span class="badge badge-info2">Form</span> ✦
-          <button type="button" class="btn btn-quaternary btn-xs es-toggle" aria-expanded="false">View Code</button>
-          <button type="button" class="btn btn-primary btn-xs es-copy" data-snippet="<?= $_s ?>">Copy</button>
+          <span class="es-item-actions"><button type="button" class="btn btn-quaternary btn-xs es-toggle" aria-expanded="false">View Code</button>
+          <button type="button" class="btn btn-primary btn-xs es-copy" data-snippet="<?= $_s ?>">Copy</button></span>
         </div>
         <div class="es-snippet" hidden><pre class="es-snippet-pre"><?= $_s ?></pre></div>
       </li>
@@ -78,8 +78,8 @@ $snip = static function(array $lines): string {
             <span class="es-item-desc">Use this only to put the application form on a page of its own: the Affiliates snippet already includes it. Applications wait for you in Affiliates → Pending. (Turn applications on in Collective Settings.)</span>
           </div>
           <span class="badge badge-info2">Form</span> ✦
-          <button type="button" class="btn btn-quaternary btn-xs es-toggle" aria-expanded="false">View Code</button>
-          <button type="button" class="btn btn-primary btn-xs es-copy" data-snippet="<?= $_s ?>">Copy</button>
+          <span class="es-item-actions"><button type="button" class="btn btn-quaternary btn-xs es-toggle" aria-expanded="false">View Code</button>
+          <button type="button" class="btn btn-primary btn-xs es-copy" data-snippet="<?= $_s ?>">Copy</button></span>
         </div>
         <div class="es-snippet" hidden><pre class="es-snippet-pre"><?= $_s ?></pre></div>
       </li>
@@ -97,8 +97,8 @@ $snip = static function(array $lines): string {
             <span class="es-item-desc">Your collective's own affiliates, plus the application form when applications are on. (Change its look in Collective Templates.)</span>
           </div>
           <span class="badge badge-info">Data</span> ✦
-          <button type="button" class="btn btn-quaternary btn-xs es-toggle" aria-expanded="false">View Code</button>
-          <button type="button" class="btn btn-primary btn-xs es-copy" data-snippet="<?= $_s ?>">Copy</button>
+          <span class="es-item-actions"><button type="button" class="btn btn-quaternary btn-xs es-toggle" aria-expanded="false">View Code</button>
+          <button type="button" class="btn btn-primary btn-xs es-copy" data-snippet="<?= $_s ?>">Copy</button></span>
         </div>
         <div class="es-snippet" hidden><pre class="es-snippet-pre"><?= $_s ?></pre></div>
       </li>
@@ -116,8 +116,8 @@ $snip = static function(array $lines): string {
             <span class="es-item-desc">Your collective's own codes (i.e. buttons), plus the collective code donation form when donations are on.</span>
           </div>
           <span class="badge badge-info">Data</span> ✦
-          <button type="button" class="btn btn-quaternary btn-xs es-toggle" aria-expanded="false">View Code</button>
-          <button type="button" class="btn btn-primary btn-xs es-copy" data-snippet="<?= $_s ?>">Copy</button>
+          <span class="es-item-actions"><button type="button" class="btn btn-quaternary btn-xs es-toggle" aria-expanded="false">View Code</button>
+          <button type="button" class="btn btn-primary btn-xs es-copy" data-snippet="<?= $_s ?>">Copy</button></span>
         </div>
         <div class="es-snippet" hidden><pre class="es-snippet-pre"><?= $_s ?></pre></div>
       </li>
@@ -135,8 +135,8 @@ $snip = static function(array $lines): string {
             <span class="es-item-desc">Use this only to put the collective code donation form on a page of its own: the Codes snippet already includes it. Donations wait for you in Codes.</span>
           </div>
           <span class="badge badge-info2">Form</span> ✦
-          <button type="button" class="btn btn-quaternary btn-xs es-toggle" aria-expanded="false">View Code</button>
-          <button type="button" class="btn btn-primary btn-xs es-copy" data-snippet="<?= $_s ?>">Copy</button>
+          <span class="es-item-actions"><button type="button" class="btn btn-quaternary btn-xs es-toggle" aria-expanded="false">View Code</button>
+          <button type="button" class="btn btn-primary btn-xs es-copy" data-snippet="<?= $_s ?>">Copy</button></span>
         </div>
         <div class="es-snippet" hidden><pre class="es-snippet-pre"><?= $_s ?></pre></div>
       </li>
@@ -153,8 +153,8 @@ $snip = static function(array $lines): string {
             <span class="es-item-desc">Allows fans to update their name, URL and country on all your listings they've joined, in one form. They enter their email first and receive a verification link that gives them access to the form. (Change the first step's look in Collective Templates.)</span>
           </div>
           <span class="badge badge-info2">Form</span> ✦
-          <button type="button" class="btn btn-quaternary btn-xs es-toggle" aria-expanded="false">View Code</button>
-          <button type="button" class="btn btn-primary btn-xs es-copy" data-snippet="<?= $_s ?>">Copy</button>
+          <span class="es-item-actions"><button type="button" class="btn btn-quaternary btn-xs es-toggle" aria-expanded="false">View Code</button>
+          <button type="button" class="btn btn-primary btn-xs es-copy" data-snippet="<?= $_s ?>">Copy</button></span>
         </div>
         <div class="es-snippet" hidden><pre class="es-snippet-pre"><?= $_s ?></pre></div>
       </li>
@@ -171,8 +171,8 @@ $snip = static function(array $lines): string {
             <span class="es-item-desc">A contact form for your collective. Messages come to you by email.</span>
           </div>
           <span class="badge badge-info2">Form</span> ✦
-          <button type="button" class="btn btn-quaternary btn-xs es-toggle" aria-expanded="false">View Code</button>
-          <button type="button" class="btn btn-primary btn-xs es-copy" data-snippet="<?= $_s ?>">Copy</button>
+          <span class="es-item-actions"><button type="button" class="btn btn-quaternary btn-xs es-toggle" aria-expanded="false">View Code</button>
+          <button type="button" class="btn btn-primary btn-xs es-copy" data-snippet="<?= $_s ?>">Copy</button></span>
         </div>
         <div class="es-snippet" hidden><pre class="es-snippet-pre"><?= $_s ?></pre></div>
       </li>
@@ -189,8 +189,8 @@ $snip = static function(array $lines): string {
             <span class="es-item-desc">The listings you've joined. (Change its look in Collective Templates.)</span>
           </div>
           <span class="badge badge-info">Data</span> ✦
-          <button type="button" class="btn btn-quaternary btn-xs es-toggle" aria-expanded="false">View Code</button>
-          <button type="button" class="btn btn-primary btn-xs es-copy" data-snippet="<?= $_s ?>">Copy</button>
+          <span class="es-item-actions"><button type="button" class="btn btn-quaternary btn-xs es-toggle" aria-expanded="false">View Code</button>
+          <button type="button" class="btn btn-primary btn-xs es-copy" data-snippet="<?= $_s ?>">Copy</button></span>
         </div>
         <div class="es-snippet" hidden><pre class="es-snippet-pre"><?= $_s ?></pre></div>
       </li>
@@ -207,8 +207,8 @@ $snip = static function(array $lines): string {
             <span class="es-item-desc">The public KIM List showing people who'd like to adopt your listings. (Needs the Keep In Mind add-on.)</span>
           </div>
           <span class="badge badge-upcoming">Add-on</span> <span class="badge badge-info">Data</span> ✦
-          <button type="button" class="btn btn-quaternary btn-xs es-toggle" aria-expanded="false">View Code</button>
-          <button type="button" class="btn btn-primary btn-xs es-copy" data-snippet="<?= $_s ?>">Copy</button>
+          <span class="es-item-actions"><button type="button" class="btn btn-quaternary btn-xs es-toggle" aria-expanded="false">View Code</button>
+          <button type="button" class="btn btn-primary btn-xs es-copy" data-snippet="<?= $_s ?>">Copy</button></span>
         </div>
         <div class="es-snippet" hidden><pre class="es-snippet-pre"><?= $_s ?></pre></div>
       </li>
@@ -225,8 +225,8 @@ $snip = static function(array $lines): string {
             <span class="es-item-desc">Two-step password reset — KIM members enter their email, receive a reset link, and pick a new password. (Needs the Keep In Mind add-on.)</span>
           </div>
           <span class="badge badge-upcoming">Add-on</span> <span class="badge badge-info2">Form</span> ✦
-          <button type="button" class="btn btn-quaternary btn-xs es-toggle" aria-expanded="false">View Code</button>
-          <button type="button" class="btn btn-primary btn-xs es-copy" data-snippet="<?= $_s ?>">Copy</button>
+          <span class="es-item-actions"><button type="button" class="btn btn-quaternary btn-xs es-toggle" aria-expanded="false">View Code</button>
+          <button type="button" class="btn btn-primary btn-xs es-copy" data-snippet="<?= $_s ?>">Copy</button></span>
         </div>
         <div class="es-snippet" hidden><pre class="es-snippet-pre"><?= $_s ?></pre></div>
       </li>
@@ -243,8 +243,8 @@ $snip = static function(array $lines): string {
             <span class="es-item-desc">The KIM sign-up form, where people can sign up to be considered to adopt one of your existing listings. (Needs the Keep In Mind add-on.)</span>
           </div>
           <span class="badge badge-upcoming">Add-on</span> <span class="badge badge-info2">Form</span> ✦
-          <button type="button" class="btn btn-quaternary btn-xs es-toggle" aria-expanded="false">View Code</button>
-          <button type="button" class="btn btn-primary btn-xs es-copy" data-snippet="<?= $_s ?>">Copy</button>
+          <span class="es-item-actions"><button type="button" class="btn btn-quaternary btn-xs es-toggle" aria-expanded="false">View Code</button>
+          <button type="button" class="btn btn-primary btn-xs es-copy" data-snippet="<?= $_s ?>">Copy</button></span>
         </div>
         <div class="es-snippet" hidden><pre class="es-snippet-pre"><?= $_s ?></pre></div>
       </li>
@@ -261,8 +261,8 @@ $snip = static function(array $lines): string {
             <span class="es-item-desc">Allows KIM members to change their name, URL or email. (Needs the Keep In Mind add-on.)</span>
           </div>
           <span class="badge badge-upcoming">Add-on</span> <span class="badge badge-info2">Form</span> ✦
-          <button type="button" class="btn btn-quaternary btn-xs es-toggle" aria-expanded="false">View Code</button>
-          <button type="button" class="btn btn-primary btn-xs es-copy" data-snippet="<?= $_s ?>">Copy</button>
+          <span class="es-item-actions"><button type="button" class="btn btn-quaternary btn-xs es-toggle" aria-expanded="false">View Code</button>
+          <button type="button" class="btn btn-primary btn-xs es-copy" data-snippet="<?= $_s ?>">Copy</button></span>
         </div>
         <div class="es-snippet" hidden><pre class="es-snippet-pre"><?= $_s ?></pre></div>
       </li>
@@ -279,8 +279,8 @@ $snip = static function(array $lines): string {
             <span class="es-item-desc">Shows the listing you joined most recently, out of the active, approved ones. (Change its look in Collective Templates.)</span>
           </div>
           <span class="badge badge-info">Data</span> ✦
-          <button type="button" class="btn btn-quaternary btn-xs es-toggle" aria-expanded="false">View Code</button>
-          <button type="button" class="btn btn-primary btn-xs es-copy" data-snippet="<?= $_s ?>">Copy</button>
+          <span class="es-item-actions"><button type="button" class="btn btn-quaternary btn-xs es-toggle" aria-expanded="false">View Code</button>
+          <button type="button" class="btn btn-primary btn-xs es-copy" data-snippet="<?= $_s ?>">Copy</button></span>
         </div>
         <div class="es-snippet" hidden><pre class="es-snippet-pre"><?= $_s ?></pre></div>
       </li>
@@ -297,8 +297,8 @@ $snip = static function(array $lines): string {
             <span class="es-item-desc">Shows the current listing you opened most recently. (Change its look in Collective Templates.)</span>
           </div>
           <span class="badge badge-info">Data</span> ✦
-          <button type="button" class="btn btn-quaternary btn-xs es-toggle" aria-expanded="false">View Code</button>
-          <button type="button" class="btn btn-primary btn-xs es-copy" data-snippet="<?= $_s ?>">Copy</button>
+          <span class="es-item-actions"><button type="button" class="btn btn-quaternary btn-xs es-toggle" aria-expanded="false">View Code</button>
+          <button type="button" class="btn btn-primary btn-xs es-copy" data-snippet="<?= $_s ?>">Copy</button></span>
         </div>
         <div class="es-snippet" hidden><pre class="es-snippet-pre"><?= $_s ?></pre></div>
       </li>
@@ -315,8 +315,8 @@ $snip = static function(array $lines): string {
             <span class="es-item-desc">Your collective's news posts. (Needs the News Feed add-on.)</span>
           </div>
           <span class="badge badge-upcoming">Add-On</span> <span class="badge badge-info">Data</span> ✦
-          <button type="button" class="btn btn-quaternary btn-xs es-toggle" aria-expanded="false">View Code</button>
-          <button type="button" class="btn btn-primary btn-xs es-copy" data-snippet="<?= $_s ?>">Copy</button>
+          <span class="es-item-actions"><button type="button" class="btn btn-quaternary btn-xs es-toggle" aria-expanded="false">View Code</button>
+          <button type="button" class="btn btn-primary btn-xs es-copy" data-snippet="<?= $_s ?>">Copy</button></span>
         </div>
         <div class="es-snippet" hidden><pre class="es-snippet-pre"><?= $_s ?></pre></div>
       </li>
@@ -333,8 +333,8 @@ $snip = static function(array $lines): string {
             <span class="es-item-desc">Your owned listings. (Change its look in Collective Templates.)</span>
           </div>
           <span class="badge badge-info">Data</span> ✦
-          <button type="button" class="btn btn-quaternary btn-xs es-toggle" aria-expanded="false">View Code</button>
-          <button type="button" class="btn btn-primary btn-xs es-copy" data-snippet="<?= $_s ?>">Copy</button>
+          <span class="es-item-actions"><button type="button" class="btn btn-quaternary btn-xs es-toggle" aria-expanded="false">View Code</button>
+          <button type="button" class="btn btn-primary btn-xs es-copy" data-snippet="<?= $_s ?>">Copy</button></span>
         </div>
         <div class="es-snippet" hidden><pre class="es-snippet-pre"><?= $_s ?></pre></div>
       </li>
@@ -352,8 +352,8 @@ $snip = static function(array $lines): string {
             <span class="es-item-desc">Your Closed and Adopted Out listings, together in one list. (Change its look in Collective Templates, under Past Listings.)</span>
           </div>
           <span class="badge badge-info">Data</span> ✦
-          <button type="button" class="btn btn-quaternary btn-xs es-toggle" aria-expanded="false">View Code</button>
-          <button type="button" class="btn btn-primary btn-xs es-copy" data-snippet="<?= $_s ?>">Copy</button>
+          <span class="es-item-actions"><button type="button" class="btn btn-quaternary btn-xs es-toggle" aria-expanded="false">View Code</button>
+          <button type="button" class="btn btn-primary btn-xs es-copy" data-snippet="<?= $_s ?>">Copy</button></span>
         </div>
         <div class="es-snippet" hidden><pre class="es-snippet-pre"><?= $_s ?></pre></div>
       </li>
@@ -370,8 +370,8 @@ $snip = static function(array $lines): string {
             <span class="es-item-desc">Shows one of your joined listings, picked at random from the active, approved ones. (Change its look in Collective Templates.)</span>
           </div>
           <span class="badge badge-info">Data</span> ✦
-          <button type="button" class="btn btn-quaternary btn-xs es-toggle" aria-expanded="false">View Code</button>
-          <button type="button" class="btn btn-primary btn-xs es-copy" data-snippet="<?= $_s ?>">Copy</button>
+          <span class="es-item-actions"><button type="button" class="btn btn-quaternary btn-xs es-toggle" aria-expanded="false">View Code</button>
+          <button type="button" class="btn btn-primary btn-xs es-copy" data-snippet="<?= $_s ?>">Copy</button></span>
         </div>
         <div class="es-snippet" hidden><pre class="es-snippet-pre"><?= $_s ?></pre></div>
       </li>
@@ -388,8 +388,8 @@ $snip = static function(array $lines): string {
             <span class="es-item-desc">Shows one current listing, picked at random. (Change its look in Collective Templates.)</span>
           </div>
           <span class="badge badge-info">Data</span> ✦
-          <button type="button" class="btn btn-quaternary btn-xs es-toggle" aria-expanded="false">View Code</button>
-          <button type="button" class="btn btn-primary btn-xs es-copy" data-snippet="<?= $_s ?>">Copy</button>
+          <span class="es-item-actions"><button type="button" class="btn btn-quaternary btn-xs es-toggle" aria-expanded="false">View Code</button>
+          <button type="button" class="btn btn-primary btn-xs es-copy" data-snippet="<?= $_s ?>">Copy</button></span>
         </div>
         <div class="es-snippet" hidden><pre class="es-snippet-pre"><?= $_s ?></pre></div>
       </li>
@@ -406,8 +406,8 @@ $snip = static function(array $lines): string {
             <span class="es-item-desc">Your whole site's live statistics: listings owned, total members and more. (Every available statistic is in the Full Embed Wizard's Template Help.)</span>
           </div>
           <span class="badge badge-info3">Stats</span> ✦
-          <button type="button" class="btn btn-quaternary btn-xs es-toggle" aria-expanded="false">View Code</button>
-          <button type="button" class="btn btn-primary btn-xs es-copy" data-snippet="<?= $_s ?>">Copy</button>
+          <span class="es-item-actions"><button type="button" class="btn btn-quaternary btn-xs es-toggle" aria-expanded="false">View Code</button>
+          <button type="button" class="btn btn-primary btn-xs es-copy" data-snippet="<?= $_s ?>">Copy</button></span>
         </div>
         <div class="es-snippet" hidden><pre class="es-snippet-pre"><?= $_s ?></pre></div>
       </li>
@@ -424,8 +424,8 @@ $snip = static function(array $lines): string {
             <span class="es-item-desc">Put it at the top of your shared header, above <code>&lt;!DOCTYPE html&gt;</code>. While this prints nothing itself, it hands your header your site's name, address and display name to print, like <code>&lt;?= $luster_site_name ?&gt;</code>. (On a listing's own pages, use its Page Data snippet in Edit Listing → Website Setup instead.)</span>
           </div>
           <span class="badge badge-info">Data</span> ✦
-          <button type="button" class="btn btn-quaternary btn-xs es-toggle" aria-expanded="false">View Code</button>
-          <button type="button" class="btn btn-primary btn-xs es-copy" data-snippet="<?= $_s ?>">Copy</button>
+          <span class="es-item-actions"><button type="button" class="btn btn-quaternary btn-xs es-toggle" aria-expanded="false">View Code</button>
+          <button type="button" class="btn btn-primary btn-xs es-copy" data-snippet="<?= $_s ?>">Copy</button></span>
         </div>
         <div class="es-snippet" hidden><pre class="es-snippet-pre"><?= $_s ?></pre></div>
       </li>
@@ -442,8 +442,8 @@ $snip = static function(array $lines): string {
             <span class="es-item-desc">Your wishlist. (Needs the Wishlist add-on.)</span>
           </div>
           <span class="badge badge-upcoming">Add-on</span> <span class="badge badge-info">Data</span> ✦
-          <button type="button" class="btn btn-quaternary btn-xs es-toggle" aria-expanded="false">View Code</button>
-          <button type="button" class="btn btn-primary btn-xs es-copy" data-snippet="<?= $_s ?>">Copy</button>
+          <span class="es-item-actions"><button type="button" class="btn btn-quaternary btn-xs es-toggle" aria-expanded="false">View Code</button>
+          <button type="button" class="btn btn-primary btn-xs es-copy" data-snippet="<?= $_s ?>">Copy</button></span>
         </div>
         <div class="es-snippet" hidden><pre class="es-snippet-pre"><?= $_s ?></pre></div>
       </li>

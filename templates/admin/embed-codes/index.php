@@ -405,12 +405,12 @@ $refGroups = [
         'ec-ref-listings' => 'Listing pages',
     ],
     'Embed Tokens' => [
-        'ec-ref-stat-tokens' => 'Listing stats',
+        'ec-ref-stat-tokens' => 'Listing Statistics',
         'ec-ref-row-tokens' => 'Member list',
         'ec-ref-owned-tokens' => 'Owned listings',
         'ec-ref-joined-tokens' => 'Joined listings',
         'ec-ref-aff-tokens' => 'Affiliates',
-        'ec-ref-cstat-tokens' => 'Collective stats template',
+        'ec-ref-cstat-tokens' => 'Collective Statistics template',
         'ec-ref-pagination-tokens' => 'Pagination',
         'ec-ref-form-tokens' => 'Form fields',
         'ec-ref-success-tokens' => 'Success Message',
@@ -421,7 +421,7 @@ $refGroups = [
     ],
     'Advanced' => [
         'ec-ref-page-data' => 'Page data for your header',
-        'ec-ref-cstat-vars' => 'Stats for custom PHP',
+        'ec-ref-cstat-vars' => 'Statistics for custom PHP',
     ],
 ];
 $refOpen = 'ec-ref-general';
@@ -527,7 +527,7 @@ $refOpen = 'ec-ref-general';
           <span class="panel-header-icon"><?= View::icon('members', ['width' => 18, 'height' => 18]) ?></span>
           <div class="panel-header-meta">
             <h2 class="panel-header-title" id="ec-ref-members-title">Members and passwords</h2>
-            <div class="panel-header-sub">Settings for one listing&rsquo;s snippets: member list, join, password reset and update forms, stats, affiliates, news feed and contact form.</div>
+            <div class="panel-header-sub">Settings for one listing&rsquo;s snippets: member list, join, password reset and update forms, statistics, affiliates, news feed and contact form.</div>
           </div>
         </div>
         <div class="card-body ref-topic-body">
@@ -576,11 +576,11 @@ $refOpen = 'ec-ref-general';
                         <table class="data-table">
                           <thead><tr><th class="actions-col">Setting</th><th>What it does</th></tr></thead>
                           <tbody>
-                            <tr><td class="actions-col"><code>$luster_stats_template</code></td><td>A custom stats layout for this one snippet. Leave this out to use the stats layout saved in Luster.</td></tr>
+                            <tr><td class="actions-col"><code>$luster_stats_template</code></td><td>A custom statistics layout for this one snippet. Leave this out to use the Statistics template saved in Luster.</td></tr>
                           </tbody>
                         </table>
                         </div>
-                        <p class="ref-lead">Print any stats token on your page after the stats snippet, as <code>$luster_</code> plus its name: <code>{stat_approved}</code> is <code>&lt;?= $luster_stat_approved ?&gt;</code>. They&rsquo;re already made safe, so print them as they are, without <code>htmlspecialchars()</code>. (For a header above the stats box, use the Page Data snippet: <a href="#ref/ec-ref-page-data" class="link" data-ref-jump="ec-ref-page-data">Page data for your header</a>.)</p>
+                        <p class="ref-lead">Print any statistics token on your page after the Statistics snippet, as <code>$luster_</code> plus its name: <code>{stat_approved}</code> is <code>&lt;?= $luster_stat_approved ?&gt;</code>. They&rsquo;re already made safe, so print them as they are, without <code>htmlspecialchars()</code>. (For a header above the statistics box, use the Page Data snippet: <a href="#ref/ec-ref-page-data" class="link" data-ref-jump="ec-ref-page-data">Page data for your header</a>.)</p>
                         <div class="table-wrap">
                         <table class="data-table">
                           <thead><tr><th class="actions-col">Variable</th><th>What it contains</th></tr></thead>
@@ -597,7 +597,7 @@ $refOpen = 'ec-ref-general';
                           </tbody>
                         </table>
                         </div>
-                        <p class="callout callout-info ref-note">A stats box for a different listing changes the listing variables for the rest of the page. A stats box that shows nothing (an upcoming listing, say) leaves the listing ones alone and blanks the stats ones.</p>
+                        <p class="callout callout-info ref-note">A statistics box for a different listing changes the listing variables for the rest of the page. A statistics box that shows nothing (an upcoming listing, say) leaves the listing ones alone and blanks the statistics ones.</p>
                       <div class="section-label mt-2xl">Affiliate List</div>
                       <div class="table-wrap">
                         <table class="data-table">
@@ -648,7 +648,7 @@ $refOpen = 'ec-ref-general';
           <span class="panel-header-icon"><?= View::icon('star', ['width' => 18, 'height' => 18]) ?></span>
           <div class="panel-header-meta">
             <h2 class="panel-header-title" id="ec-ref-listings-title">Listing pages</h2>
-            <div class="panel-header-sub">Settings for your collective&rsquo;s pages: owned, joined, random listing, wishlist, KIM List and site stats.</div>
+            <div class="panel-header-sub">Settings for your collective&rsquo;s pages: owned, joined, random listing, wishlist, KIM List and site statistics.</div>
           </div>
         </div>
         <div class="card-body ref-topic-body">
@@ -728,12 +728,12 @@ $refOpen = 'ec-ref-general';
                         </div>
                       <p class="callout callout-info ref-note">Use the Page Data snippet, with Collective picked, to show your site&rsquo;s name, address and display name in a collective page&rsquo;s header: <a href="#ref/ec-ref-page-data" class="link" data-ref-jump="ec-ref-page-data">Page data for your header</a>.</p>
                       <details class="form-details">
-                        <summary>Advanced stats setting</summary>
+                        <summary>Advanced statistics setting</summary>
                         <div class="form-details-body table-wrap">
                           <table class="data-table">
                             <thead><tr><th class="actions-col">Setting</th><th>What it does</th></tr></thead>
                             <tbody>
-                              <tr><td class="actions-col"><code>$luster_cache_ttl</code></td><td>How long Luster should reuse the same counted stats before counting again. Use <code>0</code> if you always want fresh numbers.</td></tr>
+                              <tr><td class="actions-col"><code>$luster_cache_ttl</code></td><td>How long Luster should reuse the same counted statistics before counting again. Use <code>0</code> if you always want fresh numbers.</td></tr>
                             </tbody>
                           </table>
                           </div>
@@ -744,8 +744,8 @@ $refOpen = 'ec-ref-general';
         <div class="panel-header">
           <span class="panel-header-icon"><?= View::icon('sparkles', ['width' => 18, 'height' => 18]) ?></span>
           <div class="panel-header-meta">
-            <h2 class="panel-header-title" id="ec-ref-stat-tokens-title">Listing stats</h2>
-            <div class="panel-header-sub">Put these in your stats template, and Luster fills each one in with the listing&rsquo;s real information.</div>
+            <h2 class="panel-header-title" id="ec-ref-stat-tokens-title">Listing Statistics</h2>
+            <div class="panel-header-sub">Put these in your Statistics template, and Luster fills each one in with the listing&rsquo;s real information.</div>
           </div>
         </div>
         <div class="card-body ref-topic-body">
@@ -982,8 +982,8 @@ $refOpen = 'ec-ref-general';
         <div class="panel-header">
           <span class="panel-header-icon"><?= View::icon('sparkles', ['width' => 18, 'height' => 18]) ?></span>
           <div class="panel-header-meta">
-            <h2 class="panel-header-title" id="ec-ref-cstat-tokens-title">Collective stats template</h2>
-            <div class="panel-header-sub">Put these in your collective stats template, and Luster fills in your site-wide numbers.</div>
+            <h2 class="panel-header-title" id="ec-ref-cstat-tokens-title">Collective Statistics template</h2>
+            <div class="panel-header-sub">Put these in your Collective Statistics template, and Luster fills in your site-wide numbers.</div>
           </div>
         </div>
         <div class="card-body ref-topic-body">
@@ -1322,7 +1322,7 @@ require LUSTER_EMBED . '/page-data.php';
                 <li>Upcoming and closed listings work too.</li>
                 <li>On a collective&rsquo;s own pages, pick Collective in the snippet: then only the site&rsquo;s details load.</li>
                 <li>If the listing can&rsquo;t be read, its values are blank, and your site&rsquo;s details still load. (A PHP warning goes to PHP&rsquo;s error log, not the page.)</li>
-                <li>A stats box for a different listing changes these for the rest of the page. Include the Page Data snippet again with the first listing&rsquo;s number to switch back (that blanks the other listing&rsquo;s numbers).</li>
+                <li>A statistics box for a different listing changes these for the rest of the page. Include the Page Data snippet again with the first listing&rsquo;s number to switch back (that blanks the other listing&rsquo;s numbers).</li>
               </ul>
             </div>
         </div>
@@ -1331,7 +1331,7 @@ require LUSTER_EMBED . '/page-data.php';
         <div class="panel-header">
           <span class="panel-header-icon"><?= View::icon('sparkles', ['width' => 18, 'height' => 18]) ?></span>
           <div class="panel-header-meta">
-            <h2 class="panel-header-title" id="ec-ref-cstat-vars-title">Stats for custom PHP</h2>
+            <h2 class="panel-header-title" id="ec-ref-cstat-vars-title">Statistics for custom PHP</h2>
             <div class="panel-header-sub">Advanced: plain PHP variables you get after requiring <code>collective-stats.php</code>. Echo numbers and text as they are; objects and arrays need PHP that picks a key or property first.</div>
           </div>
         </div>

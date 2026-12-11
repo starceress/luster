@@ -219,7 +219,7 @@ $dataExisting = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON_H
   <?php if ($_openedTs !== false && $_openedTs > 0): ?>
     <div class="stat-extra"><strong>Opened On:</strong> <?= View::e(date($admin_date_format, $_openedTs)) ?></div>
   <?php else: ?>
-    <div class="stat-extra"><strong>Opened:</strong> TBA &mdash; date will be set when the listing opens.</div>
+    <div class="stat-extra"><strong>Opened:</strong> TBA. Set the date when you switch it to Current.</div>
   <?php endif; ?>
 </div>
 </div>
@@ -269,7 +269,7 @@ $dataExisting = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON_H
         <div class="panel-header-icon"><?= View::icon('star') ?></div>
         <div class="panel-header-meta">
           <div class="panel-header-title">General Details</div>
-          <div class="panel-header-sub">Manage the listing's details, image, status, and public form settings.</div>
+          <div class="panel-header-sub">Change this listing's details, image and status, and choose which public forms are open.</div>
         </div>
       </div>
       <div class="card-body">
@@ -288,7 +288,7 @@ $dataExisting = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON_H
                 <option value="other"      <?= $lt === 'other'      ? 'selected' : '' ?>>Other</option>
               </select>
             </div>
-            <p class="form-hint">Helps categorize your listing by type (e.g. fanlisting, clique, shrine).</p>
+            <p class="form-hint">Pick what kind of listing this is (e.g. fanlisting, clique, etc.). Emails and rules show it as <code>{listing_type}</code>.</p>
           </div>
         </div>
 
@@ -304,7 +304,7 @@ $dataExisting = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON_H
               <div id="cat-rows"></div>
               <button type="button" class="btn btn-tertiary btn-sm" id="cat-add"><?= View::icon('add') ?> Add Another Category</button>
             </div>
-            <p class="form-hint">The network(s) and category(ies) this listing is listed under.</p>
+            <p class="form-hint">Pick each network and category this listing is listed under. Add Another Category adds one more.</p>
           </div>
         </div>
 
@@ -313,7 +313,7 @@ $dataExisting = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON_H
           <div>
             <input id="fl-subject" type="text" name="subject" class="form"
                    value="<?= View::e($old['subject'] ?? $listing->subject ?? '') ?>" maxlength="255" required>
-            <p class="form-hint">The subject of your listing (e.g. character name, show title).</p>
+            <p class="form-hint">What the listing is about, like a character or a show.</p>
             <?php if (!empty($fe['subject'])): ?><p class="field-error"><?= View::e($fe['subject'][0]) ?></p><?php endif; ?>
           </div>
         </div>
@@ -324,7 +324,7 @@ $dataExisting = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON_H
             <input id="fl-title" type="text" name="title" class="form"
                    value="<?= View::e((string) $oldTitle) ?>"
                    maxlength="255">
-            <p class="form-hint">Optional display name for your listing. If you leave it blank, Luster uses the subject.</p>
+            <p class="form-hint">The name of the listing or site. Leave blank to use the subject.</p>
             <?php if (!empty($fe['title'])): ?><p class="field-error"><?= View::e($fe['title'][0]) ?></p><?php endif; ?>
           </div>
         </div>
@@ -345,7 +345,7 @@ $dataExisting = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON_H
             <input id="fl-email" type="email" name="email" class="form"
                    value="<?= View::e((string) $oldEmail) ?>"
                    maxlength="255" required>
-            <p class="form-hint">Notices about this listing, like new members, updates and contact messages, go to this address. If a listing has none, like after some imports, they go to your Contact Email instead.</p>
+            <p class="form-hint">Where this listing's notices go: new members, updates and contact messages. (If left blank after some imports, they go to your Contact Email instead.)</p>
             <?php if (!empty($fe['email'])): ?><p class="field-error"><?= View::e($fe['email'][0]) ?></p><?php endif; ?>
           </div>
         </div>
@@ -356,7 +356,7 @@ $dataExisting = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON_H
             <textarea id="fl-description" name="description" class="form" rows="4"
                       maxlength="65535"
                       placeholder="A short description of this listing&hellip;"><?= View::e($description ?? '') ?></textarea>
-            <p class="form-hint">Optional. Available in embed templates as <code>{listing_description}</code> and on your site pages as <code>&lt;?= $luster_description ?&gt;</code> (via the stats embed).</p>
+            <p class="form-hint">A short line about the listing. Templates show it with <code>{listing_description}</code> and on your own pages with <code>&lt;?= $luster_description ?&gt;</code> (after the Statistics or Page Data embed).</p>
           </div>
         </div>
 
@@ -380,7 +380,7 @@ $dataExisting = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON_H
                 <input type="radio" name="status" value="adopted_out"  <?= $oldStatus === 'adopted_out'  ? 'checked' : '' ?>> Adopted Out
               </label>
             </div>
-            <p class="form-hint">Closed and Adopted Out archive the listing: it stops accepting joins/updates/contact/codes on its public forms, and its URL is no longer required. Member, code, and affiliate data are kept and remain manageable here.</p>
+            <p class="form-hint">Closed and Adopted Out archive the listing, stop its public forms (join, update, contact, codes) and make the Website URL optional. Members, codes and affiliates stay here, and you can still edit them.</p>
           </div>
         </div>
 
@@ -420,10 +420,10 @@ $dataExisting = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON_H
         <div class="field-row">
           <label class="field-label">Credited Owners</label>
           <div>
-            <p class="form-hint">Credit anyone who owned this listing before you. Shown via the <code>{previous_owners}</code> token on the Stats template.</p>
+            <p class="form-hint">Credit anyone who owned this listing before you. Shown where the Statistics template has <code>{previous_owners}</code>.</p>
             <?php if (!empty($fe['previous_owners'])): ?><p class="field-error"><?= View::e($fe['previous_owners'][0]) ?></p><?php endif; ?>
             <?php if (($previous_owners ?? []) !== [] && empty($stats_template_has_previous_owners_token)): ?>
-              <p class="form-hint text-warn">Saved, but not currently shown until a previous-owner token is added to the Stats template.</p>
+              <p class="form-hint text-warn">Saved, but hidden: add <code>{previous_owners}</code> to the Statistics template (<a href="#" class="link" data-jump-tab="templates">Templates</a> tab) to show them.</p>
             <?php endif; ?>
             <?php
               $poOldName = $old['previous_owner_name'] ?? null;
@@ -466,7 +466,7 @@ $dataExisting = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON_H
             <input id="fl-opened" type="date" name="opened" class="form form--compact"
                    value="<?= View::e($openedDateVal) ?>">
             <input type="hidden" id="fl-opened-tba" name="opened" value="TBA" disabled>
-            <span id="fl-opened-tba-text" class="tba-note">TBA &mdash; date will be set when the listing opens.</span>
+            <span id="fl-opened-tba-text" class="tba-note">TBA. Set the date when you switch it to Current.</span>
           </div>
         </div>
 
@@ -509,7 +509,7 @@ $dataExisting = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON_H
                 <input type="file" id="thumbnail" name="image" accept="image/jpeg,image/png,image/gif,image/webp">
                 <span class="file-drop-icon"><?= View::icon('image') ?></span>
                 <strong>Drag &amp; drop or click to browse</strong>
-                <span class="form-hint">JPEG, PNG, GIF, WebP &mdash; max 2 MB</span>
+                <span class="form-hint">JPEG, PNG, GIF or WebP, up to 2 MB.</span>
               </label>
             </div>
           </div>
@@ -519,7 +519,7 @@ $dataExisting = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON_H
               <input type="file" id="thumbnail" name="image" accept="image/jpeg,image/png,image/gif,image/webp">
               <span class="file-drop-icon"><?= View::icon('image') ?></span>
               <strong>Drag &amp; drop or click to browse</strong>
-              <span class="form-hint">JPEG, PNG, GIF, WebP &mdash; max 2 MB</span>
+              <span class="form-hint">JPEG, PNG, GIF or WebP, up to 2 MB.</span>
             </label>
           </div>
           <?php endif; ?>
@@ -540,7 +540,7 @@ $dataExisting = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON_H
                 <option value="tafl" <?= $ab === 'tafl' ? 'selected' : '' ?>>Approved by TAFL</option>
               </select>
             </div>
-            <p class="form-hint">Mark whether this listing is officially approved by The Fanlistings Network (TFL) or The Anime Fanlistings Network (TAFL).</p>
+            <p class="form-hint">Pick the network that approved this listing: The Fanlistings Network (TFL) or The Anime Fanlistings Network (TAFL).</p>
           </div>
         </div>
 
@@ -555,14 +555,14 @@ $dataExisting = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON_H
                      style="flex:1">
               <button type="button" id="fl-tfl-lookup-btn" class="btn btn-quaternary"
                       data-listing-id="<?= (int) ($listing->id ?? 0) ?>"
-                      data-endpoint="<?= $b ?>/admin/tfl-lookup">Look up</button>
+                      data-endpoint="<?= $b ?>/admin/tfl-lookup">Look Up</button>
               <button type="button" id="fl-tfl-clear-cache-btn" class="btn btn-ghost"
                       data-listing-id="<?= (int) ($listing->id ?? 0) ?>"
                       data-endpoint="<?= $b ?>/admin/tfl-lookup/clear-cache"
-                      title="Force a fresh fetch instead of reusing cached results for up to 24 hours">Clear cache</button>
+                      title="Force a fresh fetch instead of reusing cached results for up to 24 hours">Clear Cache</button>
             </div>
             <p class="form-hint" id="fl-tfl-lookup-hint">
-              The TFL or TAFL page where your listing appears. Used for the <code>{tfl_url}</code> / <code>{tafl_url}</code> stats token. Click &ldquo;Look up&rdquo; to search the network by this listing&rsquo;s subject, then save to confirm. If results seem out of date, click &ldquo;Clear cache&rdquo; to force a fresh fetch.
+              Click <strong>&ldquo;Look Up&rdquo;</strong> to find this listing&rsquo;s page on TFL or TAFL by its subject, then save. (Results look old? Click Clear Cache first.) The Statistics template shows it as <code>{tfl_url}</code> or <code>{tafl_url}</code>.
             </p>
             <div id="fl-tfl-lookup-result" style="display:none;margin-top:.5rem"></div>
           </div>
@@ -577,7 +577,7 @@ $dataExisting = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON_H
                      <?= ($affiliate_apply_enabled ?? false) ? 'checked' : '' ?>>
               <span class="toggle-label">Accept affiliate applications for this listing</span>
             </label>
-            <p class="form-hint">When enabled, the <code>{affiliate_apply_toggle}</code> token in your affiliates template shows a trigger that reveals the <code>{affiliate_apply_form}</code> application form.</p>
+            <p class="form-hint">Turn on to let sites apply to be affiliates. The Affiliates template shows the form with <code>{affiliate_apply_toggle}</code> and <code>{affiliate_apply_form}</code>.</p>
           </div>
         </div>
 
@@ -589,7 +589,7 @@ $dataExisting = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON_H
                      <?= ($embed_settings['codes_submit_enabled'] ?? true) ? 'checked' : '' ?>>
               <span class="toggle-label">Allow fans to donate codes for this listing</span>
             </label>
-            <p class="form-hint">Enables the public code submission form. The <code>{codes_submit_toggle}</code> token in your codes template shows a trigger that reveals the <code>{codes_submit_form}</code> donation form. Submissions appear in the <a href="#" class="link" data-jump-tab="codes">Codes</a> tab for review.</p>
+            <p class="form-hint">Turn on to let fans donate codes. Donated codes wait in the <a href="#" class="link" data-jump-tab="codes">Codes</a> tab for you to approve. (The Codes template shows the form with <code>{codes_submit_toggle}</code> and <code>{codes_submit_form}</code>.)</p>
             <?php if ($embed_settings['codes_submit_enabled'] ?? true): ?>
             <div class="mt-md">
               <?php
@@ -603,7 +603,7 @@ $dataExisting = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON_H
                   <option value="0" <?= $_caeVal === '0' ? 'selected' : '' ?>>Never email donor on approval</option>
                 </select>
               </div>
-              <p class="form-hint">Toggles whether to email the donor when their submitted code is approved for this listing.</p>
+              <p class="form-hint">Choose whether the donor gets an email when you approve their code. (Only when they gave an email address.)</p>
             </div>
             <?php endif; ?>
           </div>
@@ -618,7 +618,7 @@ $dataExisting = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON_H
               <span class="toggle-label">Enable contact form for this listing</span>
             </label>
 
-          <p class="form-hint">Enable a contact form for this specific listing.</p>
+          <p class="form-hint">Turn off to close this listing's contact form.</p>
           </div>
           <div>
           </div>
@@ -634,7 +634,7 @@ $dataExisting = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON_H
                      <?= ($for_adoption ?? false) ? 'checked' : '' ?>>
               <span class="toggle-label">Accept adoption applications</span>
             </label>
-            <p class="form-hint">Make this listing available in the collective adoption form. Pending applications can be reviewed at the <a href="<?= $b ?>/admin/adoptions?listing_id=<?= (int) $listing->id ?>" class="link">Adoptions</a> page.</p>
+            <p class="form-hint">Turn on to list this listing on your adoption form. Review applications on the <a href="<?= $b ?>/admin/adoptions?listing_id=<?= (int) $listing->id ?>" class="link">Adoptions</a> page.</p>
           </div>
         </div>
         <?php endif; ?>
@@ -647,7 +647,7 @@ $dataExisting = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON_H
                      <?= ($queue_updates ?? false) ? 'checked' : '' ?>>
               <span class="toggle-label">Hold updates for review</span>
             </label>
-            <p class="form-hint">Name, email, URL, country, and custom field changes wait for admin approval. Password changes always apply immediately. Review pending updates in the <a href="<?= $b ?>/admin/members?listing_id=<?= (int) $listing->id ?>&amp;status=pending" class="link">Members page</a>.</p>
+            <p class="form-hint">Turn on to approve member changes before they show: name, email, URL, country and additional fields. Review them on the <a href="<?= $b ?>/admin/members?listing_id=<?= (int) $listing->id ?>&amp;status=pending" class="link">Members page</a>. (New passwords always apply straight away.)</p>
           </div>
         </div>
       </div>
@@ -1699,7 +1699,7 @@ unset($template_check_form);
                         data-del-name="<?= View::e($field->name) ?>">
                     <input type="hidden" name="_csrf"     value="<?= View::e($csrf_token ?? '') ?>">
                     <input type="hidden" name="from_edit" value="1">
-                    <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+                    <button type="submit" class="btn btn-danger btn-sm btn-icon" aria-label="Delete" title="Delete"><?= View::icon('delete') ?></button>
                   </form>
                 </div>
               </td>
@@ -1908,7 +1908,7 @@ $_settingsOpen = $_hasCats || $_hasDonors;
                 <form method="POST" action="<?= $b ?>/admin/listings/<?= $_fid ?>/codes/categories/<?= (int)$cat->id ?>/delete"
                       class="action-form-inline" data-del-modal data-del-entity="code_category" data-del-name="<?= View::e($cat->name) ?>">
                   <input type="hidden" name="_csrf" value="<?= View::e($csrf_token ?? '') ?>">
-                  <button class="btn btn-danger btn-sm">Delete</button>
+                  <button class="btn btn-danger btn-sm btn-icon" aria-label="Delete" title="Delete"><?= View::icon('delete') ?></button>
                 </form>
               </td>
             </tr>
@@ -1974,7 +1974,7 @@ $_settingsOpen = $_hasCats || $_hasDonors;
                 <form method="POST" action="<?= $b ?>/admin/listings/<?= $_fid ?>/codes/donors/<?= (int)$dn->id ?>/delete"
                       class="action-form-inline" data-del-modal data-del-entity="code_donor" data-del-name="<?= View::e($dn->name) ?>">
                   <input type="hidden" name="_csrf" value="<?= View::e($csrf_token ?? '') ?>">
-                  <button class="btn btn-danger btn-sm">Delete</button>
+                  <button class="btn btn-danger btn-sm btn-icon" aria-label="Delete" title="Delete"><?= View::icon('delete') ?></button>
                 </form>
               </td>
             </tr>
@@ -2090,8 +2090,10 @@ require LUSTER_BASE . '/templates/admin/codes/_listing_panel.php';
       echo '<span class="es-item-desc">' . htmlspecialchars($desc, ENT_QUOTES, 'UTF-8') . '</span>';
       echo '</div>';
       echo '<span class="badge ' . htmlspecialchars($badge, ENT_QUOTES, 'UTF-8') . '">' . ($badge === 'badge-info2' ? 'Form' : ($badge === 'badge-info3' ? 'Stats' : 'Data')) . '</span> ✦';
+      echo '<span class="es-item-actions">';
       echo '<button type="button" class="btn btn-quaternary btn-xs es-toggle" aria-expanded="false">View Code</button>';
       echo '<button type="button" class="btn btn-primary btn-xs es-copy" data-snippet="' . $_s . '">Copy</button>';
+      echo '</span>';
       echo '</div>';
       echo '<div class="es-snippet" hidden><pre class="es-snippet-pre">' . $_s . '</pre></div>';
       echo '</li>';
