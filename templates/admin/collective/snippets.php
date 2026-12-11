@@ -405,7 +405,7 @@ $snip = static function(array $lines): string {
             <span class="es-item-label">Statistics</span>
             <span class="es-item-desc">Your whole site's live statistics: listings owned, total members and more. (Every available statistic is in the Full Embed Wizard's Template Help.)</span>
           </div>
-          <span class="badge badge-info3">Stats</span> ✦
+          <span class="badge badge-info3">Statistics</span> ✦
           <span class="es-item-actions"><button type="button" class="btn btn-quaternary btn-xs es-toggle" aria-expanded="false">View Code</button>
           <button type="button" class="btn btn-primary btn-xs es-copy" data-snippet="<?= $_s ?>">Copy</button></span>
         </div>

@@ -2089,7 +2089,7 @@ require LUSTER_BASE . '/templates/admin/codes/_listing_panel.php';
       echo '<span class="es-item-label">' . htmlspecialchars($label, ENT_QUOTES, 'UTF-8') . '</span>';
       echo '<span class="es-item-desc">' . htmlspecialchars($desc, ENT_QUOTES, 'UTF-8') . '</span>';
       echo '</div>';
-      echo '<span class="badge ' . htmlspecialchars($badge, ENT_QUOTES, 'UTF-8') . '">' . ($badge === 'badge-info2' ? 'Form' : ($badge === 'badge-info3' ? 'Stats' : 'Data')) . '</span> ✦';
+      echo '<span class="badge ' . htmlspecialchars($badge, ENT_QUOTES, 'UTF-8') . '">' . ($badge === 'badge-info2' ? 'Form' : ($badge === 'badge-info3' ? 'Statistics' : 'Data')) . '</span> ✦';
       echo '<span class="es-item-actions">';
       echo '<button type="button" class="btn btn-quaternary btn-xs es-toggle" aria-expanded="false">View Code</button>';
       echo '<button type="button" class="btn btn-primary btn-xs es-copy" data-snippet="' . $_s . '">Copy</button>';

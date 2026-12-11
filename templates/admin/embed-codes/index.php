@@ -58,7 +58,7 @@ $iconMap = [
 $badgeMeta = [
     'Form'  => ['cls' => 'badge-info2',    'label' => 'Form'],
     'Data'  => ['cls' => 'badge-info',     'label' => 'Data'],
-    'Stats' => ['cls' => 'badge-info3',    'label' => 'Stats'],
+    'Stats' => ['cls' => 'badge-info3',    'label' => 'Statistics'],
     'Addon' => ['cls' => 'badge-upcoming', 'label' => 'Add-on'],
 ];
 
@@ -571,7 +571,7 @@ $refOpen = 'ec-ref-general';
                           </tbody>
                         </table>
                         </div>
-                      <div class="section-label mt-2xl">Listing Stats</div>
+                      <div class="section-label mt-2xl">Listing Statistics</div>
                       <div class="table-wrap">
                         <table class="data-table">
                           <thead><tr><th class="actions-col">Setting</th><th>What it does</th></tr></thead>
@@ -717,7 +717,7 @@ $refOpen = 'ec-ref-general';
                           </tbody>
                         </table>
                         </div>
-                      <div class="section-label mt-2xl">Collective Stats</div>
+                      <div class="section-label mt-2xl">Collective Statistics</div>
                       <div class="table-wrap">
                         <table class="data-table">
                           <thead><tr><th class="actions-col">Setting</th><th>What it does</th></tr></thead>

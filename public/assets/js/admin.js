@@ -2273,7 +2273,7 @@ function lstrTodayIso() {
     stats: {
       fields: [
         { id: 'lid', label: 'Listing', type: 'listing', hint: '' },
-        { id: 'tpl', label: 'Stats to show', type: 'tokens',
+        { id: 'tpl', label: 'Statistics to show', type: 'tokens',
           hint: 'Choose which statistics to show, or select none to use your saved Statistics template (Edit Listing → Templates).',
           tokens: [
             { token: '{stat_approved}',     label: 'Approved members',              line: '<b>Members:</b> {stat_approved} total' },
@@ -2345,7 +2345,7 @@ function lstrTodayIso() {
     },
     cstats: {
       fields: [
-        { id: 'vars', label: 'Stats to show', type: 'cstatvars',
+        { id: 'vars', label: 'Statistics to show', type: 'cstatvars',
           hint: 'Choose which statistics to show. If you\'re comfortable with PHP, you can still use the rest manually (Template Help → Statistics for custom PHP).',
           vars: [
             { name: 'luster_owned_active',        label: 'Current owned listings',   desc: '', checked: true },
