@@ -518,9 +518,11 @@
 }
 
 /* Table layout: laid out as a real table, so every row's columns line up with the
-   headings. A list wider than the screen scrolls sideways inside the members box
-   instead of making the whole page wider. */
-.fl-embed--members {
+   headings. A table wider than the screen scrolls sideways inside the members box
+   instead of making the whole page wider. Only a box with a table in it scrolls: a
+   scrolling box cuts off whatever reaches past its edges, like the cards or circles
+   an owner styles their member list into. */
+.fl-embed--members:has(.fl-member-table) {
   max-width: 100%;
   overflow-x: auto;
 }
