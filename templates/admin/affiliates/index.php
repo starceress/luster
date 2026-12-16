@@ -165,7 +165,9 @@ $rangeEnd   = min($total, $page * $per_page);
       <a href="<?= View::e($resetUrl) ?>" class="btn btn-ghost btn-sm">Clear Filter</a>
     <?php else: ?>
       <div><strong>No affiliates yet.</strong></div>
-      <?php if (!$_tableOnly): ?>
+      <?php if ($_tableOnly): ?>
+      <div>Click &ldquo;Add Affiliate&rdquo; above to add one.</div>
+      <?php else: ?>
       <div>Add your first affiliate to display them on your site.</div>
       <a href="<?= $b ?>/admin/affiliates/add<?= $scope !== 'all' && $scope !== 'collective' ? '?listing=' . View::e($scope) : '' ?>" class="btn btn-primary btn-sm"><?= View::icon('add') ?> Add Affiliate</a>
       <?php endif; ?>

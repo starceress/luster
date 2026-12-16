@@ -63,7 +63,7 @@ $v = static function (string $key, $model, string $prop, string $default = '') u
       <div class="panel-header-icon"><?= View::icon('wrench') ?></div>
         <div class="panel-header-meta">
         <div class="panel-header-title"><?= $isEdit ? View::e($affiliate->name) : 'Add Affiliate' ?></div>
-        <div class="panel-header-sub"><?= $isEdit ? 'Editing affiliate' : 'Add a site to your affiliates list.' ?></div>
+        <div class="panel-header-sub"><?= $isEdit ? 'Change this affiliate&rsquo;s details, status or image.' : 'Add a site to your affiliates list.' ?></div>
       </div>
     </div>
 
@@ -87,7 +87,7 @@ $v = static function (string $key, $model, string $prop, string $default = '') u
             <label class="field-label">Listing</label>
             <div>
               <p class="text-strong"><?= View::e($scopeLabel) ?></p>
-              <p class="form-hint">Listing assignment cannot be changed after creation.</p>
+              <p class="form-hint">This can&rsquo;t be changed. (If an affiliate is on the wrong listing, add it again under the correct listing, then delete this entry.)</p>
               <input type="hidden" name="fanlisting_id" value="<?= (int) ($affiliate->listingId ?? 0) ?>">
             </div>
           </div>
@@ -155,6 +155,7 @@ $v = static function (string $key, $model, string $prop, string $default = '') u
           <input id="aff-email" type="email" name="email" class="form"
                  maxlength="255" placeholder="owner@example.com"
                  value="<?= View::e($v('email', $affiliate, 'email')) ?>">
+          <p class="form-hint">Luster sends the approved and rejected emails here, and any email you send to affiliates. (Never shown on your site.)</p>
         </div>
       </div>
 
@@ -178,7 +179,7 @@ $v = static function (string $key, $model, string $prop, string $default = '') u
               <span class="toggle-label">Rejected</span>
             </label>
           </div>
-          <p class="form-hint">Changing to Rejected will also deactivate the affiliate.</p>
+          <p class="form-hint">Pending and Rejected also set affiliates to &ldquo;Inactive&rdquo; status.</p>
         </div>
       </div>
       <div class="field-row">
@@ -195,7 +196,7 @@ $v = static function (string $key, $model, string $prop, string $default = '') u
               <span class="toggle-label">Inactive</span>
             </label>
           </div>
-          <p class="form-hint">Inactive affiliates are hidden from the public site.</p>
+          <p class="form-hint">Choose &ldquo;Inactive&rdquo; to hide an affiliate from your site without deleting them.</p>
         </div>
       </div>
       <?php endif; ?>
@@ -206,7 +207,7 @@ $v = static function (string $key, $model, string $prop, string $default = '') u
         <label class="field-label">Application Message</label>
         <div>
           <textarea class="form" rows="4" readonly><?= View::e($affiliate->applicationMessage) ?></textarea>
-          <p class="form-hint">Submitted by the applicant. Read-only.</p>
+          <p class="form-hint">The message submitted by the applicant. (It cannot be edited.)</p>
         </div>
       </div>
       <?php endif; ?>
@@ -227,7 +228,7 @@ $v = static function (string $key, $model, string $prop, string $default = '') u
                       data-delete-url="<?= $b ?>/admin/affiliates/<?= (int) $affiliate->id ?>/delete-image"
                       data-csrf="<?= View::e($csrf_token ?? '') ?>"
                       data-image-entity="affiliate_image"
-                      data-max-size-hint="JPEG, PNG, GIF, WebP &mdash; max 500 KB">Delete Image</button>
+                      data-max-size-hint="JPEG, PNG, GIF or WebP, up to 500 KB.">Delete Image</button>
             </div>
           </div>
           <div class="img-replace-col">
@@ -236,7 +237,7 @@ $v = static function (string $key, $model, string $prop, string $default = '') u
               <input type="file" name="image" accept="image/jpeg,image/png,image/gif,image/webp">
               <span class="file-drop-icon"><?= View::icon('image') ?></span>
               <strong>Drag &amp; drop or click to browse</strong>
-              <span class="form-hint">JPEG, PNG, GIF, WebP &mdash; max 500 KB</span>
+              <span class="form-hint">JPEG, PNG, GIF or WebP, up to 500 KB.</span>
             </label>
           </div>
         </div>
@@ -246,7 +247,7 @@ $v = static function (string $key, $model, string $prop, string $default = '') u
             <input type="file" name="image" accept="image/jpeg,image/png,image/gif,image/webp">
             <span class="file-drop-icon"><?= View::icon('image') ?></span>
               <strong>Drag &amp; drop or click to browse</strong>
-              <span class="form-hint">JPEG, PNG, GIF, WebP &mdash; max 500 KB</span>
+              <span class="form-hint">JPEG, PNG, GIF or WebP, up to 500 KB.</span>
           </label>
         </div>
         <?php endif; ?>
