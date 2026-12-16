@@ -945,7 +945,7 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
           <div class="card-body">
             <div class="callout callout-warn">
               <?= View::icon('alert') ?>
-              <div>Spam questions need one more step after updating: go to <strong>System &amp; Updates</strong> and click <strong>Run migrations</strong>. Until then your forms ask the 10 built-in questions.</div>
+              <div>Finish the update first: go to <strong>System &amp; Updates</strong> and click <strong>&ldquo;Run Migrations.&rdquo;</strong> Until then, your forms ask the 10 built-in questions.</div>
             </div>
           </div>
         <?php else: ?>
@@ -1421,7 +1421,7 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
                       <?php else: ?>
                         <span class="badge badge-pending">Pending</span>
                         <span class="text-dim">Applied <?= (int) $applied ?> of <?= (int) $latest ?></span>
-                        <a href="<?= $b ?>/migrate/" class="link" style="font-size:var(--fs-sm)">Run migrations &rarr;</a>
+                        <a href="<?= $b ?>/migrate/" class="link" style="font-size:var(--fs-sm)">Run Migrations &rarr;</a>
                       <?php endif; ?>
                     </div>
                   </div>

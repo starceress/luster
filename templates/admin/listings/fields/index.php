@@ -34,8 +34,8 @@ $id = (int) $listing->id;
   <?php if (empty($fields)): ?>
     <div class="empty">
       <?= View::icon('tag', ['class' => 'empty-icon', 'width' => 32, 'height' => 32]) ?>
-      <div><strong>No additional fields defined yet.</strong></div>
-      <div>Extra member questions you add or import will appear here.</div>
+      <div><strong>No additional fields yet.</strong></div>
+      <div>Fields you add or import will show here.</div>
     </div>
   <?php else: ?>
     <div class="table-wrap">
@@ -74,9 +74,8 @@ $id = (int) $listing->id;
                     ][$field->name];
                   ?>
                   <p class="form-hint">
-                    In your member list template, this field's answer is
-                    <code><?= View::e($field->memberToken()) ?></code>.
-                    <code><?= View::e('{fan_' . $field->name . '}') ?></code> is always <?= View::e($builtInMeaning) ?>.
+                    Use <code><?= View::e($field->memberToken()) ?></code> in the Members List template for this field&rsquo;s answer.
+                    (<code><?= View::e('{fan_' . $field->name . '}') ?></code> is always <?= View::e($builtInMeaning) ?>.)
                   </p>
                 <?php endif; ?>
               </td>
@@ -118,7 +117,7 @@ $id = (int) $listing->id;
       <div class="panel-header-icon"><?= View::icon('add') ?></div>
       <div class="panel-header-meta">
         <div class="panel-header-title">Add Field</div>
-        <div class="panel-header-sub">Add an extra question to this listing's join and update forms.</div>
+        <div class="panel-header-sub">Add an extra question to this listing&rsquo;s join and update forms.</div>
       </div>
     </div>
 
@@ -130,7 +129,7 @@ $id = (int) $listing->id;
                  maxlength="30" pattern="[a-zA-Z0-9_]+"
                  placeholder="e.g. fave_song" required
                  title="Letters, numbers and underscores only">
-          <p class="form-hint">Short internal name for this field. Use letters, numbers, and underscores only. Members will see the label below instead.</p>
+          <p class="form-hint">Letters, numbers and underscores (instead of spaces) only, up to 30 characters: &ldquo;fav movie&rdquo; becomes <code>fav_movie</code>. (Each field needs its own name that is unique to this listing.)</p>
         </div>
       </div>
 
@@ -139,7 +138,7 @@ $id = (int) $listing->id;
         <div>
           <input type="text" class="form" id="af-label" name="label"
                  maxlength="100" placeholder="e.g. Favourite Song" required>
-          <p class="form-hint">This is the text members will see on forms and profile pages.</p>
+          <p class="form-hint">The label members see on the join and update forms.</p>
         </div>
       </div>
 
@@ -163,7 +162,7 @@ $id = (int) $listing->id;
         <div>
           <textarea class="form" id="af-options" name="options" rows="2"
                     placeholder="e.g. Option A, Option B, Option C"></textarea>
-          <p class="form-hint">For dropdown, checkbox, and radio fields, write the choices separated by commas.</p>
+          <p class="form-hint">Write the choices separated by commas, like <code>Red, Blue, Green</code>. (A Checkbox field left blank shows one checkbox.)</p>
         </div>
       </div>
 
@@ -180,7 +179,7 @@ $id = (int) $listing->id;
               <span class="toggle-label">No</span>
             </label>
           </div>
-          <p class="form-hint">Choose Yes when members must answer this before they can submit the form.</p>
+          <p class="form-hint">Choose &ldquo;Yes&rdquo; to make members answer it before the form can be submitted. (Note: TFL and TAFL rules usually don&rsquo;t allow extra required fields.)</p>
         </div>
       </div>
     </div>

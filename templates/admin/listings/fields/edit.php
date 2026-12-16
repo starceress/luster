@@ -47,7 +47,7 @@ $encName = urlencode($field->name);
         <span class="field-label">Field Name</span>
         <div>
           <div class="readonly-field"><?= View::e($field->name) ?></div>
-          <p class="form-hint">This internal name cannot be changed because existing member answers are saved under it.</p>
+          <p class="form-hint">Existing members&rsquo; answers are already saved under this name, so it cannot be changed.</p>
         </div>
       </div>
 
@@ -57,7 +57,7 @@ $encName = urlencode($field->name);
           <input type="text" id="ef-label" name="label" class="form"
                  maxlength="100" required
                  value="<?= View::e($field->label) ?>">
-          <p class="form-hint">This is the text members see on forms and profile pages.</p>
+          <p class="form-hint">The label members see on the join and update forms.</p>
         </div>
       </div>
 
@@ -84,7 +84,7 @@ $encName = urlencode($field->name);
         <div>
           <textarea id="ef-options" name="options" class="form" rows="3"
                     placeholder="e.g. Option A, Option B, Option C"><?= View::e($options) ?></textarea>
-          <p class="form-hint">For dropdown, checkbox, and radio fields, write the choices separated by commas.</p>
+          <p class="form-hint">Write the choices separated by commas, like <code>Red, Blue, Green</code>. (A Checkbox field left blank shows one checkbox.)</p>
         </div>
       </div>
 
@@ -101,7 +101,7 @@ $encName = urlencode($field->name);
               <span class="toggle-label">No</span>
             </label>
           </div>
-          <p class="form-hint">Choose Yes when members must answer this before they can submit the form.</p>
+          <p class="form-hint">Choose &ldquo;Yes&rdquo; to make members answer it before the form can be submitted. (Note: TFL and TAFL rules usually don&rsquo;t allow extra required fields.)</p>
         </div>
       </div>
     </div>

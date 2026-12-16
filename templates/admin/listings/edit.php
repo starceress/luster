@@ -1563,7 +1563,7 @@ unset($template_check_form);
   <?php if ($listing->dbprefix === ''): ?>
   <div class="card">
     <div class="card-body">
-      <p>Additional fields can be added once this listing has a member table.</p>
+      <p>This listing needs a member table before it can have additional fields.<?php if (($finish_setup_action ?? '') !== ''): ?> &ldquo;Finish Setting Up&rdquo; makes one.<?php endif; ?></p>
       <?php include LUSTER_BASE . '/templates/admin/listings/_finish-setup-form.php'; ?>
     </div>
   </div>
@@ -1577,7 +1577,7 @@ unset($template_check_form);
         <div class="panel-header-icon"><?= View::icon('form') ?></div>
         <div class="panel-header-meta">
           <div class="panel-header-title">Add Field</div>
-          <div class="panel-header-sub">Create an extra member field for this listing.</div>
+          <div class="panel-header-sub">Add an extra question to this listing&rsquo;s join and update forms.</div>
         </div>
       </div>
       <div class="card-body">
@@ -1588,7 +1588,7 @@ unset($template_check_form);
                    maxlength="30" pattern="[a-zA-Z0-9_]+"
                    placeholder="e.g. fave_song" required
                    title="Letters, numbers and underscores only">
-            <p class="form-hint">Use letters, numbers, and underscores only. <strong>No spaces - use underscores instead!</strong> (e.g. "fave movie" should be entered as <code>fav_movie</code>). Each additional field <em>for this listing</em> must have a unique field name.</p>
+            <p class="form-hint">Letters, numbers and underscores (instead of spaces) only, up to 30 characters: &ldquo;fav movie&rdquo; becomes <code>fav_movie</code>. (Each field needs its own name that is unique to this listing.)</p>
           </div>
         </div>
         <div class="field-row">
@@ -1596,7 +1596,7 @@ unset($template_check_form);
           <div>
             <input type="text" class="form" id="af-label" name="label"
                    maxlength="100" placeholder="e.g. Favourite Song" required>
-            <p class="form-hint">The public label members will see on your join form and members pages.</p>
+            <p class="form-hint">The label members see on the join and update forms.</p>
           </div>
         </div>
         <div class="field-row">
@@ -1617,7 +1617,7 @@ unset($template_check_form);
           <div>
             <textarea class="form" id="af-options" name="options" rows="2"
                       placeholder="e.g. Option A, Option B, Option C"></textarea>
-            <p class="form-hint">For dropdown, checkbox, and radio fields, write the choices separated by commas.</p>
+            <p class="form-hint">Write the choices separated by commas, like <code>Red, Blue, Green</code>. (A Checkbox field left blank shows one checkbox.)</p>
           </div>
         </div>
         <div class="field-row">
@@ -1633,7 +1633,7 @@ unset($template_check_form);
                 <span class="toggle-label">No</span>
               </label>
             </div>
-            <p class="form-hint">Be mindful of TFL and TAFL rules, which usually don&rsquo;t allow extra required fields.</p>
+            <p class="form-hint">Choose &ldquo;Yes&rdquo; to make members answer it before the form can be submitted. (Note: TFL and TAFL rules usually don&rsquo;t allow extra required fields.)</p>
           </div>
         </div>
       </div>
@@ -1655,7 +1655,7 @@ unset($template_check_form);
     <?php if (empty($fields)): ?>
       <div class="empty">
         <span class="empty-icon"><?= View::icon('form', ['width' => 32, 'height' => 32]) ?></span>
-        No additional fields defined yet. Add one above!
+        No additional fields yet. Add one above.
       </div>
     <?php else: ?>
       <div class="table-wrap">
@@ -1719,12 +1719,12 @@ unset($template_check_form);
         <button type="button" class="modal-close btn btn-quaternary btn-sm" id="fl-scan-close" aria-label="Close">&times; Close</button>
       </div>
       <div class="modal-body" id="fl-scan-modal-body">
-        <p>Upload the old join-form include file this listing used before migrating (e.g. Enthusiast's <code>addform.inc.php</code>). Luster scans it for dropdown, radio, and checkbox markup so you can quickly re-type an existing field instead of configuring it by hand. The file is never run — only scanned as text.</p>
+        <p>Upload the join form file this listing used before Luster, like Enthusiast&rsquo;s <code>addform.inc.php</code>. Luster finds its dropdowns, radio buttons and checkboxes, so your fields can get the same field type and choices. (Luster only reads the file; it never runs it.)</p>
         <label class="file-drop-zone" for="fl-scan-file">
           <input type="file" id="fl-scan-file">
           <span class="file-drop-icon"><?= View::icon('import') ?></span>
           <strong>Drag &amp; drop or click to browse</strong>
-          <span class="form-hint">Any legacy include file &mdash; PHP, HTML, or plain text, max 256 KB</span>
+          <span class="form-hint">A PHP, HTML or text file, up to 256 KB.</span>
         </label>
         <p id="fl-scan-error" style="color:var(--danger);display:none"></p>
       </div>
@@ -1765,7 +1765,7 @@ unset($listing_id, $_rules_embedded, $defaultBody, $bodyVal, $currentGateType, $
     <div class="panel-header-icon"><?= View::icon('spamq') ?></div>
     <div class="panel-header-meta">
       <div class="panel-header-title">Spam Questions</div>
-      <div class="panel-header-sub">Ask visitors a random question to help reduce spam.</div>
+      <div class="panel-header-sub">Ask visitors a random question on this listing&rsquo;s forms to reduce spam.</div>
     </div>
   </div>
 
@@ -1773,7 +1773,7 @@ unset($listing_id, $_rules_embedded, $defaultBody, $bodyVal, $currentGateType, $
     <div class="card-body">
       <div class="callout callout-warn">
         <?= View::icon('alert') ?>
-        <div>Spam questions need one more step after updating: go to <strong>Settings, System &amp; Updates</strong> and click <strong>Run migrations</strong>. Until then this listing's forms ask the built-in questions.</div>
+        <div>Finish the update first: go to <strong>Settings &rarr; System &amp; Updates</strong> and click <strong>&ldquo;Run Migrations.&rdquo;</strong> Until then, this listing&rsquo;s forms ask the built-in questions.</div>
       </div>
     </div>
   <?php else: ?>
@@ -1807,7 +1807,7 @@ unset($listing_id, $_rules_embedded, $defaultBody, $bodyVal, $currentGateType, $
                    <?= $fq['own'] ? 'checked' : '' ?>>
             <span class="toggle-label">Ask this listing's own questions instead</span>
           </label>
-          <p class="form-hint">Covers this listing's Join, Contact, Affiliate Application and Code Donation forms. With none of its own, it asks the ones from Settings.</p>
+          <p class="form-hint">Turn on to ask this listing&rsquo;s own questions on its Join, Contact, Affiliate Application and Code Donation forms. (Otherwise, it will ask the questions found under <a href="<?= $b ?>/admin/settings?tab=spam-questions#panel-blacklist" class="link">Settings &rarr; Spam Filtering &rarr; Spam Questions</a>.)</p>
         </div>
 
         <?php

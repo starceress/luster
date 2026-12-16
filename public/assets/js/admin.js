@@ -8943,7 +8943,7 @@ document.addEventListener('click', function (e) {
       fieldOptionsHtml += '<option value="' + esc(f.name) + '">' + esc(f.label) + ' (' + esc(f.name) + ')</option>';
     });
 
-    var html = '<p class="form-hint">Found ' + candidates.length + ' possible field' + (candidates.length === 1 ? '' : 's') + '. Review each one, then choose which existing field it corresponds to (or skip it).</p>';
+    var html = '<p class="form-hint">Found ' + candidates.length + ' possible field' + (candidates.length === 1 ? '' : 's') + '. For each one, choose the field it belongs to, or &ldquo;Skip&rdquo; it.</p>';
     html += '<div id="fl-scan-rows">';
     candidates.forEach(function (c, i) {
       html += '<div class="composer-block" style="padding:.75rem 0" data-scan-row data-type="' + esc(c.type) + '">';
@@ -8995,7 +8995,7 @@ document.addEventListener('click', function (e) {
         // Past the upload step there's no file to scan, so its button goes.
         submitBtn.classList.add('is-hidden');
         if (!data.candidates || !data.candidates.length) {
-          body.innerHTML = '<p class="form-hint">No dropdown, radio, or checkbox markup was found in that file.</p>';
+          body.innerHTML = '<p class="form-hint">Luster found no dropdowns, radio buttons or checkboxes in that file. (It can&rsquo;t read choices that PHP writes out.) Try another file, or set each field&rsquo;s type with &ldquo;Edit.&rdquo;</p>';
           return;
         }
         body.innerHTML = buildReviewHtml(data.candidates, data.existing_fields || []);
