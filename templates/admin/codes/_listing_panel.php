@@ -164,9 +164,9 @@ $_viewUrl   = static fn(string $v): string => $_codesBaseUrl !== null
         <input type="file" id="codes-input" name="codes[]" multiple accept="image/jpeg,image/png,image/gif,image/webp">
         <span class="file-drop-icon"><?= View::icon('image') ?></span>
         <strong>Drag &amp; drop or click to browse</strong>
-        <span class="form-hint">JPEG, PNG, GIF, WebP &mdash; max 500 KB each</span>
+        <span class="form-hint">JPEG, PNG, GIF or WebP, up to 500 KB each.</span>
       </div>
-      <p class="form-hint">Multiple files allowed. Dimensions are detected automatically.</p>
+      <p class="form-hint">Multiple files can be uploaded simultaneously. Luster automatically detects each code&rsquo;s width and height. (Files over 500 KB are skipped.)</p>
     </div>
 
     <div class="card-body">
@@ -239,7 +239,7 @@ $_viewUrl   = static fn(string $v): string => $_codesBaseUrl !== null
       <?php if ($_pendingCount > 0): ?><span class="badge badge-pending"><?= $_pendingCount ?> Pending</span><?php endif; ?>
       <?php if ($_rejectedCount > 0): ?><span class="badge badge-error"><?= $_rejectedCount ?> Rejected</span><?php endif; ?>
       <?php if ($_approvedCount > 0): ?><a href="<?= $b ?>/admin/listings/<?= $_fid ?>/codes/export?from=<?= View::e($_from) ?>" class="btn btn-preview btn-xs ml-auto"><?= View::icon('download') ?> Export Codes (ZIP)</a><?php endif; ?>
-      <?php if ($_groupCount > 0 && $_codesView === 'tiles'): ?><span class="card-head-sub card-head-sub--note">Click and drag the top left corner to reorder codes &mdash; changes are effective immediately.</span><?php endif; ?>
+      <?php if ($_groupCount > 0 && $_codesView === 'tiles'): ?><span class="card-head-sub card-head-sub--note">Click and drag the &#8942;&#8942; on the top left corner of a code to reorder it, then click &ldquo;Save Order.&rdquo;</span><?php endif; ?>
     </div>
 
     <div class="tabs codes-tabs">
@@ -305,13 +305,13 @@ $_viewUrl   = static fn(string $v): string => $_codesBaseUrl !== null
     <?php if ($_totalCodes === 0): ?>
       <div class="empty">
         <?= View::icon('image', ['class' => 'empty-icon', 'width' => 32, 'height' => 32]) ?>
-        <div><strong>No codes yet. Use the Upload Codes panel to add some!</strong></div>
+        <div><strong>No codes yet. Add some under &ldquo;Upload Codes.&rdquo;</strong></div>
       </div>
     <?php else: ?>
       <?php $_filterEmptyInitial = ($_codeStatusFilter === 'approved' && $_approvedCount === 0) || ($_codeStatusFilter === 'pending' && $_pendingCount === 0) || ($_codeStatusFilter === 'rejected' && $_rejectedCount === 0); ?>
       <div class="empty<?= $_filterEmptyInitial ? '' : ' is-hidden' ?>" id="codes-filter-empty">
         <?= View::icon('image', ['class' => 'empty-icon', 'width' => 32, 'height' => 32]) ?>
-        <div><strong>No codes match this filter &mdash; <a href="<?= $_tabApproved ?>" class="link" data-code-filter="approved">show approved</a>.</strong></div>
+        <div><strong>No codes match this filter. <a href="<?= $_tabApproved ?>" class="link" data-code-filter="approved">Show approved codes</a>.</strong></div>
       </div>
       <?php if ($_codesView === 'table'): ?>
         <?php

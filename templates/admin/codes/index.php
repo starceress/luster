@@ -259,9 +259,9 @@ $_colViewUrl        = static fn(string $v): string => $_colBaseUrl . '&tab=' . r
         <input type="file" id="codes-input" name="codes[]" multiple accept="image/jpeg,image/png,image/gif,image/webp">
         <span class="file-drop-icon"><?= View::icon('image') ?></span>
         <strong>Drag &amp; drop or click to browse</strong>
-        <span class="form-hint">JPEG, PNG, GIF, WebP &mdash; max 500 KB each</span>
+        <span class="form-hint">JPEG, PNG, GIF or WebP, up to 500 KB each.</span>
       </div>
-      <p class="form-hint">Multiple files allowed. Dimensions are detected automatically.</p>
+      <p class="form-hint">Multiple files can be uploaded simultaneously. Luster automatically detects each code&rsquo;s width and height. (Files over 500 KB are skipped.)</p>
     </div>
 
     <div class="card-body">
@@ -313,7 +313,7 @@ $_colViewUrl        = static fn(string $v): string => $_colBaseUrl . '&tab=' . r
     <?php if ($_colPending > 0): ?><span class="badge badge-pending"><?= $_colPending ?> Pending</span><?php endif; ?>
     <?php if ($_colRejected > 0): ?><span class="badge badge-error"><?= $_colRejected ?> Rejected</span><?php endif; ?>
     <?php if ($_colApproved > 0): ?><a href="<?= $b ?>/admin/codes/collective/export" class="btn btn-preview btn-xs ml-auto"><?= View::icon('download') ?> Export Codes (ZIP)</a><?php endif; ?>
-    <?php if ($_colGroupCount > 0 && $_codesView === 'tiles'): ?><span class="card-head-sub card-head-sub--note">Click and drag the top left corner to reorder codes &mdash; changes are effective immediately.</span><?php endif; ?>
+    <?php if ($_colGroupCount > 0 && $_codesView === 'tiles'): ?><span class="card-head-sub card-head-sub--note">Click and drag the &#8942;&#8942; on the top left corner of a code to reorder it, then click &ldquo;Save Order.&rdquo;</span><?php endif; ?>
   </div>
 
   <div class="tabs codes-tabs">
@@ -373,7 +373,7 @@ $_colViewUrl        = static fn(string $v): string => $_colBaseUrl . '&tab=' . r
     <?php $_colFilterEmpty = ($_colStatusFilter === 'approved' && $_colApproved === 0) || ($_colStatusFilter === 'pending' && $_colPending === 0) || ($_colStatusFilter === 'rejected' && $_colRejected === 0); ?>
     <div class="empty<?= $_colFilterEmpty ? '' : ' is-hidden' ?>" id="codes-filter-empty">
       <span class="empty-icon"><?= View::icon('image', ['width' => 32, 'height' => 32]) ?></span>
-      No codes match this filter &mdash; <a href="<?= View::e($_colBaseUrl . '&tab=approved') ?>" class="link" data-code-filter="approved">show approved</a>.
+      No codes match this filter. <a href="<?= View::e($_colBaseUrl . '&tab=approved') ?>" class="link" data-code-filter="approved">Show approved codes</a>.
     </div>
     <?php if ($_codesView === 'table'): ?>
       <?php
