@@ -181,6 +181,9 @@ $bulkTokens = [
     '{listing_type}'    => $allTokenDesc['{listing_type}'],
     '{listing_url}'     => $allTokenDesc['{listing_url}'],
     '{listing_email}'   => $allTokenDesc['{listing_email}'],
+    '{join_url}'        => $allTokenDesc['{join_url}'],
+    '{update_url}'      => $allTokenDesc['{update_url}'],
+    '{form_url_reset}'  => 'Direct link to the lost-password form',
     '{site_name}'       => $allTokenDesc['{site_name}'],
     '{owner_name}'      => $allTokenDesc['{owner_name}'],
     '{owner_email}'     => $allTokenDesc['{owner_email}'],
@@ -735,7 +738,7 @@ include LUSTER_BASE . '/templates/admin/_template-check-flash.php';
           <div class="panel-header-title">Bulk Email</div>
           <?php
             // The chip names whichever listing Send To starts on (admin.js keeps it in step after that).
-            $meChipLabel = 'All Listings';
+            $meChipLabel = empty($listing_gone) ? 'All Listings' : 'Choose who to send to';
             foreach ($listings as $lst) {
                 if (($old_listing_id ?? 0) === (int) $lst->id) {
                     $meChipLabel = $lst->subject;
@@ -765,11 +768,14 @@ include LUSTER_BASE . '/templates/admin/_template-check-flash.php';
             <label class="composer-label" for="me-listing">Send To</label>
             <div class="flex-fill">
               <div class="select-wrap">
-                <select name="listing_id" id="me-listing" >
+                <select name="listing_id" id="me-listing" required>
+                  <?php if (!empty($listing_gone)): ?>
+                  <option value="" selected data-count="0" data-label="Choose who to send to">Choose who to send to</option>
+                  <?php endif; ?>
                   <option value="0"
                           data-count="<?= (int) ($deduplicated_total ?? 0) ?>"
                           data-label="All Listings"
-                          <?= ($old_listing_id ?? 0) === 0 ? ' selected' : '' ?>>
+                          <?= ($old_listing_id ?? 0) === 0 && empty($listing_gone) ? ' selected' : '' ?>>
                     All Listings
                   </option>
                   <?php foreach ($listings as $lst): ?>
@@ -786,7 +792,10 @@ include LUSTER_BASE . '/templates/admin/_template-check-flash.php';
                   <?php endforeach; ?>
                 </select>
               </div>
-              <p class="form-hint">All listings sends <b>one email per unique email address</b>. If one fan joined more than one listing with the same email, Luster only emails them once.</p>
+              <?php if (!empty($listing_gone)): ?>
+              <div class="callout callout-warn"><?= View::icon('caution') ?><div>The listing this email was for has been deleted. Choose who to send it to.</div></div>
+              <?php endif; ?>
+              <p class="form-hint">All listings sends <b>one email per unique email address</b>. If one fan joined more than one listing with the same email, Luster only emails them once. Each fan's listing tokens come from their listing that comes first A to Z.</p>
             </div>
           </div>
           <div class="composer-row">
@@ -808,8 +817,8 @@ include LUSTER_BASE . '/templates/admin/_template-check-flash.php';
         </div>
 
         <div class="composer-footer">
-          <button type="button" class="btn btn-primary" id="me-send-btn"><?= View::icon('send') ?> Send</button>
-          <button type="button" class="btn btn-preview" id="me-preview-btn"><?= View::icon('eye-on') ?> Preview</button>
+          <button type="submit" class="btn btn-primary" id="me-send-btn"><?= View::icon('send') ?> Send</button>
+          <button type="submit" class="btn btn-preview" id="me-preview-btn"><?= View::icon('eye-on') ?> Preview</button>
           <button type="button" class="btn btn-ghost js-form-reset">Clear</button>
           <div class="flex-fill"></div>
           <a href="<?= $b ?>/admin/members" class="btn btn-ghost">Cancel</a>
@@ -819,51 +828,6 @@ include LUSTER_BASE . '/templates/admin/_template-check-flash.php';
     </div>
   </div>
   
-<!-- ──── PREVIEW MODAL ──────────────────────────────────────────────── -->
-  <div class="modal-backdrop is-hidden" id="me-preview-modal"
-       data-site-name="<?= View::e($site_name_val ?? '') ?>"
-       data-from-name="<?= View::e($from_name_val  ?? '') ?>"
-       data-from-email="<?= View::e($from_email_val ?? '') ?>">
-    <div class="modal modal--wide">
-      <div class="modal-header">
-        <h3 class="modal-title">Bulk Email Preview</h3>
-        <button type="button" class="modal-close btn btn-quaternary btn-sm" aria-label="Close">&times; Close</button>
-      </div>
-      <div class="modal-body">
-        <div class="composer-block">
-          <div class="composer-row">
-            <span class="composer-label">To</span>
-            <div>
-              <span class="composer-name" id="me-preview-to-label"></span>
-              <span class="composer-email" id="me-preview-to-count"></span>
-            </div>
-          </div>
-          <div class="composer-row">
-            <span class="composer-label">From</span>
-            <div>
-              <span class="composer-name" id="me-preview-from-name"></span>
-              <span class="composer-email" id="me-preview-from-email"></span>
-            </div>
-          </div>
-          <div class="composer-row">
-            <span class="composer-label">Subject</span>
-            <span class="composer-val" id="me-preview-subject"></span>
-          </div>
-        </div>
-        <div id="me-preview-body" class="body-area"></div>
-      </div>
-      <div class="modal-footer" id="me-footer-preview">
-        <button class="btn btn-quaternary" id="me-close-preview-btn">Close</button>
-      </div>
-      <div id="me-footer-confirm" class="is-hidden">
-        <div class="me-confirm-warning"><?= View::icon('caution') ?>Are you sure you want to send this email? This action cannot be undone.</div>
-        <div class="modal-footer">
-          <button type="button" class="btn btn-primary" id="me-confirm-send-btn"><?= View::icon('send') ?> Send</button>
-          <button type="button" class="btn btn-quaternary" id="me-confirm-cancel-btn">Cancel</button>
-        </div>
-      </div>
-    </div>
-  </div>
 </div>
 
 <div id="tab-custom" class="tabs-panel<?= $active_tab === 'custom' ? ' active' : '' ?>">

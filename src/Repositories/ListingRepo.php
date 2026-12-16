@@ -115,14 +115,16 @@ final class ListingRepo
     }
 
     /**
-     * Returns every listing ordered by subject/name.
+     * Returns every listing ordered by subject, in the database's own A-to-Z order, then by
+     * id for two that sort the same. Bulk Email's All Listings relies on this order
+     * (BulkEmailAudience::collect()).
      *
      * @return Listing[]
      */
     public function getAll(): array
     {
         $stmt = $this->db->prepare(
-            "SELECT * FROM {$this->table} ORDER BY subject ASC"
+            "SELECT * FROM {$this->table} ORDER BY subject ASC, {$this->pkCol} ASC"
         );
         $stmt->execute();
 

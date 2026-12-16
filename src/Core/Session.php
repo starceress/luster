@@ -132,6 +132,18 @@ final class Session
     }
 
     /**
+     * Writes the session out now and lets go of its lock, before something that can't be
+     * undone (Bulk Email's send): a request killed after that can't leave the old values
+     * behind. Nothing set in the session after this is kept. No-op when no session runs.
+     */
+    public function save(): void
+    {
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
+    }
+
+    /**
      * Regenerates the session ID to mitigate session fixation.
      * Must be called on every successful admin login.
      */

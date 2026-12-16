@@ -190,6 +190,15 @@ final class Mailer
 
     private function stripCrlf(string $value): string
     {
+        return self::cleanHeader($value);
+    }
+
+    /**
+     * A header value as it's sent: CR, LF and NUL taken out, so a value can't start a
+     * header of its own. Bulk Email's preview uses it too, so it shows the subject as sent.
+     */
+    public static function cleanHeader(string $value): string
+    {
         return str_replace(["\r", "\n", "\0"], '', $value);
     }
 

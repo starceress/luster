@@ -792,6 +792,9 @@ return [
             BulkEmailController::class, 'preview');
         $router->post('/admin/emails/send',
             BulkEmailController::class, 'send');
+        // Back to the composer with the draft (in the session, never the URL)
+        $router->post('/admin/emails/edit',
+            BulkEmailController::class, 'edit');
 
         // --- Saved email templates (old URL → redirect)
         $router->get('/admin/new-email-template',

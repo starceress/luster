@@ -3,104 +3,79 @@
  Luster — https://luster.nu | https://github.com/starceress/luster
  Copyright (c) 2026 Star (https://dreamesque.net)
 
- Sends bulk announcements to approved members of one or all listings. Handles
- the preview step (validation and recipient count) and the send step (per-recipient
- token substitution and delivery loop). Also manages saved email templates (create,
- update, delete) that can be loaded into the compose form. When sending to all
- listings, recipients are deduplicated by email address.
+ Sends bulk announcements to approved members of one or all listings. The preview
+ shows a real member's finished email and keeps a one-time key for the send; the
+ send checks nothing changed since, uses the key up for good, then sends each
+ recipient their own copy. Also manages saved email templates (create, update,
+ delete) that can be loaded into the compose form.
 */
 
 declare(strict_types=1);
 
 namespace Luster\Controllers\Admin;
 
+use Luster\Core\Application;
 use Luster\Core\Mailer;
 use Luster\Core\Request;
 use Luster\Core\Response;
 use Luster\Core\UrlGuard;
 use Luster\Core\Validator;
 use Luster\Repositories\ActivityRepo;
-use Luster\Repositories\EmailTemplateRepo;
-use Luster\Repositories\ListingRepo;
-use Luster\Repositories\ListingSettingsRepo;
-use Luster\Repositories\MemberRepo;
 use Luster\Repositories\SavedEmailRepo;
-use Luster\Support\ListingTypeWords;
+use Luster\Support\BulkEmailAudience;
 
 /**
- * Handles bulk announcement emails and the saved email template library.
+ * Handles bulk announcement emails and the saved email template library
+ * (docs/PLAN_bulk-email-preview-2026-12-15.md).
  *
- * The preview action validates the compose form and shows a recipient count
- * and sample list before the email is sent. The send action performs the
- * actual per-recipient loop with token substitution and logs the delivery.
- * When sending to all listings, recipients are deduplicated by email address
- * so a member of multiple listings only receives one copy. The saved-template
- * actions (save, update, delete) manage the reusable template library that
- * can be loaded into any compose form.
+ * Preview and Send on the composer both come to preview(), the one confirm step (Star, S1).
+ * Its Send posts a key kept in the session with a fingerprint of every recipient's finished
+ * email; send() refuses a missing or used key, and a fingerprint that changed (S3), before
+ * anything goes out. Every way back to the composer keeps the draft.
  */
 final class BulkEmailController extends AdminController
 {
+    /** Where the open previews are kept: send key => time, listing and fingerprint. */
+    private const PREVIEWS = 'lstr_bulk_previews';
+
+    /** How many previews are kept at once (the oldest goes first). */
+    private const KEPT_PREVIEWS = 10;
+
+    /** How long a preview can be sent from, in seconds. */
+    private const PREVIEW_LIFETIME = 3600;
+
     /**
-     * Upper bound on recipients for a single send() call. Mailer::send()
-     * opens a fresh PHPMailer/SMTP connection per recipient (no connection
-     * reuse), so an unbounded loop both risks tripping SMTP-provider rate
-     * limits/reputation controls and can realistically exceed send()'s own
-     * 5-minute set_time_limit() on a slow provider. 500 comfortably fits
-     * within that window even in a worst-case-latency scenario while still
-     * covering realistic collective sizes; send() rejects anything larger
-     * rather than silently truncating the audience or partially sending.
+     * @param \Closure|null $deliver Sends one email: fn(string $to, string $name, string $subject,
+     *                               string $body): void, throwing when it fails. Mailer when null.
      */
-    private const MAX_RECIPIENTS = 500;
+    public function __construct(Application $app, private readonly ?\Closure $deliver = null)
+    {
+        parent::__construct($app);
+    }
 
     // -----------------------------------------------------------------------
     // POST /admin/emails/preview
     // -----------------------------------------------------------------------
 
     /**
-     * Validates the bulk-email compose form and renders a pre-send confirmation page.
-     *
-     * Collects recipients for the selected scope (one listing or all listings),
-     * shows the total count, and displays up to five sample recipient emails so the
-     * admin can verify the audience before committing to send.
+     * The confirm page: a real member's finished email, the audience, anything typed like a
+     * token Luster doesn't fill, and Send (with a fresh one-time key) or Edit Message.
      */
     public function preview(Request $request, array $params): Response
     {
-        $listingId = (int) $request->post('listing_id', '0');
-        $subject   = trim((string) $request->post('subject', ''));
-        $body      = trim((string) $request->post('body',    ''));
+        [$listingId, $subject, $body] = $this->draft($request);
 
+        if ($listingId === null) {
+            return $this->backToComposer('Choose who to send it to.', $listingId, $subject, $body);
+        }
         $v = new Validator(['subject' => $subject, 'body' => $body]);
         $v->field('subject')->required()->maxLength(255);
         $v->field('body')->required()->maxLength(50000);
-
         if ($v->fails()) {
-            $session = $this->app->getSession();
-            $session->set('lstr_flash_error', implode(' ', $v->allErrors()));
-            $session->set('lstr_flash_old', [
-                'listing_id' => $listingId,
-                'subject'    => $subject,
-                'body'       => $body,
-            ]);
-            return Response::redirect($this->app->getBaseUrl() . '/admin/emails?tab=bulk');
+            return $this->backToComposer(implode(' ', $v->allErrors()), $listingId, $subject, $body);
         }
 
-        [$recipients, $listingName] = $this->collectRecipients($listingId);
-
-        $sample = array_slice(array_keys($recipients), 0, 5, true);
-
-        return $this->adminLayout('admin/emails/preview.php', 'Emails', 'emails', [
-            'listing_id'    => $listingId,
-            'listing_title' => $listingName,
-            'subject'       => $subject,
-            'body'          => $body,
-            'total'         => count($recipients),
-            'sample'        => $sample,
-            'over_limit'    => count($recipients) > self::MAX_RECIPIENTS,
-            'max_recipients' => self::MAX_RECIPIENTS,
-        ], '', [
-            $this->crumb('Emails', $this->adminUrl('/admin/emails')),
-            $this->crumb('Bulk Email'),
-        ]);
+        return $this->previewPage($listingId, $subject, $body, '');
     }
 
     // -----------------------------------------------------------------------
@@ -108,73 +83,73 @@ final class BulkEmailController extends AdminController
     // -----------------------------------------------------------------------
 
     /**
-     * Sends the bulk email to all recipients in scope, one delivery per recipient.
-     *
-     * Re-validates the hidden subject/body fields, re-collects recipients, applies
-     * per-recipient token substitution ({fan_name}, {fan_email}, etc.), and delivers
-     * via Mailer. Increases the time limit to 5 minutes for large lists. Logs a
-     * summary of sent and failed addresses to the activity log, then renders the
-     * result page.
+     * Sends the previewed email, one copy per recipient. In this order, with the session open
+     * until the last step: the key must be this session's and under an hour old; the
+     * recipients and their finished emails must match the preview (S3), or the preview comes
+     * back with a new key; only then is the key removed and the session written out, so a
+     * request killed halfway can't leave the key for a repeat, and the emails go.
      */
     public function send(Request $request, array $params): Response
     {
-        $listingId = (int) $request->post('listing_id', '0');
-        $subject   = trim((string) $request->post('subject', ''));
-        $body      = trim((string) $request->post('body',    ''));
-
-        // Re-validate — never trust hidden fields without checking
-        if ($subject === '' || $body === '') {
-            return Response::redirect($this->app->getBaseUrl() . '/admin/emails?tab=bulk');
+        [$listingId, $subject, $body] = $this->draft($request);
+        if ($listingId === null || $subject === '' || $body === '') {
+            return $this->backToComposer('Choose who to send it to, and write a subject and a message.', $listingId, $subject, $body);
         }
 
-        [$recipients, $listingName] = $this->collectRecipients($listingId);
-
-        if (count($recipients) > self::MAX_RECIPIENTS) {
-            $session = $this->app->getSession();
-            $session->set(
-                'lstr_flash_error',
-                sprintf(
-                    'This audience has %d recipients, which is over the %d-recipient limit for a single send. ' .
-                    'Narrow the audience (e.g. pick a specific listing instead of all listings) and try again.',
-                    count($recipients),
-                    self::MAX_RECIPIENTS,
-                ),
-            );
-            $session->set('lstr_flash_old', [
-                'listing_id' => $listingId,
-                'subject'    => $subject,
-                'body'       => $body,
-            ]);
-            return Response::redirect($this->app->getBaseUrl() . '/admin/emails?tab=bulk');
+        $session  = $this->app->getSession();
+        $key      = (string) $request->post('send_key', '');
+        $previews = $this->previews();
+        $record   = $previews[$key] ?? null;
+        if ($key === '' || $record === null || (int) $record['listing'] !== $listingId) {
+            return $this->backToComposer('This email was already sent or its preview is out of date. Nothing was sent.', $listingId, $subject, $body);
         }
 
-        $config     = $this->app->getConfig();
-        $siteName   = (string) $config->get('site_name',    'Luster');
-        $ownerName  = (string) $config->get('owner_name',  '');
-        $ownerEmail = (string) $config->get('owner_email', '');
-        $mailer     = new Mailer($config);
+        $audience = BulkEmailAudience::for($this->app);
+        $found    = $audience->collect($listingId);
+        if ($found['missing']) {
+            return $this->backToComposer('The listing this email was for has been deleted. Nothing was sent. Choose who to send it to.', null, $subject, $body);
+        }
+        $recipients = $found['recipients'];
+        if (count($recipients) > BulkEmailAudience::MAX_RECIPIENTS) {
+            return $this->backToComposer(self::overLimit(count($recipients)), $listingId, $subject, $body);
+        }
 
-        // Allow long-running send without hitting the default 30 s limit
+        if (!hash_equals((string) $record['fingerprint'], $audience->fingerprint($recipients, $subject, $body))) {
+            unset($previews[$key]);
+            $session->set(self::PREVIEWS, $previews);
+            $n = count($recipients);
+
+            return $this->previewPage($listingId, $subject, $body,
+                'The recipients or their details changed since your preview (now ' . $n . ' recipient' . ($n === 1 ? '' : 's') . '). Check them, then send.');
+        }
+
+        // Used up for good before anything goes out.
+        unset($previews[$key]);
+        $session->set(self::PREVIEWS, $previews);
+        $adminId = (int) $session->get('lstr_admin_id');
+        $session->save();
+
+        $config  = $this->app->getConfig();
+        $mailer  = null;
+        $deliver = $this->deliver ?? static function (string $to, string $name, string $finishedSubject, string $finishedBody) use ($config, &$mailer): void {
+            $mailer ??= new Mailer($config);
+            $mailer->send($to, $name, $finishedSubject, $finishedBody);
+        };
         set_time_limit(300);
 
         $sent   = 0;
         $failed = [];
-
-        foreach ($recipients as $email => $recipient) {
-            $personalBody    = $this->applyTokens($body,    $recipient, $siteName, $ownerName, $ownerEmail);
-            $personalSubject = $this->applyTokens($subject, $recipient, $siteName, $ownerName, $ownerEmail);
-
+        foreach ($recipients as $recipient) {
             try {
-                $mailer->send($email, $recipient['name'], $personalSubject, $personalBody);
+                $deliver($recipient['email'], $recipient['name'], $audience->subjectFor($recipient, $subject), $audience->personalize($body, $recipient));
                 $sent++;
             } catch (\Throwable $e) {
-                $failed[] = $email;
-                error_log('[Luster] Bulk email failed for ' . $email . ': ' . $e->getMessage());
+                $failed[] = $recipient['email'];
+                error_log('[Luster] Bulk email failed for ' . $recipient['email'] . ': ' . $e->getMessage());
             }
         }
 
-        $adminId  = (int) $this->app->getSession()->get('lstr_admin_id');
-        $scope    = $listingId === 0 ? 'all listings' : "listing #{$listingId} ({$listingName})";
+        $scope = $listingId === 0 ? 'all listings' : "listing #{$listingId} ({$found['label']})";
         (new ActivityRepo($this->app->getDatabase()))->log(
             $adminId,
             'bulk_email.send',
@@ -183,15 +158,29 @@ final class BulkEmailController extends AdminController
         );
 
         return $this->adminLayout('admin/emails/result.php', 'Emails', 'emails', [
-            'listing_title' => $listingName,
-            'subject'      => $subject,
-            'sent'         => $sent,
-            'total'        => count($recipients),
-            'failed'       => $failed,
+            'listing_title' => $found['label'],
+            'listing_id'    => $listingId,
+            'subject'       => $subject,
+            'body'          => $body,
+            'sent'          => $sent,
+            'total'         => count($recipients),
+            'failed'        => $failed,
         ], '', [
             $this->crumb('Emails', $this->adminUrl('/admin/emails')),
             $this->crumb('Bulk Email'),
         ]);
+    }
+
+    // -----------------------------------------------------------------------
+    // POST /admin/emails/edit
+    // -----------------------------------------------------------------------
+
+    /** Back to the composer with the listing, subject and message as they were. */
+    public function edit(Request $request, array $params): Response
+    {
+        [$listingId, $subject, $body] = $this->draft($request);
+
+        return $this->backToComposer('', $listingId, $subject, $body);
     }
 
     // -----------------------------------------------------------------------
@@ -315,126 +304,122 @@ final class BulkEmailController extends AdminController
     // -----------------------------------------------------------------------
 
     /**
-     * Collects approved recipients for the given listing ID.
+     * The listing, subject and message a form sent. The listing is null when it's not a number
+     * (the composer's "Choose who to send to"): never read as All Listings.
      *
-     * listing_id = 0  → all listings, deduplicated by email (first listing wins on name)
-     * listing_id > 0  → specific listing only
-     *
-     * @return array{array<string,string>, string}  [email => name map, listing label]
+     * @return array{0: ?int, 1: string, 2: string}
      */
-    private function collectRecipients(int $listingId): array
+    private function draft(Request $request): array
     {
-        $db          = $this->app->getDatabase();
-        $config      = $this->app->getConfig();
-        $listingRepo = new ListingRepo($db, $config);
-        $memberRepo  = new MemberRepo($db, $config);
-        $siteName    = (string) $config->get('site_name', 'Luster');
+        $listing = $request->post('listing_id', '');
+        $listing = is_string($listing) && ctype_digit($listing) ? (int) $listing : null;
+        $subject = $request->post('subject', '');
+        $body    = $request->post('body', '');
 
-        $settingsRepo = new ListingSettingsRepo($db);
-
-        if ($listingId > 0) {
-            $listing = $listingRepo->getById($listingId);
-            if ($listing === null || !$memberRepo->hasTable($listing->dbprefix)) {
-                return [[], $siteName];
-            }
-
-            $es = $settingsRepo->getResolvedEmbedSettings($listingId);
-            $formUrls = EmailTemplateRepo::buildTokens(
-                listingName: '', listingUrl: $listing->url, siteName: '',
-                formUrlJoin: (string) $es['form_url_join'], formUrlUpdate: (string) $es['form_url_update'], formUrlReset: (string) $es['form_url_reset'],
-            );
-
-            $listingType = $settingsRepo->getPublicListingType($listing);
-            $recipients = [];
-            foreach ($memberRepo->getApproved($listing->dbprefix) as $member) {
-                $recipients[$member->email] = [
-                    'name'             => $member->name,
-                    'email'            => $member->email,
-                    'url'              => $member->url,
-                    'country'          => $member->country,
-                    'listing_title'     => $listing->title,
-                    'listing_subject'  => $listing->subject,
-                    'listing_type'     => $listingType,
-                    'listing_url'      => $listing->url,
-                    'listing_email'    => $listing->email !== '' ? $listing->email : (string) $config->get('owner_email', ''),
-                    'form_url_join'    => $formUrls['{join_url}'],
-                    'form_url_update'  => $formUrls['{update_url}'],
-                    'form_url_reset'   => $formUrls['{form_url_reset}'],
-                ];
-            }
-
-            return [$recipients, $listing->title];
-        }
-
-        // All listings — deduplicate by email (first listing wins)
-        $recipients = [];
-        foreach ($listingRepo->getAll() as $listing) {
-            if (!$memberRepo->hasTable($listing->dbprefix)) {
-                continue;
-            }
-            $es = $settingsRepo->getResolvedEmbedSettings((int) $listing->id);
-            $formUrls = EmailTemplateRepo::buildTokens(
-                listingName: '', listingUrl: $listing->url, siteName: '',
-                formUrlJoin: (string) $es['form_url_join'], formUrlUpdate: (string) $es['form_url_update'], formUrlReset: (string) $es['form_url_reset'],
-            );
-            $listingType = $settingsRepo->getPublicListingType($listing);
-            foreach ($memberRepo->getApproved($listing->dbprefix) as $member) {
-                if (!isset($recipients[$member->email])) {
-                    $recipients[$member->email] = [
-                        'name'             => $member->name,
-                        'email'            => $member->email,
-                        'url'              => $member->url,
-                        'country'          => $member->country,
-                        'listing_title'     => $listing->title,
-                        'listing_subject'  => $listing->subject,
-                        'listing_type'     => $listingType,
-                        'listing_url'      => $listing->url,
-                        'listing_email'    => $listing->email !== '' ? $listing->email : (string) $config->get('owner_email', ''),
-                        'form_url_join'    => $formUrls['{join_url}'],
-                        'form_url_update'  => $formUrls['{update_url}'],
-                        'form_url_reset'   => $formUrls['{form_url_reset}'],
-                    ];
-                }
-            }
-        }
-
-        return [$recipients, $siteName];
+        return [$listing, is_string($subject) ? trim($subject) : '', is_string($body) ? trim($body) : ''];
     }
 
     /**
-     * Replaces all supported tokens in a string with per-recipient values, in one pass
-     * (EmailTemplateRepo::applyTokens()), so a value that looks like a token, such as
-     * a subject with {site_name} in it, is sent as it's written.
-     *
-     * @param array{name:string,email:string,url:string,country:string,listing_title:string,listing_subject:string,listing_type:string,listing_url:string,listing_email:string,form_url_join:string,form_url_update:string,form_url_reset:string} $recipient
+     * Back to the composer with the draft kept in the session (never in a URL), and $message
+     * as an error when there is one. A listing that's null, or no longer exists, comes back as
+     * "Choose who to send to", never as All Listings.
      */
-    private function applyTokens(
-        string $text,
-        array  $recipient,
-        string $siteName,
-        string $ownerName,
-        string $ownerEmail,
-    ): string {
-        return EmailTemplateRepo::applyTokens($text, [
-            '{fan_name}'                 => $recipient['name'],
-            '{fan_email}'                => $recipient['email'],
-            '{fan_url}'                  => $recipient['url'],
-            '{fan_country}'              => $recipient['country'],
-            '{listing_title}'            => $recipient['listing_title'],
-            '{listing_subject}'          => $recipient['listing_subject'],
-            '{listing_subject_or_title}' => EmailTemplateRepo::subjectOrTitle($recipient['listing_subject'], $recipient['listing_title']),
-            '{listing_type}'             => ListingTypeWords::publicWord($recipient['listing_type'] ?? 'listing'),
-            '{listing_url}'              => $recipient['listing_url'],
-            '{listing_email}'            => $recipient['listing_email'] ?? '',
-            '{join_url}'                 => $recipient['form_url_join'] ?? '',
-            '{update_url}'               => $recipient['form_url_update'] ?? '',
-            '{form_url_reset}'           => $recipient['form_url_reset'] ?? '',
-            '{form_url_join}'            => $recipient['form_url_join'] ?? '',
-            '{form_url_update}'          => $recipient['form_url_update'] ?? '',
-            '{site_name}'                => $siteName,
-            '{owner_name}'               => $ownerName,
-            '{owner_email}'              => $ownerEmail,
+    private function backToComposer(string $message, ?int $listingId, string $subject, string $body): Response
+    {
+        $session = $this->app->getSession();
+        if ($message !== '') {
+            $session->set('lstr_flash_error', $message);
+        }
+        $session->set('lstr_flash_old', [
+            'listing_id'      => $listingId ?? 0,
+            'listing_missing' => $listingId === null,
+            'subject'         => $subject,
+            'body'            => $body,
+        ]);
+
+        return Response::redirect($this->app->getBaseUrl() . '/admin/emails?tab=bulk');
+    }
+
+    /** The preview page, with a new key kept for its Send when there's anyone to send to. */
+    private function previewPage(int $listingId, string $subject, string $body, string $notice): Response
+    {
+        $audience = BulkEmailAudience::for($this->app);
+        $found    = $audience->collect($listingId);
+        if ($found['missing']) {
+            return $this->backToComposer('The listing this email was for has been deleted. Choose who to send it to.', null, $subject, $body);
+        }
+        $recipients = $found['recipients'];
+        $total      = count($recipients);
+        $overLimit  = $total > BulkEmailAudience::MAX_RECIPIENTS;
+
+        $example = null;
+        $first   = $recipients !== [] ? reset($recipients) : null;
+        if ($first !== null) {
+            $example = [
+                'name'    => $first['name'],
+                'email'   => $first['email'],
+                'listing' => $first['listing_subject'] !== '' ? $first['listing_subject'] : $first['listing_title'],
+                'subject' => $audience->subjectFor($first, $subject),
+                'body'    => $audience->personalize($body, $first),
+            ];
+        }
+
+        $sendKey = '';
+        if ($total > 0 && !$overLimit) {
+            $sendKey  = bin2hex(random_bytes(16));
+            $previews = $this->previews();
+            $previews[$sendKey] = [
+                'time'        => time(),
+                'listing'     => $listingId,
+                'fingerprint' => $audience->fingerprint($recipients, $subject, $body),
+            ];
+            // The newest ones only.
+            $this->app->getSession()->set(self::PREVIEWS, array_slice($previews, -self::KEPT_PREVIEWS, null, true));
+        }
+
+        return $this->adminLayout('admin/emails/preview.php', 'Emails', 'emails', [
+            'listing_id'     => $listingId,
+            'listing_title'  => $listingId === 0 ? 'All Listings' : $found['label'],
+            'subject'        => $subject,
+            'body'           => $body,
+            'total'          => $total,
+            'sample'         => array_slice(array_column($recipients, 'email'), 0, 5),
+            'example'        => $example,
+            'unknown_tokens' => BulkEmailAudience::unknownTokens($subject, $body),
+            'over_limit'     => $overLimit,
+            'over_limit_message' => $overLimit ? self::overLimit($total) : '',
+            'send_key'       => $sendKey,
+            'notice'         => $notice,
+        ], '', [
+            $this->crumb('Emails', $this->adminUrl('/admin/emails')),
+            $this->crumb('Bulk Email'),
         ]);
     }
 
+    /**
+     * The open previews this session can still send from, under an hour old.
+     *
+     * @return array<string, array{time: int, listing: int, fingerprint: string}>
+     */
+    private function previews(): array
+    {
+        $kept = $this->app->getSession()->get(self::PREVIEWS, []);
+        if (!is_array($kept)) {
+            return [];
+        }
+
+        return array_filter($kept, static fn (mixed $p): bool => is_array($p)
+            && is_int($p['time'] ?? null) && $p['time'] >= time() - self::PREVIEW_LIFETIME
+            && is_int($p['listing'] ?? null) && is_string($p['fingerprint'] ?? null));
+    }
+
+    private static function overLimit(int $total): string
+    {
+        return sprintf(
+            'This audience has %d recipients, which is over the %d-recipient limit for a single send. '
+            . 'Narrow the audience (pick a single listing instead of All Listings) and try again.',
+            $total,
+            BulkEmailAudience::MAX_RECIPIENTS,
+        );
+    }
 }

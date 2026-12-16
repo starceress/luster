@@ -50,7 +50,7 @@ final class EmailPasswordReminderTest extends TestCase
             "CREATE TABLE lstr_email_template_revisions (id INTEGER PRIMARY KEY AUTOINCREMENT, fanlisting_id INTEGER NOT NULL, type TEXT NOT NULL,
                 had_row INTEGER NOT NULL DEFAULT 1, enabled INTEGER NOT NULL DEFAULT 1, subject TEXT NOT NULL DEFAULT '', body TEXT NOT NULL,
                 left_fingerprint TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
-            "CREATE TABLE owned (id INTEGER PRIMARY KEY AUTOINCREMENT, subject TEXT NOT NULL DEFAULT '', title TEXT NOT NULL DEFAULT '',
+            "CREATE TABLE owned (listingid INTEGER PRIMARY KEY AUTOINCREMENT, subject TEXT NOT NULL DEFAULT '', title TEXT NOT NULL DEFAULT '',
                 url TEXT NOT NULL DEFAULT '', email TEXT NOT NULL DEFAULT '', status INTEGER NOT NULL DEFAULT 1, opened TEXT NULL, description TEXT NOT NULL DEFAULT '',
                 image TEXT NOT NULL DEFAULT '', dbtable TEXT NOT NULL DEFAULT '', catid TEXT NOT NULL DEFAULT '')",
             "CREATE TABLE lstr_site_settings (setting_key TEXT PRIMARY KEY, setting_value TEXT NULL, updated_at TEXT NULL)",
@@ -63,7 +63,7 @@ final class EmailPasswordReminderTest extends TestCase
             $this->pdo->quiet($ddl);
         }
 
-        $this->pdo->quiet("INSERT INTO owned (id, subject, title, url, dbtable) VALUES (" . self::LISTING . ", 'The Moon', 'Moon', 'https://fans.test/moon/', 'fl_moon')");
+        $this->pdo->quiet("INSERT INTO owned (listingid, subject, title, url, dbtable) VALUES (" . self::LISTING . ", 'The Moon', 'Moon', 'https://fans.test/moon/', 'fl_moon')");
     }
 
     protected function tearDown(): void

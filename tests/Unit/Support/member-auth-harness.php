@@ -47,6 +47,7 @@ use Luster\Controllers\Admin\GlobalCodesController;
 use Luster\Controllers\Admin\ListingController;
 use Luster\Controllers\Admin\MemberController;
 use Luster\Controllers\Admin\BulkEmailController;
+use Luster\Controllers\Admin\EmailsController;
 use Luster\Controllers\Admin\EmailTemplatesController;
 use Luster\Controllers\Admin\PendingUpdateController;
 use Luster\Controllers\Public\AffiliateApplyController;
@@ -65,6 +66,7 @@ use Luster\Repositories\CollectiveUpdateTokenRepo;
 use Luster\Repositories\EmailTemplateRepo;
 use Luster\Repositories\FanPasswordResetRepo;
 use Luster\Repositories\MemberFormSessionRepo;
+use Luster\Support\BulkEmailAudience;
 use Luster\Support\FormGuard;
 use Luster\Support\MemberRemoval;
 use Luster\Support\MemberSignIn;
@@ -567,6 +569,10 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
     $post = static fn(array $body): Request => new Request([], $body, ['REQUEST_METHOD' => 'POST', 'REMOTE_ADDR' => '127.0.0.1', 'HTTP_HOST' => 'luster.test'], [], []);
     $error = null;
     $tallies = [];
+    // The key the last bulk_preview step gave, for the next bulk_send, and every preview's
+    // key in order (a bulk_send step's "preview" picks one by its number, from 0).
+    $lastBulkKey = '';
+    $bulkKeys    = [];
     $stepFlashes = [];
     // The lstr_flash_old:* values (what a form sent back with an error keeps), each step's
     // apart from its messages.
@@ -916,7 +922,101 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
                     (new MemberController($app))->emailSelectedSend($post(['emails' => [$email], 'subject' => (string) $step['subject'], 'body' => (string) $step['body']]), ['id' => (string) $listing]);
                     break;
                 case 'admin_bulk_email':
-                    (new BulkEmailController($app))->send($post(['listing_id' => (string) $listing, 'subject' => (string) $step['subject'], 'body' => (string) $step['body']]), []);
+                    // The way the owner sends: the preview page, then its Send with the key it gave.
+                    $bulkFields = ['listing_id' => (string) $listing, 'subject' => (string) $step['subject'], 'body' => (string) $step['body']];
+                    $bulkPreview = (new BulkEmailController($app))->preview($post($bulkFields), [])->getBody();
+                    preg_match('/name="send_key" value="([0-9a-f]+)"/', $bulkPreview, $bulkKey);
+                    (new BulkEmailController($app))->send($post($bulkFields + ['send_key' => $bulkKey[1] ?? '']), []);
+                    break;
+                // Bulk Email one page at a time, each kept in the tallies: the preview page (and the
+                // key it gave), Send (with that key unless the step gives a send_key, or a preview's
+                // number), Edit, and the composer.
+                case 'bulk_preview':
+                    $bulkFields = ['listing_id' => (string) ($step['listing_id'] ?? $listing), 'subject' => (string) $step['subject'], 'body' => (string) $step['body']];
+                    $page = (new BulkEmailController($app))->preview($post($bulkFields), []);
+                    preg_match('/name="send_key" value="([0-9a-f]+)"/', $page->getBody(), $bulkKey);
+                    $lastBulkKey = $bulkKey[1] ?? '';
+                    $bulkKeys[]  = $lastBulkKey;
+                    $tallies[] = ['preview' => $page->getBody(), 'redirect' => $page->getRedirectUrl(), 'key' => $lastBulkKey];
+                    break;
+                case 'bulk_send':
+                    $bulkFields = ['listing_id' => (string) ($step['listing_id'] ?? $listing), 'subject' => (string) $step['subject'], 'body' => (string) $step['body']];
+                    // fail_for: addresses that fail. count_only: count deliveries instead of mailing
+                    // (a 500-recipient send). Either way, the first delivery records whether the
+                    // session was already written out and whether its file still had the key.
+                    $failFor   = (array) ($step['fail_for'] ?? []);
+                    $countOnly = !empty($step['count_only']);
+                    $sendKey   = (string) ($step['send_key'] ?? (isset($step['preview']) ? $bulkKeys[(int) $step['preview']] : $lastBulkKey));
+                    $delivered = 0;
+                    $atFirst   = null;
+                    $deliver = static function (string $to, string $name, string $subject, string $body) use ($app, $failFor, $countOnly, $sendKey, &$delivered, &$atFirst): void {
+                        if ($atFirst === null) {
+                            $file    = session_save_path() . '/sess_' . session_id();
+                            $atFirst = [
+                                'session_open' => session_status() === PHP_SESSION_ACTIVE,
+                                'file_has_key' => session_id() !== '' && is_file($file) && str_contains((string) file_get_contents($file), $sendKey),
+                            ];
+                        }
+                        if (in_array($to, $failFor, true)) {
+                            throw new \RuntimeException('Refused by the test');
+                        }
+                        $delivered++;
+                        if (!$countOnly) {
+                            (new \Luster\Core\Mailer($app->getConfig()))->send($to, $name, $subject, $body);
+                        }
+                    };
+                    $page = (new BulkEmailController($app, $deliver))->send($post($bulkFields + ['send_key' => $sendKey]), []);
+                    // A preview sent back (the recipients changed) gives the next Send its new key.
+                    if (preg_match('/name="send_key" value="([0-9a-f]+)"/', $page->getBody(), $bulkKey) === 1) {
+                        $lastBulkKey = $bulkKey[1];
+                    }
+                    $tallies[] = ['result' => $page->getBody(), 'redirect' => $page->getRedirectUrl(), 'delivered' => $delivered, 'at_first' => $atFirst];
+                    break;
+                case 'start_session':
+                    // A real session (files on disk) for the steps after, keeping what's in it.
+                    if (session_status() !== PHP_SESSION_ACTIVE) {
+                        $sessionDir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'lstr_harness_sess_' . uniqid('', true);
+                        mkdir($sessionDir);
+                        $keep = $_SESSION ?? [];
+                        session_name('luster_session');
+                        session_save_path($sessionDir);
+                        session_start();
+                        $_SESSION = $keep;
+                        register_shutdown_function(static function () use ($sessionDir): void {
+                            if (session_status() === PHP_SESSION_ACTIVE) {
+                                session_write_close();
+                            }
+                            foreach (glob($sessionDir . '/*') ?: [] as $file) {
+                                unlink($file);
+                            }
+                            rmdir($sessionDir);
+                        });
+                    }
+                    break;
+                case 'next_request':
+                    // The end of one request and the start of the next: the session is written out
+                    // if it's still open, its file is read (Windows can't read a session file while
+                    // it's open), and the session is read back from it. Tallies whether the file
+                    // held the last preview's key.
+                    if (session_status() === PHP_SESSION_ACTIVE) {
+                        session_write_close();
+                    }
+                    $sessionFile = session_save_path() . '/sess_' . session_id();
+                    $tallies[] = ['file_has_key' => $lastBulkKey !== '' && is_file($sessionFile) && str_contains((string) file_get_contents($sessionFile), $lastBulkKey)];
+                    session_start();
+                    break;
+                case 'age_bulk_previews':
+                    // Makes every open Bulk Email preview this many seconds older.
+                    foreach ($_SESSION['lstr_bulk_previews'] ?? [] as $previewKey => $preview) {
+                        $_SESSION['lstr_bulk_previews'][$previewKey]['time'] = (int) $preview['time'] - (int) $step['seconds'];
+                    }
+                    break;
+                case 'bulk_edit':
+                    $page = (new BulkEmailController($app))->edit($post(['listing_id' => (string) ($step['listing_id'] ?? $listing), 'subject' => (string) $step['subject'], 'body' => (string) $step['body']]), []);
+                    $tallies[] = ['redirect' => $page->getRedirectUrl()];
+                    break;
+                case 'bulk_composer_page':
+                    $tallies[] = ['page' => (new EmailsController($app))->index(new Request(['tab' => 'bulk'], [], ['REQUEST_METHOD' => 'GET', 'REMOTE_ADDR' => '127.0.0.1', 'HTTP_HOST' => 'luster.test'], [], []), [])->getBody()];
                     break;
                 case 'bulk':
                     (new MemberController($app))->bulk($post(['bulk_action' => $step['action'], 'emails' => [$email]]), ['id' => (string) $listing]);
@@ -930,10 +1030,7 @@ foreach (json_decode((string) file_get_contents($scenarioFile), true, 512, JSON_
 
                 case 'bulk_recipients':
                     // What {listing_email} will say in a bulk email to this listing's members.
-                    $collect = new ReflectionMethod(BulkEmailController::class, 'collectRecipients');
-                    $collect->setAccessible(true);
-                    [$recipients] = $collect->invoke(new BulkEmailController($app), $listing);
-                    $tallies[] = array_column($recipients, 'listing_email');
+                    $tallies[] = array_column(BulkEmailAudience::for($app)->collect($listing)['recipients'], 'listing_email');
                     break;
 
                 // ---- The other public forms that tell the owner something ----

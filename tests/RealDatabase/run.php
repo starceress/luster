@@ -29,6 +29,7 @@ use Luster\Tests\RealDatabase\AddonsSwitchedOffCheck;
 use Luster\Tests\RealDatabase\AdminSessionUpgradeCheck;
 use Luster\Tests\RealDatabase\AutoLinkCheckCheck;
 use Luster\Tests\RealDatabase\BackupCheck;
+use Luster\Tests\RealDatabase\BulkEmailOrderCheck;
 use Luster\Tests\RealDatabase\CapitalsCheck;
 use Luster\Tests\RealDatabase\CategoryDepthCheck;
 use Luster\Tests\RealDatabase\ChangeTablePrefixCheck;
@@ -103,6 +104,7 @@ try {
     TemplateReportCheck::run($report, $server, $newSite('templatereport'));
     CategoryDepthCheck::run($report, $newSite('categories'));
     AdminSessionUpgradeCheck::run($report, $newSite('adminsessions'));
+    BulkEmailOrderCheck::run($report, $newSite('bulkorder'));
 
     foreach (UpgradeCheck::STARTING_POINTS as $label => $gitRef) {
         UpgradeCheck::run($report, $newSite('from' . $label), $gitRef, $label);

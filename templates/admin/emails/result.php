@@ -66,11 +66,20 @@ $allOk = empty($failed);
         <li><?= View::e($addr) ?></li>
       <?php endforeach; ?>
     </ul>
-    <p class="form-hint">Check the error log for details.</p>
+    <p class="form-hint">Check the error log for details. Edit Message brings this email back to the composer as a new one: sending it again goes to every recipient again, not just these.</p>
   </div>
   <?php endif; ?>
 
   <div class="composer-footer">
+    <?php if (!$allOk): ?>
+    <form method="POST" action="<?= $b ?>/admin/emails/edit">
+      <input type="hidden" name="_csrf" value="<?= View::e($csrf_token ?? '') ?>">
+      <input type="hidden" name="listing_id" value="<?= (int) ($listing_id ?? 0) ?>">
+      <input type="hidden" name="subject" value="<?= View::e($subject) ?>">
+      <input type="hidden" name="body" value="<?= View::e($body ?? '') ?>">
+      <button type="submit" class="btn btn-quaternary">&larr; Edit Message</button>
+    </form>
+    <?php endif; ?>
     <a href="<?= $b ?>/admin/emails?tab=bulk" class="btn btn-primary">Compose another</a>
     <a href="<?= $b ?>/admin/activitylog" class="btn btn-quaternary">View activity log</a>
   </div>

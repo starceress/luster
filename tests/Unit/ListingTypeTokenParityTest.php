@@ -5,9 +5,10 @@ declare(strict_types=1);
 namespace Luster\Tests\Unit;
 
 use Luster\Addons\Adoption\Controllers\AdoptionAdminController;
-use Luster\Controllers\Admin\BulkEmailController;
 use Luster\Core\Config;
+use Luster\Core\Database;
 use Luster\Repositories\EmailTemplateRepo;
+use Luster\Support\BulkEmailAudience;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
@@ -62,7 +63,7 @@ final class ListingTypeTokenParityTest extends TestCase
     #[DataProvider('types')]
     public function testTheSendersThatFillItByHandGiveTheSameWord(string $type, string $word): void
     {
-        $bulk = new ReflectionMethod(BulkEmailController::class, 'applyTokens');
+        $bulk = new BulkEmailAudience((new ReflectionClass(Database::class))->newInstanceWithoutConstructor(), $this->config());
         $recipient = [
             'name' => 'Fan', 'email' => 'fan@fans.test', 'url' => '', 'country' => '',
             'listing_title' => 'Moon', 'listing_subject' => 'The Moon', 'listing_type' => $type,
@@ -70,7 +71,7 @@ final class ListingTypeTokenParityTest extends TestCase
         ];
         self::assertSame(
             "a {$word}",
-            $bulk->invoke((new ReflectionClass(BulkEmailController::class))->newInstanceWithoutConstructor(), 'a {listing_type}', $recipient, 'Site', 'Owner', 'owner@fans.test'),
+            $bulk->personalize('a {listing_type}', $recipient),
             'Bulk Email',
         );
 
@@ -92,7 +93,7 @@ final class ListingTypeTokenParityTest extends TestCase
     {
         $handedOn = [
             'src/Addons/Adoption/Controllers/AdoptionAdminController.php' => 'applyAdoptionTokens(',
-            'src/Controllers/Admin/BulkEmailController.php'                => "'listing_type'     => \$listingType",
+            'src/Support/BulkEmailAudience.php'                          => "'listing_type'    => \$listingType",
             'src/Support/PageData.php'                                     => "'type'        =>",
         ];
         $root  = dirname(__DIR__, 2);

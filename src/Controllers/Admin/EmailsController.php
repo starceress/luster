@@ -196,12 +196,22 @@ final class EmailsController extends AdminController
         $preListingId = 0;
         // True when the subject is a listing's name Luster put there (see the bulk branch).
         $subjectIsListingName = false;
+        // A draft whose listing is gone (deleted since, or never chosen): Send To starts on
+        // "Choose who to send to", never on All Listings.
+        $listingGone = false;
         $flashOld = $session->get('lstr_flash_old');
         $session->remove('lstr_flash_old');
         if (is_array($flashOld) && isset($flashOld['subject'])) {
             $preSubject   = (string) ($flashOld['subject']    ?? '');
             $preBody      = (string) ($flashOld['body']       ?? '');
             $preListingId = (int)    ($flashOld['listing_id'] ?? 0);
+            $listingGone  = !empty($flashOld['listing_missing']);
+            if ($preListingId > 0 && !in_array($preListingId, array_map(static fn ($l): int => (int) $l->id, $allListings), true)) {
+                $listingGone = true;
+            }
+            if ($listingGone) {
+                $preListingId = 0;
+            }
         } elseif ($loadId > 0) {
             $tpl = $savedEmailRepo->getById($loadId);
             if ($tpl !== null) {
@@ -302,6 +312,7 @@ final class EmailsController extends AdminController
             'saved_emails'        => $savedEmails,
             'global_email_templates' => $globalEmailTemplates,
             'old_listing_id'      => $preListingId,
+            'listing_gone'        => $listingGone,
             'old_subject'         => $preSubject,
             'subject_is_listing_name' => $subjectIsListingName,
             'old_body'            => $preBody,
