@@ -252,7 +252,7 @@ $pendingNewCnt = count($pendingNew);
                 <button type="submit" form="reject-member-<?= md5($m->email) ?>" class="btn btn-danger btn-xs">Reject</button>
                 <a href="<?= $b ?>/admin/members/<?= $lid ?>/edit?email=<?= urlencode($m->email) ?>" class="btn btn-tertiary btn-xs">Edit</a>
                 <a href="<?= $b ?>/admin/members/<?= $lid ?>/emailmember?email=<?= urlencode($m->email) ?>" class="btn btn-secondary btn-xs">Email</a>
-                <button type="submit" form="del-member-<?= md5($m->email) ?>" class="btn btn-danger btn-xs">Delete</button>
+                <button type="submit" form="del-member-<?= md5($m->email) ?>" class="btn btn-danger btn-xs btn-icon" aria-label="Delete" title="Delete"><?= View::icon('delete') ?></button>
               </div>
             </td>
           </tr>
@@ -540,7 +540,7 @@ endif;
                 <?php endif; ?>
                 <a href="<?= $b ?>/admin/members/<?= $lid ?>/edit?email=<?= urlencode($m->email) ?>" class="btn btn-tertiary btn-xs">Edit</a>
                 <a href="<?= $b ?>/admin/members/<?= $lid ?>/emailmember?email=<?= urlencode($m->email) ?>" class="btn btn-quaternary btn-xs">Email</a>
-                <button type="submit" form="del-member-<?= md5($m->email) ?>" class="btn btn-danger btn-xs">Delete</button>
+                <button type="submit" form="del-member-<?= md5($m->email) ?>" class="btn btn-danger btn-xs btn-icon" aria-label="Delete" title="Delete"><?= View::icon('delete') ?></button>
               </div>
             </td>
           </tr>
@@ -671,7 +671,7 @@ include LUSTER_BASE . '/templates/admin/_pagination.php';
                     data-del-modal data-del-entity="member" data-del-name="<?= View::e($m->name) ?>">
                 <input type="hidden" name="_csrf" value="<?= View::e($csrf_token ?? '') ?>">
                 <input type="hidden" name="member_email" value="<?= View::e($m->email) ?>">
-                <button type="submit" class="btn btn-danger btn-xs">Delete</button>
+                <button type="submit" class="btn btn-danger btn-xs btn-icon" aria-label="Delete" title="Delete"><?= View::icon('delete') ?></button>
               </form>
             </div>
           </td>
@@ -777,7 +777,7 @@ $_newTo         = min($_totalNew, $page * $per_page);
                    class="btn btn-tertiary btn-xs">Edit</a>
                 <a href="<?= $b ?>/admin/members/<?= $flId ?>/emailmember?email=<?= urlencode($m->email) ?>"
                    class="btn btn-secondary btn-xs">Email</a>
-                <button type="submit" form="global-delete-<?= $flId ?>-<?= md5($m->email) ?>" class="btn btn-danger btn-xs">Delete</button>
+                <button type="submit" form="global-delete-<?= $flId ?>-<?= md5($m->email) ?>" class="btn btn-danger btn-xs btn-icon" aria-label="Delete" title="Delete"><?= View::icon('delete') ?></button>
               </div>
             </td>
           </tr>

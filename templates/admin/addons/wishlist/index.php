@@ -430,7 +430,7 @@ $showDragHint = isset($typeTabs[$filter_type])
                    class="btn btn-tertiary btn-xs">Edit</a>
                 <button type="submit"
                         form="del-wishlist-<?= (int) $entry->id ?>"
-                        class="btn btn-danger btn-xs">Delete</button>
+                        class="btn btn-danger btn-xs btn-icon" aria-label="Delete" title="Delete"><?= View::icon('delete') ?></button>
               </div>
             </td>
 

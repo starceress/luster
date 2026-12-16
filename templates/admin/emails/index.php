@@ -1021,7 +1021,7 @@ include LUSTER_BASE . '/templates/admin/_template-check-flash.php';
                         data-del-modal data-del-entity="email_template"
                         data-del-name="<?= View::e($t->name) ?>">
                     <input type="hidden" name="_csrf" value="<?= View::e($csrf_token) ?>">
-                    <button type="submit" class="btn btn-danger btn-xs">Delete</button>
+                    <button type="submit" class="btn btn-danger btn-xs btn-icon" aria-label="Delete" title="Delete"><?= View::icon('delete') ?></button>
                   </form>
                 </div>
               </td>

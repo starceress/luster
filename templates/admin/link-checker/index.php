@@ -850,7 +850,7 @@ $sumCell = static function (?array $ms, string $key): string {
 
   <!-- ── Redirected Links panel ──────────────────────────────────────────── -->
   <div id="tab-moved" class="tabs-panel" role="tabpanel">
-    <p>These URLs respond with an HTTP redirect, meaning the content has moved to a new address. Click <strong>Update URL</strong> to replace the stored URL with the redirect target. The record will be re-checked on the next run.</p>
+    <p>These URLs respond with an HTTP redirect, meaning the content has moved to a new address. Click <strong>Update</strong> to replace the stored URL with the redirect target. The record will be re-checked on the next run.</p>
     <?php if ($totalMoved === 0): ?>
     <div class="card empty">
       <?= View::icon('linkcheck', ['class' => 'empty-icon', 'width' => 32, 'height' => 32]) ?>
@@ -902,7 +902,7 @@ $sumCell = static function (?array $ms, string $key): string {
                     <input type="hidden" name="_csrf" value="<?= View::e($csrf_token) ?>">
                     <input type="hidden" name="return_to" value="<?= View::e($return_to ?? '') ?>" data-return-here>
                     <input type="hidden" name="id"    value="<?= $aff->id ?>">
-                    <button type="submit" class="btn btn-primary btn-xs">Update</button>
+                    <button type="submit" class="btn btn-success btn-xs">Update</button>
                   </form>
                   <?php endif; ?>
                   <a href="<?= $b ?>/admin/affiliates/<?= $aff->id ?>/edit" class="btn btn-tertiary btn-xs">Edit</a>
@@ -936,7 +936,7 @@ $sumCell = static function (?array $ms, string $key): string {
                     <input type="hidden" name="_csrf" value="<?= View::e($csrf_token) ?>">
                     <input type="hidden" name="return_to" value="<?= View::e($return_to ?? '') ?>" data-return-here>
                     <input type="hidden" name="id"    value="<?= $jl->id ?>">
-                    <button type="submit" class="btn btn-primary btn-xs">Update</button>
+                    <button type="submit" class="btn btn-success btn-xs">Update</button>
                   </form>
                   <?php endif; ?>
                   <button type="button" class="btn btn-secondary btn-xs lc-tfl-lookup-btn"
@@ -988,7 +988,7 @@ $sumCell = static function (?array $ms, string $key): string {
                     <input type="hidden" name="return_to" value="<?= View::e($return_to ?? '') ?>" data-return-here>
                     <input type="hidden" name="id"          value="<?= (int) $mem->id ?>">
                     <input type="hidden" name="listing_id"  value="<?= (int) $mem->listing_id ?>">
-                    <button type="submit" class="btn btn-primary btn-xs">Update</button>
+                    <button type="submit" class="btn btn-success btn-xs">Update</button>
                   </form>
                   <?php endif; ?>
                   <a href="<?= $b ?>/admin/members/<?= (int) $mem->listing_id ?>/edit?email=<?= urlencode((string) $mem->member_email) ?>" class="btn btn-tertiary btn-xs">Edit</a>

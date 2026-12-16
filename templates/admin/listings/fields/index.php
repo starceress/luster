@@ -99,7 +99,7 @@ $id = (int) $listing->id;
                       data-del-name="<?= $safeName ?>">
                   <input type="hidden" name="_csrf" value="<?= View::e($csrf_token) ?>">
                   <input type="hidden" name="field_name" value="<?= $safeName ?>">
-                  <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+                  <button type="submit" class="btn btn-danger btn-sm btn-icon" aria-label="Delete" title="Delete"><?= View::icon('delete') ?></button>
                 </form>
               </td>
             </tr>

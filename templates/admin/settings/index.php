@@ -276,7 +276,7 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
                             data-del-modal data-del-entity="admin_user"
                             data-del-name="<?= View::e($user->username) ?>">
                         <input type="hidden" name="_csrf" value="<?= View::e($csrf_token ?? '') ?>">
-                        <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+                        <button type="submit" class="btn btn-danger btn-sm btn-icon" aria-label="Delete" title="Delete"><?= View::icon('delete') ?></button>
                       </form>
                     <?php endif; ?>
                   </div>
@@ -1120,7 +1120,7 @@ function cfgVal(array $cfg, string $key, $default = ''): string {
                           data-del-modal data-del-entity="blacklist"
                           data-del-name="<?= View::e($entry['pattern']) ?>">
                       <input type="hidden" name="_csrf" value="<?= View::e($csrf_token ?? '') ?>">
-                      <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+                      <button type="submit" class="btn btn-danger btn-sm btn-icon" aria-label="Delete" title="Delete"><?= View::icon('delete') ?></button>
                     </form>
                   </td>
                 </tr>

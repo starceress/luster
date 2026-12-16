@@ -120,7 +120,7 @@ $fid = (int) $listing->id;
                 <button type="submit" form="approve-kim-<?= (int) $m->id ?>" class="btn btn-success btn-xs">Approve</button>
                 <a href="<?= $b ?>/admin/kim/<?= (int) $m->id ?>/edit" class="btn btn-tertiary btn-xs">Edit</a>
                 <a href="<?= $b ?>/admin/kim/<?= (int) $m->id ?>/email-member" class="btn btn-secondary btn-xs">Email</a>
-                <button type="submit" form="del-kim-<?= (int) $m->id ?>" class="btn btn-danger btn-xs">Delete</button>
+                <button type="submit" form="del-kim-<?= (int) $m->id ?>" class="btn btn-danger btn-xs btn-icon" aria-label="Delete" title="Delete"><?= View::icon('delete') ?></button>
               </div>
             </td>
           </tr>
@@ -222,7 +222,7 @@ $fid = (int) $listing->id;
               <div class="actions-row">
                 <a href="<?= $b ?>/admin/kim/<?= (int) $m->id ?>/edit" class="btn btn-tertiary btn-xs">Edit</a>
                 <a href="<?= $b ?>/admin/kim/<?= (int) $m->id ?>/email-member" class="btn btn-secondary btn-xs">Email</a>
-                <button type="submit" form="del-kim-<?= (int) $m->id ?>" class="btn btn-danger btn-xs">Delete</button>
+                <button type="submit" form="del-kim-<?= (int) $m->id ?>" class="btn btn-danger btn-xs btn-icon" aria-label="Delete" title="Delete"><?= View::icon('delete') ?></button>
               </div>
             </td>
           </tr>

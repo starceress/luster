@@ -206,7 +206,7 @@ $catSortUrl = static function (string $col) use ($b, $sort, $dir, $source, $sear
           <td class="actions-col" data-label="">
             <a href="<?= $b ?>/admin/categories/<?= (int) $cat->id ?>/edit"
                class="btn btn-tertiary btn-xs">Edit</a>
-            <button type="submit" form="del-category-<?= (int) $cat->id ?>" class="btn btn-danger btn-xs">Delete</button>
+            <button type="submit" form="del-category-<?= (int) $cat->id ?>" class="btn btn-danger btn-xs btn-icon" aria-label="Delete" title="Delete"><?= View::icon('delete') ?></button>
           </td>
         </tr>
         <?php endforeach; ?>

@@ -321,7 +321,7 @@ $bulkOptions = match ($statusTab) {
             <div class="actions-row">
               <a href="<?= $b ?>/admin/joined/<?= (int) $jf->id ?>/edit"
                  class="btn btn-tertiary btn-xs">Edit</a>
-              <button type="submit" form="del-joined-<?= (int) $jf->id ?>" class="btn btn-danger btn-xs">Delete</button>
+              <button type="submit" form="del-joined-<?= (int) $jf->id ?>" class="btn btn-danger btn-xs btn-icon" aria-label="Delete" title="Delete"><?= View::icon('delete') ?></button>
             </div>
           </td>
         </tr>

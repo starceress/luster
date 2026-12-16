@@ -429,7 +429,7 @@ $_flTabCounts = $tab_counts ?? [];
                  class="btn btn-tertiary btn-xs">Edit</a>
               <a href="<?= $b ?>/admin/members?listing_id=<?= (int) $fl->id ?>&status=all"
                  class="btn btn-quaternary btn-xs">Members</a>
-              <button type="submit" form="del-listing-<?= (int) $fl->id ?>" class="btn btn-danger btn-xs">Delete</button>
+              <button type="submit" form="del-listing-<?= (int) $fl->id ?>" class="btn btn-danger btn-xs btn-icon" aria-label="Delete" title="Delete"><?= View::icon('delete') ?></button>
             </div>
           </td>
 

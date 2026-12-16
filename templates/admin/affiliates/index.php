@@ -414,7 +414,7 @@ $rangeEnd   = min($total, $page * $per_page);
                         class="btn btn-secondary btn-xs">Email</button>
               <?php endif; ?>
 
-              <button type="submit" form="aff-delete-<?= (int) $aff->id ?>" class="btn btn-danger btn-xs">Delete</button>
+              <button type="submit" form="aff-delete-<?= (int) $aff->id ?>" class="btn btn-danger btn-xs btn-icon" aria-label="Delete" title="Delete"><?= View::icon('delete') ?></button>
             </div>
           </td>
         </tr>

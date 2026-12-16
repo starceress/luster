@@ -119,7 +119,7 @@ $rangeLast  = min($page * $per_page, $total);
                 <form method="POST" action="<?= $b ?>/admin/import/runs/<?= (int) $run['id'] ?>/delete"
                       data-confirm="Delete the report of import #<?= (int) $run['id'] ?>? The import itself stays as it is.">
                   <input type="hidden" name="_csrf" value="<?= View::e($csrf_token) ?>">
-                  <button type="submit" class="btn btn-danger btn-xs"><?= View::icon('delete') ?> Delete</button>
+                  <button type="submit" class="btn btn-danger btn-xs btn-icon" aria-label="Delete" title="Delete"><?= View::icon('delete') ?></button>
                 </form>
               <?php endif; ?>
             </div>

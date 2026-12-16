@@ -294,7 +294,7 @@ $_modeChoices  = [
                     <?= $row['rules_enabled'] ? 'Disable' : 'Enable' ?>
                   </button>
                   <button type="submit" form="del-rules-<?= (int) $row['listing_id'] ?>"
-                          class="btn btn-danger btn-xs">Delete</button>
+                          class="btn btn-danger btn-xs btn-icon" aria-label="Delete" title="Delete"><?= View::icon('delete') ?></button>
                 <?php endif; ?>
               </div>
             </td>

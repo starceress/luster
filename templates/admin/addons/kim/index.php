@@ -343,7 +343,7 @@ $dateFmt    = $admin_date_format ?? 'm-d-Y';
             <a href="<?= $b ?>/admin/kim/<?= (int) $m->id ?>/email-member"
                class="btn btn-secondary btn-xs">Email</a>
             <button type="submit" form="del-kim-<?= (int) $m->id ?>"
-                    class="btn btn-danger btn-xs">Delete</button>
+                    class="btn btn-danger btn-xs btn-icon" aria-label="Delete" title="Delete"><?= View::icon('delete') ?></button>
           </div>
         </td>
       </tr>

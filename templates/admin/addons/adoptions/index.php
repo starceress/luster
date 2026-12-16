@@ -394,7 +394,7 @@ $sortUrl = static function (string $col) use ($buildUrl, $sort, $dir): string {
                 <?php endif; ?>
                 <a href="<?= $b ?>/admin/adoptions/<?= $appId ?>/edit" class="btn btn-tertiary btn-xs">Edit</a>
                 <a href="<?= $b ?>/admin/adoptions/<?= $appId ?>/email" class="btn btn-secondary btn-xs">Email</a>
-                <button type="submit" form="del-adopt-<?= $appId ?>" class="btn btn-danger btn-xs">Delete</button>
+                <button type="submit" form="del-adopt-<?= $appId ?>" class="btn btn-danger btn-xs btn-icon" aria-label="Delete" title="Delete"><?= View::icon('delete') ?></button>
               </div>
             </td>
           </tr>
