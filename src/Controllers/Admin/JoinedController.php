@@ -14,6 +14,8 @@ declare(strict_types=1);
 
 namespace Luster\Controllers\Admin;
 
+use Luster\Addons\Wishlist\JoinedToWishlist;
+use Luster\Addons\Wishlist\Watcher\WishlistWatcher;
 use Luster\Core\Request;
 use Luster\Core\Response;
 use Luster\Core\Validator;
@@ -129,6 +131,7 @@ final class JoinedController extends AdminController
             'dir'                => $dir,
             'success'            => $success,
             'error'              => $error,
+            'wishlist_on'        => $this->app->isAddonInstalled('Wishlist'),
         ]);
     }
 
@@ -230,6 +233,7 @@ final class JoinedController extends AdminController
                     'tafl_cats'       => $categoryRepo->getBySource('tafl'),
                     'custom_networks' => $customNetworksErr,
                     'custom_cats'     => $customCatsErr,
+                    'wishlist_on'     => $this->app->isAddonInstalled('Wishlist'),
                 ], '', [
                     $this->crumb('Joined Listings', $this->adminUrl('/admin/joined')),
                 ]);
@@ -247,7 +251,7 @@ final class JoinedController extends AdminController
                 $image = $newFilename;
             }
 
-            $repo->insert([
+            $newId = $repo->insert([
                 'name'            => $name,
                 'url'             => $url,
                 'image'           => $image,
@@ -261,7 +265,11 @@ final class JoinedController extends AdminController
             ]);
             self::saveTypedCategories($categoryRepo, $categoryRows);
 
-            $session->set('lstr_flash_success', 'Joined listing added.');
+            $added = 'Joined listing added.';
+            if ($request->post('copy_to_wishlist') === '1') {
+                $added .= ' ' . $this->copyNewToWishlist($repo, $newId, $request);
+            }
+            $session->set('lstr_flash_success', $added);
             return Response::redirect($baseUrl . '/admin/joined');
         }
 
@@ -279,6 +287,7 @@ final class JoinedController extends AdminController
             'tafl_cats'       => $categoryRepo->getBySource('tafl'),
             'custom_networks' => $customNetworks,
             'custom_cats'     => $customCats,
+            'wishlist_on'     => $this->app->isAddonInstalled('Wishlist'),
         ], '', [
             $this->crumb('Joined Listings', $this->adminUrl('/admin/joined')),
         ]);
@@ -616,10 +625,30 @@ final class JoinedController extends AdminController
             );
         }
 
-        if ($ids === [] || !in_array($action, ['approve', 'pending', 'hide', 'unhide', 'delete'], true)) {
+        if ($ids === [] || !in_array($action, ['approve', 'pending', 'hide', 'unhide', 'delete', 'copy_wishlist'], true)) {
             $session->set('lstr_flash_error', 'No items selected or invalid action.');
             return Response::redirect($redirectUrl);
         }
+
+        if ($action === 'copy_wishlist') {
+            // Checked on every request: the add-on may have been turned off since the page loaded.
+            if (!$this->app->isAddonInstalled('Wishlist')) {
+                $session->set('lstr_flash_error', "The Wishlist add-on isn't installed, so nothing was copied.");
+                return Response::redirect($redirectUrl);
+            }
+            $items = [];
+            foreach ($ids as $id) {
+                $joined = $repo->getById((int) $id);
+                if ($joined !== null) {
+                    $items[] = $joined;
+                }
+            }
+            $result = $this->wishlistCopier()->copy($items);
+            $this->logWishlistCopy($result->copied, $request);
+            $session->set($result->isSuccess() ? 'lstr_flash_success' : 'lstr_flash_error', $result->message());
+            return Response::redirect($redirectUrl);
+        }
+
         $count = 0;
 
         if ($action === 'approve') {
@@ -804,6 +833,76 @@ final class JoinedController extends AdminController
      * harmless, a missing one isn't. Only a plain file name in the joined folder
      * is ever deleted.
      */
+    /**
+     * Add Joined Listing's "Also add to my Wishlist": the joined listing is already saved, so
+     * whatever happens here only adds to the message. The retry is the bulk action on the
+     * saved row, never the form again.
+     */
+    private function copyNewToWishlist(JoinedListingRepo $repo, int $newId, Request $request): string
+    {
+        if (!$this->app->isAddonInstalled('Wishlist')) {
+            return "It wasn't copied to the Wishlist because the Wishlist add-on isn't installed.";
+        }
+        $retry  = ' Select it here and choose Copy to Wishlist to try again.';
+        $joined = $repo->getById($newId);
+        if ($joined === null) {
+            return "It couldn't be copied to the Wishlist." . $retry;
+        }
+        try {
+            $result = $this->wishlistCopier()->copy([$joined]);
+        } catch (\Throwable $e) {
+            error_log('[Luster] Copy to Wishlist from Add Joined Listing: ' . $e->getMessage());
+            return "It couldn't be copied to the Wishlist because of a database error." . $retry;
+        }
+        $this->logWishlistCopy($result->copied, $request);
+
+        return $result->message() . ($result->copied === [] && $result->duplicates === [] ? $retry : '');
+    }
+
+    /** The copier, with the Wishlist Watcher's match when the watcher is on. */
+    private function wishlistCopier(): JoinedToWishlist
+    {
+        $db    = $this->app->getDatabase();
+        $match = null;
+        try {
+            $watcher = WishlistWatcher::for($db, $this->app->getConfig());
+            if ($watcher->settings()['enabled']) {
+                $match = static fn (int $wishId): int => $watcher->matchWish($wishId)?->sureNew ?? 0;
+            }
+        } catch (\Throwable) {
+            // No watcher to ask: the copies are made all the same.
+        }
+
+        return new JoinedToWishlist($db, $this->app->getBasePath(), $match);
+    }
+
+    /**
+     * One activity line for a copy. It names the first 10 subjects (each cut to 100 characters) so
+     * a big batch never outgrows the log's column, and a log that can't be written never undoes
+     * or hides copies already saved.
+     *
+     * @param list<string> $subjects The ones copied.
+     */
+    private function logWishlistCopy(array $subjects, Request $request): void
+    {
+        if ($subjects === []) {
+            return;
+        }
+        $named = array_map(static fn (string $s): string => mb_strlen($s) > 100 ? mb_substr($s, 0, 99) . "\u{2026}" : $s, array_slice($subjects, 0, 10));
+        $more  = count($subjects) - count($named);
+        try {
+            (new ActivityRepo($this->app->getDatabase()))->log(
+                (int) $this->app->getSession()->get('lstr_admin_id'),
+                'wishlist.copy_from_joined',
+                'Copied ' . count($subjects) . ' joined listing' . (count($subjects) === 1 ? '' : 's') . ' to the Wishlist: '
+                    . implode(', ', $named) . ($more > 0 ? ' and ' . $more . ' more' : ''),
+                $request->ip(),
+            );
+        } catch (\Throwable $e) {
+            error_log('[Luster] Copy to Wishlist: the activity log line wasn\'t written: ' . $e->getMessage());
+        }
+    }
+
     private function deleteImageFileUnlessShared(?string $image, int $id): void
     {
         if ($image === null || $image === '' || $image !== basename($image) || str_starts_with($image, '.')) {

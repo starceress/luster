@@ -209,6 +209,19 @@ $dataExist      = json_encode($existingCats, JSON_HEX_QUOT | JSON_HEX_AMP | JSON
           <span class="toggle-label">Active (visible on public site)</span>
         </label>
       </div>
+
+      <?php if (!$isEdit && ($wishlist_on ?? false)): ?>
+      <div class="field-row">
+        <span class="field-label">Wishlist</span>
+        <div>
+          <label class="form-check">
+            <input id="jf-copy-wishlist" type="checkbox" name="copy_to_wishlist" value="1" <?= ($old['copy_to_wishlist'] ?? '') === '1' ? 'checked' : '' ?>>
+            <span class="toggle-label">Also add to my Wishlist</span>
+          </label>
+          <p class="form-hint">Copies the subject, categories, image and web address as a Wanted wish. The description stays here.</p>
+        </div>
+      </div>
+      <?php endif; ?>
     </div>
 
     <div class="composer-footer">

@@ -54,6 +54,10 @@ $bulkOptions = match ($statusTab) {
     'hidden'   => ['unhide'  => 'Unhide',  'delete' => 'Delete'],
     default    => ['approve' => 'Approve', 'pending' => 'Mark Pending', 'hide' => 'Hide', 'unhide' => 'Unhide', 'delete' => 'Delete'],
 };
+// Only while the Wishlist add-on is installed; the save checks again.
+if ($wishlist_on ?? false) {
+    $bulkOptions = array_slice($bulkOptions, 0, -1, true) + ['copy_wishlist' => 'Copy to Wishlist'] + array_slice($bulkOptions, -1, null, true);
+}
 ?>
 
 <?php if ($success !== ''): ?>

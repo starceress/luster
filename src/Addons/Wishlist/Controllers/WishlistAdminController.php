@@ -731,7 +731,8 @@ final class WishlistAdminController extends AdminController
 
     /**
      * Validates the collected form data and returns an array of human-readable error strings.
-     * An empty array means the data is valid.
+     * An empty array means the data is valid. Lengths are in characters, like the database's
+     * limits, so an accented subject a joined listing copied in can be saved again here.
      *
      * @return string[]
      */
@@ -741,7 +742,7 @@ final class WishlistAdminController extends AdminController
 
         if ($data['subject'] === '') {
             $errors[] = 'Subject is required.';
-        } elseif (strlen($data['subject']) > 255) {
+        } elseif (mb_strlen($data['subject']) > 255) {
             $errors[] = 'Subject must be 255 characters or fewer.';
         }
 
@@ -749,12 +750,12 @@ final class WishlistAdminController extends AdminController
             if (!filter_var($data['url'], FILTER_VALIDATE_URL)
                 || !preg_match('/^https?:\/\//i', $data['url'])) {
                 $errors[] = 'URL must be a valid HTTP or HTTPS address.';
-            } elseif (strlen($data['url']) > 255) {
+            } elseif (mb_strlen($data['url']) > 255) {
                 $errors[] = 'URL must be 255 characters or fewer.';
             }
         }
 
-        if (strlen($data['category']) > 500) {
+        if (mb_strlen($data['category']) > 500) {
             $errors[] = 'Category selection is too long.';
         }
 
@@ -762,7 +763,7 @@ final class WishlistAdminController extends AdminController
             $errors[] = 'Invalid type selected.';
         }
 
-        if ($data['description'] !== '' && strlen($data['description']) > 2000) {
+        if ($data['description'] !== '' && mb_strlen($data['description']) > 2000) {
             $errors[] = 'Description must be 2000 characters or fewer.';
         }
 
