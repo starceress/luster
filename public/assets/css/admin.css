@@ -1443,6 +1443,8 @@ body:not(:has(:target)) .mini-nav-item[href="#panel-general"], body:has(#panel-g
 
 .todo-action-inner { gap: 1rem; padding: 0.875rem 1.25rem; color: var(--text-muted); }
 
+.todo-action-inner > .btn { flex-shrink: 0; white-space: nowrap; }
+
 .todo-body.todo-body--hidden { display: none; }
 
 .todo-mrow { padding: 0.5rem 1.25rem; border-bottom: 1px solid var(--hairline); gap: 0.5rem; }

@@ -237,7 +237,7 @@ final class Application
      * Returns global nav data for admin layout templates.
      * Lazily computed once per request and cached on the instance.
      *
-     * @return array{nav_pending_members: int, nav_pending_kim: int, nav_pending_adoptions: int, nav_pending_codes: int, nav_pending_affiliates: int, nav_site_url: string, nav_installed_addons: array, selected_skin: string}
+     * @return array{nav_pending_members: int, nav_pending_updates: int, nav_pending_kim: int, nav_pending_adoptions: int, nav_pending_codes: int, nav_pending_affiliates: int, nav_site_url: string, nav_installed_addons: array, selected_skin: string}
      */
     public function getAdminNavData(): array
     {
@@ -295,6 +295,13 @@ final class Application
         $pendingAffiliates = 0;
         try {
             $pendingAffiliates = (new \Luster\Repositories\AffiliateRepo($this->database))->getPendingCount();
+        } catch (\Throwable) {}
+
+        // Member update requests waiting for review: with nav_pending_members, the Members
+        // badge, matching the Members page's Pending tab (Star, Dec 15). 0 with no queue table.
+        $pendingUpdates = 0;
+        try {
+            $pendingUpdates = (new \Luster\Repositories\PendingUpdateRepo($this->database))->countAll();
         } catch (\Throwable) {}
 
         $navLcDead = 0;
@@ -358,6 +365,7 @@ final class Application
 
         $cache = [
             'nav_pending_members'    => $pending,
+            'nav_pending_updates'    => $pendingUpdates,
             'nav_pending_kim'        => $pendingKim,
             'nav_pending_adoptions'  => $pendingAdoptions,
             'nav_wishlist_watch'     => $wishlistWatch,

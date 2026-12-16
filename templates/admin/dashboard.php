@@ -47,6 +47,10 @@ $growthDiff          = $growth_this_month - $growth_last_month;
             $n = (int) $total_pending;
             $_wParts[] = '<strong>' . $n . ' pending member' . ($n !== 1 ? 's' : '') . '</strong>';
         }
+        if (($pending_updates ?? 0) > 0) {
+            $n = (int) $pending_updates;
+            $_wParts[] = '<strong>' . $n . ' member update' . ($n !== 1 ? 's' : '') . '</strong>';
+        }
         if (!empty($stale_listings)) {
             $n = count($stale_listings);
             $_wParts[] = '<strong>' . $n . ' neglected listing' . ($n !== 1 ? 's' : '') . '</strong>';
@@ -269,6 +273,7 @@ $growthDiff          = $growth_this_month - $growth_last_month;
 
 <!-- ──── TO DO LIST ──────────────────────────────────────────────────── -->
 <?php $hasTodo = $total_pending > 0 || !empty($stale_listings)
+    || ($pending_updates ?? 0) > 0
     || ($pending_affiliates ?? 0) > 0
     || ($pending_codes ?? 0) > 0
     || ($pending_adoptions ?? 0) > 0
@@ -277,6 +282,7 @@ $growthDiff          = $growth_this_month - $growth_last_month;
 
   <?php if ($hasTodo): ?>
   <?php $todoTotal = (int) $total_pending + count($stale_listings)
+      + ($pending_updates ?? 0)
       + ($pending_affiliates ?? 0)
       + ($pending_codes ?? 0)
       + ($pending_adoptions ?? 0)
@@ -299,6 +305,32 @@ $growthDiff          = $growth_this_month - $growth_last_month;
       <div class="todo-body todo-action-inner" id="todo-action">
           <span><?= (int) $total_pending ?> member<?= $total_pending !== 1 ? 's are' : ' is' ?> awaiting approval</span>
           <a href="<?= $b ?>/admin/members" class="btn btn-preview btn-sm">Review &rarr;</a>
+        </div>
+    </div>
+    <?php endif; ?>
+
+    <?php if (($pending_updates ?? 0) > 0): ?>
+    <?php
+      // Star, Dec 15: "3 update requests are waiting for review. The oldest came in 12 days ago."
+      $_puN    = (int) $pending_updates;
+      $_puDays = $pending_updates_oldest_days ?? null;
+      $_puAge  = $_puDays === null ? '' : ($_puDays === 0 ? 'today' : $_puDays . ' day' . ($_puDays !== 1 ? 's' : '') . ' ago');
+      $_puLine = $_puN === 1
+          ? '1 update request is waiting for review.' . ($_puAge !== '' ? ' It came in ' . $_puAge . '.' : '')
+          : $_puN . ' update requests are waiting for review.' . ($_puAge !== '' ? ' The oldest came in ' . $_puAge . '.' : '');
+    ?>
+    <div class="todo-section">
+      <button class="todo-toggle" data-target="todo-updates">
+        <div class="actions-row">
+          <span class="todo-toggle-sigil"><?= View::icon('pendinginfo') ?></span>
+          <span class="todo-toggle-title">Member Updates</span>
+          <span class="badge badge-pending"><?= $_puN ?></span>
+        </div>
+        <span class="todo-chev">&#9650;</span>
+      </button>
+      <div class="todo-body todo-action-inner" id="todo-updates">
+          <span><?= View::e($_puLine) ?></span>
+          <a href="<?= $b ?>/admin/members?status=pending#pending-updates" class="btn btn-preview btn-sm">Review &rarr;</a>
         </div>
     </div>
     <?php endif; ?>

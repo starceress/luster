@@ -27,6 +27,7 @@ use Luster\Repositories\ListingRepo;
 use Luster\Repositories\ListingSettingsRepo;
 use Luster\Repositories\JoinedListingRepo;
 use Luster\Repositories\MemberRepo;
+use Luster\Repositories\PendingUpdateRepo;
 use Luster\Repositories\SiteSettingsRepo;
 use Luster\Support\OwnListings\OwnListingsWatch;
 use Luster\Support\OwnListings\OwnWarning;
@@ -61,6 +62,40 @@ final class DashboardController
      *
      * @return array{warnings: list<OwnWarning>, note: bool}
      */
+    /**
+     * The Member Updates section: how many update requests are waiting, and how many whole
+     * days the oldest has waited, on the database's own clock (never below 0). 0 and no age when
+     * the queue can't be read: an install from before Migration 21 has no table, and the
+     * Dashboard never fails over it.
+     *
+     * @return array{count: int, oldest_days: ?int}
+     */
+    private function pendingUpdates(): array
+    {
+        try {
+            $summary = (new PendingUpdateRepo($this->app->getDatabase()))->summary();
+        } catch (\Throwable) {
+            return ['count' => 0, 'oldest_days' => null];
+        }
+        // Both read as UTC: they're the same clock, so only the difference matters, and no
+        // time zone (PHP's or a change to summer time) can shift it.
+        $utc = static function (?string $when): ?int {
+            if ($when === null || $when === '') {
+                return null;
+            }
+            $time = \DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', substr($when, 0, 19), new \DateTimeZone('UTC'));
+
+            return $time !== false ? $time->getTimestamp() : null;
+        };
+        $oldest = $utc($summary['oldest']);
+        $now    = $utc($summary['now']);
+
+        return [
+            'count'       => $summary['total'],
+            'oldest_days' => $summary['total'] > 0 && $oldest !== null && $now !== null ? max(0, intdiv($now - $oldest, 86400)) : null,
+        ];
+    }
+
     /**
      * How many Problems the templates and emails in use have (AllTemplatesReport, built
      * again here when a change made the saved one stale), or 0 when it can't be worked out:
@@ -371,6 +406,9 @@ final class DashboardController
         $pendingAdoptions = (int) ($navData['nav_pending_adoptions'] ?? 0);
         $pendingKim       = (int) ($navData['nav_pending_kim']       ?? 0);
 
+        // --- Member update requests (the Member Updates section)
+        $pendingUpdates = $this->pendingUpdates();
+
         // --- Categories
         $totalCategories = count($categoryRepo->getAll());
 
@@ -454,6 +492,8 @@ final class DashboardController
             'total_members'              => $totalMembers,
             'member_countries'           => $memberCountries,
             'total_pending'              => $totalPending,
+            'pending_updates'            => $pendingUpdates['count'],
+            'pending_updates_oldest_days' => $pendingUpdates['oldest_days'],
             'total_affiliates'           => $totalAffiliates,
             'total_affiliates_collective' => $totalAffiliatesCollective,
             'total_affiliates_per_fl'    => $totalAffiliatesPerFl,

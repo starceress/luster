@@ -294,7 +294,7 @@ $pendingNewCnt = count($pendingNew);
 <form method="POST" action="<?= $b ?>/admin/pending-updates/bulk" data-del-bulk data-del-entity="pending_update_reject">
   <input type="hidden" name="_csrf"       value="<?= View::e($csrf_token ?? '') ?>">
   <input type="hidden" name="_listing_id" value="<?= $lid ?>">
-  <div class="card">
+  <div class="card" id="pending-updates">
     <div class="pending-section-head">
       <span class="composer-label"><?= View::icon('pendinginfo') ?> Pending Updates</span>
       <?php
@@ -830,7 +830,7 @@ endif;
 <!-- ── Pending member updates ────────────────────────────────────── -->
 <form method="POST" action="<?= $b ?>/admin/pending-updates/bulk" data-del-bulk data-del-entity="pending_update_reject">
   <input type="hidden" name="_csrf" value="<?= View::e($csrf_token ?? '') ?>">
-  <div class="card">
+  <div class="card" id="pending-updates">
     <div class="card-head"><?= View::icon('pendinginfo') ?> Pending Updates
       <?php
         $_puFrom = $_totalUpdates > 0 ? ($puPage - 1) * $per_page + 1 : 0;

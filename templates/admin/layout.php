@@ -124,8 +124,9 @@ $htmlClassAttr = $htmlClasses === [] ? '' : ' class="' . View::e(implode(' ', $h
       <a href="<?= $b ?>/admin/joined" class="nav-item<?= navActive('joined', $s) ?>"><span class="nav-icon"><?= View::icon('heart') ?></span> Joined</a>
 
       <a href="<?= $b ?>/admin/members" class="nav-item<?= navActive('members', $s) ?>"><span class="nav-icon"><?= View::icon('members') ?></span> Members
-        <?php if (($nav_pending_members ?? 0) > 0): ?>
-          <span class="badge badge-pending ml-auto"><?= (int) $nav_pending_members ?></span>
+        <?php /* New members and update requests, the Members page's Pending tab number. */ $_navMembersWaiting = (int) ($nav_pending_members ?? 0) + (int) ($nav_pending_updates ?? 0); ?>
+        <?php if ($_navMembersWaiting > 0): ?>
+          <span class="badge badge-pending ml-auto"><?= $_navMembersWaiting ?></span>
         <?php endif; ?>
       </a>
 

@@ -256,6 +256,28 @@ final class PendingUpdateRepo
     }
 
     /**
+     * How many update requests are waiting, and when the oldest came in, in one query: the
+     * same rows countAll() and paginateAll() give the Members page's Pending Updates card, so
+     * the Dashboard's number matches the card its link opens. Only Migration 21's columns.
+     * `now` is the database's own clock (the one `submitted_at`'s default used), so an age worked
+     * out from the two never depends on PHP's time zone.
+     *
+     * @return array{total: int, oldest: ?string, now: string}
+     */
+    public function summary(): array
+    {
+        $stmt = $this->db->prepare('SELECT COUNT(*) AS total, MIN(submitted_at) AS oldest, CURRENT_TIMESTAMP AS now FROM lstr_pending_updates');
+        $stmt->execute();
+        $row = $stmt->fetch() ?: [];
+
+        return [
+            'total'  => (int) ($row['total'] ?? 0),
+            'oldest' => isset($row['oldest']) && $row['oldest'] !== '' ? (string) $row['oldest'] : null,
+            'now'    => (string) ($row['now'] ?? ''),
+        ];
+    }
+
+    /**
      * Returns the count of pending updates for a specific listing.
      */
     public function countByListing(int $listingId): int
