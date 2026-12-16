@@ -23,6 +23,7 @@ use Luster\Controllers\Admin\ImportMembersController;
 use Luster\Controllers\Admin\ActivityLogController;
 use Luster\Controllers\Admin\EmailsController;
 use Luster\Controllers\Admin\BulkEmailController;
+use Luster\Controllers\Admin\SearchController;
 use Luster\Controllers\Admin\AdminUsersController;
 use Luster\Controllers\Admin\AdminUpdateController;
 use Luster\Controllers\Admin\BlacklistController;
@@ -99,6 +100,8 @@ return [
         // --- Authentication
         $router->get('/admin',         DashboardController::class, 'index');
         $router->get('/admin/statistics', StatisticsController::class, 'index');
+        // Search across listings, members, affiliates and joined listings (reads only)
+        $router->get('/admin/search', SearchController::class, 'index');
         $router->get('/admin/login',   AuthController::class,      'loginForm');
         $router->post('/admin/login',  AuthController::class,      'login');
         $router->post('/admin/logout', AuthController::class,      'logout');

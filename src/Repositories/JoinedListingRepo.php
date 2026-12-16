@@ -261,6 +261,37 @@ final class JoinedListingRepo
     }
 
     /**
+     * One page of the admin Search's joined listings (Support\AdminSearch): name or URL
+     * contains the text, every status, A to Z by name, then id. $pattern is a LIKE pattern
+     * escaped with "!" (AdminSearch::contains()).
+     *
+     * @return array{total: int, items: list<JoinedListing>}
+     */
+    public function searchPage(string $pattern, int $limit, int $offset): array
+    {
+        $where = "name LIKE :name ESCAPE '!' OR url LIKE :url ESCAPE '!'";
+
+        $count = $this->db->prepare("SELECT COUNT(*) FROM lstr_joined WHERE {$where}");
+        $count->execute(['name' => $pattern, 'url' => $pattern]);
+
+        $stmt = $this->db->prepare(
+            "SELECT * FROM lstr_joined WHERE {$where}
+             ORDER BY name ASC, id ASC
+             LIMIT :lim OFFSET :off"
+        );
+        $stmt->bindValue(':name', $pattern, \PDO::PARAM_STR);
+        $stmt->bindValue(':url', $pattern, \PDO::PARAM_STR);
+        $stmt->bindValue(':lim', $limit, \PDO::PARAM_INT);
+        $stmt->bindValue(':off', $offset, \PDO::PARAM_INT);
+        $stmt->execute();
+
+        return [
+            'total' => (int) $count->fetchColumn(),
+            'items' => array_map(static fn(array $r): JoinedListing => JoinedListing::fromRow($r), $stmt->fetchAll()),
+        ];
+    }
+
+    /**
      * Full-text search across name, url, category, and categories_json,
      * optionally narrowed to a specific network name. $newestFirst is an
      * admin-index-only override (sorts by id DESC instead of name ASC) —

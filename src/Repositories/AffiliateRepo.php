@@ -294,6 +294,40 @@ final class AffiliateRepo
     }
 
     /**
+     * One page of the admin Search's affiliates (Support\AdminSearch): name, URL or email
+     * contains the text, approved (active or not) and pending by `status`; a rejected one
+     * never shows, whatever its `pending` says. A to Z by name, then id. $pattern is a LIKE
+     * pattern escaped with "!" (AdminSearch::contains()).
+     *
+     * @return array{total: int, items: list<Affiliate>}
+     */
+    public function searchPage(string $pattern, int $limit, int $offset): array
+    {
+        $where = "(name LIKE :name ESCAPE '!' OR url LIKE :url ESCAPE '!' OR email LIKE :email ESCAPE '!')"
+            . " AND status IN ('approved', 'pending')";
+
+        $count = $this->db->prepare("SELECT COUNT(*) FROM lstr_affiliates WHERE {$where}");
+        $count->execute(['name' => $pattern, 'url' => $pattern, 'email' => $pattern]);
+
+        $stmt = $this->db->prepare(
+            "SELECT * FROM lstr_affiliates WHERE {$where}
+             ORDER BY name ASC, id ASC
+             LIMIT :lim OFFSET :off"
+        );
+        $stmt->bindValue(':name', $pattern, \PDO::PARAM_STR);
+        $stmt->bindValue(':url', $pattern, \PDO::PARAM_STR);
+        $stmt->bindValue(':email', $pattern, \PDO::PARAM_STR);
+        $stmt->bindValue(':lim', $limit, \PDO::PARAM_INT);
+        $stmt->bindValue(':off', $offset, \PDO::PARAM_INT);
+        $stmt->execute();
+
+        return [
+            'total' => (int) $count->fetchColumn(),
+            'items' => array_map(static fn(array $r): Affiliate => Affiliate::fromRow($r), $stmt->fetchAll()),
+        ];
+    }
+
+    /**
      * Returns all affiliate IDs matching a scope and optional search term.
      * Used by the bulk handler when "select all across pages" is triggered.
      *

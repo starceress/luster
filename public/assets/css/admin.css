@@ -109,7 +109,9 @@ input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
 
 .nav-search-no-results.is-visible { display: block; }
 
-#nav-search-extras { padding: 0 0.875rem; }
+#nav-search-extras, #nav-search-records { padding: 0 0.875rem; }
+
+#nav-search-records .nav-item { display: block; overflow-wrap: anywhere; }
 
 #nav-search-extras .sidebar-label { margin-top: 1rem; }
 

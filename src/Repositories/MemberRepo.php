@@ -459,6 +459,54 @@ final class MemberRepo
     }
 
     /**
+     * The admin Search (Support\AdminSearch): how many of this listing's members match.
+     * $byEmail: $value is an address, matched exactly (the column's own comparison).
+     * Otherwise $value is a LIKE pattern escaped with "!" (AdminSearch::contains()) for the
+     * name. Every status counts. It counts the same SELECT pageForSearch() reads, so a
+     * table that lacks a column the page needs fails here, before any page includes it.
+     */
+    public function countForSearch(string $dbprefix, bool $byEmail, string $value): int
+    {
+        $stmt = $this->db->prepare('SELECT COUNT(*) FROM (' . $this->searchSelect($dbprefix, $byEmail) . ') AS found');
+        $stmt->execute(['value' => $value]);
+
+        return (int) $stmt->fetchColumn();
+    }
+
+    /**
+     * One slice of countForSearch()'s members, by name then address, each with its status:
+     * approved, pending, or rejected (the unprefixed layout only). Only these columns and
+     * only $limit rows are read.
+     *
+     * @return list<array{email: string, name: string, status: string}>
+     */
+    public function pageForSearch(string $dbprefix, bool $byEmail, string $value, int $limit, int $offset): array
+    {
+        $stmt = $this->db->prepare(
+            $this->searchSelect($dbprefix, $byEmail) . ' ORDER BY name ASC, email ASC LIMIT :lim OFFSET :off'
+        );
+        $stmt->bindValue(':value', $value, \PDO::PARAM_STR);
+        $stmt->bindValue(':lim', $limit, \PDO::PARAM_INT);
+        $stmt->bindValue(':off', $offset, \PDO::PARAM_INT);
+        $stmt->execute();
+
+        $rows = [];
+        foreach ($stmt->fetchAll() as $row) {
+            $rows[] = ['email' => (string) $row['email'], 'name' => (string) $row['name'], 'status' => (string) $row['search_status']];
+        }
+
+        return $rows;
+    }
+
+    private function searchSelect(string $dbprefix, bool $byEmail): string
+    {
+        return "SELECT email, name,
+                    CASE WHEN {$this->approvedWhere} THEN 'approved' WHEN {$this->rejectedWhere} THEN 'rejected' ELSE 'pending' END AS search_status
+             FROM {$this->resolveTable($dbprefix)}
+             WHERE " . ($byEmail ? 'email = :value' : "name LIKE :value ESCAPE '!'");
+    }
+
+    /**
      * Returns all emails for a listing matching the given status and optional search term.
      * Used by the bulk handler when "select all across pages" is triggered.
      *

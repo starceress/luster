@@ -1167,14 +1167,52 @@ final class ListingRepo
      */
     public function search(string $query): array
     {
-        $stmt = $this->db->prepare(
+        $title = $this->titleColumn();
+        $stmt  = $this->db->prepare(
             "SELECT * FROM {$this->table}
-             WHERE subject LIKE :q OR title LIKE :q2
+             WHERE subject LIKE :q OR {$title} LIKE :q2
              ORDER BY subject ASC"
         );
         $stmt->execute(['q' => '%' . $query . '%', 'q2' => '%' . $query . '%']);
 
         return array_map(static fn(array $r) => Listing::fromRow($r), $stmt->fetchAll());
+    }
+
+    /** The listing title's column: `title` in `owned`, `name` in `enth_fanlistings`. */
+    private function titleColumn(): string
+    {
+        return $this->isOwnedSchema ? 'title' : 'name';
+    }
+
+    /**
+     * One page of the admin Search's listings (Support\AdminSearch): subject or title
+     * contains the text, A to Z by subject, then id. $pattern is a LIKE pattern escaped
+     * with "!" (AdminSearch::contains()), so % and _ typed in a search match only themselves.
+     *
+     * @return array{total: int, items: list<Listing>}
+     */
+    public function searchPage(string $pattern, int $limit, int $offset): array
+    {
+        $where = "subject LIKE :subject ESCAPE '!' OR {$this->titleColumn()} LIKE :title ESCAPE '!'";
+
+        $count = $this->db->prepare("SELECT COUNT(*) FROM {$this->table} WHERE {$where}");
+        $count->execute(['subject' => $pattern, 'title' => $pattern]);
+
+        $stmt = $this->db->prepare(
+            "SELECT * FROM {$this->table} WHERE {$where}
+             ORDER BY subject ASC, {$this->pkCol} ASC
+             LIMIT :lim OFFSET :off"
+        );
+        $stmt->bindValue(':subject', $pattern, \PDO::PARAM_STR);
+        $stmt->bindValue(':title', $pattern, \PDO::PARAM_STR);
+        $stmt->bindValue(':lim', $limit, \PDO::PARAM_INT);
+        $stmt->bindValue(':off', $offset, \PDO::PARAM_INT);
+        $stmt->execute();
+
+        return [
+            'total' => (int) $count->fetchColumn(),
+            'items' => array_map(static fn(array $r): Listing => Listing::fromRow($r), $stmt->fetchAll()),
+        ];
     }
 
     /**

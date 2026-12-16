@@ -6820,6 +6820,35 @@ document.addEventListener('click', function (e) {
 
   var base = (input.dataset.base || '').replace(/\/$/, '');
 
+  // The Search page for what's typed: one line under the menu's results, and Enter.
+  var recordsEl = document.createElement('div');
+  recordsEl.id = 'nav-search-records';
+  recordsEl.hidden = true;
+  var sidebarNav = document.querySelector('.sidebar-nav');
+  if (sidebarNav) sidebarNav.appendChild(recordsEl);
+
+  function recordsQuery(value) {
+    var q = value.trim();
+    return Array.from(q).length >= 2 ? q : '';
+  }
+
+  function recordsUrl(q) {
+    return base + '/admin/search?q=' + encodeURIComponent(q);
+  }
+
+  function renderRecords(value) {
+    var q = recordsQuery(value);
+    recordsEl.textContent = '';
+    recordsEl.hidden = q === '';
+    if (q === '') return false;
+    var a = document.createElement('a');
+    a.href = recordsUrl(q);
+    a.className = 'nav-item nav-item-extra';
+    a.textContent = 'Search records for \u201c' + q + '\u201d \u2192';
+    recordsEl.appendChild(a);
+    return true;
+  }
+
   // Static index of sub-pages and tabs not represented in the sidebar nav
   var EXTRAS = [
     { label: 'Email Templates',    hint: 'Emails',   url: base + '/admin/emails?tab=templates' },
@@ -6904,6 +6933,7 @@ document.addEventListener('click', function (e) {
       sections.forEach(function (s) { s.style.display = ''; });
       if (noResults) noResults.classList.remove('is-visible');
       renderExtras('');
+      renderRecords('');
       return;
     }
 
@@ -6936,6 +6966,7 @@ document.addEventListener('click', function (e) {
     var hasExtras = renderExtras(q);
     if (hasExtras) anyVisible = true;
     if (noResults) noResults.classList.toggle('is-visible', !anyVisible);
+    renderRecords(query);
   }
 
   if (clearBtn) {
@@ -6949,7 +6980,14 @@ document.addEventListener('click', function (e) {
   input.addEventListener('input', function () { run(this.value); });
 
   input.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape') { this.value = ''; run(''); this.blur(); }
+    if (e.key === 'Escape') { this.value = ''; run(''); this.blur(); return; }
+    if (e.key === 'Enter' && !e.isComposing) {
+      var q = recordsQuery(this.value);
+      if (q !== '') {
+        e.preventDefault();
+        window.location.href = recordsUrl(q);
+      }
+    }
   });
 
   document.addEventListener('keydown', function (e) {
