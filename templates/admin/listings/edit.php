@@ -1731,6 +1731,7 @@ unset($template_check_form);
       <div class="modal-footer">
         <button type="button" class="btn btn-quaternary" id="fl-scan-cancel">Cancel</button>
         <button type="button" class="btn btn-primary" id="fl-scan-submit">Scan File</button>
+        <button type="button" class="btn btn-primary is-hidden" id="fl-scan-apply-btn">Apply Selected</button>
       </div>
     </div>
   </div>

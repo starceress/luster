@@ -382,12 +382,22 @@ final class FieldController extends AdminController
             return Response::json(['ok' => false, 'error' => 'File is too large (max 256 KB).']);
         }
 
-        $raw = ExpectedFailure::run(static fn (): string|false => file_get_contents((string) $file['tmp_name']));
+        // Only a file this request really uploaded is read, like every other upload.
+        $tmpName = (string) ($file['tmp_name'] ?? '');
+        if ($tmpName === '' || !is_uploaded_file($tmpName)) {
+            return Response::json(['ok' => false, 'error' => 'Could not read the uploaded file.']);
+        }
+
+        $raw = ExpectedFailure::run(static fn (): string|false => file_get_contents($tmpName));
         if ($raw === false) {
             return Response::json(['ok' => false, 'error' => 'Could not read the uploaded file.']);
         }
 
-        $candidates = (new LegacyFieldTemplateScanner())->scan($raw);
+        try {
+            $candidates = (new LegacyFieldTemplateScanner())->scan($raw);
+        } catch (\RuntimeException) {
+            return Response::json(['ok' => false, 'error' => "Detect Field Types needs PHP's tokenizer, which this server doesn't have. Set each field's type with its Edit button instead."]);
+        }
 
         if ($candidates === []) {
             return Response::json([
@@ -417,9 +427,10 @@ final class FieldController extends AdminController
      * Applies admin-confirmed field-type mappings detected by scanTemplate().
      * Every mapping must name a field that already exists on this listing —
      * this only ever retypes an existing field, it never creates a new one or
-     * touches an arbitrary column name.
+     * touches an arbitrary column name. Whether a field is required stays as it
+     * was: the review step doesn't ask.
      *
-     * POST body: mappings_json = JSON array of {field_name, type, label, required, options}
+     * POST body: mappings_json = JSON array of {field_name, type, label, options}
      * JSON response: {ok, updated: <count>} or {ok: false, error}
      */
     public function applyDetected(Request $req, array $params): Response
@@ -436,7 +447,8 @@ final class FieldController extends AdminController
             return Response::json(['ok' => false, 'error' => 'Listing not found.']);
         }
 
-        $mappings = json_decode((string) $req->post('mappings_json', '[]'), true);
+        $posted   = $req->post('mappings_json', '[]');
+        $mappings = is_string($posted) ? json_decode($posted, true) : null;
         if (!is_array($mappings) || $mappings === []) {
             return Response::json(['ok' => false, 'error' => 'Nothing to apply.']);
         }
@@ -456,9 +468,16 @@ final class FieldController extends AdminController
             $existingFields,
         );
 
+        // A posted value that isn't a string counts as left out.
+        $text = static fn(array $mapping, string $key): string => is_string($mapping[$key] ?? null) ? trim($mapping[$key]) : '';
+
         foreach ($mappings as $mapping) {
-            $name = trim((string) ($mapping['field_name'] ?? ''));
-            $type = trim((string) ($mapping['type'] ?? 'text'));
+            if (!is_array($mapping)) {
+                continue;
+            }
+            $name  = $text($mapping, 'field_name');
+            $type  = $text($mapping, 'type');
+            $label = $text($mapping, 'label');
 
             // Reject anything that isn't already a real field on this exact
             // listing, and any type outside the whitelist add()/edit() already
@@ -467,12 +486,16 @@ final class FieldController extends AdminController
                 continue;
             }
 
+            // The same limit as the Edit Field form.
+            if (mb_strlen($label) > 100) {
+                return Response::json(['ok' => false, 'error' => 'A label can be at most 100 characters long. Nothing was changed.']);
+            }
+
             foreach ($fieldsArray as &$entry) {
                 if ($entry['name'] === $name) {
-                    $entry['label']    = trim((string) ($mapping['label'] ?? '')) ?: $entry['label'];
-                    $entry['type']     = $type;
-                    $entry['required'] = (bool) ($mapping['required'] ?? false);
-                    $entry['options']  = trim((string) ($mapping['options'] ?? ''));
+                    $entry['label']   = $label !== '' ? $label : $entry['label'];
+                    $entry['type']    = $type;
+                    $entry['options'] = $text($mapping, 'options');
                     $updated++;
                     break;
                 }
@@ -484,7 +507,13 @@ final class FieldController extends AdminController
             return Response::json(['ok' => false, 'error' => 'No matching fields to update.']);
         }
 
-        $fieldRepo->saveFields($listingId, $fieldsArray);
+        try {
+            $fieldRepo->saveFields($listingId, $fieldsArray);
+        } catch (\RuntimeException $e) {
+            // Not "nothing changed": the save may have gone through before the error.
+            error_log("[Luster] Detect Field Types: saving listing #{$listingId}'s fields failed: " . $e->getMessage());
+            return Response::json(['ok' => false, 'error' => "Couldn't save the new field types because of a database error. Check the Current Fields list before trying again."]);
+        }
 
         return Response::json(['ok' => true, 'updated' => $updated]);
     }

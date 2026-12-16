@@ -9,10 +9,11 @@
  after a migration where no database anywhere had type/options information —
  only a hand-written per-listing include file the site owner wrote themselves.
 
- SECURITY: the input is treated purely as inert text. Every PHP open/close
- tag pair (long form, short-echo form, or the bare short form) is stripped
- via regex BEFORE anything else touches the content — never included,
- required, or eval'd.
+ SECURITY: the input is treated purely as inert text. Every PHP block (long
+ form, short-echo form, or the bare short form) is stripped BEFORE anything
+ else touches the content — never included, required, or eval'd. PHP's own
+ tokenizer finds the blocks, so a "?>" inside a quoted string or a comment
+ doesn't end one early.
  Only the remaining static HTML skeleton is parsed for markup, using
  DOMDocument (a passive parser, not a template engine).
 */
@@ -28,6 +29,8 @@ final class LegacyFieldTemplateScanner
 {
     /**
      * @return array<int, array{type:string, label:string, options:string[], snippet:string}>
+     * @throws \RuntimeException when this server's PHP has no tokenizer: without it there's no
+     *                           safe way to tell the file's PHP from its HTML.
      */
     public function scan(string $rawContents): array
     {
@@ -120,14 +123,38 @@ final class LegacyFieldTemplateScanner
     }
 
     /**
-     * Removes every PHP open/close tag pair (long form, short-echo form, or
-     * the bare short form), leaving only the static HTML skeleton. This is
-     * the step that guarantees no PHP is ever evaluated — everything after
-     * this point only ever sees plain text.
+     * Removes every PHP block (long form, short-echo form, or the bare short
+     * form), leaving only the static HTML skeleton. Nothing here runs the
+     * file's PHP, and none of its text reaches a label or an option: everything
+     * after this point only ever sees the HTML.
+     *
+     * @throws \RuntimeException when this server's PHP has no tokenizer
      */
     private function stripPhpTags(string $raw): string
     {
-        return (string) preg_replace('/<\?.*?\?>/s', '', $raw);
+        if (!function_exists('token_get_all')) {
+            throw new \RuntimeException('PHP\'s tokenizer is not available.');
+        }
+
+        // A bare "<?" opens PHP only when the server has short_open_tag on; with it off, the
+        // tokenizer would read the block as HTML. Spelled out as "<?php" first, every block is
+        // PHP to the tokenizer whatever the setting. (One inside a PHP string or comment
+        // changes only text that's stripped anyway.)
+        // "<?php" opens a block only when a space, tab or line break follows it (not any
+        // other whitespace), or the file ends there.
+        $raw = (string) preg_replace('/<\?(?!php(?:[ \t\r\n]|$)|=)/i', '<?php ', $raw);
+
+        // Only the pieces PHP itself would print as they are. The tokenizer reads the text
+        // without running it, and it knows where strings, comments and heredocs end, and
+        // that a last block can be left open.
+        $html = '';
+        foreach (token_get_all($raw) as $token) {
+            if (is_array($token) && $token[0] === T_INLINE_HTML) {
+                $html .= $token[1];
+            }
+        }
+
+        return $html;
     }
 
     /**

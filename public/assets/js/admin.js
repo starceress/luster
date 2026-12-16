@@ -8879,24 +8879,47 @@ document.addEventListener('click', function (e) {
 
   var closeBtn  = document.getElementById('fl-scan-close');
   var cancelBtn = document.getElementById('fl-scan-cancel');
+  var scanBtn   = document.getElementById('fl-scan-submit');
+  var applyBtn  = document.getElementById('fl-scan-apply-btn');
   var body      = document.getElementById('fl-scan-modal-body');
-  var errorEl   = document.getElementById('fl-scan-error');
 
   var uploadStepHtml = body.innerHTML;
 
+  // Looked up each time: going back to the upload step rebuilds the body.
   function showError(msg) {
+    var errorEl = document.getElementById('fl-scan-error');
     if (!errorEl) return;
     errorEl.textContent = msg;
     errorEl.style.display = msg ? 'block' : 'none';
   }
 
+  // Each upload step gets a new number, so the answer to a scan started before the
+  // modal was closed or reopened is ignored instead of filling in the new one.
+  var scanRun = 0;
+
+  // The footer holds Scan File on the upload step and Apply Selected on the review step.
+  function showUploadStep() {
+    scanRun++;
+    body.innerHTML = uploadStepHtml;
+    if (scanBtn) {
+      scanBtn.classList.remove('is-hidden');
+      scanBtn.disabled = false;
+      scanBtn.textContent = 'Scan File';
+    }
+    if (applyBtn) {
+      applyBtn.classList.add('is-hidden');
+      applyBtn.disabled = false;
+      applyBtn.textContent = 'Apply Selected';
+    }
+  }
+
   function closeModal() {
     modal.classList.add('is-hidden');
-    body.innerHTML = uploadStepHtml;
+    showUploadStep();
   }
 
   openBtn.addEventListener('click', function () {
-    body.innerHTML = uploadStepHtml;
+    showUploadStep();
     showError('');
     modal.classList.remove('is-hidden');
   });
@@ -8933,7 +8956,6 @@ document.addEventListener('click', function (e) {
       html += '</div>';
     });
     html += '</div>';
-    html += '<div class="modal-footer" style="padding:1rem 0 0"><button type="button" class="btn btn-primary" id="fl-scan-apply-btn">Apply Selected</button></div>';
     return html;
   }
 
@@ -8958,83 +8980,86 @@ document.addEventListener('click', function (e) {
     showError('');
     submitBtn.disabled = true;
     submitBtn.textContent = 'Scanning…';
+    var run = scanRun;
 
     fetch(openBtn.dataset.scanEndpoint || '', { method: 'POST', body: fd })
       .then(function (r) { return r.json(); })
       .then(function (data) {
+        if (run !== scanRun) return; // closed or reopened since
         submitBtn.disabled = false;
         submitBtn.textContent = 'Scan File';
         if (!data.ok) {
           showError(data.error || 'Could not scan that file.');
           return;
         }
+        // Past the upload step there's no file to scan, so its button goes.
+        submitBtn.classList.add('is-hidden');
         if (!data.candidates || !data.candidates.length) {
           body.innerHTML = '<p class="form-hint">No dropdown, radio, or checkbox markup was found in that file.</p>';
           return;
         }
         body.innerHTML = buildReviewHtml(data.candidates, data.existing_fields || []);
-
-        var applyBtn = document.getElementById('fl-scan-apply-btn');
-        if (applyBtn) {
-          applyBtn.addEventListener('click', function () {
-            var mappings = [];
-            document.querySelectorAll('#fl-scan-rows [data-scan-row]').forEach(function (row, i) {
-              var mapSel = document.getElementById('fl-scan-map-' + i);
-              var fieldName = mapSel ? mapSel.value : '';
-              if (!fieldName) return; // skipped
-
-              var labelInput = document.getElementById('fl-scan-label-' + i);
-              var optsInput  = document.getElementById('fl-scan-opts-' + i);
-              mappings.push({
-                field_name: fieldName,
-                type:       row.dataset.type,
-                label:      labelInput ? labelInput.value : '',
-                options:    optsInput ? optsInput.value : '',
-                required:   false,
-              });
-            });
-
-            if (!mappings.length) {
-              window.lstrToast('error', 'Choose at least one field to apply to.');
-              return;
-            }
-
-            applyBtn.disabled = true;
-            applyBtn.textContent = 'Applying…';
-
-            var applyFd = new URLSearchParams();
-            applyFd.append('_csrf', openBtn.dataset.csrf || '');
-            applyFd.append('mappings_json', JSON.stringify(mappings));
-
-            fetch(openBtn.dataset.applyEndpoint || '', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-              body: applyFd.toString(),
-            })
-              .then(function (r) { return r.json(); })
-              .then(function (d) {
-                if (d.ok) {
-                  closeModal();
-                  window.lstrToast('success', 'Updated ' + d.updated + ' field(s). Reloading…');
-                  setTimeout(function () { window.location.reload(); }, 1000);
-                } else {
-                  applyBtn.disabled = false;
-                  applyBtn.textContent = 'Apply Selected';
-                  window.lstrToast('error', d.error || 'Could not apply changes.');
-                }
-              })
-              .catch(function () {
-                applyBtn.disabled = false;
-                applyBtn.textContent = 'Apply Selected';
-                window.lstrToast('error', 'Request failed.');
-              });
-          });
-        }
+        if (applyBtn) applyBtn.classList.remove('is-hidden');
       })
       .catch(function () {
+        if (run !== scanRun) return;
         submitBtn.disabled = false;
         submitBtn.textContent = 'Scan File';
         showError('Request failed. Please try again.');
+      });
+  });
+
+  // Bound once: the button stays in the footer and reads whichever rows are showing.
+  if (applyBtn) applyBtn.addEventListener('click', function () {
+    var mappings = [];
+    document.querySelectorAll('#fl-scan-rows [data-scan-row]').forEach(function (row, i) {
+      var mapSel = document.getElementById('fl-scan-map-' + i);
+      var fieldName = mapSel ? mapSel.value : '';
+      if (!fieldName) return; // skipped
+
+      var labelInput = document.getElementById('fl-scan-label-' + i);
+      var optsInput  = document.getElementById('fl-scan-opts-' + i);
+      mappings.push({
+        field_name: fieldName,
+        type:       row.dataset.type,
+        label:      labelInput ? labelInput.value : '',
+        options:    optsInput ? optsInput.value : '',
+      });
+    });
+
+    if (!mappings.length) {
+      window.lstrToast('error', 'Choose at least one field to apply to.');
+      return;
+    }
+
+    applyBtn.disabled = true;
+    applyBtn.textContent = 'Applying…';
+
+    var applyFd = new URLSearchParams();
+    applyFd.append('_csrf', openBtn.dataset.csrf || '');
+    applyFd.append('mappings_json', JSON.stringify(mappings));
+
+    fetch(openBtn.dataset.applyEndpoint || '', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: applyFd.toString(),
+    })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (d.ok) {
+          closeModal();
+          window.lstrToast('success', 'Updated ' + d.updated + ' field(s). Reloading…');
+          setTimeout(function () { window.location.reload(); }, 1000);
+        } else {
+          applyBtn.disabled = false;
+          applyBtn.textContent = 'Apply Selected';
+          window.lstrToast('error', d.error || 'Could not apply changes.');
+        }
+      })
+      .catch(function () {
+        applyBtn.disabled = false;
+        applyBtn.textContent = 'Apply Selected';
+        window.lstrToast('error', 'Request failed.');
       });
   });
 }());
