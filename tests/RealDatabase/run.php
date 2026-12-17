@@ -35,6 +35,7 @@ use Luster\Tests\RealDatabase\CapitalsCheck;
 use Luster\Tests\RealDatabase\CategoryDepthCheck;
 use Luster\Tests\RealDatabase\ChangeTablePrefixCheck;
 use Luster\Tests\RealDatabase\CompatBridgesCheck;
+use Luster\Tests\RealDatabase\CountryCleanupCheck;
 use Luster\Tests\RealDatabase\DatabaseServer;
 use Luster\Tests\RealDatabase\DatesCheck;
 use Luster\Tests\RealDatabase\EmailChangesCheck;
@@ -107,6 +108,7 @@ try {
     AdminSessionUpgradeCheck::run($report, $newSite('adminsessions'));
     BulkEmailOrderCheck::run($report, $newSite('bulkorder'));
     AdminSearchCheck::run($report, $newSite('search'));
+    CountryCleanupCheck::run($report, $newSite('countries'));
 
     foreach (UpgradeCheck::STARTING_POINTS as $label => $gitRef) {
         UpgradeCheck::run($report, $newSite('from' . $label), $gitRef, $label);

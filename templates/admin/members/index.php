@@ -84,6 +84,7 @@ $tabDefs = [
     <?php else: ?>
       <a href="<?= $b ?>/admin/members/export-pending" class="btn btn-quaternary btn-sm">&#8593; Export Pending</a>
     <?php endif; ?>
+    <a href="<?= $b ?>/admin/members/countries<?= $lid > 0 ? '?show=1&amp;listings%5B%5D=' . $lid : '' ?>" class="btn btn-quaternary btn-sm"><?= View::icon('www') ?> Clean Up Countries</a>
     <a href="<?= $b ?>/admin/members/settings" class="btn btn-quaternary btn-sm"><?= View::icon('gear') ?>Member Settings</a>
   </div>
 </div>

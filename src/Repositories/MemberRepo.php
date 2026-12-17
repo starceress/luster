@@ -58,6 +58,9 @@ final class MemberRepo
     /** @var array<string, array<string, array{type: string, chars: ?int, bytes: ?int}>> */
     private array $columnWidthCache = [];
 
+    /** @var array<string, \PDOStatement> replaceCountry()'s statement for each table. */
+    private array $countryUpdates = [];
+
     public function __construct(
         private readonly Database $db,
         private readonly Config   $config,
@@ -456,6 +459,133 @@ final class MemberRepo
         $stmt->execute(['t1' => $like, 't2' => $like, 't3' => $like]);
 
         return array_map(static fn(array $r) => Member::fromRow($r), $stmt->fetchAll());
+    }
+
+    /**
+     * Clean Up Countries (Support\CountryCleanup): every country saved in this listing's
+     * member table, byte for byte ("UK", "uk" and "UK " apart, whatever the column's
+     * collation says), with how many members of each status have it. Blank ones are left
+     * out. A table with no country column has none.
+     *
+     * @return list<array{country: string, approved: int, pending: int, rejected: int}>
+     */
+    public function countrySpellings(string $dbprefix): array
+    {
+        if (!$this->hasCountryColumn($dbprefix)) {
+            return [];
+        }
+        $bytes = self::asBytes($this->db, 'country');
+        $count = static fn (string $where): string => "SUM(CASE WHEN {$where} THEN 1 ELSE 0 END)";
+        $stmt  = $this->db->prepare(
+            "SELECT MIN(country) AS spelling, {$count($this->approvedWhere)} AS n_approved,
+                    {$count($this->rejectedWhere)} AS n_rejected, COUNT(*) AS n_all
+             FROM {$this->resolveTable($dbprefix)}
+             WHERE country IS NOT NULL AND country <> ''
+             GROUP BY {$bytes}"
+        );
+        $stmt->execute();
+
+        $found = [];
+        foreach ($stmt->fetchAll() as $row) {
+            if (trim((string) $row['spelling']) === '') {
+                continue;
+            }
+            $found[] = [
+                'country'  => (string) $row['spelling'],
+                'approved' => (int) $row['n_approved'],
+                'pending'  => (int) $row['n_all'] - (int) $row['n_approved'] - (int) $row['n_rejected'],
+                'rejected' => (int) $row['n_rejected'],
+            ];
+        }
+
+        return $found;
+    }
+
+    /**
+     * Clean Up Countries: every member whose country is one of these, byte for byte and
+     * whatever their status, one row at a time in a fixed order. Give this repository a
+     * connection that reads unbuffered, so a large table is never in memory at once.
+     *
+     * @param non-empty-list<string> $countries
+     * @return \Generator<int, array{email: string, name: string, country: string, status: string}>
+     */
+    public function eachWithCountry(string $dbprefix, array $countries): \Generator
+    {
+        $bytes = self::asBytes($this->db, 'country');
+        $stmt  = $this->db->prepare(
+            "SELECT email, name, country,
+                    CASE WHEN {$this->approvedWhere} THEN 'approved' WHEN {$this->rejectedWhere} THEN 'rejected' ELSE 'pending' END AS member_status
+             FROM {$this->resolveTable($dbprefix)}
+             WHERE {$bytes} IN (" . implode(', ', array_fill(0, count($countries), self::asBytes($this->db, '?'))) . ")
+             ORDER BY email ASC, name ASC, {$bytes} ASC"
+        );
+        $stmt->execute($countries);
+        try {
+            while (($row = $stmt->fetch(\PDO::FETCH_ASSOC)) !== false) {
+                yield [
+                    'email'   => (string) $row['email'],
+                    'name'    => (string) $row['name'],
+                    'country' => (string) $row['country'],
+                    'status'  => (string) $row['member_status'],
+                ];
+            }
+        } finally {
+            $stmt->closeCursor();
+        }
+    }
+
+    /**
+     * Clean Up Countries: gives one member a new country, only while their country is still
+     * exactly $old. Returns how many rows changed: 0 when they've changed it or left.
+     */
+    public function replaceCountry(string $dbprefix, string $email, string $old, string $new): int
+    {
+        $table = $this->resolveTable($dbprefix);
+        $stmt  = $this->countryUpdates[$table] ??= $this->db->prepare(
+            "UPDATE {$table} SET country = :new
+             WHERE email = :email AND " . self::asBytes($this->db, 'country') . ' = ' . self::asBytes($this->db, ':old')
+        );
+        $stmt->execute(['new' => $new, 'email' => $email, 'old' => $old]);
+
+        return $stmt->rowCount();
+    }
+
+    /**
+     * Clean Up Countries: how many of these members' countries are exactly $country now. It
+     * finds what stayed changed after a failure, where a rollback may have done nothing.
+     *
+     * @param list<string> $emails
+     */
+    public function countWithCountry(string $dbprefix, array $emails, string $country): int
+    {
+        if ($emails === []) {
+            return 0;
+        }
+        $table = $this->resolveTable($dbprefix);
+        $stmt  = $this->db->prepare(
+            "SELECT COUNT(*) FROM {$table}
+             WHERE " . self::asBytes($this->db, 'country') . ' = ' . self::asBytes($this->db, '?') . '
+             AND email IN (' . implode(', ', array_fill(0, count($emails), '?')) . ')'
+        );
+        $stmt->execute([$country, ...$emails]);
+
+        return (int) $stmt->fetchColumn();
+    }
+
+    /** Whether the member table has a country column (an imported one can lack it). */
+    public function hasCountryColumn(string $dbprefix): bool
+    {
+        return array_key_exists('country', array_change_key_case($this->columnWidths($dbprefix), CASE_LOWER));
+    }
+
+    /**
+     * SQL for a text value compared byte for byte, not by its collation. Converted to
+     * utf8mb4 first, so a column in another character set (latin1, on old Enthusiast
+     * tables) still matches the same text.
+     */
+    public static function asBytes(Database $db, string $sql): string
+    {
+        return $db->isSqlite() ? "{$sql} COLLATE BINARY" : "CAST(CONVERT({$sql} USING utf8mb4) AS BINARY)";
     }
 
     /**

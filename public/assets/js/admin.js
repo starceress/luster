@@ -854,6 +854,20 @@ document.addEventListener('click', function (e) {
   wireSelectAllPages({ masterId: 'aff-select-all', rowSelector: '.aff-row-cb', bannerId: 'aff-select-all-sa-banner', total: ba ? parseInt(ba.dataset.total || '0', 10) : 0 });
 }());
 
+// ── 19b. Clean Up Countries: All Listings ────────────────────────────────────
+
+(function () {
+  var all = document.getElementById('country-all-listings');
+  if (!all) return;
+  var rows = '#country-listings input[name="listings[]"]';
+  wireSelectAll('country-all-listings', rows);
+  document.querySelectorAll(rows).forEach(function (cb) {
+    cb.addEventListener('change', function () {
+      all.checked = document.querySelectorAll(rows + ':not(:checked)').length === 0;
+    });
+  });
+}());
+
 // ── 20. Joined/Categories index: select-all with banner ──────────────────────
 
 (function () {

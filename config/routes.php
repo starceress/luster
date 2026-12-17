@@ -24,6 +24,7 @@ use Luster\Controllers\Admin\ActivityLogController;
 use Luster\Controllers\Admin\EmailsController;
 use Luster\Controllers\Admin\BulkEmailController;
 use Luster\Controllers\Admin\SearchController;
+use Luster\Controllers\Admin\CountryCleanupController;
 use Luster\Controllers\Admin\AdminUsersController;
 use Luster\Controllers\Admin\AdminUpdateController;
 use Luster\Controllers\Admin\BlacklistController;
@@ -247,6 +248,20 @@ return [
 
         $router->post('/admin/members/pending-bulk',
             MemberController::class, 'pendingBulk');
+
+        // Clean Up Countries, before {id} for the same reason
+        $router->get('/admin/members/countries',
+            CountryCleanupController::class, 'index');
+        $router->post('/admin/members/countries/preview',
+            CountryCleanupController::class, 'preview');
+        $router->get('/admin/members/countries/preview',
+            CountryCleanupController::class, 'showPreview');
+        $router->get('/admin/members/countries/download',
+            CountryCleanupController::class, 'download');
+        $router->post('/admin/members/countries/backup',
+            CountryCleanupController::class, 'backup');
+        $router->post('/admin/members/countries/apply',
+            CountryCleanupController::class, 'apply');
 
         // export-pending is registered before {id} so 'export-pending' isn't
         // captured as a listing id.

@@ -431,6 +431,7 @@ final class Application
         if ($this->session->has('lstr_admin_id')) {
             $this->runScheduledNotifications();
             $this->removeExpiredImportKeeps();
+            $this->removeExpiredCountryLists();
         }
 
         $this->boot('admin', $this->adminMiddlewares());
@@ -474,6 +475,15 @@ final class Application
         } catch (Throwable $e) {
             error_log('[Luster] Import: kept imports could not be tidied: ' . $e::class . ': ' . $e->getMessage());
         }
+    }
+
+    /**
+     * Removes Clean Up Countries' lists (they hold members' addresses) once they're over an
+     * hour old and nobody's using them. Run where removeExpiredImportKeeps() is. Never throws.
+     */
+    public function removeExpiredCountryLists(): void
+    {
+        (new \Luster\Support\CountryCleanupFiles($this->basePath . '/storage/cache'))->removeExpired();
     }
 
     /**

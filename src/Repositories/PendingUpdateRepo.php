@@ -245,6 +245,62 @@ final class PendingUpdateRepo
     }
 
     /**
+     * Clean Up Countries (Support\CountryCleanup): these listings' requests as they're
+     * stored, oldest id first, one row at a time.
+     *
+     * @param list<int> $listingIds
+     * @return \Generator<int, array{id: int, listing_id: int, email: string, changes: string}>
+     */
+    public function eachStored(array $listingIds): \Generator
+    {
+        if ($listingIds === []) {
+            return;
+        }
+        $stmt = $this->db->prepare(
+            'SELECT id, fanlisting_id, member_email, changes FROM lstr_pending_updates
+             WHERE fanlisting_id IN (' . implode(',', array_fill(0, count($listingIds), '?')) . ') ORDER BY id ASC'
+        );
+        $stmt->execute($listingIds);
+        try {
+            while (($row = $stmt->fetch(\PDO::FETCH_ASSOC)) !== false) {
+                yield [
+                    'id'         => (int) $row['id'],
+                    'listing_id' => (int) $row['fanlisting_id'],
+                    'email'      => (string) $row['member_email'],
+                    'changes'    => (string) $row['changes'],
+                ];
+            }
+        } finally {
+            $stmt->closeCursor();
+        }
+    }
+
+    /** One request's changes exactly as they're stored, or null when it's gone. */
+    public function storedChanges(int $id): ?string
+    {
+        $stmt = $this->db->prepare('SELECT changes FROM lstr_pending_updates WHERE id = :id');
+        $stmt->execute(['id' => $id]);
+        $changes = $stmt->fetchColumn();
+
+        return $changes === false ? null : (string) $changes;
+    }
+
+    /**
+     * Replaces one request's changes, only while they're still exactly $old, byte for byte.
+     * Returns how many rows changed: 0 when it was edited, approved or rejected meanwhile.
+     */
+    public function replaceStoredChanges(int $id, string $old, string $new): int
+    {
+        $stmt = $this->db->prepare(
+            'UPDATE lstr_pending_updates SET changes = :new
+             WHERE id = :id AND ' . MemberRepo::asBytes($this->db, 'changes') . ' = ' . MemberRepo::asBytes($this->db, ':old')
+        );
+        $stmt->execute(['new' => $new, 'id' => $id, 'old' => $old]);
+
+        return $stmt->rowCount();
+    }
+
+    /**
      * Returns the total count of pending updates across all listings.
      */
     public function countAll(): int

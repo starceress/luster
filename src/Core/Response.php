@@ -37,6 +37,12 @@ final class Response
     private string  $body        = '';
     private ?string $redirectUrl = null;
     private ?string $streamPath  = null;
+
+    /** Whether the streamed file is deleted once it's sent. */
+    private bool $deleteStreamed = true;
+
+    /** @var resource|null A lock kept until the streamed file has been sent. */
+    private mixed $streamLock = null;
     private bool    $alreadySent = false;
 
     // -----------------------------------------------------------------------
@@ -116,10 +122,19 @@ final class Response
     /**
      * Creates a streamed file download response that pipes $path directly via
      * readfile() without loading it into memory first. Deletes the file after
-     * streaming. Use this instead of download() for large files (e.g. backup ZIPs).
+     * streaming, unless $deleteAfter is false. Use this instead of download() for large
+     * files (e.g. backup ZIPs). $lock is an open, locked file handle to hold until the
+     * file has been sent, for a file something else could change or remove.
+     *
+     * @param resource|null $lock
      */
-    public static function streamFile(string $path, string $filename, string $mime = 'application/octet-stream'): static
-    {
+    public static function streamFile(
+        string $path,
+        string $filename,
+        string $mime = 'application/octet-stream',
+        bool $deleteAfter = true,
+        mixed $lock = null,
+    ): static {
         $safe = preg_replace('/[^a-zA-Z0-9_.\-]/', '_', $filename);
         $r    = (new static())
             ->withStatus(200)
@@ -132,7 +147,11 @@ final class Response
             $r = $r->withHeader('Content-Length', (string) $size);
         }
 
-        return $r->withStreamPath($path);
+        $r                 = $r->withStreamPath($path);
+        $r->deleteStreamed = $deleteAfter;
+        $r->streamLock     = $lock;
+
+        return $r;
     }
 
     /**
@@ -232,7 +251,13 @@ final class Response
 
         if ($this->streamPath !== null) {
             ExpectedFailure::run(fn (): int|false => readfile($this->streamPath));
-            ExpectedFailure::run(fn (): bool => unlink($this->streamPath));
+            if ($this->deleteStreamed) {
+                ExpectedFailure::run(fn (): bool => unlink($this->streamPath));
+            }
+            if (is_resource($this->streamLock)) {
+                flock($this->streamLock, LOCK_UN);
+                fclose($this->streamLock);
+            }
 
             return;
         }

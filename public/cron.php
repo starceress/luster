@@ -51,3 +51,4 @@ $app = require dirname(__DIR__) . '/bootstrap.php';
 
 $app->runScheduledNotifications(\Luster\Support\ScheduledChecks::TASK);
 $app->removeExpiredImportKeeps();
+$app->removeExpiredCountryLists();

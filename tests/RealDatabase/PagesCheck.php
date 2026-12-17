@@ -297,6 +297,7 @@ final class PagesCheck
         $members = 'needs a member-list file uploaded first';
         $rescue  = 'needs a Fanatically template file uploaded first';
         $rescued = 'needs a Fanatically template import done first (opened for real in the import checks)';
+        $cleanup = 'needs a preview made first (opened for real in the Clean Up Countries section)';
 
         return [
             '/admin/import/{source}/options'           => ['/admin/import/enthusiast/connect', $import],
@@ -309,6 +310,8 @@ final class PagesCheck
             '/admin/import/fanatically/templates/bundle'   => ['/admin/import/fanatically/templates', $rescued],
             '/admin/import-members/preview'            => ['/admin/import-members', $members],
             '/admin/import-members/result'             => ['/admin/import-members', $members],
+            '/admin/members/countries/preview'         => ['/admin/members/countries', $cleanup],
+            '/admin/members/countries/download'        => ['/admin/members/countries', $cleanup],
             '/admin/update/htaccess-new'               => ['/admin/update', 'only exists while an update is waiting'],
             '/admin/email-templates/password-switch'   => ['/admin/emails?tab=templates#password-emails', 'opened for real in the password reminder section'],
             '/admin/members/{id}/email-selected'       => ['/admin/members?listing_id=' . $ids['listing'] . '&status=all', 'opened for real just below, by ticking a member'],
