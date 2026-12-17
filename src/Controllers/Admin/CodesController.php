@@ -24,6 +24,7 @@ use Luster\Repositories\CodesRepo;
 use Luster\Repositories\CodeSizesRepo;
 use Luster\Repositories\ListingRepo;
 use Luster\Support\CodeTextLimits;
+use Luster\Support\WebLink;
 /**
  * Per-listing codes management: upload with MIME/size validation, size groups,
  * code categories, donors, drag-drop reordering, bulk operations, metadata
@@ -32,6 +33,13 @@ use Luster\Support\CodeTextLimits;
 final class CodesController extends AdminController
 {
     private const ALLOWED_MIME = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
+
+    /**
+     * What an Add or Edit Donor form had in it when it was refused, for the form to show
+     * again: donor_id (null for Add), name, email, url. The page that draws the form takes
+     * it out of the session.
+     */
+    public const DONOR_TYPED = 'lstr_code_donor_typed';
 
     /** Maximum upload size per file (500 KB). */
     private const MAX_SIZE = 512_000;
@@ -150,9 +158,7 @@ final class CodesController extends AdminController
                 if ($newDonorEmail !== '' && filter_var($newDonorEmail, FILTER_VALIDATE_EMAIL) === false) {
                     $newDonorEmail = '';
                 }
-                if ($newDonorUrl !== '' && (!filter_var($newDonorUrl, FILTER_VALIDATE_URL) || !in_array(parse_url($newDonorUrl, PHP_URL_SCHEME), ['http', 'https'], true))) {
-                    $newDonorUrl = '';
-                }
+                $newDonorUrl = WebLink::http($newDonorUrl) ?? '';
                 $problem = CodeTextLimits::problem([
                     'A donor name'  => [$newDonorName, CodeTextLimits::PERSON_NAME],
                     'A donor email' => [$newDonorEmail, CodeTextLimits::EMAIL],
@@ -612,15 +618,17 @@ final class CodesController extends AdminController
 
         if ($name === '') {
             $session->set('lstr_flash_error', 'Donor name is required.');
+            $session->set(self::DONOR_TYPED, ['donor_id' => null, 'name' => $name, 'email' => $email, 'url' => $url]);
             return $this->afterActionRedirect($request, $baseUrl, $listingId);
         }
         $problem = CodeTextLimits::problem([
             'A donor name'  => [$name, CodeTextLimits::PERSON_NAME],
             'A donor email' => [$email, CodeTextLimits::EMAIL],
             'A donor URL'   => [$url, CodeTextLimits::DONOR_URL],
-        ]);
+        ]) ?? self::donorProblem($email, $url);
         if ($problem !== null) {
             $session->set('lstr_flash_error', $problem);
+            $session->set(self::DONOR_TYPED, ['donor_id' => null, 'name' => $name, 'email' => $email, 'url' => $url]);
             return $this->afterActionRedirect($request, $baseUrl, $listingId);
         }
 
@@ -675,15 +683,17 @@ final class CodesController extends AdminController
 
         if ($name === '') {
             $session->set('lstr_flash_error', 'Donor name is required.');
+            $session->set(self::DONOR_TYPED, ['donor_id' => $donorId, 'name' => $name, 'email' => $email, 'url' => $url]);
             return $this->afterActionRedirect($request, $baseUrl, $listingId, '&edit_donor=' . $donorId);
         }
         $problem = CodeTextLimits::problem([
             'A donor name'  => [$name, CodeTextLimits::PERSON_NAME],
             'A donor email' => [$email, CodeTextLimits::EMAIL],
             'A donor URL'   => [$url, CodeTextLimits::DONOR_URL],
-        ]);
+        ]) ?? self::donorProblem($email, $url);
         if ($problem !== null) {
             $session->set('lstr_flash_error', $problem);
+            $session->set(self::DONOR_TYPED, ['donor_id' => $donorId, 'name' => $name, 'email' => $email, 'url' => $url]);
             return $this->afterActionRedirect($request, $baseUrl, $listingId, '&edit_donor=' . $donorId);
         }
 
@@ -703,6 +713,22 @@ final class CodesController extends AdminController
 
         $session->set('lstr_flash_success', "Donor \"{$name}\" updated.");
         return $this->afterActionRedirect($request, $baseUrl, $listingId);
+    }
+
+    /**
+     * Why a donor's email or website can't be saved, or null. Both are optional; a website
+     * has to be an http(s) address (WebLink), the only kind the codes page links.
+     */
+    private static function donorProblem(string $email, string $url): ?string
+    {
+        if ($email !== '' && filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
+            return "The donor's email isn't an email address. Check it, or leave it empty.";
+        }
+        if ($url !== '' && WebLink::http($url) === null) {
+            return "The donor's website has to start with http:// or https://. Check it, or leave it empty.";
+        }
+
+        return null;
     }
 
     // -----------------------------------------------------------------------
@@ -1431,9 +1457,7 @@ final class CodesController extends AdminController
             $rawSubmitterEmail = '';
         }
         $rawSubmitterUrl = trim((string) $request->post('submitter_url', ''));
-        if ($rawSubmitterUrl !== '' && (filter_var($rawSubmitterUrl, FILTER_VALIDATE_URL) === false || !in_array(parse_url($rawSubmitterUrl, PHP_URL_SCHEME), ['http', 'https'], true))) {
-            $rawSubmitterUrl = '';
-        }
+        $rawSubmitterUrl = WebLink::http($rawSubmitterUrl) ?? '';
         $problem = CodeTextLimits::problem([
             'A label'           => [$rawName, CodeTextLimits::LABEL],
             'A submitter name'  => [$rawSubmitterName, CodeTextLimits::PERSON_NAME],

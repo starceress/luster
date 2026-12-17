@@ -165,6 +165,20 @@ final class BellaBuffsCodesImportTest extends TestCase
     // Identity
     // ------------------------------------------------------------------
 
+    public function testADonorWebsiteThatIsntHttpIsNotKept(): void
+    {
+        $pdo = $this->target();
+        $this->buttons('e.png,88,31,yes,Eve,javascript:alert(1)', 'f.png,88,31,yes,Fay,https://fay.example/');
+
+        $row = $this->import($pdo, $this->options());
+
+        self::assertSame(["1 donor website wasn't kept: it doesn't start with http:// or https://."], $row['warnings']);
+        // BellaBuffs has always saved a missing website as empty text.
+        self::assertSame([['Eve', ''], ['Fay', 'https://fay.example/']], $pdo->query('SELECT name, url FROM lstr_code_donors ORDER BY name')->fetchAll(PDO::FETCH_NUM));
+        self::assertSame([['Eve', ''], ['Fay', 'https://fay.example/']],
+            $pdo->query('SELECT submitter_name, submitter_url FROM lstr_codes ORDER BY submitter_name')->fetchAll(PDO::FETCH_NUM));
+    }
+
     public function testALongNameIsStoredCappedAndFoundAgain(): void
     {
         $this->buttons(self::longName() . ',88,31,no,,');

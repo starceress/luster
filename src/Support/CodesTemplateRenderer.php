@@ -74,12 +74,8 @@ final class CodesTemplateRenderer
         ) use ($donorMap, $uploadsUrl, $catMap, $categoryMap, $listingName, &$prevSizeKey, $isGrouped): string {
             $dnrObj    = ($code->donorId !== null) ? ($donorMap[$code->donorId] ?? null) : null;
             $donorName = $code->submitterName ?? ($dnrObj !== null ? $dnrObj->name : null);
-            $donorUrl  = '';
-            if (($code->submitterUrl ?? '') !== '') {
-                $donorUrl = (string) $code->submitterUrl;
-            } elseif ($dnrObj !== null && ($dnrObj->url ?? '') !== '') {
-                $donorUrl = (string) $dnrObj->url;
-            }
+            // Only an http(s) website is linked (WebLink); a saved one that isn't reads as none.
+            $donorUrl  = WebLink::http($code->submitterUrl ?? null) ?? ($dnrObj !== null ? WebLink::http($dnrObj->url ?? null) : null) ?? '';
 
             $hasSize   = $code->width > 0 && $code->height > 0;
             $sizeLabel = $hasSize ? ((int) $code->width . '×' . (int) $code->height) : '';

@@ -13,6 +13,7 @@
 declare(strict_types=1);
 
 use Luster\Core\View;
+use Luster\Support\WebLink;
 
 // When a custom codes_template has been applied in the embed, use it directly.
 if (isset($codes_template_html) && $codes_template_html !== null) {
@@ -61,12 +62,8 @@ $_showHeadings  = count($grouped) > 1;
       // Resolve donor attribution
       $_dnrObj    = ($_hasDonors && $_code->donorId !== null) ? ($donor_map[$_code->donorId] ?? null) : null;
       $_donorName = $_code->submitterName ?? ($_dnrObj !== null ? $_dnrObj->name : null);
-      $_donorUrl  = null;
-      if ($_code->submitterUrl !== null && $_code->submitterUrl !== '') {
-          $_donorUrl = $_code->submitterUrl;
-      } elseif ($_dnrObj !== null && $_dnrObj->url !== null && $_dnrObj->url !== '') {
-          $_donorUrl = $_dnrObj->url;
-      }
+      // Only an http(s) website is linked (WebLink); a saved one that isn't stays unlinked.
+      $_donorUrl  = WebLink::http($_code->submitterUrl) ?? ($_dnrObj !== null ? WebLink::http($_dnrObj->url) : null);
 
       $_altText = $_donorName !== null
           ? 'Donated by ' . $_donorName

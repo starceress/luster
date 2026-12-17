@@ -16,6 +16,7 @@ declare(strict_types=1);
 
 namespace Luster\Import;
 
+use Luster\Support\WebLink;
 use PDO;
 
 /**
@@ -669,6 +670,7 @@ final class CodeSortImportSource implements ImportSourceInterface
         );
 
         $donorMap = [];
+        $dropped  = 0; // donors whose website isn't http(s) (WebLink): saved without one
 
         try {
             $donors = $source->query(
@@ -695,7 +697,8 @@ final class CodeSortImportSource implements ImportSourceInterface
         foreach ($donors as $donor) {
             $csId = (int) $donor['donor_id'];
             $name = self::trimTo((string) ($donor['donor_name'] ?? ''), 150);
-            $url  = self::trimTo((string) ($donor['donor_url'] ?? ''), 500);
+            $given = self::trimTo((string) ($donor['donor_url'] ?? ''), 500);
+            $url   = WebLink::http($given);
             $donorMap[$csId] = [];
 
             if ($name === null) {
@@ -703,6 +706,10 @@ final class CodeSortImportSource implements ImportSourceInterface
             }
 
             $csFlIds = $donorListings[$csId] ?? [];
+            $mapped  = array_filter($csFlIds, static fn (int $fl): bool => isset($collectiveMap[$fl]));
+            if ($given !== null && $url === null && $mapped !== []) {
+                $dropped++;
+            }
 
             foreach ($csFlIds as $csFlId) {
                 $lstrLid = $collectiveMap[$csFlId] ?? null;
@@ -714,7 +721,9 @@ final class CodeSortImportSource implements ImportSourceInterface
                     $findStmt->execute(['fid' => $lstrLid, 'name' => $name]);
                     $existingId = false;
                     foreach ($findStmt->fetchAll(PDO::FETCH_ASSOC) as $candidate) {
-                        $candidateUrl = $candidate['url'] !== null ? (string) $candidate['url'] : null;
+                        // Filtered the same way, so a donor saved before with a website that
+                        // isn't http(s) is still the one found.
+                        $candidateUrl = WebLink::http($candidate['url'] !== null ? (string) $candidate['url'] : null);
                         if ($candidateUrl === $url) {
                             $existingId = (int) $candidate['id'];
                             break;
@@ -746,7 +755,7 @@ final class CodeSortImportSource implements ImportSourceInterface
                 'type'     => 'Code donors',
                 'imported' => $imported,
                 'skipped'  => $skipped,
-                'warnings' => [],
+                'warnings' => array_values(array_filter([WebLink::notKept($dropped, 'donor website', 'donor websites')])),
                 'errors'   => $errors,
             ],
             'map' => $donorMap,

@@ -919,6 +919,47 @@ final class CodeSortImportTest extends TestCase
         $this->assertNull($tgt->query("SELECT donor_id FROM lstr_codes WHERE filename = 'y.png'")->fetchColumn());
     }
 
+    public function testADonorWebsiteThatIsntHttpIsNotKeptAndTheReportSaysSo(): void
+    {
+        $src = $this->makePdo();
+        $tgt = $this->makePdo();
+        $this->seedDefaultSource($src);
+        $this->seedTarget($tgt, listingId: 1);
+        // Saved by an import before websites were checked: a re-import still finds it.
+        $tgt->exec("INSERT INTO lstr_code_donors (id, fanlisting_id, name, email, url) VALUES (1, 1, 'Old', NULL, 'javascript:alert(1)')");
+        $src->exec("INSERT INTO codes_donors (donor_id, donor_name, donor_url) VALUES
+            (1, 'Eve', 'javascript:alert(1)'), (2, 'Old', 'javascript:alert(1)'), (3, 'Fay', 'https://cafe\u{0301}.example/'), (4, 'Gus', 'data:x'),
+            (5, 'Hal', 'https://l·l.cat/'), (6, 'Ike', 'https://ｶﾌｪ.example/')");
+        $src->exec("INSERT INTO codes (code_fl, code_donor, code_image) VALUES (1, 1, 'e.png'), (1, 2, 'o.png'), (1, 3, 'f.png'), (1, 5, 'h.png'), (1, 6, 'i.png')");
+
+        $result = $this->adapter()->run($src, $tgt, $this->makeOptions(['import_code_donors' => '1', 'import_codes' => '1']));
+
+        $this->assertSame(["2 donor websites weren't kept: they don't start with http:// or https://."], $this->rowOf($result, 'Code donors')['warnings'],
+            'Gus has no codes here, so his website is never saved anywhere');
+        $credited = $tgt->query('SELECT c.filename, d.id, d.url FROM lstr_codes c JOIN lstr_code_donors d ON d.id = c.donor_id')
+            ->fetchAll(PDO::FETCH_UNIQUE | PDO::FETCH_ASSOC);
+        $this->assertNull($credited['e.png']['url']);
+        $this->assertSame(1, (int) $credited['o.png']['id'], 'the donor saved before is found again');
+        $this->assertSame("https://cafe\u{0301}.example/", $credited['f.png']['url'], 'an address with a combining accent is a website');
+        $this->assertSame('https://l·l.cat/', $credited['h.png']['url'], 'and one with a middle dot');
+        $this->assertSame('https://ｶﾌｪ.example/', $credited['i.png']['url'], 'and one in half-width katakana');
+    }
+
+    public function testADroppedWebsiteIsntCountedWhenItsListingIsntImported(): void
+    {
+        $src = $this->makePdo();
+        $tgt = $this->makePdo();
+        $this->seedDefaultSource($src);
+        $this->seedTarget($tgt, listingId: 1);
+        $src->exec("INSERT INTO codes_donors (donor_id, donor_name, donor_url) VALUES (1, 'Eve', 'javascript:alert(1)')");
+        $src->exec("INSERT INTO codes (code_fl, code_donor, code_image) VALUES (99, 1, 'e.png')");
+
+        $result = $this->adapter()->run($src, $tgt, $this->makeOptions(['import_code_donors' => '1', 'import_codes' => '1']));
+
+        $this->assertSame([], preg_grep('/website/', $this->rowOf($result, 'Code donors')['warnings']));
+        $this->assertSame(0, (int) $tgt->query('SELECT COUNT(*) FROM lstr_code_donors')->fetchColumn());
+    }
+
     public function testTheOldestOfSeveralMatchesIsUsedInBothModes(): void
     {
         foreach (['skip', 'overwrite'] as $strategy) {

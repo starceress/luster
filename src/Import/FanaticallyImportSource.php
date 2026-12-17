@@ -24,6 +24,7 @@ use Luster\Repositories\ImportRecordRepo;
 use Luster\Repositories\PendingUpdateRepo;
 use Luster\Support\ExpectedFailure;
 use Luster\Support\RequiredColumns;
+use Luster\Support\WebLink;
 use PDO;
 
 /**
@@ -274,6 +275,9 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
 
     /** @var array<string, true> Hosts Luster stopped trying this run (UNANSWERED_LIMIT). */
     private array $stoppedHosts = [];
+
+    /** @var array<string, true> Code donor websites runCodes() didn't keep (keptWebsite()). */
+    private array $droppedWebsites = [];
 
     /** Downloads from one site that get no answer in a row before Luster stops trying it. */
     private const UNANSWERED_LIMIT = 3;
@@ -5986,6 +5990,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         array $listingIdMap, ?ImageMigrator $migrator
     ): array {
         $read          = 0; // every Fanatically code this step went through
+        $this->droppedWebsites = [];
         $tally         = ['created' => 0, 'updated' => 0, 'unchanged' => 0];
         $errors        = [];
         $skippedItems  = [];
@@ -6167,7 +6172,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
 
                 // Upsert donor
                 $donorName  = trim((string) ($code['donor_name']  ?? ''));
-                $donorUrl   = trim((string) ($code['donor_url']   ?? ''));
+                $donorUrl   = $this->keptWebsite(trim((string) ($code['donor_url'] ?? '')));
                 $donorEmail = trim((string) ($code['donor_email'] ?? ''));
                 $donorId    = null;
                 if ($donorName !== '') {
@@ -6237,7 +6242,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
             }
         }
 
-        $warnings = [];
+        $warnings = array_values(array_filter([WebLink::notKept(count($this->droppedWebsites), 'donor website', 'donor websites')]));
         if (!$readFailed) {
             $added = self::addedSinceNote(self::rowsAbove($source, "{$p}codes", $upTo), 'code');
             if ($added !== null) {
@@ -6852,7 +6857,7 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
 
         [$w, $h]    = $this->parseSize($sizeLabel);
         $donorName  = trim((string) ($code['donor_name']  ?? ''));
-        $donorUrl   = trim((string) ($code['donor_url']   ?? ''));
+        $donorUrl   = $this->keptWebsite(trim((string) ($code['donor_url'] ?? '')));
         $donorEmail = trim((string) ($code['donor_email'] ?? ''));
         $fields = [
             'status'             => (int) ($code['is_approved'] ?? 1) === 1 ? 'approved' : 'pending',
@@ -8224,6 +8229,23 @@ final class FanaticallyImportSource implements ImportSourceInterface, WritesMemb
         }
 
         return null;
+    }
+
+    /**
+     * A code donor's website as runCodes() keeps it: the same when it's http(s) (WebLink),
+     * else empty, noted once per website for the step's report.
+     */
+    private function keptWebsite(string $url): string
+    {
+        if ($url === '') {
+            return '';
+        }
+        $kept = WebLink::http($url);
+        if ($kept === null) {
+            $this->droppedWebsites[$url] = true;
+        }
+
+        return $kept ?? '';
     }
 
     /**

@@ -21,6 +21,7 @@
 declare(strict_types=1);
 
 use Luster\Core\View;
+use Luster\Support\WebLink;
 
 $_tblDateFmt = $admin_date_format ?? 'M j, Y';
 ?>
@@ -49,7 +50,7 @@ $_tblDateFmt = $admin_date_format ?? 'M j, Y';
         $_tLabel = ($code->name ?? '') !== '' ? (string) $code->name : '';
         $_tName  = $_tLabel !== '' ? $_tLabel : ($_tSized ? 'the ' . $_tSize . ' code' : 'this code');
         $_tDonor = $_tblDonor($code);
-        $_tUrl   = $_tDonor !== null && $_tDonor['url'] !== null && preg_match('~^https?://~i', $_tDonor['url']) === 1 ? $_tDonor['url'] : null;
+        $_tUrl   = $_tDonor !== null ? WebLink::http($_tDonor['url']) : null;
         $_tCats  = $_tblCats !== null ? $_tblCats($code) : [];
         $_tAdded = ($code->createdAt ?? '') !== '' ? strtotime((string) $code->createdAt) : false;
       ?>

@@ -63,6 +63,23 @@ final class FanaticallyCollectiveCodesImportTest extends TestCase
         self::assertSame(0, (int) $tgt->query('SELECT COUNT(*) FROM lstr_code_donors')->fetchColumn(), 'Collective codes get no donor row');
     }
 
+    public function testADonorWebsiteThatIsntHttpIsNotKept(): void
+    {
+        $src = $this->makeSource();
+        $this->addCode($src, 0, '88x31', 'button.png', true, 'Eve', 'javascript:alert(1)');
+        $this->addCode($src, 0, '50x50', 'icon.png', true, 'Fay', 'https://fay.example/');
+        $tgt = $this->makeOwnedTarget();
+
+        $row = $this->resultRow($this->runImport($src, $tgt, $this->options(['import_codes' => '1'])), 'Codes');
+        self::assertSame([], $row['errors']);
+        self::assertContains("1 donor website wasn't kept: it doesn't start with http:// or https://.", $row['warnings']);
+        $urls = [];
+        foreach ($this->codes($tgt)->getByListing(null) as $code) {
+            $urls[$code->submitterName] = $code->submitterUrl;
+        }
+        self::assertSame(['Eve' => null, 'Fay' => 'https://fay.example/'], $urls);
+    }
+
     public function testSameFilenameAtTwoSizesStaysTwoCodesAndRepeatImportsFindThem(): void
     {
         $src = $this->makeSource();

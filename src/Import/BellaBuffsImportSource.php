@@ -16,6 +16,7 @@ declare(strict_types=1);
 namespace Luster\Import;
 
 use Luster\Support\RequiredColumns;
+use Luster\Support\WebLink;
 use PDO;
 use RuntimeException;
 
@@ -576,6 +577,7 @@ final class BellaBuffsImportSource implements ImportSourceInterface, WritesMembe
         $imgErrors    = [];
         $sizeCache    = [];
         $donorCache   = [];
+        $droppedUrls  = []; // donor websites that aren't http(s), not kept
 
         // Codes are tracked by their full filename (Migration 104's column). If that can't
         // be checked, the step stops rather than falling back to weaker matching.
@@ -665,6 +667,12 @@ final class BellaBuffsImportSource implements ImportSourceInterface, WritesMembe
                 }
                 $sizeId = $sizeCache[$sizeKey];
 
+                // Only an http(s) website is kept (WebLink); another is noted for the report.
+                if ($btn['donatorUrl'] !== '' && WebLink::http($btn['donatorUrl']) === null) {
+                    $droppedUrls[$btn['donatorUrl']] = true;
+                    $btn['donatorUrl'] = '';
+                }
+
                 // Donor upsert (cached by name||url)
                 $donorId = null;
                 if ($btn['donated'] && ($btn['donator'] !== '' || $btn['donatorUrl'] !== '')) {
@@ -723,7 +731,7 @@ final class BellaBuffsImportSource implements ImportSourceInterface, WritesMembe
             'type'          => 'Codes / Buttons',
             'imported'      => $imported,
             'skipped'       => $skipped,
-            'warnings'      => [],
+            'warnings'      => array_values(array_filter([WebLink::notKept(count($droppedUrls), 'donor website', 'donor websites')])),
             'errors'        => $errors,
             'skipped_items' => $skippedItems,
         ];

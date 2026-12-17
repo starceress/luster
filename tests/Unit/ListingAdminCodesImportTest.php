@@ -1050,6 +1050,29 @@ final class ListingAdminCodesImportTest extends TestCase
         );
     }
 
+    public function testADonorWebsiteThatIsntHttpIsNotKeptAndARerunFindsTheSameDonor(): void
+    {
+        $src = $this->laSource();
+        $tgt = $this->target();
+        $this->laListing($src, 1, 'http://fl.example.com');
+        $this->lusterListing($tgt, 'http://fl.example.com');
+        // Saved by an import before websites were checked: still found.
+        $tgt->exec("INSERT INTO lstr_code_donors (fanlisting_id, name, email, url) VALUES (1, 'Eve', NULL, 'javascript:alert(1)')");
+        $src->exec("INSERT INTO codes_donors (dID, dName, dEmail, dURL) VALUES (1, 'Eve', '', 'javascript:alert(1)'), (2, 'Fay', '', 'https://fay.example/')");
+        $this->png('a.png');
+        $this->png('b.png');
+        $this->laCode($src, ['cID' => 1, 'fNiq' => 1, 'cFile' => 'a.png', 'cDonor' => 1]);
+        $this->laCode($src, ['cID' => 2, 'fNiq' => 1, 'cFile' => 'b.png', 'cDonor' => 2]);
+
+        $row = $this->codesRow($this->adapter()->run($src, $tgt, $this->options()));
+        $this->assertContains("1 donor website wasn't kept: it doesn't start with http:// or https://.", $row['warnings']);
+        $this->assertSame([['javascript:alert(1)'], ['https://fay.example/']], $tgt->query('SELECT url FROM lstr_code_donors ORDER BY id')->fetchAll(PDO::FETCH_NUM),
+            'Eve is the donor saved before, left as it is');
+
+        $this->adapter()->run($src, $tgt, $this->options(['conflict_strategy' => 'overwrite']));
+        $this->assertSame(2, (int) $this->scalar($tgt, 'SELECT COUNT(*) FROM lstr_code_donors', []), 'a re-import finds the same donors');
+    }
+
     // -----------------------------------------------------------------------
     // Preview matches the run
     // -----------------------------------------------------------------------

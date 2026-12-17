@@ -561,9 +561,12 @@ $_colViewUrl        = static fn(string $v): string => $_colBaseUrl . '&tab=' . r
             <td data-label="Donor">
               <div class="subject-title-stack">
                 <?= ($code->submitter_name ?? '') !== '' ? '<b>' . View::e($code->submitter_name) . '</b>' : '<span class="text-dim">&mdash;</span>' ?>
-                <?php if (($code->submitter_url ?? '') !== ''): ?>
-                  <a href="<?= View::e($code->submitter_url) ?>" target="_blank" rel="noopener noreferrer"
-                     class="mem-url link"><?= View::e(mb_strimwidth($code->submitter_url, 0, 40, '…')) ?></a>
+                <?php $_subUrl = \Luster\Support\WebLink::http($code->submitter_url ?? null); ?>
+                <?php if ($_subUrl !== null): ?>
+                  <a href="<?= View::e($_subUrl) ?>" target="_blank" rel="noopener noreferrer"
+                     class="mem-url link"><?= View::e(mb_strimwidth($_subUrl, 0, 40, '…')) ?></a>
+                <?php elseif (($code->submitter_url ?? '') !== ''): ?>
+                  <span class="text-dim"><?= View::e(mb_strimwidth($code->submitter_url, 0, 40, '…')) ?> (not linked)</span>
                 <?php endif; ?>
               </div>
             </td>

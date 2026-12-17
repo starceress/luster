@@ -153,7 +153,9 @@ final class CodeTextLimitsTest extends TestCase
 
     public function testDonors(): void
     {
-        $atLimit = ['name' => str_repeat('n', 150), 'email' => str_repeat('e', 255), 'url' => 'https://example.com/' . str_repeat('u', 480)];
+        // An email is also checked as an address now, and PHP's check takes at most 254 characters.
+        $email   = str_repeat('e', 64) . '@' . str_repeat('a', 63) . '.' . str_repeat('b', 63) . '.' . str_repeat('c', 61);
+        $atLimit = ['name' => str_repeat('n', 150), 'email' => $email, 'url' => 'https://example.com/' . str_repeat('u', 480)];
         foreach ([['name', 151, 'A donor name can be up to 150 characters'], ['email', 256, 'A donor email can be up to 255 characters'], ['url', 501, 'A donor URL can be up to 500 characters']] as [$key, $length, $message]) {
             $tooLong       = $atLimit;
             $tooLong[$key] = str_pad($key === 'url' ? 'https://example.com/' : '', $length, 'x');

@@ -22,6 +22,7 @@ use Luster\Addons\Wishlist\WishlistAddon;
 use Luster\Models\AdditionalField;
 use Luster\Support\FieldColumnMap;
 use Luster\Support\RequiredColumns;
+use Luster\Support\WebLink;
 use PDO;
 
 /**
@@ -3685,6 +3686,10 @@ final class ListingAdminImportSource implements ImportSourceInterface, WritesMem
             $row['warnings'][] = count($state['catsAtRoot']) . ' code categor' . (count($state['catsAtRoot']) === 1 ? 'y was' : 'ies were')
                 . ' put at the top level because their parent category was missing or was itself inside another category.';
         }
+        $note = WebLink::notKept(count($state['droppedDonorUrls'] ?? []), 'donor website', 'donor websites');
+        if ($note !== null) {
+            $row['warnings'][] = $note;
+        }
         if (!empty($state['catsUnknown'])) {
             $row['warnings'][] = count($state['catsUnknown']) . ' code categor' . (count($state['catsUnknown']) === 1 ? 'y' : 'ies')
                 . ' used by codes no longer exist in Listing Admin, so those codes were imported without them.';
@@ -3769,6 +3774,9 @@ final class ListingAdminImportSource implements ImportSourceInterface, WritesMem
                 ? $this->codeSizeId($target, $listingId, (int) ($code['cSize'] ?? 0), $lookups['sizes'], $overwrite, $state, $pending)
                 : null;
             $donor     = self::laDonor($lookups['donors'], (int) ($code['cDonor'] ?? 0));
+            if ($donor !== null && $donor['dropped']) {
+                $state['droppedDonorUrls'][(int) $code['cDonor']] = true;
+            }
             $donorId   = ($listingId !== null && $donor !== null)
                 ? $this->codeDonorId($target, $listingId, (int) $code['cDonor'], $donor, $state, $pending)
                 : null;
@@ -4008,10 +4016,13 @@ final class ListingAdminImportSource implements ImportSourceInterface, WritesMem
             return null;
         }
         $email = self::trimTo(strtolower((string) ($laDonors[$dID]['email'] ?? '')), 255);
+        $given = self::trimTo((string) ($laDonors[$dID]['url'] ?? ''), 500);
+        $url   = WebLink::http($given);
         return [
-            'name'  => $name,
-            'email' => $email,
-            'url'   => self::trimTo((string) ($laDonors[$dID]['url'] ?? ''), 500),
+            'name'    => $name,
+            'email'   => $email,
+            'url'     => $url,
+            'dropped' => $given !== null && $url === null, // a website that isn't http(s): not kept
         ];
     }
 
@@ -4050,7 +4061,9 @@ final class ListingAdminImportSource implements ImportSourceInterface, WritesMem
         // case, but a URL's path is case-sensitive (/Fan and /fan can be different pages).
         $id = false;
         foreach ($find->fetchAll(PDO::FETCH_ASSOC) as $candidate) {
-            $candidateUrl = $candidate['url'] !== null ? (string) $candidate['url'] : null;
+            // Filtered the same way, so a donor saved before with a website that isn't
+            // http(s) is still the one found.
+            $candidateUrl = WebLink::http($candidate['url'] !== null ? (string) $candidate['url'] : null);
             if ($candidateUrl === $donor['url']) {
                 $id = (int) $candidate['id'];
                 break;
